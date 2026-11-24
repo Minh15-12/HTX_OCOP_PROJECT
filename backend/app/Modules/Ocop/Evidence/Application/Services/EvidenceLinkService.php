@@ -3,6 +3,7 @@
 namespace Modules\Ocop\Evidence\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
 use Modules\Ocop\Dossier\Domain\Entities\OcopApplication;
@@ -33,7 +34,8 @@ class EvidenceLinkService
         );
         $domainApp->assertEditable();
 
-        $indicator = IndicatorModel::find($dto->indicatorId);
+        $indicator = (Str::isUuid($dto->indicatorId) ? IndicatorModel::find($dto->indicatorId) : null)
+            ?? IndicatorModel::where('code', $dto->indicatorId)->first();
         if (!$indicator) {
             throw new DomainException('Chỉ tiêu không tồn tại trong hệ thống', 'INDICATOR_NOT_FOUND', null, 404);
         }

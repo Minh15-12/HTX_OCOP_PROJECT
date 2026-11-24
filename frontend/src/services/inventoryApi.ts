@@ -268,7 +268,12 @@ export const inventoryApi = {
   },
 
   // Quản lý Nông cụ ngoài bảng TK 005 (Thông tư 71/2024/TT-BTC)
-  async getToolTrackings(params?: { member_id?: string; status?: string; search?: string }): Promise<MemberToolTracking[]> {
+  async getToolTrackings(params?: {
+    member_id?: string;
+    status?: string;
+    search?: string;
+    calibration_status?: string;
+  }): Promise<MemberToolTracking[]> {
     const res = await apiClient.get<any>('/tool-trackings', { params: { per_page: 100, ...params } });
     return Array.isArray(res.data) ? res.data : (res.data?.data || []);
   },
@@ -278,6 +283,12 @@ export const inventoryApi = {
     material_id: string;
     farm_plot_id?: string;
     serial_number?: string;
+    device_type?: string;
+    brand?: string;
+    last_calibration_date?: string;
+    next_calibration_date?: string;
+    calibration_status?: string;
+    calibration_certificate_url?: string;
     quantity?: number;
     assigned_date?: string;
     note?: string;
@@ -286,7 +297,13 @@ export const inventoryApi = {
     return res.data?.data || res.data;
   },
 
-  async updateToolStatus(id: string, payload: { action: string; note?: string }): Promise<MemberToolTracking> {
+  async updateToolStatus(id: string, payload: {
+    action: string;
+    note?: string;
+    last_calibration_date?: string;
+    next_calibration_date?: string;
+    calibration_certificate_url?: string;
+  }): Promise<MemberToolTracking> {
     const res = await apiClient.patch<any>(`/tool-trackings/${id}/status`, payload);
     return res.data?.data || res.data;
   },

@@ -13,6 +13,7 @@ export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier 
   const month = (currentDate.getMonth() + 1).toString().padStart(2, '0');
   const year = currentDate.getFullYear();
   const communeName = activeCooperative?.commune || 'Xã Cơ Sở';
+  const districtName = activeCooperative?.district || 'Huyện';
 
   return (
     <div className="nd30-document nd30-a4-page text-[13pt] text-black">
@@ -66,7 +67,7 @@ export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier 
             1. Tên chủ thể: <strong>{dossier.subjectName}</strong>
           </p>
           <p>
-            2. Loại hình tổ chức: <strong>Hợp tác xã</strong>
+            2. Loại hình tổ chức: <strong>Hợp tác xã nông nghiệp</strong>
           </p>
           <p>
             3. Địa chỉ: {dossier.address}
@@ -77,7 +78,7 @@ export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier 
           <div>
             <p>5. Tên người đại diện pháp luật:</p>
             <div className="pl-6 space-y-0.5">
-              <p>- Họ tên: <strong>{dossier.representative || 'Nguyễn Văn An'}</strong></p>
+              <p>- Họ tên: <strong>{dossier.representative || 'Người đại diện theo pháp luật'}</strong></p>
               <p>- Giới tính: Nam;&nbsp;&nbsp;&nbsp;&nbsp;Dân tộc: Kinh</p>
               <p>- Địa chỉ thường trú: {dossier.address}</p>
             </div>
@@ -103,7 +104,7 @@ export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier 
               (Nội dung thể hiện rõ mô tả của chủ thể và đánh giá về tình hình sử dụng nguyên liệu thực tế của chủ thể trên địa bàn xã).
             </p>
             <p className="mt-1 indent-8">
-              Ủy ban nhân dân xã xác nhận: 100% diện tích canh tác (280 ha nhà kính công nghệ cao) và toàn bộ sản lượng ớt chuông Sweet Palermo của chủ thể được canh tác thực tế trên địa bàn xã Gia Lâm và các vùng liên kết lân cận. Nguồn nguyên liệu nông sản hoàn toàn tại chỗ, phát huy tối đa lợi thế đất đai thổ nhưỡng địa phương, không có hiện tượng thu gom trôi nổi từ nơi khác.
+              Ủy ban nhân dân xã xác nhận: Toàn bộ diện tích canh tác và sản lượng nông sản của sản phẩm <strong>{dossier.productName}</strong> được canh tác thực tế trên địa bàn {communeName} và các vùng liên kết sản xuất thuộc phạm vi quản lý. Nguồn nguyên liệu nông sản được khai thác tại chỗ, phát huy tối đa lợi thế đất đai, thổ nhưỡng địa phương, bảo đảm truy xuất nguồn gốc rõ ràng.
             </p>
           </div>
 
@@ -115,7 +116,7 @@ export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier 
               (Nội dung thể hiện rõ mô tả của chủ thể và đánh giá về tình hình sử dụng thực tế về lao động địa phương của chủ thể trên địa bàn xã).
             </p>
             <p className="mt-1 indent-8">
-              Ủy ban nhân dân xã xác nhận: Hợp tác xã đang tạo việc làm và thu nhập ổn định cho 165 hộ gia đình nông dân xã viên và 48 lao động trực tiếp tại địa phương. Thu nhập bình quân của người lao động đạt từ 11 - 14 triệu đồng/người/tháng. Đơn vị chấp hành nghiêm túc quy định về an toàn lao động và tích cực tham gia các phong trào xây dựng nông thôn mới.
+              Ủy ban nhân dân xã xác nhận: Hợp tác xã tạo việc làm thường xuyên và thu nhập ổn định cho các hộ gia đình nông dân thành viên và người lao động thường trú tại địa phương. Đơn vị chấp hành nghiêm túc quy định về an toàn lao động và tích cực tham gia các phong trào xây dựng nông thôn mới nâng cao tại cơ sở.
             </p>
           </div>
 
@@ -127,7 +128,7 @@ export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier 
               (Nhận xét về nguồn gốc sản phẩm (truyền thống, sản phẩm mới) của chủ thể dựa trên thực tế của địa phương).
             </p>
             <p className="mt-1 indent-8">
-              Ủy ban nhân dân xã nhận xét: Sản phẩm ớt ngọt Sweet Palermo là sản phẩm nông sản mới có tính đột phá cao, phát triển dựa trên việc khai thác tiềm năng khí hậu mát mẻ và kỹ thuật canh tác nhà kính chuyên sâu của địa phương, mang lại hiệu quả kinh tế cao gấp nhiều lần so với các loại cây trồng truyền thống trước đây.
+              Ủy ban nhân dân xã nhận xét: Sản phẩm <strong>{dossier.productName}</strong> là sản phẩm nông nghiệp chủ lực được phát triển dựa trên việc khai thác tiềm năng thế mạnh thổ nhưỡng và quy trình thâm canh chuyên sâu của địa phương, mang lại hiệu quả kinh tế và giá trị gia tăng cao.
             </p>
           </div>
 
@@ -139,14 +140,14 @@ export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier 
               (Đánh giá về đặc điểm và mức độ thể hiện các giá trị về văn hóa, truyền thông (hình ảnh, câu chuyện,...) trên sản phẩm và hồ sơ của sản phẩm).
             </p>
             <p className="mt-1 indent-8">
-              Ủy ban nhân dân xã đánh giá: Sản phẩm kết hợp hài hòa giữa kinh nghiệm canh tác cần cù truyền thống của nông dân địa phương với công nghệ quản lý hiện đại (VietGAP, nhật ký canh tác điện tử, tem QR GS1). Sản phẩm đã được cấp quyền sử dụng nhãn hiệu chứng nhận địa phương, câu chuyện sản phẩm chân thực, giàu bản sắc văn hóa nông thôn mới.
+              Ủy ban nhân dân xã đánh giá: Sản phẩm kết hợp hài hòa giữa kinh nghiệm canh tác cần cù truyền thống của nông dân địa phương với công nghệ quản lý hiện đại (VietGAP, nhật ký số, tem QR GS1). Câu chuyện sản phẩm chân thực, phản ánh nét đẹp văn hóa lao động nông thôn mới.
             </p>
           </div>
         </div>
 
         {/* Conclusion / Proposal */}
         <p className="indent-8 text-justify font-bold mt-4">
-          Ủy ban nhân dân xã Gia Lâm đề nghị Ủy ban nhân dân huyện Lâm Hà đánh giá, phân hạng sản phẩm OCOP cho sản phẩm <strong>{dossier.productName}</strong> của <strong>{dossier.subjectName}</strong>.
+          Ủy ban nhân dân {communeName} đề nghị Ủy ban nhân dân {districtName} xem xét, đánh giá, phân hạng sản phẩm OCOP cho sản phẩm <strong>{dossier.productName}</strong> của <strong>{dossier.subjectName}</strong>.
         </p>
       </div>
 
@@ -156,23 +157,23 @@ export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier 
           <tr>
             <td className="w-1/2 align-top text-left p-0 text-[11pt]">
               <p className="font-bold">Nơi nhận:</p>
-              <p>- UBND huyện Lâm Hà (để b/c);</p>
+              <p>- UBND {districtName} (để b/c);</p>
               <p>- Phòng NN&PTNT huyện;</p>
               <p>- Chủ thể OCOP (để phối hợp);</p>
               <p>- Lưu: VT, ĐC-NN.</p>
             </td>
             <td className="w-1/2 align-top text-center p-0">
-              <p className="font-bold text-[13pt] uppercase">TM. ỦY BAN NHÂN DÂN XÃ GIA LÂM</p>
+              <p className="font-bold text-[13pt] uppercase">TM. ỦY BAN NHÂN DÂN {communeName.toUpperCase()}</p>
               <p className="font-bold text-[13pt] uppercase text-slate-800">CHỦ TỊCH</p>
               <p className="italic text-[12pt]">(Ký tên và đóng dấu)</p>
               <div className="h-20 flex items-center justify-center">
                 <div className="w-24 h-24 border-2 border-red-600/40 rounded-full flex flex-col items-center justify-center text-red-600/60 text-[8.5pt] font-bold select-none rotate-[-6deg]">
-                  <span>UBND XÃ GIA LÂM</span>
+                  <span>UBND {communeName.toUpperCase()}</span>
                   <span className="text-[7pt]">ĐÃ ĐÓNG DẤU ĐỎ</span>
                   <span>{`${day}/${month}/${year}`}</span>
                 </div>
               </div>
-              <p className="font-bold text-[13pt] uppercase text-black">TRẦN VĂN QUANG</p>
+              <p className="font-bold text-[13pt] uppercase text-black">(Đã ký, đóng dấu)</p>
             </td>
           </tr>
         </tbody>

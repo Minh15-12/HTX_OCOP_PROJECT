@@ -1,6 +1,30 @@
-import React from 'react';
-import { Award, ChevronRight } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import {
+  Award,
+  ChevronRight,
+  Layers,
+  HelpCircle,
+  CheckCircle,
+  Star,
+  Package,
+  ShieldCheck,
+  Tag,
+  Barcode,
+  FileText,
+  MapPin,
+  CalendarCheck,
+  Info,
+  Sparkles,
+  CheckCircle2,
+} from 'lucide-react';
 import { WizardFormData } from './wizardTypes';
+import {
+  OCOP_6_NHOM_NGANH_HANG,
+  findOcopCategoryMeta,
+} from '../../data/ocopProductGroupsData';
+import { FarmPlotMultiSelectModal } from './FarmPlotMultiSelectModal';
+import { ProductQuickPickerModal } from './ProductQuickPickerModal';
+import { ProductItem } from '@/services/productApi';
 
 interface WizardProductStepProps {
   formData: WizardFormData;
@@ -15,86 +39,538 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
   onNext,
   onBack,
 }) => {
+  // Tìm nhóm ngành và bộ sản phẩm tương ứng trong 26 bộ
+  const { group: selectedGroup, set: selectedSet, availableSets } = useMemo(() => {
+    return findOcopCategoryMeta(formData.category, formData.subCategory);
+  }, [formData.category, formData.subCategory]);
+
+  const handleCategoryChange = (catName: string) => {
+    const meta = findOcopCategoryMeta(catName);
+    const firstSet = meta.availableSets[0]?.name || '';
+    setFormData((prev) => ({
+      ...prev,
+      category: catName,
+      subCategory: firstSet,
+    }));
+  };
+
+  const handleSubCategoryChange = (setName: string) => {
+    setFormData((prev) => ({
+      ...prev,
+      subCategory: setName,
+    }));
+  };
+
+  const [isPlotModalOpen, setIsPlotModalOpen] = useState(false);
+  const [isProductPickerOpen, setIsProductPickerOpen] = useState(false);
+  const [quickPickNotice, setQuickPickNotice] = useState<string | null>(null);
+
+  const handleProductSelected = (product: ProductItem) => {
+    const meta = findOcopCategoryMeta(product.category);
+    const firstSet = meta.availableSets[0]?.name || '';
+
+    const packaging =
+      typeof product.specification === 'string'
+        ? product.specification
+        : (product.specification as any)?.packaging ||
+          (product.specification as any)?.package ||
+          '';
+
+    const regType =
+      product.ocop_status === 'EXPIRED_RENEWAL'
+        ? 'RE_EVALUATION'
+        : product.ocop_status === 'CERTIFIED'
+        ? 'UPGRADE'
+        : 'FIRST_TIME';
+
+    const targetStarVal =
+      product.star_rating && product.star_rating >= 3
+        ? String(Math.min(5, product.star_rating + 1))
+        : '4';
+
+    setFormData((prev) => ({
+      ...prev,
+      productName: product.product_name,
+      productCode: product.product_code,
+      category: product.category,
+      subCategory: firstSet,
+      rawLocation: product.puc_code || product.farm_plot_name || prev.rawLocation,
+      packagingSpec: packaging || prev.packagingSpec,
+      qualityStandard:
+        product.standard_applied ||
+        (product.quality_information as any)?.standard_applied ||
+        prev.qualityStandard,
+      brandName: product.brand || prev.brandName,
+      gtinCode: product.gtin_barcode || prev.gtinCode,
+      productStorySummary: product.product_story || prev.productStorySummary,
+      registrationType: regType,
+      targetStar: targetStarVal,
+    }));
+
+    setQuickPickNotice(
+      `Đã nạp đầy đủ thông tin từ sản phẩm "${product.product_name}" (Mã: ${product.product_code})!`
+    );
+    setTimeout(() => setQuickPickNotice(null), 5000);
+  };
+
+  const handlePlotSelectConfirm = (
+    selectedPlots: any[],
+    summary: { totalAreaHa: number; totalYieldTons: number; locationText: string }
+  ) => {
+    setFormData((prev) => ({
+      ...prev,
+      rawLocation: summary.locationText,
+      area: `${summary.totalAreaHa} ha`,
+      yield: `${summary.totalYieldTons.toLocaleString('vi-VN')} tấn/năm`,
+      selectedPlotIds: selectedPlots.map((p) => p.id),
+      selectedPlots: selectedPlots,
+    }));
+  };
+
   return (
-    <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-6">
-      <div className="space-y-4">
-        <h3 className="font-black text-slate-900 text-sm border-b pb-2 flex items-center gap-2">
-          <Award className="w-4 h-4 text-emerald-600" /> 2. Thông tin sản phẩm đăng ký đánh giá
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-medium">
-          <div className="md:col-span-2">
-            <label className="block text-slate-700 font-bold mb-1">Tên sản phẩm OCOP *</label>
-            <input
-              type="text"
-              value={formData.productName}
-              onChange={(e) => setFormData({ ...formData, productName: e.target.value })}
-              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-black text-sm focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-            />
-          </div>
+    <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-6 animate-fade-in">
+      <div className="space-y-6">
+        {/* Header Bước 2 */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b pb-3 gap-2">
           <div>
-            <label className="block text-slate-700 font-bold mb-1">Mã sản phẩm</label>
-            <input
-              type="text"
-              value={formData.productCode}
-              onChange={(e) => setFormData({ ...formData, productCode: e.target.value })}
-              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-mono font-bold"
-            />
+            <h3 className="font-black text-slate-900 text-sm flex items-center gap-2">
+              <Award className="w-4 h-4 text-emerald-600" /> 2. Thông tin sản phẩm đăng ký đánh giá
+            </h3>
+            <p className="text-[11.5px] text-slate-500 mt-0.5">
+              Kê khai chuẩn hóa theo Biểu số 01 (Phiếu đăng ký) &amp; Biểu số 02 (Báo cáo tự đánh giá) — QĐ 148/QĐ-TTg.
+            </p>
           </div>
-          <div>
-            <label className="block text-slate-700 font-bold mb-1">Phân nhóm sản phẩm (QĐ 148)</label>
-            <input
-              type="text"
-              value={formData.category}
-              onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-emerald-900 font-bold"
-            />
+          <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 self-start sm:self-auto">
+            Chuẩn QĐ 148/QĐ-TTg • Biểu 01 &amp; 02
+          </span>
+        </div>
+
+        {/* Nút hành động chọn nhanh từ danh mục sản phẩm OCOP của HTX */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 bg-gradient-to-r from-emerald-50 via-teal-50/50 to-white border border-emerald-200 rounded-2xl gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-emerald-600 text-white shadow-2xs">
+              <Package className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="font-extrabold text-xs text-emerald-950 flex items-center gap-1.5">
+                <span>Bạn đã khai báo sản phẩm trong kho OCOP của HTX?</span>
+                <span className="text-[10px] font-bold text-emerald-700 bg-white px-2 py-0.5 rounded-full border border-emerald-300">
+                  Khuyến nghị
+                </span>
+              </div>
+              <p className="text-[11px] text-emerald-800/80 mt-0.5">
+                Chọn sản phẩm để tự động điền 100% tên, mã SKU, ngành hàng QĐ 148, mã PUC, GTIN và câu chuyện sản phẩm.
+              </p>
+            </div>
           </div>
-          <div className="md:col-span-2">
-            <label className="block text-slate-700 font-bold mb-1">Vùng nguyên liệu canh tác</label>
-            <input
-              type="text"
-              value={formData.rawLocation}
-              onChange={(e) => setFormData({ ...formData, rawLocation: e.target.value })}
-              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
-            />
+          <button
+            type="button"
+            onClick={() => setIsProductPickerOpen(true)}
+            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 transition-all cursor-pointer shrink-0 self-start sm:self-auto active:scale-98"
+          >
+            <Sparkles className="w-4 h-4 text-emerald-200" />
+            <span>📦 Chọn Nhanh Từ Danh Mục HTX</span>
+          </button>
+        </div>
+
+        {/* Thông báo nạp thông tin thành công */}
+        {quickPickNotice && (
+          <div className="p-3 bg-emerald-100/90 border border-emerald-300 rounded-xl text-xs text-emerald-900 flex items-center gap-2 animate-fade-in font-bold shadow-2xs">
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>{quickPickNotice}</span>
           </div>
-          <div>
-            <label className="block text-slate-700 font-bold mb-1">Quy mô diện tích (ha)</label>
-            <input
-              type="text"
-              value={formData.area}
-              onChange={(e) => setFormData({ ...formData, area: e.target.value })}
-              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold"
-            />
+        )}
+
+        {/* ================= KHỐI 1: ĐỊNH DANH SẢN PHẨM & PHÂN NHÓM 26 BỘ TIÊU CHÍ ================= */}
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 text-xs font-black text-slate-800 uppercase tracking-wider">
+            <span className="w-2 h-2 rounded-full bg-emerald-600"></span>
+            A. Định danh &amp; Phân loại ngành hàng (Quyết định 148/QĐ-TTg)
           </div>
-          <div>
-            <label className="block text-slate-700 font-bold mb-1">Sản lượng bình quân / năm</label>
-            <input
-              type="text"
-              value={formData.yield}
-              onChange={(e) => setFormData({ ...formData, yield: e.target.value })}
-              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold"
-            />
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-medium">
+            <div className="md:col-span-2">
+              <label className="block text-slate-700 font-bold mb-1">
+                Tên sản phẩm OCOP đăng ký * <span className="text-slate-400 font-normal">(ghi đúng tên ghi trên nhãn bao bì thương phẩm)</span>
+              </label>
+              <input
+                type="text"
+                value={formData.productName}
+                onChange={(e) => setFormData({ ...formData, productName: e.target.value })}
+                placeholder="Ví dụ: Ớt Chuông Sweet Palermo Đỏ Đà Lạt"
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-900 font-black text-sm focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Mã sản phẩm nội bộ HTX</label>
+              <input
+                type="text"
+                value={formData.productCode}
+                onChange={(e) => setFormData({ ...formData, productCode: e.target.value })}
+                placeholder="SP-PALERMO-RED-01"
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-mono font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-700 font-bold mb-1 flex items-center justify-between">
+                <span>Phân nhóm ngành hàng (6 nhóm theo QĐ 148) *</span>
+                {selectedGroup && (
+                  <span className="text-[10.5px] font-black text-emerald-600">
+                    {selectedGroup.sets.length} bộ sản phẩm
+                  </span>
+                )}
+              </label>
+              <select
+                value={formData.category}
+                onChange={(e) => handleCategoryChange(e.target.value)}
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-emerald-900 font-bold focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              >
+                <option value="">-- Chọn ngành hàng OCOP --</option>
+                {OCOP_6_NHOM_NGANH_HANG.map((group) => (
+                  <option key={group.code} value={group.name}>
+                    {group.shortName} ({group.sets.length} bộ tiêu chí)
+                  </option>
+                ))}
+                {formData.category &&
+                  !OCOP_6_NHOM_NGANH_HANG.some(
+                    (g) => g.name === formData.category || g.shortName === formData.category
+                  ) && <option value={formData.category}>{formData.category}</option>}
+              </select>
+            </div>
+
+            {/* Dropdown 26 Bộ tiêu chí chuyên biệt */}
+            <div className="md:col-span-2">
+              <label className="block text-slate-700 font-bold mb-1 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-emerald-600" />
+                  Bộ tiêu chí sản phẩm (26 bộ chuyên biệt theo QĐ 148/QĐ-TTg) *
+                </span>
+                {selectedSet && (
+                  <span className="text-[10.5px] font-mono font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                    Bộ thứ {selectedSet.setNumber}/26 ({selectedSet.id})
+                  </span>
+                )}
+              </label>
+              <select
+                value={formData.subCategory || ''}
+                onChange={(e) => handleSubCategoryChange(e.target.value)}
+                disabled={!formData.category}
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-emerald-900 font-bold focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+              >
+                <option value="">
+                  {formData.category
+                    ? `-- Chọn bộ tiêu chí trong ngành ${selectedGroup?.shortName || ''} --`
+                    : '-- Vui lòng chọn phân nhóm ngành hàng trước --'}
+                </option>
+                {availableSets.map((s) => (
+                  <option key={s.id} value={s.name}>
+                    Bộ {s.setNumber.toString().padStart(2, '0')}: {s.name}
+                  </option>
+                ))}
+              </select>
+
+              {/* Chi tiết hướng dẫn bộ sản phẩm theo QĐ 148 */}
+              {selectedSet && (
+                <div className="mt-2 p-2.5 bg-emerald-50/60 border border-emerald-200 rounded-xl text-[11px] text-emerald-900 space-y-1">
+                  <div className="flex items-start gap-1.5">
+                    <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                    <div>
+                      <strong>Phạm vi áp dụng (QĐ 148):</strong> {selectedSet.description}
+                    </div>
+                  </div>
+                  <div className="pl-5 text-slate-600">
+                    <span className="font-semibold text-slate-700">Ví dụ nông sản điển hình:</span>{' '}
+                    {selectedSet.examples}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* ================= KHỐI 2: ĐĂNG KÝ PHÂN CẤP & HẠNG SAO MỤC TIÊU (BIỂU SỐ 01) ================= */}
+        <div className="space-y-3 pt-3 border-t">
+          <div className="flex items-center gap-2 text-xs font-black text-slate-800 uppercase tracking-wider">
+            <span className="w-2 h-2 rounded-full bg-amber-500"></span>
+            B. Cấp độ đánh giá &amp; Hạng sao mục tiêu (Biểu số 01 — QĐ 148)
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-medium">
+            {/* Lần đăng ký đánh giá */}
+            <div>
+              <label className="block text-slate-700 font-bold mb-1.5 flex items-center gap-1.5">
+                <CalendarCheck className="w-3.5 h-3.5 text-amber-600" />
+                Lần đăng ký đánh giá * <span className="text-[10px] text-slate-400 font-normal">(Mục 4 Biểu 01)</span>
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { value: 'FIRST_TIME', label: 'Lần đầu', desc: 'Sản phẩm mới' },
+                  { value: 'UPGRADE', label: 'Nâng hạng', desc: 'Từ 3 lên 4-5 sao' },
+                  { value: 'RE_EVALUATION', label: 'Đánh giá lại', desc: 'Hết hạn 36 tháng' },
+                ].map((type) => {
+                  const isSelected = (formData.registrationType || 'FIRST_TIME') === type.value;
+                  return (
+                    <button
+                      key={type.value}
+                      type="button"
+                      onClick={() => setFormData({ ...formData, registrationType: type.value })}
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        isSelected
+                          ? 'border-amber-500 bg-amber-50/80 text-amber-950 ring-2 ring-amber-400/30'
+                          : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      <div className="font-bold text-xs">{type.label}</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">{type.desc}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Hạng sao mục tiêu đề xuất */}
+            <div>
+              <label className="block text-slate-700 font-bold mb-1.5 flex items-center gap-1.5">
+                <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
+                Hạng sao mục tiêu đề xuất * <span className="text-[10px] text-slate-400 font-normal">(Thẩm quyền phân cấp)</span>
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {[
+                  { value: '3', label: '3 Sao', desc: 'UBND Cấp Huyện' },
+                  { value: '4', label: '4 Sao', desc: 'UBND Cấp Tỉnh' },
+                  { value: '5', label: '5 Sao', desc: 'Trung Ương (Bộ NN)' },
+                ].map((star) => {
+                  const isSelected = (formData.targetStar || '4') === star.value;
+                  return (
+                    <button
+                      key={star.value}
+                      type="button"
+                      onClick={() =>
+                        setFormData({
+                          ...formData,
+                          targetStar: star.value,
+                          evalLevel:
+                            star.value === '3'
+                              ? 'Cấp huyện'
+                              : star.value === '4'
+                              ? 'Cấp tỉnh'
+                              : 'Trung ương',
+                        })
+                      }
+                      className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                        isSelected
+                          ? 'border-emerald-600 bg-emerald-50/90 text-emerald-950 ring-2 ring-emerald-500/30'
+                          : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      <div className="font-black text-xs flex items-center gap-1 text-emerald-700">
+                        <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
+                        {star.label}
+                      </div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">{star.desc}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* ================= KHỐI 3: VÙNG NGUYÊN LIỆU & QUY MÔ SẢN XUẤT ================= */}
+        <div className="space-y-3 pt-3 border-t">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-black text-slate-800 uppercase tracking-wider">
+              <span className="w-2 h-2 rounded-full bg-blue-600"></span>
+              C. Vùng nguyên liệu &amp; Quy mô canh tác (Biểu số 02 — Phần II)
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsPlotModalOpen(true)}
+              className="px-3.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs rounded-xl border border-emerald-300 flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs self-start sm:self-auto active:scale-98"
+            >
+              <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+              <span>🌾 Chọn từ CSDL Vùng trồng HTX</span>
+              {formData.selectedPlotIds && formData.selectedPlotIds.length > 0 && (
+                <span className="ml-1 px-1.5 py-0.2 bg-emerald-600 text-white rounded-full text-[10px] font-black">
+                  {formData.selectedPlotIds.length}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {formData.selectedPlots && formData.selectedPlots.length > 0 && (
+            <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-center justify-between animate-fade-in">
+              <div className="flex items-center gap-2">
+                <CheckCircle className="w-4 h-4 text-blue-600 shrink-0" />
+                <span>
+                  Đã liên kết <strong>{formData.selectedPlots.length} thửa đất</strong> thuộc vùng trồng HTX (Tổng diện tích: <strong className="text-blue-950">{formData.area}</strong> &bull; Sản lượng: <strong className="text-blue-950">{formData.yield}</strong>).
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPlotModalOpen(true)}
+                className="text-blue-700 hover:text-blue-900 font-bold text-[11px] underline cursor-pointer shrink-0 ml-2"
+              >
+                Chỉnh sửa danh sách thửa
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs font-medium">
+            <div className="md:col-span-3">
+              <label className="block text-slate-700 font-bold mb-1 flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-blue-600" />
+                Vùng nguyên liệu canh tác / Mã số vùng trồng (PUC)
+              </label>
+              <input
+                type="text"
+                value={formData.rawLocation}
+                onChange={(e) => setFormData({ ...formData, rawLocation: e.target.value })}
+                placeholder="Ví dụ: Vùng trồng công nghệ cao Đạ Sar - Lạc Dương & Hòn Bồ - Đà Lạt (Mã PUC-VN-LĐ-018)"
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Quy mô diện tích (ha)</label>
+              <input
+                type="text"
+                value={formData.area}
+                onChange={(e) => setFormData({ ...formData, area: e.target.value })}
+                placeholder="Ví dụ: 24.5 ha"
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-700 font-bold mb-1">Sản lượng bình quân / năm</label>
+              <input
+                type="text"
+                value={formData.yield}
+                onChange={(e) => setFormData({ ...formData, yield: e.target.value })}
+                placeholder="Ví dụ: 380 tấn/năm"
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-700 font-bold mb-1 flex items-center gap-1.5">
+                <Barcode className="w-3.5 h-3.5 text-slate-600" />
+                Mã vạch GS1 / GTIN thương phẩm
+              </label>
+              <input
+                type="text"
+                value={formData.gtinCode || ''}
+                onChange={(e) => setFormData({ ...formData, gtinCode: e.target.value })}
+                placeholder="Ví dụ: 8938501234567"
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-mono font-bold"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* ================= KHỐI 4: QUY CÁCH ĐÓNG GÓI, TIÊU CHUẨN & SỞ HỮU TRÍ TUỆ (BIỂU 02) ================= */}
+        <div className="space-y-3 pt-3 border-t">
+          <div className="flex items-center gap-2 text-xs font-black text-slate-800 uppercase tracking-wider">
+            <span className="w-2 h-2 rounded-full bg-purple-600"></span>
+            D. Quy cách thương phẩm, Tiêu chuẩn &amp; Sở hữu trí tuệ (Biểu số 02 — Mục 7)
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-medium">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1 flex items-center gap-1.5">
+                <Package className="w-3.5 h-3.5 text-purple-600" />
+                Quy cách đóng gói &amp; Khối lượng tịnh *
+              </label>
+              <input
+                type="text"
+                value={formData.packagingSpec || ''}
+                onChange={(e) => setFormData({ ...formData, packagingSpec: e.target.value })}
+                placeholder="Ví dụ: Túi Zip 500g định lượng & Thùng carton 5kg có xốp lưới chống dập"
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-700 font-bold mb-1 flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                Tiêu chuẩn chất lượng công bố áp dụng *
+              </label>
+              <input
+                type="text"
+                value={formData.qualityStandard || ''}
+                onChange={(e) => setFormData({ ...formData, qualityStandard: e.target.value })}
+                placeholder="Ví dụ: VietGAP (TCVN 11892-1:2017) & TCCS 01:2024/HTXTT"
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold text-emerald-900"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-slate-700 font-bold mb-1 flex items-center gap-1.5">
+                <Tag className="w-3.5 h-3.5 text-indigo-600" />
+                Thương hiệu / Nhãn hiệu &amp; Tình trạng Sở hữu trí tuệ
+              </label>
+              <input
+                type="text"
+                value={formData.brandName || ''}
+                onChange={(e) => setFormData({ ...formData, brandName: e.target.value })}
+                placeholder="Ví dụ: Sweet Palermo - Giấy chứng nhận quyền sử dụng Nhãn hiệu chứng nhận Rau Đà Lạt"
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-slate-700 font-bold mb-1 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-amber-600" />
+                Tóm tắt đặc tính cảm quan &amp; Nét độc đáo (Biểu số 02 — Phần II &amp; TC-B.2)
+              </label>
+              <textarea
+                rows={2}
+                value={formData.productStorySummary || ''}
+                onChange={(e) => setFormData({ ...formData, productStorySummary: e.target.value })}
+                placeholder="Ví dụ: Ớt chuông Sweet Palermo ngọt thanh không hăng cay, độ Brix ≥ 8, giàu Vitamin C, hình dáng xoắn dài đặc thù, canh tác VietGAP tại vùng đất cao nguyên khí hậu ôn đới mát mẻ quanh năm..."
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              />
+            </div>
           </div>
         </div>
       </div>
 
+      {/* Nút hành động chuyển bước */}
       <div className="flex justify-between pt-4 border-t">
         <button
           type="button"
           onClick={onBack}
           className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer"
         >
-          Quay lại
+          Quay lại Bước 1
         </button>
         <button
           type="button"
           onClick={onNext}
-          className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
+          className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer active:scale-98 transition-all"
         >
-          Tiếp tục Bước 3 <ChevronRight className="w-4 h-4" />
+          Tiếp tục Bước 3: Hồ sơ minh chứng <ChevronRight className="w-4 h-4" />
         </button>
       </div>
+
+      {/* Modal chọn vùng trồng & thửa đất từ CSDL HTX */}
+      <FarmPlotMultiSelectModal
+        isOpen={isPlotModalOpen}
+        onClose={() => setIsPlotModalOpen(false)}
+        selectedPlotIds={formData.selectedPlotIds || []}
+        onConfirm={handlePlotSelectConfirm}
+      />
+
+      {/* Modal chọn nhanh sản phẩm từ kho danh mục OCOP của HTX */}
+      <ProductQuickPickerModal
+        isOpen={isProductPickerOpen}
+        onClose={() => setIsProductPickerOpen(false)}
+        onSelectProduct={handleProductSelected}
+        selectedProductId={formData.productCode}
+      />
     </div>
   );
 };

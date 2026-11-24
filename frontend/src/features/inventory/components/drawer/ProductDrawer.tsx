@@ -97,7 +97,9 @@ export const ProductDrawer: React.FC<ProductDrawerProps> = ({
 
           {/* Drawer Body */}
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
-            {activeTab === 'commercial' && <ProductTabCommercial product={product} />}
+            {activeTab === 'commercial' && (
+              <ProductTabCommercial product={product} onClose={onClose} />
+            )}
             {activeTab === 'lots' && (
               <ProductTabLots product={product} onOpenAttachLot={onOpenAttachLot} />
             )}

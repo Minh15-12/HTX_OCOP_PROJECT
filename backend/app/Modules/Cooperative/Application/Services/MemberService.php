@@ -6,6 +6,7 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\MemberPlotAssignmentModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\DTOs\CreateMemberDTO;
@@ -13,6 +14,8 @@ use Modules\Cooperative\Application\DTOs\UpdateMemberDTO;
 use Modules\Cooperative\Domain\Entities\Member;
 use Modules\Cooperative\Infrastructure\Persistence\Models\LandContributionModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
+use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\MemberToolTrackingModel;
 
 class MemberService
 {
@@ -178,9 +181,63 @@ class MemberService
         return $member->fresh(['cooperative', 'user']);
     }
 
+    public function assertCanTerminateMember(MemberModel $member): void
+    {
+        // 1. Kiểm tra dư nợ vật tư hoặc công nợ tài chính
+        $outstandingDebt = (float) ReceivablePayableModel::where(function ($q) use ($member) {
+                $q->where('counterparty_id', $member->id)
+                    ->orWhere('member_id', $member->id);
+            })
+            ->where('debt_type', 'RECEIVABLE')
+            ->where('outstanding_amount', '>', 0)
+            ->whereNotIn('status', ['PAID', 'SETTLED', 'CANCELLED'])
+            ->sum('outstanding_amount');
+
+        if ($outstandingDebt > 0) {
+            $formattedDebt = number_format($outstandingDebt, 0, ',', '.');
+            throw new DomainException(
+                "Không thể chấm dứt tư cách xã viên [{$member->member_code}] đang còn dư nợ vật tư chưa thanh toán: {$formattedDebt} VNĐ. Vui lòng đối soát và thu hồi nợ trước khi chấm dứt!",
+                'ERR_MEMBER_HAS_OUTSTANDING_DEBT',
+                null,
+                422
+            );
+        }
+
+        // 2. Kiểm tra nông cụ, máy móc HTX giao mượn chưa thu hồi
+        $unreturnedToolsCount = MemberToolTrackingModel::where('member_id', $member->id)
+            ->where('status', 'IN_USE')
+            ->count();
+
+        if ($unreturnedToolsCount > 0) {
+            throw new DomainException(
+                "Không thể chấm dứt tư cách xã viên [{$member->member_code}] đang mượn {$unreturnedToolsCount} máy móc/công cụ nông nghiệp của HTX chưa hoàn trả kho!",
+                'ERR_MEMBER_HAS_UNRETURNED_TOOLS',
+                null,
+                422
+            );
+        }
+
+        // 3. Kiểm tra thửa đất đang trong mùa vụ hoạt động
+        $activeSeasonPlotsCount = CropSeasonPlotModel::where('member_id', $member->id)
+            ->whereHas('cropSeason', function ($q) {
+                $q->whereIn('status', ['ACTIVE', 'PLANNED', 'HARVESTING']);
+            })
+            ->count();
+
+        if ($activeSeasonPlotsCount > 0) {
+            throw new DomainException(
+                "Không thể chấm dứt tư cách xã viên [{$member->member_code}] có thửa đất đang trong mùa vụ sản xuất đang diễn ra ({$activeSeasonPlotsCount} vụ)! Vui lòng chuyển giao thửa đất hoặc nghiệm thu mùa vụ trước.",
+                'ERR_MEMBER_HAS_ACTIVE_SEASON_PLOTS',
+                null,
+                422
+            );
+        }
+    }
+
     public function deleteMember(string $memberId): void
     {
         $member = $this->getMemberById($memberId);
+        $this->assertCanTerminateMember($member);
         $before = $member->toArray();
 
         // Enforce Luật HTX 2023 & Rule 4: Soft-delete retains TERMINATED state and date
@@ -239,6 +296,10 @@ class MemberService
     public function transitionStatus(string $memberId, string $targetStatus, ?string $reason = null): MemberModel
     {
         $memberModel = $this->getMemberById($memberId);
+
+        if (in_array($targetStatus, ['TERMINATED', 'LEAVING', 'PENDING_TERMINATION'], true)) {
+            $this->assertCanTerminateMember($memberModel);
+        }
 
         $domainEntity = new Member(
             id: $memberModel->id,

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Building2,
   Users,
@@ -10,7 +10,11 @@ import {
   ShieldCheck,
   Search,
 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { getMembersFromApi } from '@/services/memberService';
+import { fetchAllPlots } from '@/services/farmPlotApi';
+import { ocopServiceFull } from '@/services/ocopService';
 
 interface TenantItem {
   id: string;
@@ -29,24 +33,45 @@ interface TenantItem {
 export const TenantManagementCard: React.FC = () => {
   const { activeCooperative, setCooperative } = useTenantContextStore();
 
-  const [tenants, setTenants] = useState<TenantItem[]>(() => {
-    if (activeCooperative) {
-      return [{
-        id: activeCooperative.id,
-        cooperative_code: activeCooperative.cooperative_code || 'HTX-TANTIEN-01',
-        legal_name: activeCooperative.legal_name,
-        province: (activeCooperative as any).province || 'Lâm Đồng',
-        tax_code: (activeCooperative as any).tax_code || '5801456789',
-        representative_name: (activeCooperative as any).representative_name || 'Mai Văn Tân',
-        members_count: 30,
-        plots_count: 15,
-        dossiers_count: 2,
-        status: (activeCooperative.status as any) || 'ACTIVE',
-        org_model: 'HTX Cơ sở',
-      }];
-    }
-    return [];
+  const { data: members = [] } = useQuery({
+    queryKey: ['members'],
+    queryFn: () => getMembersFromApi(),
+    staleTime: 5 * 60 * 1000,
   });
+
+  const { data: plots = [] } = useQuery({
+    queryKey: ['farmPlots'],
+    queryFn: () => fetchAllPlots(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: dossiers = [] } = useQuery({
+    queryKey: ['ocopApplications'],
+    queryFn: () => ocopServiceFull.getDossiersList(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const [tenants, setTenants] = useState<TenantItem[]>([]);
+
+  useEffect(() => {
+    if (activeCooperative) {
+      setTenants([
+        {
+          id: activeCooperative.id,
+          cooperative_code: activeCooperative.cooperative_code || 'HTX-TANTIEN-01',
+          legal_name: activeCooperative.legal_name,
+          province: (activeCooperative as any).province || 'Lâm Đồng',
+          tax_code: activeCooperative.tax_code || '5801456789',
+          representative_name: activeCooperative.representative_name || activeCooperative.director_name || 'Ban Giám Đốc',
+          members_count: members.length,
+          plots_count: plots.length,
+          dossiers_count: dossiers.length,
+          status: (activeCooperative.status as any) || 'ACTIVE',
+          org_model: 'HTX Cơ sở',
+        },
+      ]);
+    }
+  }, [activeCooperative, members.length, plots.length, dossiers.length]);
   const [search, setSearch] = useState('');
   const [selectedTenant, setSelectedTenant] = useState<TenantItem | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);

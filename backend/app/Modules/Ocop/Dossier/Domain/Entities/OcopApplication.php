@@ -39,11 +39,24 @@ class OcopApplication
         }
     }
 
+    public function assertCanDelete(): void
+    {
+        if (!$this->isEditable()) {
+            throw new DomainException(
+                'Hồ sơ OCOP đã nộp hoặc đang được Hội đồng OCOP thẩm định, không được phép xóa theo quy định QĐ 148/QĐ-TTg',
+                'DOSSIER_CANNOT_BE_DELETED',
+                null,
+                400
+            );
+        }
+    }
+
     public function assertCanSubmit(int $totalIndicatorsCount, int $assessedIndicatorsCount): void
     {
-        if ($totalIndicatorsCount <= 0 || $assessedIndicatorsCount < $totalIndicatorsCount) {
+        $requiredCount = ($totalIndicatorsCount > 11) ? 11 : $totalIndicatorsCount;
+        if ($totalIndicatorsCount <= 0 || $assessedIndicatorsCount < $requiredCount) {
             throw new DomainException(
-                "Hồ sơ chưa hoàn thành tự đánh giá đủ 100% chỉ tiêu (đã đánh giá: {$assessedIndicatorsCount}/{$totalIndicatorsCount})",
+                "Hồ sơ chưa hoàn thành tự đánh giá đủ 100% chỉ tiêu theo quy chuẩn QĐ 148 (đã đánh giá: {$assessedIndicatorsCount}/{$requiredCount})",
                 'INCOMPLETE_SELF_ASSESSMENT',
                 null,
                 400

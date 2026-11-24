@@ -90,4 +90,49 @@ class LotController extends BaseController
             status: 201
         );
     }
+
+    public function recall(Request $request, string $id): JsonResponse
+    {
+        $user = $request->user();
+        $isOwnerOrAgri = $user?->hasRole('HTX_OWNER') || $user?->hasRole('AGRICULTURE_OFFICER') || $user?->hasRole('SYSTEM_ADMIN');
+        if (!$isOwnerOrAgri) {
+            return ApiResponse::error('FORBIDDEN', 'Chỉ Chủ tịch HTX (HTX_OWNER) và Cán bộ Nông nghiệp mới có thẩm quyền kích hoạt lệnh thu hồi lô sản phẩm (VietGAP Mục 4.10)', status: 403);
+        }
+
+        $request->validate([
+            'reason' => 'required|string|min:5|max:1000',
+        ]);
+
+        $lot = $this->lotService->recallLot($id, $request->input('reason'), (string) ($user?->id ?? 'system'));
+
+        return ApiResponse::success(
+            data: new LotResource($lot),
+            message: "Đã kích hoạt lệnh thu hồi khẩn cấp lô sản phẩm [{$lot->lot_code}] thành công"
+        );
+    }
+
+    public function split(Request $request, string $id): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.CREATE') && !Gate::allows('AGRICULTURE.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền thực hiện chia tách lô sản phẩm', status: 403);
+        }
+
+        $request->validate([
+            'split_items' => 'required|array|min:1',
+            'split_items.*.quantity' => 'required|numeric|min:0.01',
+            'split_items.*.packaging_type' => 'nullable|string',
+            'tare_loss_kg' => 'nullable|numeric|min:0',
+        ]);
+
+        $splitItems = $request->input('split_items');
+        $tareLossKg = (float) $request->input('tare_loss_kg', 0);
+
+        $childLots = $this->lotService->splitLot($id, $splitItems, $tareLossKg, (string) ($request->user()?->id ?? 'system'));
+
+        return ApiResponse::success(
+            data: LotResource::collection($childLots),
+            message: 'Chia tách lô thành phẩm thương phẩm đóng gói thành công',
+            status: 201
+        );
+    }
 }

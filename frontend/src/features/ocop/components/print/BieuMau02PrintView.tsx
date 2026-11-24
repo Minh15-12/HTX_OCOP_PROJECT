@@ -1,19 +1,30 @@
-import React from 'react';
-import { OcopDossier } from '../../../../services/ocopService';
+import React, { useMemo } from 'react';
+import { OcopDossier, EvidenceItem } from '../../../../services/ocopService';
 import { ALL_INDICATORS } from '../../data/ocopQd148Data';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
 
 interface BieuMau02PrintViewProps {
   dossier: OcopDossier;
   scores?: Record<string, number>;
+  explanations?: Record<string, string>;
+  evidences?: EvidenceItem[];
 }
 
-export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({ dossier, scores = {} }) => {
+export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
+  dossier,
+  scores = {},
+  explanations = {},
+  evidences = [],
+}) => {
+  const { activeCooperative } = useTenantContextStore();
   const currentDate = new Date();
   const day = currentDate.getDate().toString().padStart(2, '0');
   const month = (currentDate.getMonth() + 1).toString().padStart(2, '0');
   const year = currentDate.getFullYear();
+  const provinceName = activeCooperative?.province || 'Tỉnh';
 
   const getScore = (code: string, fallback: number) => scores[code] ?? fallback;
+  const getExp = (code: string, fallback: string) => explanations[code] || fallback;
 
   const partAScore =
     getScore('TC-A.1.1', 10.0) +
@@ -34,107 +45,147 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({ dossier,
 
   const totalScore = Math.round((partAScore + partBScore + partCScore) * 10) / 10;
 
-  // Verbatim 14 Evidence Items from docx Bieu Mau 2 Table 0
-  const evidenceRows = [
+  // Verbatim 14 Evidence Requirements from Quyết định số 148/QĐ-TTg Phụ lục II Biểu số 02
+  const standardEvidenceRequirements = [
     {
       tt: '1',
       name: 'Giấy đăng ký kinh doanh',
       req: 'Bản sao có công chứng, chứng minh hoạt động kinh doanh hợp pháp (đối với các đơn vị/cá nhân có đăng ký kinh doanh)',
-      file: 'DKKD_HTX_LamHa.pdf',
-      hash: 'a1b2c3...d4e5',
+      matchKeywords: ['đăng ký kinh doanh', 'dkkd', 'pháp lý', 'thành lập', 'giấy phép'],
+      category: 'LEGAL',
     },
     {
       tt: '2',
       name: 'Giấy đủ điều kiện sản xuất',
       req: 'Bản sao có công chứng (đối với sản phẩm cần phải có giấy chứng nhận theo quy định hiện hành)',
-      file: 'GCN_ATTP_VietGAP_2024.pdf',
-      hash: 'e3b0c4...b855',
+      matchKeywords: ['đủ điều kiện', 'attp', 'an toàn thực phẩm', 'vietgap', 'vicb'],
+      category: 'LEGAL',
     },
     {
       tt: '3',
       name: 'Nguồn gốc nguyên liệu, liên kết chuỗi',
       req: 'Bản sao tài liệu: Giấy xác nhận, hợp đồng, hóa đơn... chứng minh việc mua bán nguyên vật liệu, hợp đồng, thỏa thuận liên kết',
-      file: 'HopDong_LienKet_165Ho.pdf',
-      hash: '8f4321...9c12',
+      matchKeywords: ['vùng trồng', 'mẫu 01-puc', 'puc', 'thửa đất', 'liên kết chuỗi', 'bao tiêu', 'thanh toán tiền nông sản', 'nông dân', 'hộ'],
+      category: 'PROCESS',
     },
     {
       tt: '4',
       name: 'Công bố chất lượng sản phẩm',
       req: 'Bản sao tài liệu, chứng minh chất lượng sản phẩm được công bố',
-      file: 'TCCS_01_2024_HTX.pdf',
-      hash: '7c89a1...3b21',
+      matchKeywords: ['công bố', 'tccs', 'tiêu chuẩn cơ sở'],
+      category: 'QUALITY',
     },
     {
       tt: '5',
       name: 'Phiếu kết quả kiểm tra chỉ tiêu an toàn thực phẩm theo tiêu chuẩn công bố',
       req: 'Bản sao tài liệu, chứng minh đạt tiêu chuẩn vệ sinh an toàn thực phẩm',
-      file: 'Test_Quatest3_Brix_Pesticide.pdf',
-      hash: '9b1122...4455',
+      matchKeywords: ['kiểm nghiệm', 'quatest', 'pasteur', 'kcs', 'dư lượng', 'brix'],
+      category: 'QUALITY',
     },
     {
       tt: '6',
       name: 'Mã số mã vạch, tem truy xuất nguồn gốc',
       req: 'Bản sao tài liệu, chứng minh mã, tem, sở hữu thương hiệu...',
-      file: 'TemQR_GS1_VNTrace.pdf',
-      hash: '4d5e6f...7a8b',
+      matchKeywords: ['mã vạch', 'gs1', 'truy xuất', 'qr', 'tem'],
+      category: 'PROCESS',
     },
     {
       tt: '7',
       name: 'Sở hữu trí tuệ',
       req: 'Giấy chứng nhận đăng ký về sở hữu trí tuệ: nhãn hiệu, chỉ dẫn địa lý, nhãn hiệu tập thể, nhãn hiệu chứng nhận, kiểu dáng,...',
-      file: 'NhanHieu_RauDaLat_Cert.pdf',
-      hash: '5e6f7a...8b9c',
+      matchKeywords: ['sở hữu trí tuệ', 'nhãn hiệu', 'shtt', 'chỉ dẫn địa lý', 'thương hiệu'],
+      category: 'LEGAL',
     },
     {
       tt: '8',
       name: 'Bảo vệ môi trường',
       req: 'Bản sao hồ sơ, thủ tục về môi trường theo quy định; hình ảnh minh chứng về thực hiện giải pháp bảo vệ môi trường',
-      file: 'KeHoach_BVMT_XaGiaLam.pdf',
-      hash: '6f7a8b...9c0d',
+      matchKeywords: ['môi trường', 'bvmt', 'nước thải', 'chất thải', 'cam kết'],
+      category: 'PROCESS',
     },
     {
       tt: '9',
       name: 'Hệ thống quản lý chất lượng tiên tiến, kiểm soát chất lượng',
       req: 'Bản sao tài liệu: chứng nhận Hệ thống quản lý chất lượng tiên tiến, chứng minh hệ thống quản lý đạt tiêu chuẩn',
-      file: 'VietGAP_VICB_2024_0128.pdf',
-      hash: '7a8b9c...0d1e',
+      matchKeywords: ['vietgap', 'iso', 'haccp', 'globalgap', 'quản lý chất lượng'],
+      category: 'QUALITY',
     },
     {
       tt: '10',
       name: 'Kế toán',
       req: 'Bản sao tài liệu, minh chứng hoạt động kế toán của cơ sở',
-      file: 'BaoCao_TaiChinh_KiemToan.pdf',
-      hash: '8b9c0d...1e2f',
+      matchKeywords: ['kế toán', 'báo cáo tài chính', 'sổ sách', 'vốn góp', 'doanh thu'],
+      category: 'LEGAL',
     },
     {
       tt: '11',
       name: 'Phát triển thị trường, hoạt động quảng bá, xúc tiến thương mại',
       req: 'Bản sao tài liệu: Hợp đồng, cam kết, xác nhận về phân phối sản phẩm, xuất khẩu sản phẩm, hoạt động xúc tiến thương mại...',
-      file: 'HopDong_PhanPhoi_SieuThi.pdf',
-      hash: '9c0d1e...2f3a',
+      matchKeywords: ['thị trường', 'phân phối', 'siêu thị', 'xúc tiến', 'hợp đồng bán'],
+      category: 'PROCESS',
     },
     {
       tt: '12',
       name: 'Câu chuyện về sản phẩm',
       req: 'Bản sao tờ rơi, hình ảnh, phim, ghi âm... minh chứng về câu chuyện của sản phẩm',
-      file: 'ThuyetMinh_Story_SweetPalermo.pdf',
-      hash: '0d1e2f...3a4b',
+      matchKeywords: ['câu chuyện', 'story', 'thuyết minh', 'truyền thông', 'giới thiệu'],
+      category: 'OTHER',
     },
     {
       tt: '13',
       name: 'Kế hoạch kiểm soát nội bộ',
       req: 'Bản sao kế hoạch kiểm soát nội bộ/Hồ sơ minh chứng về kế hoạch kiểm soát nội bộ',
-      file: 'QuyTrinh_KCS_PHI_NoiBo.pdf',
-      hash: '1e2f3a...4b5c',
+      matchKeywords: ['kiểm soát nội bộ', 'phi', 'cách ly', 'kcs', 'nhật ký canh tác', 'giám sát'],
+      category: 'PROCESS',
     },
     {
       tt: '14',
       name: 'Giải thưởng của sản phẩm, bình chọn của các tổ chức uy tín trong nước và quốc tế...',
       req: 'Bản sao tài liệu, minh chứng về các thành tích, giải thưởng, bình chọn...',
-      file: 'GiaiThuong_NongNghiepTieuBieu.pdf',
-      hash: '2f3a4b...5c6d',
+      matchKeywords: ['giải thưởng', 'thành tích', 'bình chọn', 'vinh danh', 'chứng nhận'],
+      category: 'OTHER',
     },
   ];
+
+  const evidenceRows = useMemo(() => {
+    const usedIds = new Set<string>();
+
+    return standardEvidenceRequirements.map((req) => {
+      const matched = (evidences || []).find((ev) => {
+        if (usedIds.has(ev.id)) return false;
+        const titleLower = (ev.title || '').toLowerCase();
+        const fileLower = (ev.fileName || '').toLowerCase();
+        const keywordMatch = req.matchKeywords.some((kw) => titleLower.includes(kw) || fileLower.includes(kw));
+        const categoryMatch = ev.category === req.category;
+        return keywordMatch || categoryMatch;
+      });
+
+      if (matched) {
+        usedIds.add(matched.id);
+        const hashStr = matched.fileHashSha256 || '';
+        const shortHash = hashStr ? `${hashStr.substring(0, 8)}...${hashStr.substring(hashStr.length - 6)}` : 'Đã ký số SHA-256';
+        return {
+          tt: req.tt,
+          name: req.name,
+          req: req.req,
+          file: matched.fileName || matched.title,
+          hash: shortHash,
+          fullHash: hashStr,
+          isAttached: true,
+        };
+      }
+
+      return {
+        tt: req.tt,
+        name: req.name,
+        req: req.req,
+        file: '(Đang bổ sung trong đợt thẩm định)',
+        hash: '-',
+        fullHash: '',
+        isAttached: false,
+      };
+    });
+  }, [evidences]);
 
   return (
     <div className="nd30-document nd30-a4-page text-[13pt] text-black">
@@ -167,7 +218,7 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({ dossier,
               </p>
               <div className="w-40 border-b border-black mx-auto mt-1 mb-2"></div>
               <p className="text-[13pt] italic">
-                Lâm Đồng, ngày {day} tháng {month} năm {year}
+                {provinceName}, ngày {day} tháng {month} năm {year}
               </p>
             </td>
           </tr>
@@ -207,18 +258,18 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({ dossier,
           <div>
             <p>5. Tên người đại diện pháp luật:</p>
             <div className="pl-6 space-y-0.5">
-              <p>- Họ tên: <strong>{dossier.representative || 'Nguyễn Văn An'}</strong></p>
+              <p>- Họ tên: <strong>{dossier.representative || 'Người đại diện theo pháp luật'}</strong></p>
               <p>- Giới tính: Nam;&nbsp;&nbsp;&nbsp;&nbsp;Dân tộc: Kinh</p>
               <p>- Địa chỉ thường trú: {dossier.address}</p>
             </div>
           </div>
           <p>
-            6. Ngày thành lập/đăng ký kinh doanh: 12/03/2019;&nbsp;&nbsp;&nbsp;&nbsp;Số giấy đăng ký: 5801345678 do UBND huyện cấp.
+            6. Ngày thành lập/đăng ký kinh doanh: {dossier.establishedDate || '12/03/2019'};&nbsp;&nbsp;&nbsp;&nbsp;Số giấy đăng ký: {dossier.cooperativeCode || '5801345678'} do UBND huyện cấp.
           </p>
           <div>
             <p>7. Tên sản phẩm/dịch vụ, mô tả về quy cách sản phẩm, tiêu chuẩn:</p>
             <p className="pl-6 text-justify">
-              <strong>{dossier.productName}</strong>. Quả ớt dài 20-25cm, vỏ bóng đỏ tươi, vị ngọt thanh giòn không hăng, độ ngọt tự nhiên Brix &ge; 8.0, giàu Vitamin C. Đóng gói khay giấy sinh học 500g, dán nhãn đầy đủ thông tin TCCS 01:2024/HTX và tem mã QR GS1.
+              <strong>{dossier.productName}</strong>. {dossier.productCategory ? `Sản phẩm thuộc phân nhóm ${dossier.productCategory}.` : ''} Sản phẩm nông nghiệp chất lượng cao được sản xuất theo quy trình kiểm soát an toàn thực phẩm VietGAP (TCVN 11892-1:2017), đóng gói bao bì quy chuẩn có gắn mã số mã vạch và tem QR code truy xuất nguồn gốc chuẩn GS1.
             </p>
             <p className="pl-6 italic text-[12pt] mt-1">Đánh dấu (x) vào mục tương ứng:</p>
             <div className="pl-8 space-y-1 text-[12.5pt] mt-0.5">
@@ -262,14 +313,14 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({ dossier,
           <div>
             <p>8. Lịch sử hình thành của chủ thể (nêu các giai đoạn hình thành và phát triển):</p>
             <p className="pl-6 text-justify">
-              Hợp tác xã thành lập năm 2019 với 22 thành viên ban đầu. Đến nay, HTX đã phát triển quy mô 165 hộ thành viên, tổng diện tích canh tác 280 ha nhà kính công nghệ cao, ứng dụng hệ thống tưới dinh dưỡng tự động và tiêu chuẩn VietGAP toàn diện.
+              {dossier.subjectName} được thành lập và hoạt động theo quy định của Luật Hợp tác xã số 17/2023/QH15, chú trọng xây dựng chuỗi liên kết bền vững với các hộ thành viên nông dân, phát huy tối đa lợi thế đất đai, khí hậu và kinh nghiệm canh tác bản địa để tạo ra nông sản đặc trưng chất lượng cao.
             </p>
           </div>
 
           <div>
             <p>9. Cơ cấu tổ chức của chủ thể:</p>
             <p className="pl-6 text-justify">
-              Hội đồng quản trị gồm 03 thành viên; Ban kiểm soát 03 thành viên; 04 bộ phận chuyên môn trực thuộc gồm: Kế toán - Tài chính, Kỹ thuật nông nghiệp VietGAP, Thu hoạch KCS và Kinh doanh phát triển thị trường OCOP.
+              Hội đồng quản trị và Ban Kiểm soát hoạt động theo Điều lệ Hợp tác xã; các bộ phận chuyên môn trực thuộc gồm: Kế toán - Tài chính, Kỹ thuật nông nghiệp VietGAP, Thu hoạch - Kiểm soát chất lượng (KCS) và Kinh doanh phát triển thị trường OCOP.
             </p>
           </div>
         </div>
@@ -288,16 +339,16 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({ dossier,
 
         <div className="space-y-2 pl-2 text-justify leading-relaxed">
           <p>
-            <strong>- Tổ chức vùng nguyên liệu, công nghệ sản xuất, sơ chế, chế biến, đóng gói sản phẩm của chủ thể:</strong> Tổng diện tích canh tác 280 ha nhà kính hiện đại, 100% ứng dụng tưới nhỏ giọt Israel, quản lý sâu bệnh sinh học IPM và kiểm soát thời gian cách ly PHI nghiêm ngặt. Xưởng sơ chế đóng gói 1.200 m² đạt tiêu chuẩn an toàn thực phẩm, kho lạnh bảo quản 8-10°C, công suất 15 tấn/ngày.
+            <strong>- Tổ chức vùng nguyên liệu, công nghệ sản xuất, sơ chế, chế biến, đóng gói sản phẩm của chủ thể:</strong> Vùng nguyên liệu tập trung được cấp mã số vùng trồng (PUC), 100% diện tích canh tác tuân thủ quy trình an toàn sinh học và kiểm soát thời gian cách ly thuốc BVTV (PHI) nghiêm ngặt. Hệ thống thu hoạch, sơ chế và đóng gói đáp ứng tiêu chuẩn an toàn thực phẩm.
           </p>
           <p>
-            <strong>- Sự thay đổi về chất lượng sản phẩm:</strong> Chất lượng đồng đều, tiêu chuẩn cơ sở TCCS 01:2024/HTX, kiểm nghiệm định kỳ âm tính dư lượng thuốc BVTV, độ ngọt Brix &ge; 8.0. Bao bì khay giấy tự hủy 500g thân thiện môi trường dán tem QR Code GS1.
+            <strong>- Sự thay đổi về chất lượng sản phẩm:</strong> Chất lượng đồng đều, tiêu chuẩn cơ sở TCCS, kiểm nghiệm an toàn thực phẩm và dinh dưỡng định kỳ. Bao bì tem nhãn đầy đủ thông tin, dán tem QR Code GS1 truy xuất nguồn gốc minh bạch.
           </p>
           <p>
-            <strong>- Thị trường phân phối sản phẩm:</strong> Ký kết hợp đồng bao tiêu dài hạn cung ứng cho hệ thống siêu thị WinMart, Big C/Go!, Saigon Co.op, MM Mega Market và chuỗi thực phẩm sạch trên toàn quốc.
+            <strong>- Thị trường phân phối sản phẩm:</strong> Ký kết hợp đồng bao tiêu và cung ứng cho hệ thống đối tác phân phối, siêu thị và chuỗi bán lẻ nông sản an toàn.
           </p>
           <p>
-            <strong>- Kết quả sản xuất, kinh doanh:</strong> Sản lượng hàng năm đạt 4.720 tấn; Doanh thu đạt 48,5 tỷ đồng; Lợi nhuận sau thuế đạt 6,8 tỷ đồng; Tạo việc làm ổn định cho 165 hộ xã viên và 48 lao động tại cơ sở với thu nhập bình quân 12,5 triệu đồng/tháng.
+            <strong>- Kết quả sản xuất, kinh doanh:</strong> Tạo việc làm và thu nhập ổn định cho các thành viên và lao động tại cơ sở, chấp hành đầy đủ nghĩa vụ thuế và tích cực đóng góp xây dựng nông thôn mới.
           </p>
         </div>
       </div>
@@ -331,28 +382,34 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({ dossier,
               <td className="border border-black p-1.5 text-center">40.0</td>
               <td className="border border-black p-1.5 text-center font-bold">{partAScore.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center">{((partAScore / 40.0) * 100).toFixed(1)}%</td>
-              <td className="border border-black p-1.5 text-[11pt]">100% nguyên liệu địa phương 280 ha, liên kết chuỗi siêu thị.</td>
+              <td className="border border-black p-1.5 text-[11pt]">
+                {getExp('TC-A.1.1', '100% nguyên liệu địa phương từ vùng trồng liên kết, hồ sơ pháp lý đầy đủ.')}
+              </td>
             </tr>
             <tr>
               <td className="border border-black p-1.5 font-bold">Phần B: Khả năng tiếp thị</td>
               <td className="border border-black p-1.5 text-center">25.0</td>
               <td className="border border-black p-1.5 text-center font-bold">{partBScore.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center">{((partBScore / 25.0) * 100).toFixed(1)}%</td>
-              <td className="border border-black p-1.5 text-[11pt]">Phân phối siêu thị toàn quốc, bao bì khay giấy tem QR GS1.</td>
+              <td className="border border-black p-1.5 text-[11pt]">
+                {getExp('TC-B.1.2', 'Hệ thống phân phối siêu thị, tem nhãn mã vạch GS1 và QR truy xuất nguồn gốc.')}
+              </td>
             </tr>
             <tr>
               <td className="border border-black p-1.5 font-bold">Phần C: Chất lượng sản phẩm</td>
               <td className="border border-black p-1.5 text-center">35.0</td>
               <td className="border border-black p-1.5 text-center font-bold">{partCScore.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center">{((partCScore / 35.0) * 100).toFixed(1)}%</td>
-              <td className="border border-black p-1.5 text-[11pt]">Độ Brix &ge; 8.0, VietGAP đến 2027, tuân thủ 100% cách ly PHI.</td>
+              <td className="border border-black p-1.5 text-[11pt]">
+                {getExp('TC-C.2.1', 'Chứng nhận VietGAP, kiểm soát dư lượng BVTV định kỳ và bảo hộ nhãn hiệu.')}
+              </td>
             </tr>
             <tr className="bg-slate-50 font-bold">
               <td className="border border-black p-1.5 uppercase text-center">TỔNG ĐIỂM TỰ ĐÁNH GIÁ</td>
               <td className="border border-black p-1.5 text-center">100.0</td>
               <td className="border border-black p-1.5 text-center text-[13pt] font-black">{totalScore.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center">{((totalScore / 100.0) * 100).toFixed(1)}%</td>
-              <td className="border border-black p-1.5 text-center font-bold">ĐỀ NGHỊ PHÂN HẠNG 4 SAO OCOP</td>
+              <td className="border border-black p-1.5 text-center font-bold">ĐỀ NGHỊ PHÂN HẠNG {dossier.targetStar || 4} SAO OCOP</td>
             </tr>
           </tbody>
         </table>
@@ -402,13 +459,13 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({ dossier,
 
         <div className="space-y-1.5 pl-2 text-justify leading-relaxed">
           <p>
-            1. <strong>Định hướng phát triển sản phẩm:</strong> Tiếp tục nâng cao chất lượng sản phẩm ớt ngọt Sweet Palermo, nghiên cứu mở rộng sang các dòng sản phẩm chế biến sâu (ớt sấy thăng hoa, nước ép hỗn hợp dinh dưỡng) nhằm đa dạng hóa chuỗi giá trị OCOP.
+            1. <strong>Định hướng phát triển sản phẩm:</strong> Tiếp tục nâng cao chất lượng sản phẩm <strong>{dossier.productName}</strong>, chuẩn hóa quy trình sơ chế đóng gói và đa dạng hóa các dòng sản phẩm nhằm gia tăng giá trị thương hiệu OCOP.
           </p>
           <p>
-            2. <strong>Kế hoạch tổ chức sản xuất:</strong> Mở rộng thêm 50 ha diện tích canh tác nhà kính liên kết xã viên, 100% chuyển đổi nâng cấp theo tiêu chuẩn GlobalGAP; đầu tư thêm 01 kho lạnh sâu bảo quản nông sản dung tích 2.000 tấn.
+            2. <strong>Kế hoạch tổ chức sản xuất:</strong> Mở rộng thêm diện tích canh tác liên kết với các hộ thành viên nông dân, từng bước chuyển đổi nâng cấp theo tiêu chuẩn nông nghiệp tốt VietGAP/GlobalGAP; đầu tư nâng cấp kho bảo quản lạnh nông sản.
           </p>
           <p>
-            3. <strong>Phát triển thị trường:</strong> Duy trì và gia tăng thị phần tại chuỗi các siêu thị cao cấp trong nước; hoàn thiện thủ tục cấp mã số vùng trồng xuất khẩu và đăng ký bảo hộ nhãn hiệu tại các thị trường tiềm năng như Singapore, Nhật Bản và Hàn Quốc, phấn đấu đạt chuẩn <strong>5 SAO OCOP Quốc gia</strong> trong giai đoạn 2026 - 2028.
+            3. <strong>Phát triển thị trường:</strong> Duy trì và mở rộng thị phần tại chuỗi siêu thị, cửa hàng nông sản sạch và sàn thương mại điện tử; hoàn thiện hồ sơ mã số vùng trồng (PUC) và tem nhãn chuẩn GS1, phấn đấu đạt phân hạng <strong>{Math.min(5, (dossier.targetStar || 4) + 1)} SAO OCOP</strong> trong chu kỳ đánh giá tiếp theo.
           </p>
         </div>
 
@@ -419,7 +476,7 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({ dossier,
               <td className="w-1/2"></td>
               <td className="w-1/2 align-top text-center p-0">
                 <p className="italic text-[13pt]">
-                  Lâm Đồng, ngày {day} tháng {month} năm {year}
+                  {provinceName}, ngày {day} tháng {month} năm {year}
                 </p>
                 <p className="font-bold text-[13pt] uppercase mt-1">
                   ĐẠI DIỆN THEO PHÁP LUẬT CỦA CƠ SỞ
@@ -435,7 +492,7 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({ dossier,
                   </div>
                 </div>
                 <p className="font-bold text-[13pt] uppercase text-black">
-                  {dossier.representative || 'NGUYỄN VĂN AN'}
+                  {dossier.representative || 'NGƯỜI ĐẠI DIỆN THEO PHÁP LUẬT'}
                 </p>
                 <p className="text-[11.5pt] text-slate-700">Giám đốc Hợp tác xã</p>
               </td>

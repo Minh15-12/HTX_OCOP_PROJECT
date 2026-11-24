@@ -4,6 +4,7 @@ import { Printer, Download, FileSpreadsheet, X, HelpCircle, Loader2 } from 'luci
 import { CashTransaction } from '@/services/financeApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
+import { numberToVietnameseWords } from '@/utils/formatters';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -33,6 +34,30 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
   const day = dateParts[2] || '...';
   const isIncome = voucher.transactionType === 'INCOME';
 
+  // Hạch toán kế toán HTX theo TT 24/2017/TT-BTC & TT 71/2024/TT-BTC
+  const catLower = (voucher.category || '').toLowerCase();
+  const debitAccount = isIncome
+    ? voucher.paymentMethod === 'BANK_TRANSFER'
+      ? 'TK 1121'
+      : 'TK 1111'
+    : catLower.includes('vật tư')
+    ? 'TK 152'
+    : catLower.includes('thu mua') || catLower.includes('nông sản')
+    ? 'TK 156 / 331'
+    : catLower.includes('vốn')
+    ? 'TK 411'
+    : 'TK 642';
+
+  const creditAccount = isIncome
+    ? catLower.includes('vốn')
+      ? 'TK 411'
+      : catLower.includes('bán') || catLower.includes('doanh thu')
+      ? 'TK 511 / 512'
+      : 'TK 131 / 138'
+    : voucher.paymentMethod === 'BANK_TRANSFER'
+    ? 'TK 1121'
+    : 'TK 1111';
+
   const handleExportPdf = async () => {
     if (!printRef.current) return;
     try {
@@ -55,13 +80,15 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
       ['MÃ SỐ THUẾ', activeCooperative?.tax_code || '5801452291'],
       [],
       [isIncome ? 'PHIẾU THU' : 'PHIẾU CHI', `Số: ${voucher.voucherNumber}`],
-      ['Căn cứ', 'Mẫu ' + (isIncome ? '01-TT' : '02-TT') + ' ban hành theo Thông tư 71/2024/TT-BTC'],
+      ['Căn cứ', 'Mẫu ' + (isIncome ? '01-TT' : '02-TT') + ' ban hành theo Thông tư 24/2017/TT-BTC & TT 71/2024/TT-BTC'],
+      ['Định khoản', `Nợ: ${debitAccount} | Có: ${creditAccount}`],
       ['Ngày lập', `Ngày ${day} tháng ${month} năm ${year}`],
       [],
       ['Họ tên đối tượng', voucher.personName],
       ['Hạng mục thu/chi', voucher.category],
       ['Diễn giải / Nội dung', voucher.description || 'Thanh toán nghiệp vụ HTX'],
       ['Số tiền (VNĐ)', voucher.amount],
+      ['Số tiền viết bằng chữ', numberToVietnameseWords(voucher.amount)],
       ['Hình thức thanh toán', voucher.paymentMethod === 'BANK_TRANSFER' ? 'Chuyển khoản qua ngân hàng' : 'Tiền mặt tại quỹ HTX'],
       ['Chứng từ gốc kèm theo', '01 chứng từ giao dịch'],
       [],
@@ -167,11 +194,15 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
               <div className="font-bold text-[11px] text-slate-700">
                 Mẫu số: {isIncome ? '01-TT' : '02-TT'}
               </div>
-              <div className="text-[10px] text-slate-500 italic max-w-[200px] leading-tight">
-                (Ban hành theo Thông tư số 71/2024/TT-BTC ngày 07/10/2024 của Bộ Tài chính)
+              <div className="text-[10px] text-slate-500 italic max-w-[220px] leading-tight">
+                (Ban hành theo Thông tư 24/2017/TT-BTC & TT 71/2024/TT-BTC của Bộ Tài chính)
               </div>
               <div className="font-mono font-bold text-emerald-800 mt-1">
                 Số: {voucher.voucherNumber}
+              </div>
+              <div className="mt-1 text-left font-mono text-[10.5px] text-slate-700 border border-slate-300 rounded px-2 py-0.5 inline-block bg-white shadow-2xs">
+                <div>Nợ: <strong>{debitAccount}</strong></div>
+                <div>Có: <strong>{creditAccount}</strong></div>
               </div>
             </div>
           </div>
@@ -204,6 +235,12 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
               <span className="w-44 text-slate-600">Số tiền:</span>
               <span className="font-black text-emerald-800 text-sm flex-1">
                 {money(voucher.amount)}
+              </span>
+            </div>
+            <div className="flex">
+              <span className="w-44 text-slate-600">Viết bằng chữ:</span>
+              <span className="font-bold italic text-slate-900 flex-1">
+                {numberToVietnameseWords(voucher.amount)}
               </span>
             </div>
             <div className="flex">

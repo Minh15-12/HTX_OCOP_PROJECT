@@ -23,7 +23,7 @@ import {
   XCircle,
   X
 } from 'lucide-react';
-import { fetchFarmingLogs, deleteFarmingLog, createFarmingLog, verifyFarmingLog, rejectFarmingLog } from '@/services/farmingLogApi';
+import { fetchFarmingLogs, deleteFarmingLog, createFarmingLog, verifyFarmingLog, rejectFarmingLog, unverifyFarmingLog } from '@/services/farmingLogApi';
 import {
   fetchCropSeasons,
   CropSeason,
@@ -279,6 +279,16 @@ export const FarmingLogsPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
     } catch (err: any) {
       showToast(err?.message || 'Lỗi khi thẩm định nhật ký!', 'error');
+    }
+  };
+
+  const handleUnverifyLog = async (log: FarmingLog) => {
+    try {
+      await unverifyFarmingLog(log.id, 'Thu hồi thẩm định từ bàn hậu kiểm để giải trình / chỉnh sửa');
+      showToast(`Đã thu hồi thẩm định nhật ký ${log.log_code || log.id}. Bạn có thể chỉnh sửa lại.`, 'info');
+      queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi khi thu hồi thẩm định!', 'error');
     }
   };
 
@@ -601,6 +611,7 @@ export const FarmingLogsPage: React.FC = () => {
             onSelectPhoto={setSelectedPhoto}
             onVerifyLog={handleVerifyLog}
             onRejectLog={handleOpenRejectModal}
+            onUnverifyLog={handleUnverifyLog}
           />
         </div>
       )}

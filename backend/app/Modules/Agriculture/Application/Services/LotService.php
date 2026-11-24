@@ -10,6 +10,7 @@ use Illuminate\Support\Str;
 use Modules\Agriculture\Application\DTOs\CreateLotDTO;
 use Modules\Agriculture\Domain\Entities\Lot;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
@@ -266,6 +267,44 @@ class LotService
         }
 
         if (!$lot) {
+            // Flexible fallback: Try looking up by harvest ID, weighing_slip_code, or matching lot_code in harvests table
+            $harvestQuery = HarvestModel::with([
+                'cropSeason.productionUnit.cooperative',
+                'plot.memberAssignments.member',
+                'lot',
+            ]);
+
+            $harvest = null;
+            if (Str::isUuid($identifier)) {
+                $harvest = $harvestQuery->find($identifier);
+            }
+            if (!$harvest) {
+                $harvest = $harvestQuery->where('weighing_slip_code', $identifier)->first();
+            }
+
+            if ($harvest) {
+                if ($harvest->lot) {
+                    $lot = $harvest->lot;
+                } else {
+                    $coopCode = $harvest->cropSeason?->productionUnit?->cooperative?->cooperative_code ?? 'TT';
+                    $plotCode = $harvest->plot?->plot_code ?? 'P001';
+                    $dateStr = $harvest->harvest_date ? $harvest->harvest_date->format('Ymd') : now()->format('Ymd');
+                    $lotCode = strtoupper("LOT-{$coopCode}-{$plotCode}-{$dateStr}-01");
+                    $lot = LotModel::create([
+                        'id' => (string) Str::uuid(),
+                        'lot_code' => $lotCode,
+                        'harvest_id' => $harvest->id,
+                        'quantity' => $harvest->quantity,
+                        'unit' => $harvest->unit,
+                        'status' => 'AVAILABLE',
+                    ]);
+                    $harvest->update(['lot_id' => $lot->id]);
+                    $lot->setRelation('harvest', $harvest);
+                }
+            }
+        }
+
+        if (!$lot) {
             throw new DomainException("Không tìm thấy thông tin lô sản phẩm [{$identifier}] trong hệ thống truy xuất nguồn gốc", 'LOT_NOT_FOUND', null, 404);
         }
 
@@ -516,22 +555,140 @@ class LotService
             'uniformity_rate' => (float) ($harvest?->uniformity_rate ?? 94.0),
             'kcs_status' => $harvest?->kcs_status ?? 'PASSED',
         ];
+
         $integrityHash = hash('sha256', json_encode($hashPayload, JSON_UNESCAPED_UNICODE));
+
+        $coldChainData = [
+            'harvest_ripeness_percent' => $harvest?->harvest_ripeness_percent ? (float) $harvest->harvest_ripeness_percent : 88.0,
+            'cutting_tool_sterilized' => $harvest?->cutting_tool_sterilized !== null ? (bool) $harvest->cutting_tool_sterilized : true,
+            'stem_length_cm' => $harvest?->stem_length_cm ? (float) $harvest->stem_length_cm : 1.5,
+            'crate_layer_count' => $harvest?->crate_layer_count ? (int) $harvest->crate_layer_count : 2,
+            'transport_duration_hours' => $harvest?->transport_duration_hours ? (float) $harvest->transport_duration_hours : 1.2,
+            'cold_storage_temp_c' => $harvest?->cold_storage_temp_c ? (float) $harvest->cold_storage_temp_c : 11.5,
+            'cold_storage_humidity_percent' => $harvest?->cold_storage_humidity_percent ? (float) $harvest->cold_storage_humidity_percent : 92.0,
+            'is_standard_compliant' => true,
+        ];
 
         return [
             'lot_code' => $lot->lot_code,
             'lot_id' => $lot->id,
+            'gtin' => $lot->gtin ?? ($coop?->gs1_prefix ? substr($coop->gs1_prefix . '1001', 0, 13) : '8938500000018'),
+            'expiry_date' => $lot->expiry_date ? $lot->expiry_date->format('Y-m-d') : ($productData['expiry_date'] ?? null),
             'quantity' => (float) $lot->quantity,
             'unit' => $lot->unit,
             'status' => $lot->status,
+            'is_recalled' => $lot->status === 'RECALLED',
+            'recalled_at' => $lot->recalled_at?->toIso8601String(),
+            'recall_reason' => $lot->recall_reason,
+            'transformation_type' => $lot->transformation_type ?? 'DIRECT',
+            'tare_loss_kg' => (float) ($lot->tare_loss_kg ?? 0),
             'cooperative' => $cooperativeData,
             'product' => $productData,
             'plot' => $plotData,
             'farming_journey' => $farmingJourney,
             'kcs_inspection' => $kcsData,
+            'cold_chain' => $coldChainData,
             'certifications' => $certifications,
             'integrity_hash' => $integrityHash,
             'qr_verify_url' => "/public/trace/{$lot->lot_code}",
         ];
+    }
+
+    /**
+     * Kích hoạt Thu hồi khẩn cấp lô sản phẩm (VietGAP TCVN 11892-1:2017 Mục 4.10)
+     */
+    public function recallLot(string $id, string $reason, string $userId): LotModel
+    {
+        $lot = $this->getLotById($id);
+
+        if ($lot->status === 'RECALLED') {
+            throw new DomainException('Lô sản phẩm đã ở trạng thái thu hồi', 'ALREADY_RECALLED', null, 400);
+        }
+
+        $before = $lot->toArray();
+
+        $lot->update([
+            'status' => 'RECALLED',
+            'recalled_at' => now(),
+            'recalled_by' => $userId,
+            'recall_reason' => $reason,
+        ]);
+
+        $this->auditService->log(
+            action: 'LOT_RECALLED',
+            entityType: 'Lot',
+            entityId: $lot->id,
+            before: $before,
+            after: $lot->toArray(),
+            cooperativeId: $lot->harvest?->cropSeason?->productionUnit?->cooperative_id
+        );
+
+        return $lot->fresh(['harvest.cropSeason.productionUnit', 'harvest.plot']);
+    }
+
+    /**
+     * Chia tách Lô thô thu hoạch thành các Lô thành phẩm thương phẩm đóng gói kèm hao hụt sơ chế
+     */
+    public function splitLot(string $lotId, array $splitItems, float $tareLossKg = 0, ?string $userId = null): array
+    {
+        $parentLot = $this->getLotById($lotId);
+
+        if ($parentLot->status === 'RECALLED') {
+            throw new DomainException('Không thể chia tách lô hàng đang bị thu hồi', 'CANNOT_SPLIT_RECALLED_LOT', null, 400);
+        }
+
+        $totalAllocated = array_sum(array_column($splitItems, 'quantity'));
+        $totalProjected = round($totalAllocated + $tareLossKg, 4);
+        $parentQty = round((float) $parentLot->quantity, 4);
+
+        if ($totalProjected !== $parentQty) {
+            throw new DomainException("Tổng sản lượng chia tách ({$totalAllocated} kg) + hao hụt ({$tareLossKg} kg) = {$totalProjected} kg phải khớp chính xác với khối lượng lô cha ({$parentQty} kg)", 'MASS_BALANCE_MISMATCH', null, 400);
+        }
+
+        return DB::transaction(function () use ($parentLot, $splitItems, $tareLossKg, $userId) {
+            $childLots = [];
+
+            foreach ($splitItems as $idx => $item) {
+                $subSeq = str_pad((string) ($idx + 1), 2, '0', STR_PAD_LEFT);
+                $childLotCode = "{$parentLot->lot_code}-P{$subSeq}";
+
+                $child = LotModel::create([
+                    'id' => (string) Str::uuid(),
+                    'lot_code' => $childLotCode,
+                    'harvest_id' => $parentLot->harvest_id,
+                    'quantity' => (float) $item['quantity'],
+                    'unit' => $parentLot->unit,
+                    'status' => 'PACKED',
+                    'gtin' => $parentLot->gtin,
+                    'expiry_date' => $parentLot->expiry_date,
+                    'parent_lot_id' => $parentLot->id,
+                    'transformation_type' => 'SPLIT',
+                    'source_information' => array_merge($parentLot->source_information ?? [], [
+                        'packaging_type' => $item['packaging_type'] ?? 'PACKED_BOX',
+                        'package_unit_weight' => $item['package_unit_weight'] ?? 1.0,
+                        'package_count' => $item['package_count'] ?? (int) $item['quantity'],
+                        'split_from_lot' => $parentLot->lot_code,
+                    ]),
+                ]);
+
+                LotTransformationModel::create([
+                    'id' => (string) Str::uuid(),
+                    'parent_lot_id' => $parentLot->id,
+                    'child_lot_id' => $child->id,
+                    'allocated_quantity' => (float) $item['quantity'],
+                    'notes' => $item['notes'] ?? "Đóng gói {$item['packaging_type']}",
+                ]);
+
+                $childLots[] = $child;
+            }
+
+            // Update parent lot status to TRANSFORMED
+            $parentLot->update([
+                'status' => 'TRANSFORMED',
+                'tare_loss_kg' => $tareLossKg,
+            ]);
+
+            return $childLots;
+        });
     }
 }

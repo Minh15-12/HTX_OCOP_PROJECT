@@ -1,15 +1,18 @@
 import React from 'react';
 import { OcopDossier } from '../../../../services/ocopService';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
 
 interface BieuMau01PrintViewProps {
   dossier: OcopDossier;
 }
 
 export const BieuMau01PrintView: React.FC<BieuMau01PrintViewProps> = ({ dossier }) => {
+  const { activeCooperative } = useTenantContextStore();
   const currentDate = new Date();
   const day = currentDate.getDate().toString().padStart(2, '0');
   const month = (currentDate.getMonth() + 1).toString().padStart(2, '0');
   const year = currentDate.getFullYear();
+  const provinceName = activeCooperative?.province || 'Tỉnh';
 
   return (
     <div className="nd30-document nd30-a4-page text-[13pt] text-black">
@@ -42,7 +45,7 @@ export const BieuMau01PrintView: React.FC<BieuMau01PrintViewProps> = ({ dossier 
               </p>
               <div className="w-40 border-b border-black mx-auto mt-1 mb-2"></div>
               <p className="text-[13pt] italic">
-                Lâm Đồng, ngày {day} tháng {month} năm {year}
+                {provinceName}, ngày {day} tháng {month} năm {year}
               </p>
             </td>
           </tr>
@@ -55,7 +58,7 @@ export const BieuMau01PrintView: React.FC<BieuMau01PrintViewProps> = ({ dossier 
           PHIẾU ĐĂNG KÝ
         </h2>
         <p className="text-[13pt] font-bold">
-          Tham gia đánh giá, phân hạng sản phẩm Chương trình OCOP của tỉnh Lâm Đồng năm {year}
+          Tham gia đánh giá, phân hạng sản phẩm Chương trình OCOP của {provinceName} năm {year}
         </p>
       </div>
 
@@ -128,7 +131,7 @@ export const BieuMau01PrintView: React.FC<BieuMau01PrintViewProps> = ({ dossier 
             <p>- Báo cáo tự đánh giá về sản phẩm theo Bộ tiêu chí (Biểu số 02) (01 bản gốc, 01 bản điện tử).</p>
             <p>- Báo cáo đánh giá của Ủy ban nhân dân cấp xã (Biểu số 03) (01 bản chính).</p>
             <p>- Bộ hồ sơ minh chứng số hóa 14 danh mục theo Quyết định số 148/QĐ-TTg.</p>
-            <p>- Sản phẩm mẫu (số lượng): 10 khay thương phẩm tiêu chuẩn (500g/khay có dán tem mã QR GS1).</p>
+            <p>- Sản phẩm mẫu (số lượng): 03 mẫu thương phẩm tiêu chuẩn theo quy cách lưu thông của sản phẩm {dossier.productName}.</p>
           </div>
         </div>
 
@@ -151,7 +154,7 @@ export const BieuMau01PrintView: React.FC<BieuMau01PrintViewProps> = ({ dossier 
             <td className="w-1/2"></td>
             <td className="w-1/2 align-top text-center p-0">
               <p className="italic text-[13pt]">
-                Lâm Đồng, ngày {day} tháng {month} năm {year}
+                {provinceName}, ngày {day} tháng {month} năm {year}
               </p>
               <p className="font-bold text-[13pt] uppercase mt-1">
                 ĐẠI DIỆN ĐƠN VỊ ĐĂNG KÝ
@@ -167,7 +170,7 @@ export const BieuMau01PrintView: React.FC<BieuMau01PrintViewProps> = ({ dossier 
                 </div>
               </div>
               <p className="font-bold text-[13pt] uppercase text-black">
-                {dossier.representative || 'NGUYỄN VĂN AN'}
+                {dossier.representative || 'NGƯỜI ĐẠI DIỆN THEO PHÁP LUẬT'}
               </p>
               <p className="text-[11.5pt] text-slate-700">Giám đốc Hợp tác xã</p>
             </td>

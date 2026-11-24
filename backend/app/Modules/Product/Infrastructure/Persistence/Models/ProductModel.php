@@ -22,6 +22,16 @@ class ProductModel extends Model
         'category',
         'specification',
         'brand',
+        'puc_code',
+        'farm_plot_id',
+        'gtin_barcode',
+        'standard_applied',
+        'product_story',
+        'ocop_status',
+        'decision_number',
+        'decision_date',
+        'expiry_date',
+        'dossier_id',
         'quality_information',
         'status',
     ];
@@ -29,11 +39,23 @@ class ProductModel extends Model
     protected $casts = [
         'specification' => 'array',
         'quality_information' => 'array',
+        'decision_date' => 'date:Y-m-d',
+        'expiry_date' => 'date:Y-m-d',
     ];
 
     public function cooperative(): BelongsTo
     {
         return $this->belongsTo(CooperativeModel::class, 'cooperative_id');
+    }
+
+    public function plot(): BelongsTo
+    {
+        return $this->belongsTo(\Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel::class, 'farm_plot_id');
+    }
+
+    public function dossier(): BelongsTo
+    {
+        return $this->belongsTo(\Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel::class, 'dossier_id');
     }
 
     public function lots(): BelongsToMany

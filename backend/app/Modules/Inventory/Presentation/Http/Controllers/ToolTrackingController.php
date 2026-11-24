@@ -20,7 +20,7 @@ class ToolTrackingController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem danh sách nông cụ', status: 403);
         }
 
-        $filters = $request->only(['member_id', 'status', 'search']);
+        $filters = $request->only(['member_id', 'status', 'search', 'calibration_status']);
         $perPage = (int) $request->input('per_page', 50);
 
         $paginator = $this->toolService->listToolTrackings($filters, $perPage);
@@ -48,6 +48,12 @@ class ToolTrackingController extends BaseController
             'material_id' => 'required|uuid',
             'farm_plot_id' => 'nullable|uuid',
             'serial_number' => 'nullable|string|max:100',
+            'device_type' => 'nullable|string|max:100',
+            'brand' => 'nullable|string|max:100',
+            'last_calibration_date' => 'nullable|date',
+            'next_calibration_date' => 'nullable|date',
+            'calibration_status' => 'nullable|string|in:CALIBRATED,DUE_SOON,OVERDUE',
+            'calibration_certificate_url' => 'nullable|string|max:1000',
             'quantity' => 'nullable|integer|min:1',
             'assigned_date' => 'nullable|date',
             'note' => 'nullable|string|max:500',
@@ -69,19 +75,25 @@ class ToolTrackingController extends BaseController
         }
 
         $validated = $request->validate([
-            'action' => 'required|string|in:REPLACE_1_1,MAINTENANCE,DAMAGED_RETURNED,LOST,IN_USE',
+            'action' => 'required|string|in:REPLACE_1_1,MAINTENANCE,DAMAGED_RETURNED,LOST,IN_USE,CALIBRATE,UPDATE_CALIBRATION',
             'note' => 'nullable|string|max:500',
+            'last_calibration_date' => 'nullable|date',
+            'next_calibration_date' => 'nullable|date',
+            'calibration_certificate_url' => 'nullable|string|max:1000',
         ]);
 
         $tracking = $this->toolService->returnOrReplaceTool(
             $id,
             $validated['action'],
-            $validated['note'] ?? null
+            $validated['note'] ?? null,
+            $validated
         );
 
-        $msg = $validated['action'] === 'REPLACE_1_1'
-            ? 'Đổi mới 1:1 thay thế công cụ hỏng thành công'
-            : 'Cập nhật trạng thái nông cụ thành công';
+        $msg = match ($validated['action']) {
+            'REPLACE_1_1' => 'Đổi mới 1:1 thay thế công cụ hỏng thành công',
+            'CALIBRATE', 'UPDATE_CALIBRATION' => 'Đã cập nhật chứng nhận và hạn hiệu chuẩn KCS thành công',
+            default => 'Cập nhật trạng thái nông cụ thành công',
+        };
 
         return ApiResponse::success(
             data: new MemberToolTrackingResource($tracking),

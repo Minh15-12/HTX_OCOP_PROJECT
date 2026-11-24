@@ -15,6 +15,7 @@ import {
   AlertTriangle,
   Layers,
   Droplets,
+  RotateCcw,
 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Pagination } from '@/components/ui/Pagination';
@@ -38,6 +39,7 @@ interface FarmingLogsTableProps {
   onSelectPhoto: (url: string) => void;
   onVerifyLog?: (log: FarmingLog) => void;
   onRejectLog?: (log: FarmingLog) => void;
+  onUnverifyLog?: (log: FarmingLog) => void;
 }
 
 export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
@@ -57,6 +59,7 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
   onSelectPhoto,
   onVerifyLog,
   onRejectLog,
+  onUnverifyLog,
 }) => {
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm flex flex-col">
@@ -351,22 +354,42 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                             <Eye className="w-4 h-4 inline" />
                           </button>
                           {!isSeasonReadOnly ? (
-                            <>
-                              <button
-                                onClick={() => onOpenEditModal(log)}
-                                className="p-1 text-slate-400 hover:text-blue-700 transition cursor-pointer"
-                                title="Chỉnh sửa"
-                              >
-                                <Pencil className="w-4 h-4 inline" />
-                              </button>
-                              <button
-                                onClick={() => onOpenDeleteModal(log)}
-                                className="p-1 text-slate-400 hover:text-rose-600 transition cursor-pointer"
-                                title="Xóa"
-                              >
-                                <Trash2 className="w-4 h-4 inline" />
-                              </button>
-                            </>
+                            log.status === 'VERIFIED' ? (
+                              <>
+                                <span
+                                  className="p-1 text-emerald-700 inline-block cursor-help"
+                                  title="Bản ghi đã thẩm định hợp chuẩn VietGAP — Khóa chỉ đọc để bảo toàn chuỗi Merkle/SHA-256"
+                                >
+                                  <Lock className="w-3.5 h-3.5 inline text-emerald-700" />
+                                </span>
+                                {onUnverifyLog && (
+                                  <button
+                                    onClick={() => onUnverifyLog(log)}
+                                    className="p-1 text-slate-400 hover:text-amber-600 transition cursor-pointer"
+                                    title="Thu hồi thẩm định để chỉnh sửa / giải trình lại"
+                                  >
+                                    <RotateCcw className="w-3.5 h-3.5 inline text-amber-600" />
+                                  </button>
+                                )}
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  onClick={() => onOpenEditModal(log)}
+                                  className="p-1 text-slate-400 hover:text-blue-700 transition cursor-pointer"
+                                  title="Chỉnh sửa"
+                                >
+                                  <Pencil className="w-4 h-4 inline" />
+                                </button>
+                                <button
+                                  onClick={() => onOpenDeleteModal(log)}
+                                  className="p-1 text-slate-400 hover:text-rose-600 transition cursor-pointer"
+                                  title="Xóa"
+                                >
+                                  <Trash2 className="w-4 h-4 inline" />
+                                </button>
+                              </>
+                            )
                           ) : (
                             <span
                               className="p-1 text-slate-300 cursor-not-allowed inline-block"

@@ -19,6 +19,15 @@ class SurplusDistributionAllocationResource extends JsonResource
             'capital_share_amount' => (float) $this->capital_share_amount,
             'service_share_amount' => (float) $this->service_share_amount,
             'total_allocated_amount' => (float) $this->total_allocated_amount,
+            'net_payout_amount' => (float) ($this->net_payout_amount ?? $this->total_allocated_amount),
+            'debt_deduction' => (float) ($this->debt_deduction ?? 0),
+            'reinvest_as_capital' => (bool) $this->reinvest_as_capital,
+            'member' => $this->member ? [
+                'id' => $this->member->id,
+                'member_code' => $this->member->member_code,
+                'member_type' => $this->member->member_type,
+                'identity_information' => $this->member->identity_information,
+            ] : null,
         ];
     }
 }

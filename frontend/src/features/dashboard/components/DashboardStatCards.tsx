@@ -9,6 +9,8 @@ interface DashboardStatCardsProps {
   totalPlotArea: number;
   plotsCount: number;
   lowStockCount: number;
+  totalReceivablesAmount?: number;
+  pendingReceivablesCount?: number;
 }
 
 export const DashboardStatCards: React.FC<DashboardStatCardsProps> = ({
@@ -18,6 +20,8 @@ export const DashboardStatCards: React.FC<DashboardStatCardsProps> = ({
   totalPlotArea,
   plotsCount,
   lowStockCount,
+  totalReceivablesAmount = 0,
+  pendingReceivablesCount = 0,
 }) => {
   const navigate = useNavigate();
 
@@ -85,13 +89,15 @@ export const DashboardStatCards: React.FC<DashboardStatCardsProps> = ({
         <div className="w-11 h-11 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0 border border-purple-100">
           <Coins className="w-5.5 h-5.5" />
         </div>
-        <div className="cursor-pointer" onClick={() => navigate('/finance')}>
+        <div className="cursor-pointer" onClick={() => navigate('/finance?tab=debts')}>
           <div className="text-[12px] text-slate-500 font-medium hover:text-purple-700 transition-colors">
-            Công nợ xã viên
+            Công nợ cần thu hồi
           </div>
-          <div className="text-2xl font-black text-slate-900 mt-0.5">Theo dõi thời gian thực</div>
+          <div className="text-2xl font-black text-slate-900 mt-0.5">
+            {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 }).format(totalReceivablesAmount)}
+          </div>
           <div className="text-[11.3px] text-purple-700 font-bold mt-0.5">
-            Cấn trừ vụ thu hoạch tự động
+            {pendingReceivablesCount > 0 ? `${pendingReceivablesCount} khoản nợ chưa quyết toán` : 'Không có công nợ quá hạn'}
           </div>
         </div>
       </div>

@@ -19,6 +19,7 @@ import { exportCapitalToExcel, CapitalSummaryData } from '@/utils/excelExporter'
 import { downloadServerReportXlsx } from '@/utils/exportUtils';
 import { buildCapitalCertificate } from '../utils/certificateUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { financeApi } from '@/services/financeApi';
 import { CapitalKpiCards } from '../components/CapitalKpiCards';
 import { CapitalMembersTab } from '../components/CapitalMembersTab';
 import { CapitalMemberDrawer } from '../components/CapitalMemberDrawer';
@@ -144,16 +145,37 @@ export const CapitalPage: React.FC = () => {
     setSelectedCapitalMember(m);
   };
 
-  const handleApproveCapitalTx = (txId: string) => {
+  const handleApproveCapitalTx = async (txId: string) => {
     const tx = transactions.find((t) => t.id === txId);
     if (!tx) return;
+
+    // Tự động lập Phiếu thu Sổ quỹ nếu là tiền mặt hoặc chuyển khoản (Giai đoạn 1)
+    const isCashOrBank = tx.payment_method === 'CASH' || tx.payment_method === 'BANK_TRANSFER';
+    if (isCashOrBank) {
+      try {
+        await financeApi.createCashTransaction({
+          transaction_type: 'INCOME',
+          category: 'Thu vốn góp của thành viên HTX (TK 411)',
+          amount: Number(tx.amount || 0),
+          transaction_date: tx.contribution_date || new Date().toISOString().slice(0, 10),
+          description: `Thu tiền vốn góp điều lệ của xã viên [${tx.member_code || ''}] - ${tx.member_name}`,
+          payer_payee: tx.member_name,
+          payment_method: tx.payment_method === 'CASH' ? 'CASH' : 'BANK_TRANSFER',
+          member_id: tx.member_id,
+        });
+        queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+        queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
+      } catch (cashErr) {
+        console.warn('Auto create cash transaction for capital approve warning:', cashErr);
+      }
+    }
 
     queryClient.invalidateQueries({ queryKey: ['members'] });
     queryClient.invalidateQueries({ queryKey: ['capital-contributions'] });
     queryClient.invalidateQueries({ queryKey: ['capital-summary'] });
 
     triggerToast(
-      `Đã phê duyệt giao dịch ${tx.transaction_code || tx.receipt_number || ''} (${tx.amount.toLocaleString('vi-VN')} ₫) cho ${tx.member_name}!`,
+      `Đã phê duyệt giao dịch & Tự động ghi nhận Sổ quỹ (${tx.amount.toLocaleString('vi-VN')} ₫) cho ${tx.member_name}!`,
       'success'
     );
   };
@@ -172,10 +194,34 @@ export const CapitalPage: React.FC = () => {
     createCapitalMutation.mutate(
       { memberId: mem.id, formData },
       {
-        onSuccess: () => {
+        onSuccess: async () => {
           const isPending = formData.approval_mode === 'SUBMIT_PENDING';
+          const effectiveAmount =
+            formData.contribution_type === 'LAND'
+              ? (formData.land_area_sqm || 0) * (formData.appraised_unit_price || 0)
+              : formData.amount;
+
           if (!isPending) {
-            triggerToast(`Đã ghi nhận & phê duyệt góp vốn cho xã viên ${mem.full_name}!`);
+            // Tự động lập Phiếu Thu Sổ quỹ cho HTX (Giai đoạn 1)
+            if (formData.contribution_type === 'TIEN_MAT' || formData.contribution_type === 'CHUYEN_KHOAN') {
+              try {
+                await financeApi.createCashTransaction({
+                  transaction_type: 'INCOME',
+                  category: 'Thu vốn góp của thành viên HTX (TK 411)',
+                  amount: effectiveAmount,
+                  transaction_date: formData.contribution_date,
+                  description: formData.content || `Thu tiền vốn góp điều lệ của xã viên [${mem.member_code}] - ${mem.full_name}`,
+                  payer_payee: mem.full_name,
+                  payment_method: formData.contribution_type === 'TIEN_MAT' ? 'CASH' : 'BANK_TRANSFER',
+                  member_id: mem.id,
+                });
+                queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+                queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
+              } catch (cashErr) {
+                console.warn('Auto create cash receipt for capital contribution warning:', cashErr);
+              }
+            }
+            triggerToast(`Đã ghi nhận góp vốn & Tự động lập Phiếu thu Sổ quỹ cho xã viên ${mem.full_name} (${effectiveAmount.toLocaleString('vi-VN')} ₫)!`);
           } else {
             triggerToast(`Đã tạo giao dịch CHỜ DUYỆT cho ${mem.full_name}!`, 'success');
           }

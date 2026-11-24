@@ -17,6 +17,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 
 class FarmingLogService
@@ -201,8 +202,18 @@ class FarmingLogService
         $diffHours = $actDate->diffInHours(now(), false);
         $isBackdated = $diffHours > 48; // Ghi lùi ngày quá 48h
 
-        // Mặc định: Nếu là nông dân gửi ngoài đồng hoặc bị ghi lùi ngày -> Trạng thái SUBMITTED (chờ kiểm soát nội bộ duyệt)
-        $status = $dto->status ?: ($isBackdated ? 'SUBMITTED' : 'VERIFIED');
+        // Phân tách trách nhiệm (SoD - Luật HTX 2023 & VietGAP TCVN 11892-1:2017):
+        // Mặc định mọi nhật ký từ thực địa/nông dân nộp lên đều ở trạng thái SUBMITTED (chờ kiểm soát nội bộ duyệt).
+        // Chỉ khi người tạo có thẩm quyền chuyên môn (AGRICULTURE_OFFICER, HTX_OWNER, SYSTEM_ADMIN)
+        // và chỉ định rõ thì mới cho phép gán VERIFIED ngay khi tạo.
+        $isAuthorizedOfficer = false;
+        if (auth()->check()) {
+            $u = auth()->user();
+            if ($u instanceof UserModel) {
+                $isAuthorizedOfficer = $u->hasRole('AGRICULTURE_OFFICER') || $u->hasRole('HTX_OWNER') || $u->hasRole('SYSTEM_ADMIN');
+            }
+        }
+        $status = ($dto->status === 'VERIFIED' && $isAuthorizedOfficer) ? 'VERIFIED' : 'SUBMITTED';
 
         // 5. Xác định PHI và kiểm tra xung đột lịch thu hoạch (Proactive Collision Warning)
         $effectivePhi = $dto->phiDays ?? 0;
@@ -221,7 +232,8 @@ class FarmingLogService
         }
 
         // Kiểm tra xung đột với kế hoạch thu hoạch hoặc hợp đồng bao tiêu
-        $this->validateHarvestScheduleConflict($plot->id, $dto->activityDate, $effectivePhi);
+        $harvestConflictWarning = null;
+        $this->validateHarvestScheduleConflict($plot->id, $dto->activityDate, $effectivePhi, $harvestConflictWarning);
 
         // 6. Tính toán Hash SHA-256 chuỗi bảo chứng toàn vẹn (Tamper-Evidence)
         $prevHash = FarmingLogModel::where('crop_season_id', $season->id)
@@ -253,7 +265,8 @@ class FarmingLogService
             $effectivePhi,
             $geoCheck,
             $prevHash,
-            $currentHash
+            $currentHash,
+            $harvestConflictWarning
         ) {
             $log = FarmingLogModel::create([
                 'id' => $logId,
@@ -281,7 +294,7 @@ class FarmingLogService
                 'verified_by' => $status === 'VERIFIED' ? (auth()->id() ?: null) : null,
                 'verified_at' => $status === 'VERIFIED' ? now() : null,
                 'activity_date' => $actDate->format('Y-m-d'),
-                'description' => $dto->description,
+                'description' => $harvestConflictWarning ? ($harvestConflictWarning . ($dto->description ? "\n" . $dto->description : '')) : $dto->description,
                 'voice_raw_text' => $dto->voiceRawText,
                 'performed_by' => $dto->performedBy ?: (auth()->check() ? auth()->id() : null),
                 'attachment_reference' => $dto->attachmentReference,
@@ -361,6 +374,15 @@ class FarmingLogService
             throw new DomainException('Không thể cập nhật nhật ký canh tác của mùa vụ đã đóng', 'SEASON_CLOSED', null, 400);
         }
 
+        if ($log->status === 'VERIFIED') {
+            throw new DomainException(
+                'Không thể chỉnh sửa nhật ký đã được thẩm định hợp chuẩn VietGAP. Cần thực hiện quy trình thu hồi thẩm định trước.',
+                'LOG_ALREADY_VERIFIED',
+                null,
+                400
+            );
+        }
+
         $before = $log->toArray();
         $updates = [];
 
@@ -404,6 +426,24 @@ class FarmingLogService
         if (!empty($updates)) {
             $log->update($updates);
 
+            // Đồng bộ bản ghi tính toán PHI và trạng thái cách ly thửa đất nếu có thay đổi ngày hoặc PHI
+            if (isset($updates['phi_days']) || isset($updates['activity_date'])) {
+                $effPhi = (int) ($updates['phi_days'] ?? $log->phi_days ?? 0);
+                $effDate = $updates['activity_date'] ?? $log->activity_date;
+                if ($effPhi > 0 && $effDate) {
+                    $safetyDate = Carbon::parse($effDate)->addDays($effPhi)->format('Y-m-d');
+                    PhiCalculationModel::where('farming_log_id', $log->id)->update([
+                        'application_date' => $effDate,
+                        'configured_phi_days' => $effPhi,
+                        'safety_date' => $safetyDate,
+                    ]);
+                    FarmPlotModel::where('id', $log->plot_id)->update([
+                        'status' => 'IN_QUARANTINE',
+                        'quarantine_until' => $safetyDate,
+                    ]);
+                }
+            }
+
             $this->auditService->log(
                 action: 'FARMING_LOG_UPDATED',
                 entityType: 'FarmingLog',
@@ -423,6 +463,15 @@ class FarmingLogService
 
         if (in_array($log->cropSeason->status, ['COMPLETED', 'CANCELLED'], true)) {
             throw new DomainException('Không thể xóa nhật ký canh tác của mùa vụ đã đóng hoặc hủy', 'SEASON_CLOSED', null, 400);
+        }
+
+        if ($log->status === 'VERIFIED') {
+            throw new DomainException(
+                'Không thể xóa nhật ký đã được thẩm định hợp chuẩn VietGAP. Cần thực hiện quy trình thu hồi thẩm định trước.',
+                'LOG_ALREADY_VERIFIED',
+                null,
+                400
+            );
         }
 
         $hasHarvest = HarvestModel::where('crop_season_id', $log->crop_season_id)
@@ -499,6 +548,35 @@ class FarmingLogService
             entityType: 'FarmingLog',
             entityId: $log->id,
             after: ['status' => 'REJECTED', 'reason' => $rejectionReason],
+            cooperativeId: $log->cropSeason->productionUnit->cooperative_id
+        );
+
+        return $log->fresh(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'phiCalculations']);
+    }
+
+    /**
+     * Thu hồi thẩm định nhật ký canh tác (ICS Unverify / Revoke)
+     */
+    public function unverifyLog(string $id, ?string $verifierId, ?string $reason = null): FarmingLogModel
+    {
+        $log = $this->getLogById($id);
+
+        if ($log->status !== 'VERIFIED') {
+            throw new DomainException('Nhật ký này chưa được thẩm định hoặc đang ở trạng thái khác', 'LOG_NOT_VERIFIED', null, 400);
+        }
+
+        $log->update([
+            'status' => 'SUBMITTED',
+            'verified_by' => null,
+            'verified_at' => null,
+            'rejection_reason' => $reason ? "Thu hồi thẩm định: {$reason}" : 'Thu hồi thẩm định để chỉnh sửa giải trình',
+        ]);
+
+        $this->auditService->log(
+            action: 'FARMING_LOG_UNVERIFIED',
+            entityType: 'FarmingLog',
+            entityId: $log->id,
+            after: ['status' => 'SUBMITTED', 'reason' => $reason],
             cooperativeId: $log->cropSeason->productionUnit->cooperative_id
         );
 
@@ -599,7 +677,7 @@ class FarmingLogService
         }
     }
 
-    private function validateHarvestScheduleConflict(string $plotId, string $activityDate, int $phiDays): void
+    private function validateHarvestScheduleConflict(string $plotId, string $activityDate, int $phiDays, ?string &$warningOut = null): void
     {
         if ($phiDays <= 0) {
             return;
@@ -608,14 +686,32 @@ class FarmingLogService
         $safeDate = Carbon::parse($activityDate)->addDays($phiDays)->format('Y-m-d');
 
         // Tìm lịch thu hoạch đã cam kết của thửa đất này
-        $conflict = CropSeasonPlotModel::where('plot_id', $plotId)
+        $conflict = CropSeasonPlotModel::with(['plot.productionUnit'])->where('plot_id', $plotId)
             ->where('expected_harvest_start', '<=', $safeDate)
             ->where('expected_harvest_end', '>=', $activityDate)
             ->first();
 
         if ($conflict) {
-            // Không chặn cứng nhưng ghi nhận thông tin cảnh báo nếu cần
-            // (Nếu cần cảnh báo có thể throw exception hoặc return log flag)
+            $hStart = $conflict->expected_harvest_start ? Carbon::parse($conflict->expected_harvest_start)->format('d/m/Y') : 'N/A';
+            $hEnd = $conflict->expected_harvest_end ? Carbon::parse($conflict->expected_harvest_end)->format('d/m/Y') : 'N/A';
+            $safeDateFormatted = Carbon::parse($safeDate)->format('d/m/Y');
+
+            $warningOut = "⚠️ CẢNH BÁO XUNG ĐỘT THU HOẠCH: Ngày an toàn PHI ({$safeDateFormatted}) chồng lấn lịch thu hoạch cam kết ({$hStart} - {$hEnd}) của thửa đất.";
+
+            $this->auditService->log(
+                action: 'HARVEST_SCHEDULE_CONFLICT_DETECTED',
+                entityType: 'CropSeasonPlot',
+                entityId: $conflict->id,
+                after: [
+                    'plot_id' => $plotId,
+                    'activity_date' => $activityDate,
+                    'phi_days' => $phiDays,
+                    'safety_date' => $safeDate,
+                    'expected_harvest_start' => $conflict->expected_harvest_start,
+                    'expected_harvest_end' => $conflict->expected_harvest_end,
+                ],
+                cooperativeId: $conflict->plot->productionUnit->cooperative_id ?? null
+            );
         }
     }
 
@@ -743,7 +839,7 @@ class FarmingLogService
         $hasActivePhi = PhiCalculationModel::whereHas('farmingLog', function ($q) use ($plotId) {
             $q->where('plot_id', $plotId);
         })
-            ->where('status', 'ACTIVE')
+            ->whereIn('status', ['ISOLATED', 'ACTIVE'])
             ->where('safety_date', '>=', now()->format('Y-m-d'))
             ->exists();
 

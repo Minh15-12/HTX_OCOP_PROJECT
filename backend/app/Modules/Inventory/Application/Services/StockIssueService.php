@@ -205,12 +205,15 @@ class StockIssueService
             // Check member credit limit if issued on credit
             if ($issue->is_credit && $issue->member_id) {
                 $member = MemberModel::find($issue->member_id);
-                if ($member) {
-                    $existingCreditDebt = (float) StockIssueModel::where('member_id', $issue->member_id)
-                        ->where('is_credit', true)
-                        ->where('status', 'APPROVED')
-                        ->where('id', '!=', $issue->id)
-                        ->sum('total_amount');
+                    // Calculate actual current outstanding credit debt from ReceivablePayableModel
+                    $existingCreditDebt = (float) ReceivablePayableModel::where(function ($q) use ($issue) {
+                            $q->where('counterparty_id', $issue->member_id)
+                                ->orWhere('member_id', $issue->member_id);
+                        })
+                        ->where('debt_type', 'RECEIVABLE')
+                        ->where('outstanding_amount', '>', 0)
+                        ->whereNotIn('status', ['PAID', 'SETTLED', 'CANCELLED'])
+                        ->sum('outstanding_amount');
 
                     $newTotal = $existingCreditDebt + (float) $issue->total_amount;
                     $creditLimit = (float) ($member->credit_limit ?? 0);
@@ -222,7 +225,6 @@ class StockIssueService
                             422
                         );
                     }
-                }
             }
 
             // Lock materials for update to prevent concurrent stock depletion

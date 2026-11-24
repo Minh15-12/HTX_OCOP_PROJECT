@@ -25,9 +25,20 @@ class AuditService
             $requestId = request()->header('X-Request-ID');
             $ipAddress = request()->ip();
 
-            // Append-only audit record creation (catches exceptions gracefully to avoid breaking main transaction)
+            // Append-only audit record creation (scoped by cooperative_id and concurrency-locked)
             if (Schema::hasTable('audit_events')) {
-                $lastEvent = AuditEventModel::orderBy('created_at', 'desc')->orderBy('id', 'desc')->first();
+                $query = AuditEventModel::query();
+                if ($currentCoopId) {
+                    $query->where('cooperative_id', $currentCoopId);
+                }
+
+                // Lock for update if inside transaction to prevent hash-chaining forks
+                if (\Illuminate\Support\Facades\DB::transactionLevel() > 0) {
+                    $lastEvent = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')->lockForUpdate()->first();
+                } else {
+                    $lastEvent = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')->first();
+                }
+
                 $prevHash = $lastEvent?->current_hash ?: str_repeat('0', 64);
 
                 $payload = json_encode([
@@ -71,6 +82,16 @@ class AuditService
             ]);
         } catch (\Throwable $e) {
             Log::error('AUDIT LOG ERROR: '.$e->getMessage(), ['exception' => $e]);
+            // If in active transaction for critical financial or approval actions, rethrow to prevent un-audited state mutation
+            if (\Illuminate\Support\Facades\DB::transactionLevel() > 0 && in_array($action, [
+                'STOCK_ISSUE_APPROVED',
+                'SEASON_HARVEST_SETTLEMENT_COMPLETED',
+                'SURPLUS_DISTRIBUTION_EXECUTED',
+                'OCOP_APPLICATION_SUBMITTED',
+                'FINAL_DECISION_APPROVED',
+            ], true)) {
+                throw $e;
+            }
         }
     }
 }

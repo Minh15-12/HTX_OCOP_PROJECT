@@ -24,6 +24,14 @@ class CreateHarvestDTO extends BaseDTO
         public readonly ?float $rejectKg = null,
         public readonly ?int $stageNumber = null,
         public readonly ?string $weighingSlipCode = null,
-        public readonly ?float $rejectionWeightKg = null
+        public readonly ?float $rejectionWeightKg = null,
+        public readonly ?string $scaleSlipPhotoUrl = null,
+        public readonly ?float $harvestRipenessPercent = null,
+        public readonly ?bool $cuttingToolSterilized = null,
+        public readonly ?float $stemLengthCm = null,
+        public readonly ?int $crateLayerCount = null,
+        public readonly ?float $transportDurationHours = null,
+        public readonly ?float $coldStorageTempC = null,
+        public readonly ?float $coldStorageHumidityPercent = null
     ) {}
 }

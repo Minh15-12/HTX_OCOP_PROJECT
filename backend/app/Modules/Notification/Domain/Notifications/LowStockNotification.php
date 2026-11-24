@@ -24,6 +24,7 @@ class LowStockNotification extends Notification
     {
         return [
             'type' => 'LOW_STOCK',
+            'title' => 'Cảnh báo tồn kho vật tư dưới mức an toàn',
             'material_id' => $this->material->id,
             'material_name' => $this->material->name,
             'current_stock' => $this->currentStock,

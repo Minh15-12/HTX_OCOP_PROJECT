@@ -15,6 +15,7 @@ import {
   Award,
 } from 'lucide-react';
 import { TaskItem, TaskCategory } from '@/stores/taskNotificationStore';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
 
 interface DashboardTaskHubProps {
   taskFilter: 'PENDING' | 'CRITICAL' | 'COMPLETED' | 'ALL';
@@ -47,6 +48,7 @@ export const DashboardTaskHub: React.FC<DashboardTaskHubProps> = ({
   onResetTasks,
   isFullWidth = false,
 }) => {
+  const { activeCooperative } = useTenantContextStore();
   const [selectedCategory, setSelectedCategory] = useState<TaskCategory | 'ALL'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -101,7 +103,7 @@ export const DashboardTaskHub: React.FC<DashboardTaskHubProps> = ({
               )}
             </div>
             <p className="text-[12px] text-slate-500 mt-0.5">
-              Phê duyệt dứt điểm, giải quyết tồn đọng và quản lý hạn chót công việc HTX Tân Tiến
+              Phê duyệt dứt điểm, giải quyết tồn đọng và quản lý hạn chót công việc {activeCooperative?.legal_name || 'Hợp tác xã'}
             </p>
           </div>
 
@@ -229,7 +231,7 @@ export const DashboardTaskHub: React.FC<DashboardTaskHubProps> = ({
               onClick={onResetTasks}
               className="mt-2 text-xs text-emerald-700 hover:underline font-bold inline-flex items-center gap-1 cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> Tải lại bộ tác vụ mẫu để kiểm thử &rarr;
+              <RotateCcw className="w-3.5 h-3.5" /> Quét lại danh sách công việc từ hệ thống
             </button>
           </div>
         ) : (
@@ -296,12 +298,32 @@ export const DashboardTaskHub: React.FC<DashboardTaskHubProps> = ({
                       <div className="flex items-center gap-2 flex-wrap text-[11px] pt-1">
                         {t.meta.memberName && (
                           <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-medium">
-                            Xã viên: <strong>{t.meta.memberName}</strong> ({t.meta.memberCode})
+                            Xã viên: <strong>{t.meta.memberName}</strong> {t.meta.memberCode ? `(${t.meta.memberCode})` : ''}
                           </span>
                         )}
                         {typeof t.meta.amount === 'number' && (
-                          <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded font-bold">
+                          <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded font-bold font-mono">
                             Số tiền: {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(t.meta.amount)}
+                          </span>
+                        )}
+                        {t.meta.plotName && (
+                          <span className="bg-rose-50 text-rose-800 border border-rose-200 px-2 py-0.5 rounded font-medium">
+                            🌾 Thửa đất: <strong>{t.meta.plotName}</strong> {t.meta.quarantineUntil ? `(Hết PHI: ${t.meta.quarantineUntil})` : ''}
+                          </span>
+                        )}
+                        {t.meta.productName && (
+                          <span className="bg-purple-50 text-purple-800 border border-purple-200 px-2 py-0.5 rounded font-medium">
+                            ⭐ OCOP: <strong>{t.meta.productName}</strong> {t.meta.ocopStars ? `(${t.meta.ocopStars} sao)` : ''}
+                          </span>
+                        )}
+                        {t.meta.partnerName && (
+                          <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded font-medium">
+                            Đơn vị nợ: <strong>{t.meta.partnerName}</strong> {t.meta.overdueDays ? `(Quá hạn ${t.meta.overdueDays} ngày)` : ''}
+                          </span>
+                        )}
+                        {t.meta.meetingTitle && (
+                          <span className="bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded font-medium">
+                            📅 Cuộc họp: <strong>{t.meta.meetingTitle}</strong> {t.meta.meetingDate ? `(${t.meta.meetingDate})` : ''}
                           </span>
                         )}
                         {t.meta.materialName && (

@@ -43,7 +43,8 @@ class SelfAssessmentService
         );
         $domainApp->assertEditable();
 
-        $indicator = IndicatorModel::find($dto->indicatorId);
+        $indicator = (Str::isUuid($dto->indicatorId) ? IndicatorModel::find($dto->indicatorId) : null)
+            ?? IndicatorModel::where('code', $dto->indicatorId)->first();
         if (!$indicator) {
             throw new DomainException('Chỉ tiêu không tồn tại trong hệ thống', 'INDICATOR_NOT_FOUND', null, 404);
         }

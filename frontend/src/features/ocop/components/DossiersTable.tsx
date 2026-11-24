@@ -1,6 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { RefreshCw, Star, Eye, Edit, Inbox } from 'lucide-react';
+import { RefreshCw, Star, Eye, Edit, Inbox, Trash2 } from 'lucide-react';
 import { OcopDossierItem } from '../../../services/ocopService';
 import { Pagination } from '@/components/ui/Pagination';
 
@@ -8,6 +8,7 @@ interface DossiersTableProps {
   dossiers: OcopDossierItem[];
   selectedDossier: OcopDossierItem | null;
   onSelectDossier: (dossier: OcopDossierItem) => void;
+  onDeleteDossier?: (dossier: OcopDossierItem) => void;
   activeTabFilter: 'ALL' | 'PROCESSING' | 'COMPLETED' | 'CERTIFIED';
   setActiveTabFilter: (tab: 'ALL' | 'PROCESSING' | 'COMPLETED' | 'CERTIFIED') => void;
   categoryFilter: string;
@@ -23,6 +24,7 @@ export const DossiersTable: React.FC<DossiersTableProps> = ({
   dossiers,
   selectedDossier,
   onSelectDossier,
+  onDeleteDossier,
   activeTabFilter,
   setActiveTabFilter,
   categoryFilter,
@@ -170,18 +172,39 @@ export const DossiersTable: React.FC<DossiersTableProps> = ({
                   <td className="py-2.5 px-3 text-right space-x-1.5" onClick={(e) => e.stopPropagation()}>
                     <button
                       onClick={() => navigate(`/ocop/dossiers/${d.id}`)}
-                      className="p-1 text-slate-400 hover:text-emerald-700 transition-colors"
+                      className="p-1 text-slate-400 hover:text-emerald-700 transition-colors cursor-pointer"
                       title="Xem chi tiết"
                     >
                       <Eye className="w-4 h-4 inline" />
                     </button>
                     <button
                       onClick={() => navigate(`/ocop/dossiers/new`)}
-                      className="p-1 text-slate-400 hover:text-sky-700 transition-colors"
+                      className="p-1 text-slate-400 hover:text-sky-700 transition-colors cursor-pointer"
                       title="Chỉnh sửa"
                     >
                       <Edit className="w-4 h-4 inline" />
                     </button>
+                    {onDeleteDossier && (() => {
+                      const isLocked = ['SUBMITTED', 'APPROVED', 'CERTIFIED', 'IN_EVALUATION'].includes(String(d.status));
+                      return (
+                        <button
+                          onClick={() => onDeleteDossier(d)}
+                          disabled={isLocked}
+                          className={`p-1 transition-colors ${
+                            isLocked
+                              ? 'text-slate-200 cursor-not-allowed opacity-30'
+                              : 'text-slate-400 hover:text-rose-600 cursor-pointer'
+                          }`}
+                          title={
+                            isLocked
+                              ? 'Hồ sơ đã nộp/thẩm định không được phép xóa theo QĐ 148'
+                              : 'Xóa hồ sơ OCOP'
+                          }
+                        >
+                          <Trash2 className="w-4 h-4 inline" />
+                        </button>
+                      );
+                    })()}
                   </td>
                 </tr>
               ))}

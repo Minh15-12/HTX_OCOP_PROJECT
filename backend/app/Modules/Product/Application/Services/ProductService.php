@@ -41,13 +41,19 @@ class ProductService
             $query->where('status', $filters['status']);
         }
 
+        if (!empty($filters['ocop_status'])) {
+            $query->where('ocop_status', $filters['ocop_status']);
+        }
+
         if (!empty($filters['search'])) {
             $search = '%'.trim($filters['search']).'%';
             $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
             $query->where(function ($q) use ($search, $likeOp) {
                 $q->where('product_code', $likeOp, $search)
                     ->orWhere('product_name', $likeOp, $search)
-                    ->orWhere('category', $likeOp, $search);
+                    ->orWhere('category', $likeOp, $search)
+                    ->orWhere('puc_code', $likeOp, $search)
+                    ->orWhere('gtin_barcode', $likeOp, $search);
             });
         }
 
@@ -109,6 +115,12 @@ class ProductService
             throw new DomainException("Mã sản phẩm [{$domainEntity->productCode}] đã tồn tại trong Hợp tác xã", 'DUPLICATE_PRODUCT_CODE', null, 409);
         }
 
+        $decisionDate = $dto->decisionDate;
+        $expiryDate = $dto->expiryDate;
+        if ($decisionDate && empty($expiryDate)) {
+            $expiryDate = date('Y-m-d', strtotime($decisionDate . ' + 3 years'));
+        }
+
         $product = ProductModel::create([
             'id' => $domainEntity->id,
             'cooperative_id' => $domainEntity->cooperativeId,
@@ -117,6 +129,16 @@ class ProductService
             'category' => $domainEntity->category,
             'specification' => $domainEntity->specification,
             'brand' => $domainEntity->brand,
+            'puc_code' => $dto->pucCode,
+            'farm_plot_id' => $dto->farmPlotId,
+            'gtin_barcode' => $dto->gtinBarcode,
+            'standard_applied' => $dto->standardApplied,
+            'product_story' => $dto->productStory,
+            'ocop_status' => $dto->ocopStatus ?: 'CANDIDATE',
+            'decision_number' => $dto->decisionNumber,
+            'decision_date' => $decisionDate,
+            'expiry_date' => $expiryDate,
+            'dossier_id' => $dto->dossierId,
             'quality_information' => $domainEntity->qualityInformation,
             'status' => $domainEntity->status,
         ]);
@@ -129,7 +151,7 @@ class ProductService
             cooperativeId: $coopId
         );
 
-        return $product->load('cooperative');
+        return $product->load(['cooperative', 'plot', 'dossier']);
     }
 
     public function updateProduct(string $id, UpdateProductDTO $dto): ProductModel

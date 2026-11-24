@@ -14,7 +14,7 @@ class SaveSelfAssessmentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'indicator_id' => ['required', 'uuid'],
+            'indicator_id' => ['required', 'string'],
             'score' => ['required', 'numeric', 'min:0', 'max:100'],
             'explanation' => ['nullable', 'string'],
         ];

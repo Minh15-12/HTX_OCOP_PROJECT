@@ -33,6 +33,16 @@ export const HarvestTabQualityKcs: React.FC<HarvestTabQualityKcsProps> = ({ harv
           <DataFieldRow label="Mã lệnh thu hoạch" value={harvest.harvest_code} isMono highlight />
           <DataFieldRow label="Mã lô GS1 Quốc tế" value={harvest.lot_code} isMono />
           <DataFieldRow label="Thửa đất canh tác" value={`${harvest.plot_code} - ${harvest.plot_name}`} />
+          <DataFieldRow
+            label="Xã viên canh tác"
+            value={harvest.member_name ? `${harvest.member_name} ${harvest.member_code ? `(${harvest.member_code})` : ''}` : 'Xã viên liên kết HTX'}
+            highlight={Boolean(harvest.member_name)}
+          />
+          <DataFieldRow
+            label="Mã phiếu cân thực tế"
+            value={harvest.weighing_slip_code || 'Chưa ghi nhận'}
+            isMono
+          />
           <DataFieldRow label="Mùa vụ sản xuất" value={harvest.crop_season_name || 'Vụ Canh tác OCOP'} />
           <DataFieldRow label="Ngày thu hoạch thực tế" value={formatDate(harvest.harvest_date)} isMono />
           <DataFieldRow
@@ -202,6 +212,50 @@ export const HarvestTabQualityKcs: React.FC<HarvestTabQualityKcsProps> = ({ harv
             value={harvest.kcs_quick_lab?.tester_name || 'Bộ phận KCS HTX'}
           />
         </div>
+      </div>
+
+      {/* CARD 5: MINH CHỨNG SỐ KCS & GIÁM ĐỊNH THỰC ĐỊA */}
+      <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-5">
+        <h3 className="text-xs font-black uppercase tracking-wider text-slate-800 pb-3 mb-2 border-b border-slate-100 flex items-center justify-between">
+          <span className="flex items-center gap-1.5">
+            <FlaskConical className="w-4 h-4 text-emerald-600" />
+            Minh chứng số KCS & Giám định thực địa (Evidence Vault)
+          </span>
+          <span className="text-[11px] text-slate-400 font-semibold">
+            Tiêu chí 2.1 & 3.1 OCOP (QĐ 148)
+          </span>
+        </h3>
+
+        {harvest.kcs_quick_lab?.evidence_images && harvest.kcs_quick_lab.evidence_images.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-2">
+            {harvest.kcs_quick_lab.evidence_images.map((img, idx) => (
+              <div key={idx} className="rounded-xl border border-slate-200 p-2.5 bg-slate-50 flex flex-col gap-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-slate-700">
+                    {img.type === 'TEST_KIT' ? '🧪 Que test kit nhanh BVTV' : '🔬 Đo độ ngọt Brix'}
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    {img.uploaded_at ? formatDate(img.uploaded_at) : 'Ảnh hiện trường'}
+                  </span>
+                </div>
+                <div className="relative aspect-video rounded-lg overflow-hidden border border-slate-200 bg-white">
+                  <img
+                    src={img.url}
+                    alt={img.caption || 'Minh chứng KCS'}
+                    className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
+                  />
+                </div>
+                {img.caption && (
+                  <p className="text-[10px] text-slate-500 italic truncate">{img.caption}</p>
+                )}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-slate-500 text-xs">
+            Chưa có hình ảnh que test hoặc đồng hồ Brix đính kèm cho lệnh thu hoạch này
+          </div>
+        )}
       </div>
     </div>
   );

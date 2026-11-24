@@ -33,11 +33,17 @@ class ToolTrackingService
             $query->where('status', $filters['status']);
         }
 
+        if (!empty($filters['calibration_status'])) {
+            $query->where('calibration_status', $filters['calibration_status']);
+        }
+
         if (!empty($filters['search'])) {
             $search = '%'.trim($filters['search']).'%';
             $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
             $query->where(function ($q) use ($search, $likeOp) {
                 $q->where('serial_number', $likeOp, $search)
+                    ->orWhere('brand', $likeOp, $search)
+                    ->orWhere('device_type', $likeOp, $search)
                     ->orWhereHas('material', function ($mq) use ($search, $likeOp) {
                         $mq->where('name', $likeOp, $search)->orWhere('sku', $likeOp, $search);
                     })
@@ -60,6 +66,20 @@ class ToolTrackingService
             $material->update(['is_durable_tool' => true]);
         }
 
+        $nextCalib = $data['next_calibration_date'] ?? null;
+        $calibStatus = $data['calibration_status'] ?? null;
+        if (!$calibStatus && $nextCalib) {
+            $today = now()->toDateString();
+            $dueSoon = now()->addDays(15)->toDateString();
+            if ($nextCalib < $today) {
+                $calibStatus = 'OVERDUE';
+            } elseif ($nextCalib <= $dueSoon) {
+                $calibStatus = 'DUE_SOON';
+            } else {
+                $calibStatus = 'CALIBRATED';
+            }
+        }
+
         $tracking = MemberToolTrackingModel::create([
             'id' => (string) Str::uuid(),
             'cooperative_id' => $coopId,
@@ -67,6 +87,12 @@ class ToolTrackingService
             'farm_plot_id' => $data['farm_plot_id'] ?? null,
             'material_id' => $data['material_id'],
             'serial_number' => $data['serial_number'] ?? ('TOOL-'.strtoupper(Str::random(6))),
+            'device_type' => $data['device_type'] ?? null,
+            'brand' => $data['brand'] ?? null,
+            'last_calibration_date' => $data['last_calibration_date'] ?? null,
+            'next_calibration_date' => $nextCalib,
+            'calibration_status' => $calibStatus,
+            'calibration_certificate_url' => $data['calibration_certificate_url'] ?? null,
             'quantity' => (int) ($data['quantity'] ?? 1),
             'status' => 'IN_USE',
             'assigned_date' => $data['assigned_date'] ?? now()->toDateString(),
@@ -85,7 +111,7 @@ class ToolTrackingService
         return $tracking->load(['member', 'plot', 'material', 'creator']);
     }
 
-    public function returnOrReplaceTool(string $id, string $action, ?string $note = null): MemberToolTrackingModel
+    public function returnOrReplaceTool(string $id, string $action, ?string $note = null, array $extraData = []): MemberToolTrackingModel
     {
         $coopId = $this->tenantContext->getCooperativeId();
         $tracking = MemberToolTrackingModel::where('cooperative_id', $coopId)->findOrFail($id);
@@ -106,6 +132,11 @@ class ToolTrackingService
                 'farm_plot_id' => $tracking->farm_plot_id,
                 'material_id' => $tracking->material_id,
                 'serial_number' => 'TOOL-REPLACE-'.strtoupper(Str::random(4)),
+                'device_type' => $tracking->device_type,
+                'brand' => $tracking->brand,
+                'last_calibration_date' => now()->toDateString(),
+                'next_calibration_date' => $tracking->next_calibration_date ? now()->addMonths(6)->toDateString() : null,
+                'calibration_status' => $tracking->next_calibration_date ? 'CALIBRATED' : null,
                 'quantity' => $tracking->quantity,
                 'status' => 'IN_USE',
                 'assigned_date' => now()->toDateString(),
@@ -124,8 +155,29 @@ class ToolTrackingService
             return $newTracking->load(['member', 'plot', 'material', 'creator']);
         }
 
+        if ($action === 'CALIBRATE' || $action === 'UPDATE_CALIBRATION') {
+            $nextDate = $extraData['next_calibration_date'] ?? now()->addMonths(6)->toDateString();
+            $tracking->update([
+                'last_calibration_date' => $extraData['last_calibration_date'] ?? now()->toDateString(),
+                'next_calibration_date' => $nextDate,
+                'calibration_status' => 'CALIBRATED',
+                'calibration_certificate_url' => $extraData['calibration_certificate_url'] ?? $tracking->calibration_certificate_url,
+                'note' => ($tracking->note ? $tracking->note.' | ' : '').($note ?: 'Đã hiệu chuẩn/kiểm định KCS đạt chuẩn OCOP'),
+            ]);
+
+            $this->auditService->log(
+                action: 'TOOL_CALIBRATED_KCS_OCOP',
+                entityType: 'MemberToolTracking',
+                entityId: $tracking->id,
+                after: $tracking->toArray(),
+                cooperativeId: $coopId
+            );
+
+            return $tracking->fresh(['member', 'plot', 'material', 'creator']);
+        }
+
         $tracking->update([
-            'status' => $action, // MAINTENANCE, DAMAGED_RETURNED, LOST
+            'status' => $action, // MAINTENANCE, DAMAGED_RETURNED, LOST, IN_USE
             'returned_date' => in_array($action, ['DAMAGED_RETURNED', 'LOST'], true) ? now()->toDateString() : null,
             'note' => $note ?: $tracking->note,
         ]);

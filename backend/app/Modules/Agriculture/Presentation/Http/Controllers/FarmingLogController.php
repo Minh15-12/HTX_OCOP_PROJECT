@@ -187,6 +187,23 @@ class FarmingLogController extends BaseController
     }
 
     /**
+     * Thu hồi thẩm định nhật ký canh tác (ICS Unverify)
+     */
+    public function unverify(string $id, Request $request): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền thu hồi thẩm định nhật ký canh tác', status: 403);
+        }
+
+        $log = $this->logService->unverifyLog($id, auth()->id(), $request->input('reason'));
+
+        return ApiResponse::success(
+            data: new FarmingLogResource($log),
+            message: 'Đã thu hồi thẩm định nhật ký canh tác'
+        );
+    }
+
+    /**
      * Đồng bộ ngoại tuyến hàng loạt (Offline PWA Sync)
      */
     public function batchSync(Request $request): JsonResponse

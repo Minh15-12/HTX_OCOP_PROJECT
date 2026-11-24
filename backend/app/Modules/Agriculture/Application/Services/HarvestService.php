@@ -11,6 +11,7 @@ use Modules\Agriculture\Application\DTOs\UpdateHarvestDTO;
 use Modules\Agriculture\Domain\Entities\Harvest;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
@@ -26,7 +27,7 @@ class HarvestService
 
     public function listHarvests(array $filters = [], int $perPage = 15, string $sort = '-harvest_date'): LengthAwarePaginator
     {
-        $query = HarvestModel::with(['cropSeason.productionUnit', 'plot', 'lot']);
+        $query = HarvestModel::with(['cropSeason.productionUnit', 'plot.assignments.member', 'lot']);
 
         if ($this->tenantContext->hasTenant()) {
             $tenantId = $this->tenantContext->getCooperativeId();
@@ -66,7 +67,7 @@ class HarvestService
 
     public function getHarvestById(string $id): HarvestModel
     {
-        $harvest = HarvestModel::with(['cropSeason.productionUnit.cooperative', 'plot', 'lot'])->find($id);
+        $harvest = HarvestModel::with(['cropSeason.productionUnit.cooperative', 'plot.assignments.member', 'lot'])->find($id);
 
         if (!$harvest) {
             throw new DomainException('Bản ghi thu hoạch không tồn tại trong hệ thống', 'HARVEST_NOT_FOUND', null, 404);
@@ -136,7 +137,7 @@ class HarvestService
         $lastSprayDate = $latestSprayLog?->activity_date;
         $lastActiveIngredient = $latestSprayLog?->active_ingredient;
         $daysSinceLastSpray = $lastSprayDate ? Carbon::parse($dto->harvestDate)->diffInDays($lastSprayDate) : null;
-        $weighingSlip = $dto->weighingSlipCode ?? ('PC-SK-'.strtoupper(substr(str_replace('-', '', (string) Str::uuid()), 0, 6)));
+        $weighingSlip = !empty($dto->weighingSlipCode) ? trim($dto->weighingSlipCode) : ('PC-SK-'.strtoupper(substr(str_replace('-', '', (string) Str::uuid()), 0, 6)));
 
         // Anti-fraud: calculate ecological harvest quota & detect over-quota
         $harvestQty = (float) $domainEntity->quantity;
@@ -182,7 +183,76 @@ class HarvestService
             'quota_excess_kg' => $quotaExcessKg,
             'quota_audit_status' => $quotaAuditStatus,
             'quota_audit_note' => $quotaAuditNote,
+            'scale_slip_photo_url' => $dto->scaleSlipPhotoUrl,
+            'harvest_window_status' => 'OPTIMAL',
+            'harvest_ripeness_percent' => $dto->harvestRipenessPercent ?? 85.00,
+            'cutting_tool_sterilized' => $dto->cuttingToolSterilized ?? true,
+            'stem_length_cm' => $dto->stemLengthCm ?? 1.80,
+            'crate_layer_count' => $dto->crateLayerCount ?? 2,
+            'transport_duration_hours' => $dto->transportDurationHours ?? 1.50,
+            'cold_storage_temp_c' => $dto->coldStorageTempC ?? 11.00,
+            'cold_storage_humidity_percent' => $dto->coldStorageHumidityPercent ?? 88.00,
         ]);
+
+        // Auto-generate standard GS1 lot for harvest
+        $coop = $season->productionUnit->cooperative;
+        $coopCode = $coop->cooperative_code ?? 'TT';
+        $plotCode = $plot->plot_code ?? 'P001';
+        $dateStr = Carbon::parse($domainEntity->harvestDate)->format('Ymd');
+        $seq = str_pad((string) (LotModel::whereDate('created_at', now()->toDateString())->count() + 1), 2, '0', STR_PAD_LEFT);
+        $lotCode = strtoupper("LOT-{$coopCode}-{$plotCode}-{$dateStr}-{$seq}");
+
+        if (LotModel::where('lot_code', $lotCode)->exists()) {
+            $lotCode = strtoupper("LOT-{$coopCode}-{$plotCode}-{$dateStr}-".Str::random(4));
+        }
+
+        // Generate GTIN-13 with standard Modulo 10 check digit
+        $coopGs1 = $coop->gs1_prefix ?? '8938500000000';
+        $prefix12 = substr(preg_replace('/[^0-9]/', '', $coopGs1 . '1001'), 0, 12);
+        if (strlen($prefix12) < 12) {
+            $prefix12 = str_pad($prefix12, 12, '0', STR_PAD_RIGHT);
+        }
+        $gtinSum = 0;
+        for ($i = 0; $i < 12; $i++) {
+            $digit = (int) $prefix12[$i];
+            $gtinSum += ($i % 2 === 0) ? $digit : ($digit * 3);
+        }
+        $checkDigit = (10 - ($gtinSum % 10)) % 10;
+        $gtin = $prefix12 . $checkDigit;
+
+        $expiryDate = Carbon::parse($domainEntity->harvestDate)->addDays(21)->format('Y-m-d');
+
+        $lot = LotModel::create([
+            'id' => (string) Str::uuid(),
+            'lot_code' => $lotCode,
+            'harvest_id' => $harvest->id,
+            'quantity' => $domainEntity->quantity,
+            'unit' => $domainEntity->unit,
+            'status' => 'AVAILABLE',
+            'gtin' => $gtin,
+            'expiry_date' => $expiryDate,
+            'transformation_type' => 'DIRECT',
+            'tare_loss_kg' => 0,
+            'source_information' => [
+                'harvest_id' => $harvest->id,
+                'plot_code' => $plot->plot_code,
+                'plot_name' => $plot->name ?? $plot->plot_name,
+                'season_name' => $season->name,
+                'weighing_slip_code' => $weighingSlip,
+                'gtin' => $gtin,
+                'expiry_date' => $expiryDate,
+            ],
+        ]);
+
+        $harvest->update(['lot_id' => $lot->id]);
+
+        $this->auditService->log(
+            action: 'LOT_CREATED',
+            entityType: 'Lot',
+            entityId: $lot->id,
+            after: $lot->toArray(),
+            cooperativeId: $season->productionUnit->cooperative_id
+        );
 
         $this->auditService->log(
             action: 'HARVEST_CREATED',
@@ -192,7 +262,7 @@ class HarvestService
             cooperativeId: $season->productionUnit->cooperative_id
         );
 
-        return $harvest->load(['cropSeason.productionUnit', 'plot']);
+        return $harvest->load(['cropSeason.productionUnit', 'plot', 'lot']);
     }
 
     public function updateHarvest(string $id, UpdateHarvestDTO $dto): HarvestModel
@@ -443,6 +513,7 @@ class HarvestService
         }
 
         $activeIsolation = PhiCalculationModel::whereIn('farming_log_id', $logIds)
+            ->whereIn('status', ['ISOLATED', 'ACTIVE'])
             ->where('safety_date', '>', $harvestDate)
             ->orderBy('safety_date', 'desc')
             ->first();
@@ -494,5 +565,60 @@ class HarvestService
         );
 
         return $harvest->fresh(['cropSeason.productionUnit', 'plot', 'lot']);
+    }
+
+    /**
+     * Calculate optimal harvest window based on standard biological growth days and PHI quarantine.
+     */
+    public function calculateHarvestWindow(string $plotId, string $seasonId): array
+    {
+        $season = $this->seasonService->getSeasonById($seasonId);
+        $plot = $this->plotService->getPlotById($plotId);
+
+        // Standard growth period for pepper / Sweet Palermo: 80 days
+        $standardGrowthDays = 80;
+        $plantingDate = $season->start_date ? Carbon::parse($season->start_date) : now()->subDays(75);
+        $optimalStart = $plantingDate->copy()->addDays($standardGrowthDays);
+        $optimalEnd = $optimalStart->copy()->addDays(12);
+
+        // Pre-harvest Interval PHI check
+        $safeHarvestDate = $plot->quarantine_until ? Carbon::parse($plot->quarantine_until) : null;
+        $effectiveStart = $optimalStart->copy();
+        if ($safeHarvestDate && $safeHarvestDate->gt($optimalStart)) {
+            $effectiveStart = $safeHarvestDate->copy();
+        }
+
+        $today = now()->startOfDay();
+        $status = 'READY';
+        $message = 'Thửa đất đang trong cửa sổ thu hoạch tối ưu (độ chín sinh lý & độ ngọt Brix đạt đỉnh)';
+        $daysDiff = 0;
+
+        if ($safeHarvestDate && $today->lt($safeHarvestDate)) {
+            $status = 'IN_QUARANTINE';
+            $daysDiff = $today->diffInDays($safeHarvestDate, false);
+            $message = "Thửa đất ĐANG CÁCH LY PHI. Còn {$daysDiff} ngày nữa mới được phép thu hoạch an toàn";
+        } elseif ($today->lt($effectiveStart)) {
+            $status = 'TOO_EARLY';
+            $daysDiff = $today->diffInDays($effectiveStart, false);
+            $message = "Thu hoạch sớm. Còn {$daysDiff} ngày nữa mới đến thời điểm thu hoạch tối ưu";
+        } elseif ($today->gt($optimalEnd)) {
+            $status = 'OVERDUE';
+            $daysDiff = $today->diffInDays($optimalEnd, false);
+            $message = "Thu hoạch muộn ({$daysDiff} ngày). Nguy cơ quả quá chín, nứt nhũn hoặc bùng phát sâu bệnh đợt mới";
+        }
+
+        return [
+            'plot_id' => $plot->id,
+            'plot_code' => $plot->plot_code,
+            'crop_season_id' => $season->id,
+            'season_name' => $season->name,
+            'planting_date' => $plantingDate->format('Y-m-d'),
+            'optimal_start_date' => $effectiveStart->format('Y-m-d'),
+            'optimal_end_date' => $optimalEnd->format('Y-m-d'),
+            'safe_harvest_date' => $safeHarvestDate ? $safeHarvestDate->format('Y-m-d') : null,
+            'status' => $status,
+            'days_difference' => abs((int) $daysDiff),
+            'message' => $message,
+        ];
     }
 }

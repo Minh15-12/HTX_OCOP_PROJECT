@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Award } from 'lucide-react';
+import { Award, ShieldCheck, Scale, Landmark } from 'lucide-react';
 import { PageHeader } from '@/layouts/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -15,7 +15,6 @@ import { SubProductSetSelector } from '../components/criteria/SubProductSetSelec
 import { CriteriaGroupCard } from '../components/criteria/CriteriaGroupCard';
 
 export const CriteriaPage: React.FC = () => {
-  const [selectedVersionId, setSelectedVersionId] = useState<string>('ver-2026');
   const [selectedCategory, setSelectedCategory] = useState<string>('FOOD');
   const [selectedSubSetId, setSelectedSubSetId] = useState<string>('sp-01');
 
@@ -36,9 +35,9 @@ export const CriteriaPage: React.FC = () => {
             {
               id: 'ver-2026',
               version_code: 'OCOP-VER-2026',
-              name: 'Bộ Tiêu Chí Quốc Gia Đánh Giá & Phân Hạng OCOP 2026',
+              name: 'Bộ Tiêu Chí Quốc Gia Đánh Giá & Phân Hạng OCOP (QĐ 148 & QĐ 1489/QĐ-TTg)',
               status: 'PUBLISHED',
-              effective_date: '2026-01-01',
+              effective_date: '2025-07-06',
             },
           ],
         };
@@ -46,51 +45,64 @@ export const CriteriaPage: React.FC = () => {
     },
   });
 
-  // Query Council Levels
-  const { data: councilLevelsData } = useQuery({
-    queryKey: ['council-levels'],
-    queryFn: async () => {
-      try {
-        const res: any = await apiClient.get('/ocop/council-levels');
-        return res.data || res;
-      } catch {
-        return {
-          data: [
-            { id: 'cl-01', code: 'DISTRICT', name: 'Hội đồng Thẩm định Cấp Huyện / Thị xã' },
-            { id: 'cl-02', code: 'PROVINCIAL', name: 'Hội đồng Thẩm định Cấp Tỉnh / Thành phố' },
-            { id: 'cl-03', code: 'NATIONAL', name: 'Hội đồng Thẩm định Cấp Trung Ương (5 Sao)' },
-          ],
-        };
-      }
+  // 3 Cấp Hội đồng thẩm định phân cấp theo Quyết định 1489/QĐ-TTg ngày 06/07/2025
+  const councilLevelStandards = [
+    {
+      id: 'cl-01',
+      code: 'DISTRICT',
+      name: 'Hội đồng Thẩm định Cấp Huyện / Thị xã',
+      starTarget: '🌟🌟🌟 3 Sao OCOP (50 - 69 điểm)',
+      authorityRole: 'UBND Cấp Huyện đánh giá, phê duyệt và cấp Giấy chứng nhận',
+      badgeColor: 'border-l-amber-600 bg-amber-50/30',
+      icon: <Scale className="w-5 h-5 text-amber-700" />,
     },
-  });
+    {
+      id: 'cl-02',
+      code: 'PROVINCIAL',
+      name: 'Hội đồng Thẩm định Cấp Tỉnh / TP',
+      starTarget: '🌟🌟🌟🌟 4 Sao OCOP (70 - 89 điểm)',
+      authorityRole: 'UBND Cấp Tỉnh công nhận 4 sao; thẩm định sơ tuyển đề xuất 5 sao',
+      badgeColor: 'border-l-emerald-600 bg-emerald-50/30',
+      icon: <Award className="w-5 h-5 text-emerald-700" />,
+    },
+    {
+      id: 'cl-03',
+      code: 'NATIONAL',
+      name: 'Hội đồng Đánh giá Cấp Trung Ương',
+      starTarget: '🌟🌟🌟🌟🌟 5 Sao OCOP Quốc Gia (≥ 90 điểm)',
+      authorityRole: 'Bộ Nông nghiệp & PTNT chủ trì đánh giá và ban hành quyết định',
+      badgeColor: 'border-l-blue-600 bg-blue-50/30',
+      icon: <Landmark className="w-5 h-5 text-blue-700" />,
+    },
+  ];
 
   // Get active tree based on tab selection
   const currentCategoryKey =
     selectedCategory in CRITERIA_TREES_BY_CATEGORY ? selectedCategory : 'FOOD';
   const activeTree: CriteriaGroupItem[] = CRITERIA_TREES_BY_CATEGORY[currentCategoryKey];
-
   const versionList: CriteriaVersionItem[] = versionsData?.data || [];
-  const councilLevels = councilLevelsData?.data || [];
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Bộ Tiêu Chí Quốc Gia OCOP"
-        subtitle="Tra cứu cấu trúc cây phân cấp chỉ tiêu đánh giá, khung điểm tối đa và tiêu chuẩn bắt buộc dấu sao (*)"
+        subtitle="Tra cứu cấu trúc cây phân cấp chỉ tiêu đánh giá, khung điểm tối đa và tiêu chuẩn bắt buộc dấu sao (*) theo phân cấp QĐ 1489/QĐ-TTg"
       />
 
-      {/* Council Levels Header Cards */}
+      {/* Council Levels Header Cards phân cấp theo QĐ 1489/QĐ-TTg */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {councilLevels.map((cl: any) => (
-          <Card key={cl.id} className="p-4 border-l-4 border-l-cop-600">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-cop-50 text-cop-600">
-                <Award className="w-5 h-5" />
+        {councilLevelStandards.map((cl) => (
+          <Card key={cl.id} className={`p-4 border-l-4 ${cl.badgeColor} transition-all shadow-xs`}>
+            <div className="flex items-start gap-3">
+              <div className="p-2.5 rounded-xl bg-white border border-slate-200/80 shadow-xs shrink-0 mt-0.5">
+                {cl.icon}
               </div>
-              <div>
-                <h4 className="text-xs font-bold text-slate-800">{cl.name}</h4>
-                <p className="text-[11px] text-slate-500">Mã cấp: {cl.code}</p>
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-1">
+                  <h4 className="text-xs font-black text-slate-900 leading-snug">{cl.name}</h4>
+                </div>
+                <div className="text-[11px] font-bold text-emerald-900">{cl.starTarget}</div>
+                <p className="text-[11px] text-slate-500 leading-snug">{cl.authorityRole}</p>
               </div>
             </div>
           </Card>
@@ -101,10 +113,12 @@ export const CriteriaPage: React.FC = () => {
       <Card className="p-5">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-4 mb-4">
           <div>
-            <span className="text-xs font-semibold text-[#15803d] tracking-wider uppercase">
-              Phiên bản hiện hành (QĐ 148/QĐ-TTg)
-            </span>
-            <h3 className="text-lg font-extrabold text-slate-900 mt-0.5">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-black text-[#15803d] tracking-wider uppercase flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5" /> QĐ 148/QĐ-TTg &amp; QĐ 1489/QĐ-TTg (Sửa đổi 2025)
+              </span>
+            </div>
+            <h3 className="text-lg font-black text-slate-900 mt-0.5">
               {versionList[0]?.name || 'Bộ Tiêu Chí Quốc Gia Đánh Giá & Phân Hạng OCOP 2026'}
             </h3>
           </div>

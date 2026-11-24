@@ -36,7 +36,19 @@ export const DashboardOcopBreakdown: React.FC<DashboardOcopBreakdownProps> = ({
         </button>
       </div>
       <div className="p-4">
-        <table className="w-full text-left border-collapse text-[12.9px]">
+        {ocopTotal === 0 ? (
+          <div className="py-8 text-center text-slate-500">
+            <p className="text-sm font-semibold text-slate-700">Chưa có hồ sơ OCOP nào trong hệ thống</p>
+            <p className="text-xs text-slate-400 mt-1">Bắt đầu tạo hồ sơ đăng ký đánh giá phân hạng sản phẩm theo QĐ 148</p>
+            <button
+              onClick={() => navigate('/ocop/dossiers')}
+              className="mt-3 px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold transition cursor-pointer"
+            >
+              + Tạo hồ sơ OCOP mới
+            </button>
+          </div>
+        ) : (
+          <table className="w-full text-left border-collapse text-[12.9px]">
           <thead>
             <tr className="border-b border-[#e7e9ec] text-[11px] uppercase tracking-wider text-slate-400 font-bold bg-slate-50/80">
               <th className="py-2.5 px-3">Trạng thái</th>
@@ -110,6 +122,7 @@ export const DashboardOcopBreakdown: React.FC<DashboardOcopBreakdownProps> = ({
             </tr>
           </tbody>
         </table>
+        )}
       </div>
     </div>
   );

@@ -120,7 +120,7 @@ export const CapitalVoucherModal: React.FC<CapitalVoucherModalProps> = ({
         <div className="p-3.5 border-b border-slate-200 flex justify-between items-center bg-slate-900 text-white shrink-0 print:hidden">
           <div className="flex items-center gap-2 min-w-0">
             <FileText className="w-5 h-5 text-emerald-400 shrink-0" />
-            <h3 className="font-extrabold text-sm truncate">
+            <h3 className="font-extrabold text-sm break-words whitespace-normal">
               Chứng từ kế toán &bull; <span className="font-mono text-emerald-300">{voucherCode}</span>
             </h3>
           </div>

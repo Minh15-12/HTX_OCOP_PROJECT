@@ -67,11 +67,11 @@ export const MemberTabDocuments: React.FC<MemberTabDocumentsProps> = ({
                 >
                   <Eye className="w-3.5 h-3.5" /> Xem hồ sơ (PDF)
                 </button>
-              ) : onPreviewFile ? (
+              ) : onPreviewFile && member.notary_document_url ? (
                 <button
                   onClick={() =>
                     onPreviewFile(
-                      member.notary_document_url || '/docs/sample_agreement.pdf',
+                      member.notary_document_url!,
                       'Đơn gia nhập HTX'
                     )
                   }
@@ -79,7 +79,9 @@ export const MemberTabDocuments: React.FC<MemberTabDocumentsProps> = ({
                 >
                   <Eye className="w-3.5 h-3.5" /> Xem tài liệu
                 </button>
-              ) : null}
+              ) : (
+                <span className="text-xs text-slate-400 italic">Chưa tải tệp</span>
+              )}
             </div>
           </div>
 

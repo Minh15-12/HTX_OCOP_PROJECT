@@ -12,6 +12,7 @@ import {
   getStoredCapitalTransactions,
   saveCapitalTransactionsToStorage,
 } from '@/services/dbStorage';
+import { financeApi } from '@/services/financeApi';
 import { Member, CapitalTransaction } from '@/types/memberTypes';
 
 export function useMembersData() {
@@ -214,6 +215,10 @@ export function useMembersData() {
       return;
     }
 
+    const contributedCap = Number(terminatingMember.total_capital_contributed || terminatingMember.contributed_capital || 0);
+    const debtToDeduct = Number(terminationCheckResult.debtAmount || terminatingMember.current_debt || 0);
+    const netRefund = Math.max(0, contributedCap - debtToDeduct);
+
     transitionStatusMutation.mutate(
       {
         id: terminatingMember.id,
@@ -221,9 +226,32 @@ export function useMembersData() {
         reason: 'Hoàn tất thủ tục cấn trừ nghĩa vụ và rút khỏi HTX',
       },
       {
-        onSuccess: () => {
+        onSuccess: async () => {
+          // TỰ ĐỘNG GHI NHẬN NỢ PHẢI TRẢ HOÀN VỐN GÓP (GIAI ĐOẠN 3 - ĐIỀU 29 LUẬT HTX 2023)
+          if (netRefund > 0) {
+            try {
+              await financeApi.createReceivablePayable({
+                debt_type: 'PAYABLE',
+                counterparty_type: 'MEMBER',
+                counterparty_name: terminatingMember.full_name,
+                counterparty_id: terminatingMember.id,
+                original_amount: netRefund,
+                due_date: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10), // Hạn 60 ngày theo Điều lệ
+                description: `Hoàn trả vốn góp điều lệ theo Điều 29 Luật HTX 2023 cho xã viên thôi tư cách [${terminatingMember.member_code}]`,
+              });
+              queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
+              queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
+            } catch (debtErr) {
+              console.warn('Auto create capital refund payable warning:', debtErr);
+            }
+          }
+
           triggerToast(
-            `Đã chấm dứt tư cách xã viên ${terminatingMember.full_name} (${terminatingMember.member_code}) thành công! (Soft deleted)`,
+            `Đã chấm dứt tư cách xã viên ${terminatingMember.full_name} (${terminatingMember.member_code}) & ${
+              netRefund > 0
+                ? `Tự động lập nợ phải trả hoàn vốn: ${netRefund.toLocaleString('vi-VN')} ₫!`
+                : 'Đã tất toán nghĩa vụ tài chính!'
+            }`,
             'success'
           );
           setShowTerminationCheckModal(false);

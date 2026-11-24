@@ -20,6 +20,7 @@ export interface CropSeason {
   expected_end_date: string;
   actual_end_date?: string | null;
   status: CropSeasonStatus;
+  current_growth_stage?: string;
   plan_information?: any;
   created_at?: string;
 }
@@ -30,6 +31,7 @@ export interface CropSeasonFormData {
   crop: string;
   start_date: string;
   expected_end_date: string;
+  current_growth_stage?: string;
   plan_information?: any;
   seed_supplier?: string | null;
   seedling_standard_checklist?: any;

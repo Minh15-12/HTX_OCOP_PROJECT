@@ -32,6 +32,13 @@ class CreateHarvestRequest extends FormRequest
             'stage_number' => ['nullable', 'integer', 'min:1'],
             'weighing_slip_code' => ['nullable', 'string', 'max:100'],
             'rejection_weight_kg' => ['nullable', 'numeric', 'min:0'],
+            'harvest_ripeness_percent' => ['nullable', 'numeric', 'between:0,100'],
+            'cutting_tool_sterilized' => ['nullable', 'boolean'],
+            'stem_length_cm' => ['nullable', 'numeric', 'min:0'],
+            'crate_layer_count' => ['nullable', 'integer', 'min:1'],
+            'transport_duration_hours' => ['nullable', 'numeric', 'min:0'],
+            'cold_storage_temp_c' => ['nullable', 'numeric'],
+            'cold_storage_humidity_percent' => ['nullable', 'numeric', 'between:0,100'],
         ];
     }
 

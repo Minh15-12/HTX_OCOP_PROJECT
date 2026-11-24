@@ -18,8 +18,8 @@ export const EvaluationsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'SESSIONS' | 'INDEPENDENT_SCORING' | 'CONSOLIDATION'>(
     'SESSIONS'
   );
-  const [selectedSessionId, setSelectedSessionId] = useState<string>('sess-01');
-  const [selectedApplicationId] = useState<string>('app-01');
+  const [selectedSessionId, setSelectedSessionId] = useState<string>('');
+  const [selectedApplicationId, setSelectedApplicationId] = useState<string>('');
 
   // Modals state
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -27,16 +27,8 @@ export const EvaluationsPage: React.FC = () => {
   const [sessionForAssign, setSessionForAssign] = useState<EvaluationSession | null>(null);
 
   // Evaluator scoring state
-  const [evaluatorScores, setEvaluatorScores] = useState<Record<string, number>>({
-    i1: 8.5,
-    i2: 14.0,
-    i3: 18.0,
-    i4: 9.0,
-  });
-  const [evaluatorComments, setEvaluatorComments] = useState<Record<string, string>>({
-    i1: 'Hồ sơ minh chứng đầy đủ, quy trình VietGAP đạt chuẩn.',
-    i2: 'Có kết quả kiểm nghiệm ISO 17025 hợp lệ.',
-  });
+  const [evaluatorScores, setEvaluatorScores] = useState<Record<string, number>>({});
+  const [evaluatorComments, setEvaluatorComments] = useState<Record<string, string>>({});
   const [isScoreSheetLocked, setIsScoreSheetLocked] = useState(false);
 
   // Queries
@@ -47,6 +39,16 @@ export const EvaluationsPage: React.FC = () => {
       return res.data || res;
     },
   });
+
+  React.useEffect(() => {
+    const list = Array.isArray(sessionsData?.data) ? sessionsData.data : Array.isArray(sessionsData) ? sessionsData : [];
+    if (list.length > 0 && !selectedSessionId) {
+      setSelectedSessionId(list[0].id);
+      if (list[0].application_id) {
+        setSelectedApplicationId(list[0].application_id);
+      }
+    }
+  }, [sessionsData, selectedSessionId]);
 
   const { data: consolidationData } = useQuery({
     queryKey: ['ocop-consolidation', selectedSessionId, selectedApplicationId],

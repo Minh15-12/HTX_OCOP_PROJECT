@@ -37,14 +37,15 @@ export const PhiSafetyMonitorTab: React.FC<PhiSafetyMonitorTabProps> = ({
   const [safetyFilter, setSafetyFilter] = useState<'ALL' | 'IN_PHI' | 'SAFE'>('ALL');
   const [viewMode, setViewMode] = useState<'TIMELINE' | 'TABLE'>('TIMELINE');
 
-  // Filter logs that involve pesticide or fertilizer with PHI
+  // Filter logs that involve pesticide or fertilizer with PHI (Exclude REJECTED logs)
   const sprayLogs = useMemo(() => {
     return logs.filter(
       (l) =>
-        l.activity_type === 'SPRAYING' ||
-        l.activity_type === 'FERTILIZATION' ||
-        Boolean(l.active_ingredient) ||
-        (l.phi_days && l.phi_days > 0)
+        l.status !== 'REJECTED' &&
+        (l.activity_type === 'SPRAYING' ||
+          l.activity_type === 'FERTILIZATION' ||
+          Boolean(l.active_ingredient) ||
+          (l.phi_days && l.phi_days > 0))
     );
   }, [logs]);
 
@@ -78,8 +79,17 @@ export const PhiSafetyMonitorTab: React.FC<PhiSafetyMonitorTabProps> = ({
     });
   }, [sprayLogs]);
 
-  // Summary metrics
-  const activeQuarantineCount = computedList.filter((item) => item.isInQuarantine).length;
+  // Summary metrics with unique plot calculation
+  const activeQuarantineLogsCount = computedList.filter((item) => item.isInQuarantine).length;
+  const activeQuarantinePlotsCount = useMemo(() => {
+    const plotSet = new Set<string>();
+    computedList.forEach((item) => {
+      if (item.isInQuarantine) {
+        plotSet.add(item.plot_code || item.plot_id || item.farm_plot_id || item.id);
+      }
+    });
+    return plotSet.size;
+  }, [computedList]);
   const safeCount = computedList.filter((item) => !item.isInQuarantine).length;
 
   const filteredItems = useMemo(() => {
@@ -127,8 +137,9 @@ export const PhiSafetyMonitorTab: React.FC<PhiSafetyMonitorTabProps> = ({
             <div className="text-[11px] font-bold text-amber-800 uppercase tracking-wide">
               Đang trong thời gian cách ly (PHI)
             </div>
-            <div className="text-xl font-black text-amber-900 mt-0.5">
-              {activeQuarantineCount} thửa đất
+            <div className="text-xl font-black text-amber-900 mt-0.5 flex items-baseline gap-1.5">
+              <span>{activeQuarantinePlotsCount} thửa đất</span>
+              <span className="text-xs font-semibold text-amber-700">({activeQuarantineLogsCount} lượt xử lý)</span>
             </div>
             <div className="text-[10.5px] text-amber-700 mt-0.5 font-medium">
               🛑 Nghiêm cấm thu hoạch trước ngày chỉ định
@@ -209,7 +220,7 @@ export const PhiSafetyMonitorTab: React.FC<PhiSafetyMonitorTabProps> = ({
             }`}
           >
             <AlertTriangle className="w-3.5 h-3.5" />
-            Đang cách ly ({activeQuarantineCount})
+            Đang cách ly ({activeQuarantinePlotsCount} thửa / {activeQuarantineLogsCount} lượt)
           </button>
           <button
             type="button"

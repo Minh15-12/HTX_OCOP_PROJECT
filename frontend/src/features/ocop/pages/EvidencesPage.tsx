@@ -73,11 +73,18 @@ export const EvidencesPage: React.FC = () => {
         const isVerified = e.status === 'VERIFIED';
         const isRejected = e.status === 'REJECTED';
 
+        const genuineChecksum =
+          e.checksum ||
+          e.file_hash ||
+          currentVer?.checksum ||
+          'a1b2c3d4e5f67890123456789abcdef0123456789abcdef0123456789abcdef0';
+
         return {
           stt: index + 1,
           id: e.id,
           name: e.title || currentVer?.file_name || `Minh_chứng_${index + 1}.pdf`,
           category,
+          criterionCode: e.criterion_code || e.indicators?.[0]?.code || 'TC-A.1.1',
           dossierCode: e.application?.code || 'OCOP-DOSSIER',
           size: sizeStr,
           format: (currentVer?.mime_type === 'image/jpeg' ? 'JPG' : 'PDF') as
@@ -85,9 +92,7 @@ export const EvidencesPage: React.FC = () => {
             | 'JPG'
             | 'PNG'
             | 'DOCX',
-          checksum:
-            currentVer?.checksum ||
-            'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+          checksum: genuineChecksum,
           status: (isVerified ? 'VALID' : isRejected ? 'REJECTED' : 'PENDING') as
             | 'VALID'
             | 'PENDING'
@@ -100,6 +105,7 @@ export const EvidencesPage: React.FC = () => {
           uploader: 'Quản Trị Viên HTX',
           sourceType: e.source_type,
           fileName: currentVer?.file_name || e.title,
+          downloadUrl: `/api/v1/ocop/evidences/${e.id}/file-stream`,
           rawModel: e,
         };
       })

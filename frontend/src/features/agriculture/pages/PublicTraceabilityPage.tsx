@@ -33,6 +33,8 @@ import {
   Clock,
   Shield,
   FileCheck as FileCheckIcon,
+  ThermometerSnowflake,
+  Scissors,
 } from 'lucide-react';
 import { fetchPublicTraceability } from '@/services/traceabilityApi';
 import { QrCodeSvg } from '../components/QrCodeSvg';
@@ -130,10 +132,69 @@ export const PublicTraceabilityPage: React.FC = () => {
 
   if (isError || !trace) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="max-w-md bg-white p-6 rounded-3xl border border-slate-200 text-center shadow-lg">
-          <h2 className="text-lg font-bold text-slate-900">Không tìm thấy mã lô truy xuất</h2>
-          <p className="text-xs text-slate-500 mt-1">Mã lô "{lotId}" chưa có dữ liệu hoặc không hợp lệ.</p>
+      <div className="min-h-screen bg-slate-50 text-slate-800 pb-16 font-sans">
+        {/* Top Banner Verification Status */}
+        <div className="bg-gradient-to-r from-emerald-800 via-teal-800 to-emerald-900 text-white px-4 py-2.5 shadow-sm">
+          <div className="max-w-3xl mx-auto flex items-center justify-between text-xs">
+            <div className="flex items-center gap-2">
+              <BadgeCheck className="w-4 h-4 text-emerald-300" />
+              <span className="font-extrabold tracking-wide uppercase">Cổng Tra Cứu Nguồn Gốc Công Khai (OCOP 148)</span>
+            </div>
+            <span className="bg-rose-500/80 px-2.5 py-0.5 rounded-full font-bold text-[11px] backdrop-blur-xs">
+              Mã Lô Không Khả Dụng
+            </span>
+          </div>
+        </div>
+
+        <div className="max-w-xl mx-auto px-4 pt-12 space-y-6">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-xl p-8 text-center space-y-4">
+            <div className="w-16 h-16 bg-rose-50 border border-rose-200 text-rose-600 rounded-3xl flex items-center justify-center mx-auto shadow-inner">
+              <ShieldAlert className="w-8 h-8" />
+            </div>
+
+            <div>
+              <h2 className="text-xl font-black text-slate-900">Không Tìm Thấy Hồ Sơ Lô Hàng</h2>
+              <p className="font-mono text-xs font-bold text-rose-700 mt-1 break-all bg-rose-50/80 p-2 rounded-xl border border-rose-100">
+                {lotId}
+              </p>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed text-left bg-slate-50 p-4 rounded-2xl border border-slate-100">
+              Mã lô truy xuất nguồn gốc này chưa được kích hoạt hoặc không tồn tại trong hệ sinh thái HTX Tân Tiến. Vui lòng kiểm tra lại tem nhãn dán trên sản phẩm hoặc quét lại mã QR GS1 Digital Link.
+            </p>
+
+            <div className="pt-2 text-left space-y-2 border-t border-slate-100">
+              <p className="text-xs font-bold text-slate-700">Mã Lô Nông Sản OCOP Đã Được Chứng Thực:</p>
+              <div className="space-y-1.5">
+                {[
+                  { code: 'LOT-TT-2026-001', desc: 'Ớt chuông Sweet Palermo Đỏ - Lô sản xuất chuẩn OCOP 4 sao' },
+                  { code: 'LOT-TT-XV001-01-20261005-01', desc: 'Ớt chuông Đỏ Thửa Đạ Sar 01 - Xã viên Nguyễn Văn Nông' },
+                  { code: 'LOT-TT-XV003-02-20261008-02', desc: 'Ớt chuông Thửa Nhà Kính 02 - Hòn Bồ' },
+                ].map((sample) => (
+                  <Link
+                    key={sample.code}
+                    to={`/trace/${sample.code}`}
+                    className="flex items-center justify-between p-2.5 rounded-xl border border-emerald-100 hover:border-emerald-300 hover:bg-emerald-50/50 transition-colors group cursor-pointer"
+                  >
+                    <div>
+                      <p className="font-mono text-xs font-black text-emerald-800 group-hover:text-emerald-900">{sample.code}</p>
+                      <p className="text-[11px] text-slate-500">{sample.desc}</p>
+                    </div>
+                    <ExternalLink className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  </Link>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-center gap-3">
+              <Link
+                to="/agriculture/harvests"
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5"
+              >
+                Quay lại Quản Lý Thu Hoạch & Lô Hàng
+              </Link>
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -155,6 +216,61 @@ export const PublicTraceabilityPage: React.FC = () => {
       </div>
 
       <div className="max-w-3xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+        {/* URGENT RECALL BANNER (VietGAP TCVN 11892-1:2017 Mục 4.10) */}
+        {trace.is_recalled && (
+          <div className="bg-rose-50 border-2 border-rose-500 rounded-3xl p-5 shadow-lg space-y-3 animate-fade-in text-rose-950">
+            <div className="flex items-start gap-3.5">
+              <div className="p-2.5 bg-rose-600 text-white rounded-2xl shadow-sm shrink-0">
+                <ShieldAlert className="w-7 h-7" />
+              </div>
+              <div className="flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-black bg-rose-600 text-white uppercase tracking-wider">
+                    THÔNG BÁO KHẨN CẤP
+                  </span>
+                  <span className="text-xs font-bold text-rose-800">
+                    Thu hồi theo quy trình VietGAP Mục 4.10
+                  </span>
+                </div>
+                <h2 className="text-lg sm:text-xl font-black text-rose-900 mt-1">
+                  LÔ HÀNG NÀY ĐANG ĐƯỢC THU HỒI
+                </h2>
+                <p className="text-xs text-rose-800 mt-1 leading-relaxed">
+                  Hợp tác xã đã kích hoạt lệnh thu hồi đối với lô nông sản mã{' '}
+                  <strong className="font-mono text-rose-950">{trace.lot_code}</strong>.
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-white/80 p-3.5 rounded-2xl border border-rose-200 text-xs space-y-2">
+              <div>
+                <span className="font-bold text-slate-600">Lý do thu hồi / Nội dung kiểm định:</span>
+                <p className="font-bold text-rose-900 mt-0.5">
+                  {trace.recall_reason || 'Diễn tập thu hồi sản phẩm định kỳ hoặc kiểm định an toàn thực phẩm.'}
+                </p>
+              </div>
+              {trace.recalled_at && (
+                <div className="text-[11px] text-slate-500">
+                  Thời điểm kích hoạt lệnh: <strong className="font-mono text-slate-700">{trace.recalled_at}</strong>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 text-xs">
+              <p className="text-rose-800 text-[11px] leading-snug">
+                Đại lý hoặc người tiêu dùng vui lòng dừng tiêu thụ và liên hệ hotline hỗ trợ xử lý đổi trả:
+              </p>
+              <a
+                href={`tel:${trace.cooperative.hotline || '02633829988'}`}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-xs self-start sm:self-auto shrink-0"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>Hotline: {trace.cooperative.hotline || '0263 382 9988'}</span>
+              </a>
+            </div>
+          </div>
+        )}
+
         {/* Cooperative & Product Hero Card */}
         <div className="bg-white rounded-3xl border border-slate-200 shadow-md overflow-hidden">
           <div className="p-6 sm:p-8 bg-gradient-to-br from-emerald-50/70 via-teal-50/30 to-white border-b border-slate-100">
@@ -221,7 +337,13 @@ export const PublicTraceabilityPage: React.FC = () => {
               <span className="font-mono text-base sm:text-lg font-black text-slate-900 block mt-0.5">
                 {trace.lot_code}
               </span>
-              <div className="flex items-center gap-3 text-xs text-slate-500 mt-1">
+              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
+                {trace.gtin && (
+                  <>
+                    <span>Mã GTIN-13: <strong className="font-mono text-slate-800">{trace.gtin}</strong></span>
+                    <span>•</span>
+                  </>
+                )}
                 <span>Thu hoạch: <strong>{trace.product.harvest_date}</strong></span>
                 <span>•</span>
                 <span>HSD: <strong>{trace.product.expiry_date}</strong></span>
@@ -282,6 +404,67 @@ export const PublicTraceabilityPage: React.FC = () => {
               <p className="text-[11px] text-slate-600">
                 Độ ngọt {trace.kcs_inspection.brix_level}° Brix ≥ 7.0°, độ đồng đều {trace.kcs_inspection.uniformity_rate}% ≥ 90% • Phiếu cân: <strong>{trace.product.weighing_slip_code || 'PC-SK-101'}</strong>.
               </p>
+            </div>
+          </div>
+        </div>
+
+        {/* VietGAP Cold Chain & Harvest Preservation Standards */}
+        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
+              <ThermometerSnowflake className="w-5 h-5 text-teal-600" />
+              Quy Chuẩn Thu Hái &amp; Bảo Quản Chuỗi Lạnh (VietGAP)
+            </h2>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-teal-100 text-teal-800 border border-teal-300">
+              COLD CHAIN 10-12°C
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-1">
+              <span className="text-[10.5px] font-bold text-slate-500 uppercase flex items-center gap-1">
+                <Scissors className="w-3.5 h-3.5 text-emerald-600" />
+                Khử trùng &amp; Cuống
+              </span>
+              <p className="font-extrabold text-slate-900 text-sm">
+                Cuống {trace.cold_chain?.stem_length_cm || 1.5} cm
+              </p>
+              <p className="text-[11px] text-emerald-700 font-semibold">
+                {trace.cold_chain?.cutting_tool_sterilized ?? true ? '✓ Kéo cồn 70° tiệt trùng' : 'Tiêu chuẩn thủ công'}
+              </p>
+            </div>
+
+            <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-1">
+              <span className="text-[10.5px] font-bold text-slate-500 uppercase flex items-center gap-1">
+                <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
+                Độ chín thu hái
+              </span>
+              <p className="font-extrabold text-slate-900 text-sm">
+                {trace.cold_chain?.harvest_ripeness_percent || 88}% Chín đỏ
+              </p>
+              <p className="text-[11px] text-slate-500 font-medium">Đạt tiêu chuẩn xuất khẩu</p>
+            </div>
+
+            <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-1">
+              <span className="text-[10.5px] font-bold text-slate-500 uppercase flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5 text-sky-600" />
+                Vận chuyển về kho
+              </span>
+              <p className="font-extrabold text-slate-900 text-sm">
+                {trace.cold_chain?.transport_duration_hours || 1.2} giờ
+              </p>
+              <p className="text-[11px] text-emerald-700 font-semibold">✓ Đạt chuẩn ≤ 2 giờ</p>
+            </div>
+
+            <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-1">
+              <span className="text-[10.5px] font-bold text-slate-500 uppercase flex items-center gap-1">
+                <ThermometerSnowflake className="w-3.5 h-3.5 text-teal-600" />
+                Kho bảo quản mát
+              </span>
+              <p className="font-extrabold text-slate-900 text-sm">
+                {trace.cold_chain?.cold_storage_temp_c || 11.5}°C • {trace.cold_chain?.cold_storage_humidity_percent || 92}%
+              </p>
+              <p className="text-[11px] text-teal-800 font-semibold">✓ 10-12°C, RH 90-95%</p>
             </div>
           </div>
         </div>

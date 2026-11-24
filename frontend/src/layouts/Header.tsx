@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Search, Bell, HelpCircle, LogOut, ChevronDown, Calendar, Check, ArrowRight, Wallet, FileText, Sprout, Users, AlertCircle, KeyRound } from 'lucide-react';
+import { Search, Bell, HelpCircle, LogOut, ChevronDown, Calendar, Check, ArrowRight, Wallet, FileText, Sprout, Users, AlertCircle, KeyRound, Award, Coins, ShieldAlert, RefreshCw } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { notificationService } from '@/services/notificationService';
@@ -33,6 +33,7 @@ export const Header: React.FC = () => {
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'all' | 'tasks' | 'notifs'>('all');
+  const [isSyncing, setIsSyncing] = useState(false);
 
   const displayRole = useMemo(() => {
     const r = user?.roles?.[0];
@@ -67,17 +68,29 @@ export const Header: React.FC = () => {
       badgeClass = 'bg-amber-100 text-amber-800';
       link = '/inventory/materials';
     } else if (typeStr.includes('ocop') || typeStr.includes('certificate')) {
-      icon = <FileText className="w-4 h-4 text-purple-600" />;
+      icon = <Award className="w-4 h-4 text-purple-600" />;
       iconBg = 'bg-purple-50';
       badge = 'Hạn OCOP';
       badgeClass = 'bg-purple-100 text-purple-800';
       link = '/ocop/dossiers';
-    } else if (typeStr.includes('capital') || typeStr.includes('finance')) {
-      icon = <Wallet className="w-4 h-4 text-rose-600" />;
+    } else if (typeStr.includes('quarantine') || typeStr.includes('phi') || typeStr.includes('vietgap')) {
+      icon = <ShieldAlert className="w-4 h-4 text-rose-600" />;
       iconBg = 'bg-rose-50';
-      badge = 'Vốn góp';
+      badge = 'VietGAP PHI';
       badgeClass = 'bg-rose-100 text-rose-800';
-      link = '/members';
+      link = '/agriculture/plots';
+    } else if (typeStr.includes('capital') || typeStr.includes('debt') || typeStr.includes('finance') || typeStr.includes('receivable')) {
+      icon = <Coins className="w-4 h-4 text-emerald-600" />;
+      iconBg = 'bg-emerald-50';
+      badge = 'Tài chính';
+      badgeClass = 'bg-emerald-100 text-emerald-800';
+      link = '/finance/receivables-payables';
+    } else if (typeStr.includes('meeting')) {
+      icon = <Calendar className="w-4 h-4 text-blue-600" />;
+      iconBg = 'bg-blue-50';
+      badge = 'Lịch họp';
+      badgeClass = 'bg-blue-100 text-blue-800';
+      link = '/meetings';
     } else if (typeStr.includes('security') || typeStr.includes('audit')) {
       icon = <AlertCircle className="w-4 h-4 text-rose-600" />;
       iconBg = 'bg-rose-50';
@@ -110,17 +123,20 @@ export const Header: React.FC = () => {
     let icon = <FileText className="w-4 h-4 text-blue-500" />;
     let iconBg = 'bg-blue-50';
     if (t.category === 'FINANCE') {
-      icon = <Wallet className="w-4 h-4 text-emerald-600" />;
+      icon = <Coins className="w-4 h-4 text-emerald-600" />;
       iconBg = 'bg-emerald-50';
     } else if (t.category === 'MEMBER') {
-      icon = <Users className="w-4 h-4 text-purple-600" />;
-      iconBg = 'bg-purple-50';
+      icon = t.actionType === 'VIEW_MEETING' ? <Calendar className="w-4 h-4 text-blue-600" /> : <Users className="w-4 h-4 text-indigo-600" />;
+      iconBg = t.actionType === 'VIEW_MEETING' ? 'bg-blue-50' : 'bg-indigo-50';
     } else if (t.category === 'INVENTORY') {
       icon = <AlertCircle className="w-4 h-4 text-amber-600" />;
       iconBg = 'bg-amber-50';
     } else if (t.category === 'AGRICULTURE') {
-      icon = <Sprout className="w-4 h-4 text-emerald-600" />;
-      iconBg = 'bg-emerald-50';
+      icon = t.priority === 'CRITICAL' ? <ShieldAlert className="w-4 h-4 text-rose-600" /> : <Sprout className="w-4 h-4 text-emerald-600" />;
+      iconBg = t.priority === 'CRITICAL' ? 'bg-rose-50' : 'bg-emerald-50';
+    } else if (t.category === 'OCOP') {
+      icon = <Award className="w-4 h-4 text-purple-600" />;
+      iconBg = 'bg-purple-50';
     }
 
     return {
@@ -181,6 +197,20 @@ export const Header: React.FC = () => {
       // Ignore
     }
     markAllAsRead();
+  };
+
+  const handleSyncNotifications = async () => {
+    setIsSyncing(true);
+    try {
+      await notificationService.syncSystemNotifications();
+      await queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      // Phát sự kiện cập nhật để các store/trang lắng nghe
+      window.dispatchEvent(new Event('htx_tasks_updated'));
+    } catch (e) {
+      console.error('Error syncing notifications:', e);
+    } finally {
+      setTimeout(() => setIsSyncing(false), 500);
+    }
   };
 
   const handleItemClick = async (item: (typeof allNotifications)[0]) => {
@@ -281,12 +311,23 @@ export const Header: React.FC = () => {
                     </span>
                   )}
                 </div>
-                <button
-                  onClick={handleMarkAllRead}
-                  className="text-[11.5px] text-blue-600 hover:underline font-semibold cursor-pointer"
-                >
-                  Đánh dấu tất cả đã đọc
-                </button>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    onClick={handleSyncNotifications}
+                    disabled={isSyncing}
+                    className="text-[11px] text-slate-600 hover:text-emerald-700 font-semibold cursor-pointer inline-flex items-center gap-1 p-1 rounded hover:bg-slate-200/60 transition-colors"
+                    title="Quét và làm mới cảnh báo từ hệ thống"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-emerald-700' : ''}`} />
+                    <span className="hidden sm:inline">Làm mới</span>
+                  </button>
+                  <button
+                    onClick={handleMarkAllRead}
+                    className="text-[11.5px] text-blue-600 hover:underline font-semibold cursor-pointer"
+                  >
+                    Đã đọc tất cả
+                  </button>
+                </div>
               </div>
 
               {/* Tabs */}

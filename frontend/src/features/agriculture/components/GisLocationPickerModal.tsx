@@ -15,8 +15,40 @@ import {
   Navigation,
   Layers,
   Info,
+  Search,
+  Loader2,
+  RotateCcw,
+  Sparkles,
+  ChevronDown,
 } from 'lucide-react';
 import { calculatePolygonAreaM2, calculatePolygonCentroid } from '../utils/geoUtils';
+
+// Danh sách các vùng nông nghiệp trọng điểm & vùng xa phổ biến (Giúp cán bộ/xã viên nhảy nhanh 1-click)
+const AGRICULTURAL_PRESETS = [
+  { name: 'Đà Lạt (Trung tâm)', lat: 11.9404, lng: 108.4583, desc: 'Vùng chuyên canh rau hoa công nghệ cao' },
+  { name: 'Lạc Dương (Đạ Sar / Đạ Nhim)', lat: 12.0234, lng: 108.5123, desc: 'Cà phê Arabica / Cây ăn trái ôn đới vùng cao' },
+  { name: 'Đơn Dương (Ka Đô / Tu Tra / D\'Ran)', lat: 11.8312, lng: 108.5678, desc: 'Vùng rau củ VietGAP / Nhà kính thâm canh' },
+  { name: 'Đức Trọng (Liên Nghĩa / Phú Hội)', lat: 11.7245, lng: 108.3756, desc: 'Vùng lúa chất lượng cao & nấm dược liệu OCOP' },
+  { name: 'Lâm Hà (Nam Ban / Mê Linh)', lat: 11.8542, lng: 108.2314, desc: 'Vùng chè OCOP & dâu tằm tơ / Mắc ca' },
+  { name: 'Bảo Lộc / Di Linh', lat: 11.5432, lng: 107.8091, desc: 'Thủ phủ trà Ô Long & cà phê Robusta' },
+  { name: 'Đắk Lắk (Buôn Ma Thuột / Krông Pắk)', lat: 12.6667, lng: 108.0383, desc: 'Vùng sầu riêng OCOP & cà phê Tây Nguyên' },
+  { name: 'Gia Lai (Pleiku / Chư Sê)', lat: 13.9833, lng: 108.0000, desc: 'Vùng hồ tiêu & chuối xuất khẩu' },
+];
+
+// Hàm bóc tách tọa độ GPS tự động khi người dùng dán text
+const parseCoordinates = (input: string): { lat: number; lng: number } | null => {
+  if (!input) return null;
+  const trimmed = input.trim().replace(/[;]/g, ',');
+  const match = trimmed.match(/^([-+]?\d{1,3}(?:\.\d+)?)[,\s]+([-+]?\d{1,3}(?:\.\d+)?)$/);
+  if (match) {
+    const lat = parseFloat(match[1]);
+    const lng = parseFloat(match[2]);
+    if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+      return { lat, lng };
+    }
+  }
+  return null;
+};
 
 export interface GisPickerResult {
   lat?: number;
@@ -66,6 +98,41 @@ export const GisLocationPickerModal: React.FC<GisLocationPickerModalProps> = ({
   const [isGettingGps, setIsGettingGps] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
+  // Tìm kiếm địa điểm & Tọa độ GPS cho vùng xa
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<Array<{
+    id: string;
+    name: string;
+    display_name: string;
+    lat: number;
+    lng: number;
+    type?: string;
+  }>>([]);
+  const [showResultsDropdown, setShowResultsDropdown] = useState(false);
+  const [showPresetsDropdown, setShowPresetsDropdown] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchNotification, setSearchNotification] = useState<string | null>(null);
+  const [isGuideVisible, setIsGuideVisible] = useState(true);
+  const searchContainerRef = useRef<HTMLDivElement | null>(null);
+
+  // Đóng dropdown khi click ra ngoài thanh tìm kiếm
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(event.target as Node)
+      ) {
+        setShowResultsDropdown(false);
+        setShowPresetsDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, []);
+
   // Mặc định trọng tâm tại Hòn Bồ / Phường 12, Đà Lạt nếu chưa có tọa độ
   const defaultCenterLat = initialCoordinates?.lat || (initialPolygon[0]?.[0]) || 11.9540;
   const defaultCenterLng = initialCoordinates?.lng || (initialPolygon[0]?.[1]) || 108.4620;
@@ -76,6 +143,12 @@ export const GisLocationPickerModal: React.FC<GisLocationPickerModalProps> = ({
       setPolygonPoints(initialPolygon && initialPolygon.length >= 3 ? initialPolygon : []);
       setCenterPin(initialCoordinates || null);
       setActiveTool('POLYGON');
+      setSearchQuery('');
+      setSearchResults([]);
+      setShowResultsDropdown(false);
+      setShowPresetsDropdown(false);
+      setSearchError(null);
+      setSearchNotification(null);
     }
   }, [isOpen, initialPolygon, initialCoordinates]);
 
@@ -93,7 +166,7 @@ export const GisLocationPickerModal: React.FC<GisLocationPickerModalProps> = ({
       const map = L.map(mapContainerRef.current, {
         center: [defaultCenterLat, defaultCenterLng],
         zoom: 17,
-        minZoom: 12,
+        minZoom: 5, // Cho phép zoom rộng ra toàn tỉnh / toàn quốc để tìm vùng xa
         maxZoom: 20,
         zoomControl: false,
         attributionControl: false,
@@ -333,6 +406,84 @@ export const GisLocationPickerModal: React.FC<GisLocationPickerModalProps> = ({
     }
   };
 
+  // Điều hướng bản đồ bay tới tọa độ mục tiêu (flyTo)
+  const goToLocation = (lat: number, lng: number, label: string, zoomLevel = 17) => {
+    if (mapRef.current) {
+      mapRef.current.flyTo([lat, lng], zoomLevel, { animate: true, duration: 1.4 });
+      setSearchNotification(`Đã bay tới: ${label}`);
+      setShowResultsDropdown(false);
+      setShowPresetsDropdown(false);
+      setTimeout(() => setSearchNotification(null), 4000);
+    }
+  };
+
+  // Thực hiện tìm kiếm địa chỉ qua Nominatim hoặc bóc tách tọa độ GPS trực tiếp
+  const handleExecuteSearch = async (queryText?: string) => {
+    const query = (queryText !== undefined ? queryText : searchQuery).trim();
+    if (!query) return;
+
+    setShowPresetsDropdown(false);
+
+    // 1. Kiểm tra nếu nhập trực tiếp tọa độ GPS (ví dụ: 11.954, 108.462)
+    const coords = parseCoordinates(query);
+    if (coords) {
+      goToLocation(
+        coords.lat,
+        coords.lng,
+        `Tọa độ GPS [${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}]`,
+        18
+      );
+      return;
+    }
+
+    // 2. Gọi OpenStreetMap Nominatim Geocoding API
+    setIsSearching(true);
+    setSearchError(null);
+    try {
+      const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
+        query
+      )}&countrycodes=vn&limit=6&addressdetails=1`;
+      const res = await fetch(url, {
+        headers: {
+          'Accept-Language': 'vi,en;q=0.9',
+        },
+      });
+      if (!res.ok) throw new Error('Không thể kết nối đến máy chủ bản đồ');
+      const data = await res.json();
+      if (!Array.isArray(data) || data.length === 0) {
+        setSearchError(`Không tìm thấy địa điểm "${query}". Bạn có thể dán tọa độ GPS hoặc thử tên xã/huyện.`);
+        setSearchResults([]);
+        setShowResultsDropdown(true);
+      } else {
+        const results = data.map((item: any) => ({
+          id: String(item.place_id || Math.random()),
+          name: item.name || item.display_name.split(',')[0],
+          display_name: item.display_name,
+          lat: parseFloat(item.lat),
+          lng: parseFloat(item.lon),
+          type: item.type || item.class,
+        }));
+        setSearchResults(results);
+        setShowResultsDropdown(true);
+      }
+    } catch (err: any) {
+      console.error('Lỗi tìm kiếm WebGIS:', err);
+      setSearchError('Lỗi kết nối khi tìm kiếm. Hãy thử dán tọa độ GPS trực tiếp.');
+      setShowResultsDropdown(true);
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  // Đặt lại góc nhìn về tọa độ vùng trồng ban đầu
+  const handleResetView = () => {
+    if (mapRef.current) {
+      mapRef.current.flyTo([defaultCenterLat, defaultCenterLng], 17, { animate: true, duration: 1.2 });
+      setSearchNotification('Đã quay về vị trí ban đầu của vùng trồng');
+      setTimeout(() => setSearchNotification(null), 3000);
+    }
+  };
+
   // Xác nhận áp dụng tọa độ & ranh giới vào biểu mẫu
   const handleConfirm = () => {
     // Nếu có đa giác >= 3 đỉnh nhưng chưa có tâm -> Tự tính tâm từ đa giác
@@ -527,26 +678,233 @@ export const GisLocationPickerModal: React.FC<GisLocationPickerModalProps> = ({
         </div>
 
         {/* Bản đồ Leaflet Container */}
-        <div className="relative flex-1 w-full bg-slate-950">
+        <div className="relative flex-1 w-full bg-slate-950 overflow-hidden">
           <div ref={mapContainerRef} className="w-full h-full" />
 
-          {/* Hộp hướng dẫn nhỏ góc trên bên trái */}
-          <div className="absolute top-3 left-3 z-[400] pointer-events-none max-w-xs">
-            <div className="p-2.5 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-xl text-white text-[11px] space-y-1">
-              <div className="flex items-center gap-1.5 font-bold text-emerald-400">
-                <Info className="w-3.5 h-3.5" />
-                <span>Hướng dẫn vẽ ranh giới:</span>
-              </div>
-              <p className="text-slate-300 leading-relaxed">
-                {activeTool === 'POLYGON' ? (
-                  <span>
-                    Click chuột lên ảnh vệ tinh tại các góc bờ ruộng/nhà màng để tạo đỉnh ranh giới. Chấm từ <strong>3 đỉnh trở lên</strong> để khép kín đa giác.
-                  </span>
+          {/* Thanh Tìm Kiếm Địa Điểm & Tọa Độ GPS (Hỗ trợ định vị vùng sâu, vùng xa) */}
+          <div
+            ref={searchContainerRef}
+            className="absolute top-3 left-1/2 -translate-x-1/2 z-[420] w-[94%] max-w-lg pointer-events-auto"
+          >
+            <div className="relative flex items-center bg-slate-900/95 backdrop-blur-md border border-slate-700/90 rounded-2xl shadow-2xl p-1 text-white transition hover:border-slate-600 focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/30">
+              <div className="pl-3 pr-2 text-slate-400">
+                {isSearching ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
                 ) : (
-                  <span>Click chuột vào vị trí bất kỳ trên bản đồ để cắm ghim tọa độ tâm trung tâm.</span>
+                  <Search className="w-4 h-4 text-emerald-400" />
                 )}
-              </p>
+              </div>
+
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setSearchError(null);
+                  if (showPresetsDropdown) setShowPresetsDropdown(false);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleExecuteSearch();
+                  }
+                }}
+                placeholder="Tìm thôn, xã, huyện hoặc dán tọa độ GPS (vd: 11.954, 108.462)..."
+                className="flex-1 bg-transparent border-none text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-0 py-1.5"
+              />
+
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSearchResults([]);
+                    setShowResultsDropdown(false);
+                    setSearchError(null);
+                  }}
+                  className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition mr-1 cursor-pointer"
+                  title="Xóa tìm kiếm"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {/* Nút tìm kiếm */}
+              <button
+                type="button"
+                onClick={() => handleExecuteSearch()}
+                disabled={isSearching || !searchQuery.trim()}
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer shadow-xs active:scale-98"
+              >
+                <span>Tìm</span>
+              </button>
+
+              <div className="w-[1px] h-5 bg-slate-700 mx-1.5" />
+
+              {/* Nút Chọn vùng xa nông nghiệp */}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPresetsDropdown(!showPresetsDropdown);
+                  setShowResultsDropdown(false);
+                }}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1 cursor-pointer ${
+                  showPresetsDropdown
+                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                }`}
+                title="Phím tắt chuyển nhanh tới các huyện/vùng nông nghiệp"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <span className="hidden sm:inline">Vùng xa</span>
+                <ChevronDown className="w-3 h-3 text-slate-400" />
+              </button>
+
+              {/* Nút Đặt lại vị trí ban đầu */}
+              <button
+                type="button"
+                onClick={handleResetView}
+                className="p-1.5 rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
+                title="Quay về tọa độ ban đầu của vùng trồng"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
             </div>
+
+            {/* Gợi ý Tọa độ GPS khi phát hiện người dùng dán số */}
+            {parseCoordinates(searchQuery) && (
+              <div className="mt-1.5 p-2 bg-emerald-950/90 backdrop-blur-md border border-emerald-500/60 rounded-xl shadow-xl flex items-center justify-between text-xs text-emerald-200 animate-fade-in">
+                <div className="flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>
+                    Phát hiện tọa độ GPS: <strong className="text-white font-mono">{searchQuery}</strong>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleExecuteSearch()}
+                  className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold text-[11px] cursor-pointer"
+                >
+                  Bay tới ngay &crarr;
+                </button>
+              </div>
+            )}
+
+            {/* Dropdown Kết quả Tìm kiếm */}
+            {showResultsDropdown && (
+              <div className="mt-1.5 bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-2xl shadow-2xl overflow-hidden max-h-64 overflow-y-auto animate-fade-in">
+                {searchError ? (
+                  <div className="p-3 text-xs text-rose-300 flex items-center gap-2">
+                    <Info className="w-4 h-4 shrink-0 text-rose-400" />
+                    <span>{searchError}</span>
+                  </div>
+                ) : searchResults.length > 0 ? (
+                  <div className="py-1 divide-y divide-slate-800">
+                    <div className="px-3 py-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider bg-slate-950/50">
+                      Kết quả tìm kiếm ({searchResults.length})
+                    </div>
+                    {searchResults.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => goToLocation(item.lat, item.lng, item.name, 17)}
+                        className="w-full px-3 py-2 text-left hover:bg-slate-800/80 transition flex items-start gap-2.5 cursor-pointer text-xs group"
+                      >
+                        <MapPin className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5 group-hover:scale-110 transition-transform" />
+                        <div className="flex-1 min-w-0">
+                          <div className="font-bold text-white truncate">{item.name}</div>
+                          <div className="text-[11px] text-slate-400 truncate">{item.display_name}</div>
+                        </div>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-sm bg-slate-800 text-slate-400 border border-slate-700 shrink-0">
+                          {item.lat.toFixed(4)}, {item.lng.toFixed(4)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {/* Dropdown Vùng Nông nghiệp Lân cận (Agricultural Presets) */}
+            {showPresetsDropdown && (
+              <div className="mt-1.5 bg-slate-900/95 backdrop-blur-md border border-slate-700 rounded-2xl shadow-2xl overflow-hidden max-h-72 overflow-y-auto animate-fade-in">
+                <div className="px-3 py-2 text-[10px] font-bold text-amber-400 uppercase tracking-wider bg-slate-950/50 flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Chuyển nhanh tới vùng trồng lân cận / vùng xa</span>
+                </div>
+                <div className="py-1 divide-y divide-slate-800">
+                  {AGRICULTURAL_PRESETS.map((preset) => (
+                    <button
+                      key={preset.name}
+                      type="button"
+                      onClick={() => goToLocation(preset.lat, preset.lng, preset.name, 15)}
+                      className="w-full px-3 py-2 text-left hover:bg-slate-800/80 transition flex items-center justify-between gap-2 cursor-pointer text-xs group"
+                    >
+                      <div>
+                        <div className="font-bold text-white group-hover:text-emerald-300 transition-colors">
+                          {preset.name}
+                        </div>
+                        <div className="text-[11px] text-slate-400">{preset.desc}</div>
+                      </div>
+                      <span className="text-[10px] font-mono text-emerald-400/80 shrink-0">
+                        {preset.lat.toFixed(4)}, {preset.lng.toFixed(4)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Toast thông báo bay tới địa điểm */}
+          {searchNotification && (
+            <div className="absolute bottom-16 left-1/2 -translate-x-1/2 z-[450] pointer-events-none animate-fade-in">
+              <div className="px-4 py-2 rounded-xl bg-emerald-950/90 border border-emerald-500/70 text-emerald-200 text-xs font-bold shadow-2xl backdrop-blur-md flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>{searchNotification}</span>
+              </div>
+            </div>
+          )}
+
+          {/* Hộp hướng dẫn nhỏ góc trên bên trái */}
+          <div className="absolute top-3 left-3 z-[400] max-w-xs">
+            {isGuideVisible ? (
+              <div className="p-2.5 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-xl text-white text-[11px] space-y-1">
+                <div className="flex items-center justify-between gap-1.5 font-bold text-emerald-400">
+                  <div className="flex items-center gap-1.5">
+                    <Info className="w-3.5 h-3.5" />
+                    <span>Hướng dẫn vẽ:</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsGuideVisible(false)}
+                    className="text-slate-400 hover:text-white p-0.5 rounded cursor-pointer"
+                    title="Thu gọn hướng dẫn"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+                <p className="text-slate-300 leading-relaxed">
+                  {activeTool === 'POLYGON' ? (
+                    <span>
+                      Click chuột lên ảnh vệ tinh tại các góc bờ ruộng để tạo đỉnh ranh giới (từ <strong>3 đỉnh trở lên</strong>).
+                    </span>
+                  ) : (
+                    <span>Click chuột vào vị trí bất kỳ trên bản đồ để cắm ghim tọa độ tâm trung tâm.</span>
+                  )}
+                </p>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsGuideVisible(true)}
+                className="p-2 bg-slate-900/90 backdrop-blur-md border border-slate-700/80 rounded-xl shadow-xl text-slate-300 hover:text-white text-xs flex items-center gap-1.5 cursor-pointer"
+                title="Hiện hướng dẫn"
+              >
+                <Info className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="text-[11px] font-bold">Hướng dẫn</span>
+              </button>
+            )}
           </div>
         </div>
 

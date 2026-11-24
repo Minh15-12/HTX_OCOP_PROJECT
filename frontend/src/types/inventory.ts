@@ -97,12 +97,16 @@ export interface StockCount {
   note?: string;
 }
 
-// Quản lý Nông cụ ngoài bảng TK 005 (Thông tư 71/2024/TT-BTC)
+// Quản lý Nông cụ ngoài bảng TK 005 (Thông tư 71/2024/TT-BTC & Thông tư 88/2021/TT-BTC)
+export type ToolDeviceType = 'MEASURING_DEVICE' | 'MECHANICAL_TOOL' | 'PROTECTIVE_EQUIPMENT';
+export type ToolCalibrationStatus = 'CALIBRATED' | 'DUE_SOON' | 'OVERDUE';
+
 export interface MemberToolTracking {
   id: string;
   cooperative_id?: string;
   member_id: string;
   member_name?: string;
+  member_code?: string;
   material_id: string;
   material_name?: string;
   material_code?: string;
@@ -113,6 +117,12 @@ export interface MemberToolTracking {
   quantity: number;
   assigned_date: string;
   status: 'IN_USE' | 'MAINTENANCE' | 'DAMAGED_RETURNED' | 'LOST' | 'REPLACED';
+  device_type?: ToolDeviceType | string;
+  brand?: string; // Ví dụ: Atago (Nhật Bản), Bluelab (New Zealand), Felco (Thụy Sĩ)
+  last_calibration_date?: string;
+  next_calibration_date?: string;
+  calibration_status?: ToolCalibrationStatus | string;
+  calibration_certificate_url?: string;
   replaced_by_tracking_id?: string;
   replacement_proof_url?: string;
   note?: string;

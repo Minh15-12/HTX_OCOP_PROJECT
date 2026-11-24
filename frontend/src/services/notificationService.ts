@@ -48,4 +48,14 @@ export const notificationService = {
     await apiClient.post('/notifications/mark-all-read');
     return true;
   },
+
+  async syncSystemNotifications(): Promise<{ message: string; count: number }> {
+    try {
+      const res: any = await apiClient.post('/notifications/sync-system');
+      return res.data || { message: 'Đã đồng bộ thông báo hệ thống', count: 0 };
+    } catch {
+      return { message: 'Đồng bộ nội bộ', count: 0 };
+    }
+  },
 };
+

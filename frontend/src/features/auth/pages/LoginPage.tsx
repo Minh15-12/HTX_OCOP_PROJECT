@@ -33,57 +33,60 @@ export const LoginPage: React.FC = () => {
     setErrorMsg(null);
 
     try {
-      try {
-        // Call Backend API
-        const res: any = await apiClient.post('/auth/login', {
-          username: username.trim(),
-          password: password.trim(),
-        });
+      // Call Backend API
+      const res: any = await apiClient.post('/auth/login', {
+        username: username.trim(),
+        password: password.trim(),
+      });
 
-        const loginData = res.data || res;
-        if (loginData?.token && loginData?.user) {
-          setAuth(loginData.user, loginData.token);
-          if (loginData.cooperative) {
-            setCooperative(loginData.cooperative);
-          } else if (loginData.user?.cooperative_id) {
-            setCooperative({
-              id: loginData.user.cooperative_id,
-              cooperative_code: 'HTX-TANTIEN-01',
-              legal_name: loginData.user.cooperative_name || 'Hợp tác xã Nông nghiệp Tân Tiến',
-              status: 'ACTIVE',
-            });
-          }
-          showToast('Đăng nhập thành công! Chào mừng trở lại.', 'success');
-          navigate('/dashboard', { replace: true });
-          return;
+      const loginData = res.data || res;
+      if (loginData?.token && loginData?.user) {
+        setAuth(loginData.user, loginData.token);
+        if (loginData.cooperative) {
+          setCooperative(loginData.cooperative);
+        } else if (loginData.user?.cooperative_id) {
+          setCooperative({
+            id: loginData.user.cooperative_id,
+            cooperative_code: loginData.user.cooperative_code || 'HTX',
+            legal_name: loginData.user.cooperative_name || 'Hợp tác xã',
+            status: 'ACTIVE',
+          });
         }
-      } catch (err: any) {
-        console.warn('API connection failed, activating Demo mode:', err);
+        showToast('Đăng nhập thành công! Chào mừng trở lại.', 'success');
+        navigate('/dashboard', { replace: true });
+        return;
       }
+      showToast('Tài khoản hoặc mật khẩu không chính xác.', 'error');
+    } catch (err: any) {
+      const errorMsg =
+        err?.response?.data?.message ||
+        'Không thể kết nối đến máy chủ xác thực Backend. Vui lòng kiểm tra lại dịch vụ.';
+      showToast(errorMsg, 'error');
+    } finally {
+      setIsLoading(false);
+    }
+    };
 
-      // Automatic fallback for demo login
+    const handleExplicitDemoLogin = () => {
       const mockUser = {
         id: 'usr-demo-01',
-        username: username.trim() || 'admin_htx',
-        email: `${username.trim() || 'admin'}@htxnongnghiep.vn`,
-        full_name: 'Quản Trị Viên HTX',
+        username: 'admin_demo',
+        email: 'admin.demo@htxnongnghiep.vn',
+        full_name: 'Quản Trị Viên (Bản Demo Ngoại Tuyến)',
         status: 'ACTIVE',
         roles: [{ id: 'r1', name: 'COOP_ADMIN', display_name: 'Quản trị HTX' }],
       };
       const mockCoop = {
         id: 'a60ccf85-7301-43f7-b6d3-b25f72c75b78',
-        cooperative_code: 'HTX-TANTIEN-01',
-        legal_name: 'Hợp tác xã Nông nghiệp Tân Tiến',
+        cooperative_code: 'HTX-DEMO-01',
+        legal_name: 'Hợp tác xã Demo Ngoại Tuyến',
         status: 'ACTIVE',
       };
       setAuth(mockUser, 'mock_jwt_token_demo_2026');
       setCooperative(mockCoop);
-      showToast('Đăng nhập thành công!', 'success');
+      showToast('Đã vào chế độ Demo ngoại tuyến có chủ đích.', 'info');
       navigate('/dashboard', { replace: true });
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    };
 
   return (
     <div>
@@ -149,6 +152,16 @@ export const LoginPage: React.FC = () => {
         >
           Đăng nhập ngay
         </Button>
+
+        <div className="pt-2 text-center">
+          <button
+            type="button"
+            onClick={handleExplicitDemoLogin}
+            className="text-[12px] text-slate-400 hover:text-emerald-700 underline font-medium cursor-pointer transition-colors"
+          >
+            Trải nghiệm bản Demo ngoại tuyến (Dữ liệu thử nghiệm)
+          </button>
+        </div>
       </form>
     </div>
   );

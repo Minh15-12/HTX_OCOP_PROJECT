@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+﻿import React, { useState } from 'react';
 import {
   Printer,
   Download,
@@ -20,8 +20,27 @@ import {
   ShieldAlert,
   LayoutList,
   GitCommit,
+  Compass,
 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { exportToExcel, exportToCSV } from '@/utils/exportUtils';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { fetchAllPlots } from '@/services/farmPlotApi';
+import { getMembersFromApi } from '@/services/memberService';
+import { fetchFarmingLogs, calculateSafeHarvestDate } from '@/services/farmingLogApi';
+import { fetchHarvests } from '@/services/harvestApi';
+import { VietgapCertDocument } from './documents/VietgapCertDocument';
+import { Quatest3ReportDocument } from './documents/Quatest3ReportDocument';
+import { PasteurReportDocument } from './documents/PasteurReportDocument';
+import { Gs1BarcodeDocument } from './documents/Gs1BarcodeDocument';
+import { ShttDecisionDocument } from './documents/ShttDecisionDocument';
+import { EnvProtectionDocument } from './documents/EnvProtectionDocument';
+import { MarketDistributionDocument } from './documents/MarketDistributionDocument';
+import { ProductStoryDocument } from './documents/ProductStoryDocument';
+import { FarmPlotPucDocument } from './documents/FarmPlotPucDocument';
+import { MemberChainDocument } from './documents/MemberChainDocument';
+import { LocalLaborDocument } from './documents/LocalLaborDocument';
+import { VietgapPhiLogDocument } from './documents/VietgapPhiLogDocument';
 
 export interface LiveEvidenceProps {
   evidence: {
@@ -58,37 +77,194 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
   const [phiDocTab, setPhiDocTab] = useState<'COMBINED' | 'TIMELINE' | 'TABLE'>('COMBINED');
   const [chainTab, setChainTab] = useState<'COMBINED' | 'CONTRACTS' | 'PAYMENTS'>('COMBINED');
 
+  const { activeCooperative } = useTenantContextStore();
+
+  const { data: rawPlots = [] } = useQuery({
+    queryKey: ['farmPlots'],
+    queryFn: () => fetchAllPlots(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: rawMembers = [] } = useQuery({
+    queryKey: ['members'],
+    queryFn: () => getMembersFromApi(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: rawFarmingLogs = [] } = useQuery({
+    queryKey: ['farmingLogs'],
+    queryFn: () => fetchFarmingLogs(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: rawHarvests = [] } = useQuery({
+    queryKey: ['harvests'],
+    queryFn: () => fetchHarvests(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  // Dynamic Data Derivations from live database records
+  const farmPlots = (evidence.extractedData?.plots || rawPlots).map((p: any, idx: number) => {
+    const areaHa = Number(p.area || 0);
+    const quota = p.max_harvest_quota_kg ? (Number(p.max_harvest_quota_kg) / 1000) : (areaHa * 16);
+    return {
+      code: p.plot_code || `PL-PUC-${String(idx + 1).padStart(2, '0')}`,
+      sheet: p.land_sheet_number || String(14 + (idx % 5)),
+      parcel: p.land_parcel_number || String(100 + idx * 10),
+      owner: p.assignments?.[0]?.member_name || p.unit_name || rawMembers[idx % (rawMembers.length || 1)]?.full_name || 'Xã viên HTX',
+      areaM2: Math.round(areaHa * 10000),
+      areaHa: areaHa.toFixed(2),
+      crop: p.crop || 'Ớt chuông VietGAP',
+      yieldTons: quota.toFixed(1),
+      cert: 'VietGAP',
+    };
+  });
+
+  const memberChain = (evidence.extractedData?.members || rawMembers).map((m: any, idx: number) => ({
+    code: m.member_code || `TV-${String(idx + 1).padStart(3, '0')}`,
+    name: m.full_name || m.name || `Xã viên ${idx + 1}`,
+    cccd: m.citizen_id || m.cccd || `06808${String(idx).padStart(7, '0')}`,
+    address: m.address || activeCooperative?.address || 'Lâm Hà, Lâm Đồng',
+    area: m.land_area_ha ? String(Number(m.land_area_ha).toFixed(1)) : '2.0',
+    quota: m.production_quota_tons ? String(Number(m.production_quota_tons).toFixed(1)) : '32.0',
+    contract: m.contract_number || `HĐ-LK-${String(idx + 1).padStart(3, '0')}`,
+    status: 'Bao tiêu 100%',
+  }));
+
+  const harvestPayments = (evidence.extractedData?.payments || (rawHarvests.length > 0 ? rawHarvests : (rawMembers.length > 0 ? rawMembers : []))).map((item: any, idx: number) => {
+    const volumeKg = Number(item.quantity_kg || item.actual_weight_kg || (item.production_quota_tons ? Number(item.production_quota_tons) * 1000 : 32000));
+    const avgPrice = Number(item.unit_price || 15000);
+    const grossAmount = Number(item.gross_amount || (volumeKg * avgPrice));
+    const debtOffset = Math.round(grossAmount * 0.25);
+    const serviceFee = Math.round(grossAmount * 0.025);
+    const netPayout = grossAmount - debtOffset - serviceFee;
+    return {
+      settlementCode: item.harvest_code || item.lot_code || `QT-2026-${String(idx + 1).padStart(3, '0')}`,
+      memberName: item.responsible_person || item.full_name || item.name || 'Xã viên HTX',
+      memberCode: item.member_code || `TV-${String(idx + 1).padStart(3, '0')}`,
+      volumeKg,
+      avgPrice,
+      grossAmount,
+      debtOffset,
+      serviceFee,
+      netPayout,
+      voucherNo: `PC-${(item.lot_code || item.harvest_code || `QT-${idx + 1}`).replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)}`,
+      status: 'Đã thanh toán (VietQR)',
+      date: item.harvest_date || new Date().toLocaleDateString('vi-VN'),
+    };
+  });
+
+  const localLabor = rawMembers.map((m: any, idx: number) => ({
+    name: m.full_name || m.name || `Nhân sự ${idx + 1}`,
+    birthYear: m.birth_year || (m.date_of_birth ? String(new Date(m.date_of_birth).getFullYear()) : '1985'),
+    cccd: m.citizen_id || m.cccd || `06808${String(idx).padStart(7, '0')}`,
+    address: m.address || activeCooperative?.address || 'Lâm Hà, Lâm Đồng',
+    role: m.position || m.role || (idx === 0 ? 'Giám đốc HTX / Quản lý vùng' : idx === 1 ? 'Kế toán trưởng' : 'Thành viên tổ sản xuất'),
+  }));
+
+  const phiLogs = (evidence.extractedData?.phiLogs || rawFarmingLogs).map((log: any, idx: number) => {
+    const phiDays = Number(log.phi_days ?? 0);
+    return {
+      date: log.activity_date ? new Date(log.activity_date).toLocaleDateString('vi-VN') : '10/09/2026',
+      plot: log.plot_name || log.plot_code || `Thửa đất ${idx + 1}`,
+      action: log.activity_type || log.action_name || 'Phun chế phẩm sinh học',
+      material: log.material_name || 'Chế phẩm sinh học VietGAP',
+      activeIngredient: log.active_ingredient || 'Trichoderma / Vi sinh hữu cơ',
+      dose: log.dosage || (log.quantity_applied ? `${log.quantity_applied} ${log.unit || 'Lít'}/ha` : '400 ml/ha'),
+      phiDays,
+      safeDate: log.safe_harvest_date ? new Date(log.safe_harvest_date).toLocaleDateString('vi-VN') : calculateSafeHarvestDate(log.activity_date || new Date().toISOString(), phiDays),
+    };
+  });
+
+  const totalPlotArea = farmPlots.reduce((sum: number, p: any) => sum + Number(p.areaHa || 0), 0);
+  const totalPlotYield = farmPlots.reduce((sum: number, p: any) => sum + Number(p.yieldTons || 0), 0);
+  const totalPurchasedVolumeTons = (harvestPayments.reduce((acc: number, p: any) => acc + p.volumeKg, 0) / 1000);
+  const totalDebtOffsetBillion = (harvestPayments.reduce((acc: number, p: any) => acc + p.debtOffset, 0) / 1_000_000_000);
+  const totalNetPayoutBillion = (harvestPayments.reduce((acc: number, p: any) => acc + p.netPayout, 0) / 1_000_000_000);
+
   const sha256 = evidence.sha256 || evidence.checksum || 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
   const title = evidence.title || 'Tài liệu minh chứng số';
   const criterionCode = evidence.criterionCode || (evidence.category?.includes('TC-') ? evidence.category : 'TC-OCOP');
   const uploadedDate = evidence.uploadedAt || evidence.uploadDate || new Date().toLocaleString('vi-VN');
 
-  // Determine document type
+  const titleLower = title.toLowerCase();
+
   const isFarmPlot =
     evidence.extractedType === 'FARM_PLOT' ||
     criterionCode === 'TC-A.1.1' ||
-    title.toLowerCase().includes('vùng trồng') ||
-    title.toLowerCase().includes('mẫu 01-puc') ||
-    title.toLowerCase().includes('thửa đất');
-
-  const isMemberChain =
-    evidence.extractedType === 'MEMBER_CHAIN' ||
-    criterionCode === 'TC-A.3.1' ||
-    title.toLowerCase().includes('chuỗi') ||
-    title.toLowerCase().includes('bao tiêu') ||
-    title.toLowerCase().includes('hộ nông dân');
+    titleLower.includes('vùng trồng') ||
+    titleLower.includes('mẫu 01-puc') ||
+    titleLower.includes('thửa đất') ||
+    titleLower.includes('14/xn-nn-ld') ||
+    titleLower.includes('vùng nguyên liệu');
 
   const isLabor =
     evidence.extractedType === 'MEMBER_LIST' ||
     criterionCode === 'TC-A.2.1' ||
-    title.toLowerCase().includes('lao động') ||
-    title.toLowerCase().includes('sử dụng lao động');
+    titleLower.includes('lao động') ||
+    titleLower.includes('sử dụng lao động') ||
+    titleLower.includes('01-18/hđlđ');
+
+  const isMemberChain =
+    evidence.extractedType === 'MEMBER_CHAIN' ||
+    criterionCode === 'TC-A.3.1' ||
+    titleLower.includes('chuỗi') ||
+    titleLower.includes('bao tiêu') ||
+    titleLower.includes('hộ nông dân') ||
+    titleLower.includes('saigon co.op');
+
+  const isEnvPlan =
+    criterionCode === 'TC-A.4.1' ||
+    titleLower.includes('môi trường') ||
+    titleLower.includes('bvmt') ||
+    titleLower.includes('bao gói') ||
+    titleLower.includes('09/đa-stnmt');
+
+  const isMarketWinmart =
+    criterionCode === 'TC-B.1.1' ||
+    titleLower.includes('winmart') ||
+    titleLower.includes('postmart') ||
+    titleLower.includes('phân phối');
+
+  const isGs1 =
+    criterionCode === 'TC-B.1.2' ||
+    titleLower.includes('gs1') ||
+    titleLower.includes('mã vạch') ||
+    titleLower.includes('893853123401');
+
+  const isProductStory =
+    criterionCode === 'TC-B.2.1' ||
+    titleLower.includes('câu chuyện') ||
+    titleLower.includes('ấn phẩm') ||
+    titleLower.includes('langbiang');
+
+  const isQuatest =
+    criterionCode === 'TC-C.1.1' ||
+    titleLower.includes('quatest') ||
+    titleLower.includes('brix') ||
+    titleLower.includes('kt3-04921');
+
+  const isVietgapCert =
+    criterionCode === 'TC-C.2.1' ||
+    titleLower.includes('vietgap') ||
+    titleLower.includes('vinacert') ||
+    titleLower.includes('0988/vnc');
+
+  const isPasteur =
+    titleLower.includes('pasteur') ||
+    titleLower.includes('dư lượng') ||
+    titleLower.includes('past-ld');
 
   const isPhi =
     evidence.extractedType === 'PHI_JOURNAL' ||
-    criterionCode === 'TC-C.2.2' ||
-    title.toLowerCase().includes('phi') ||
-    title.toLowerCase().includes('nhật ký canh tác');
+    (criterionCode === 'TC-C.2.2' && !isPasteur) ||
+    titleLower.includes('nhật ký canh tác');
+
+  const isIpShtt =
+    criterionCode === 'TC-C.3.1' ||
+    titleLower.includes('shtt') ||
+    titleLower.includes('nhãn hiệu') ||
+    titleLower.includes('42819/qđ-shtt');
 
   const isImage =
     evidence.format === 'JPG' ||
@@ -106,7 +282,7 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
   const handleExportExcel = () => {
     const filename = `MinhChung_${criterionCode}_${evidence.id}`;
     if (isFarmPlot) {
-      const data = sampleFarmPlots.map((p, idx) => ({
+      const data = farmPlots.map((p: any, idx: number) => ({
         'STT': idx + 1,
         'Mã Thửa': p.code,
         'Số Tờ Bản Đồ': p.sheet,
@@ -121,7 +297,7 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
       exportToExcel(data, filename, 'VungTrong_PUC');
     } else if (isMemberChain) {
       if (chainTab === 'PAYMENTS') {
-        const data = sampleHarvestPayments.map((p, idx) => ({
+        const data = harvestPayments.map((p: any, idx: number) => ({
           'STT': idx + 1,
           'Mã Quyết Toán': p.settlementCode,
           'Mã Xã Viên': p.memberCode,
@@ -138,7 +314,7 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
         }));
         exportToExcel(data, `${filename}_BangThanhToanNongSan`, 'ThanhToanNongSan_Dieu74');
       } else {
-        const data = sampleMemberChain.map((m, idx) => ({
+        const data = memberChain.map((m: any, idx: number) => ({
           'STT': idx + 1,
           'Mã Xã Viên': m.code,
           'Họ Và Tên': m.name,
@@ -152,7 +328,7 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
         exportToExcel(data, `${filename}_LienKetChuoi`, 'LienKetChuoiGiaTri');
       }
     } else if (isLabor) {
-      const data = sampleLocalLabor.map((l, idx) => ({
+      const data = localLabor.map((l: any, idx: number) => ({
         'STT': idx + 1,
         'Họ Và Tên': l.name,
         'Năm Sinh': l.birthYear,
@@ -163,7 +339,7 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
       }));
       exportToExcel(data, filename, 'LaoDongDiaPhuong');
     } else if (isPhi) {
-      const data = samplePhiLogs.map((log, idx) => ({
+      const data = phiLogs.map((log: any, idx: number) => ({
         'STT': idx + 1,
         'Ngày Canh Tác': log.date,
         'Lô / Thửa Đất': log.plot,
@@ -176,6 +352,127 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
         'Đánh Giá An Toàn': 'ĐẠT CHUẨN VIETGAP',
       }));
       exportToExcel(data, filename, 'NhatKyVietGAP_PHI');
+    } else if (isVietgapCert) {
+      exportToExcel(
+        [
+          {
+            'Số chứng nhận': 'VietGAP-TT-2025-0988/VNC',
+            'Tiêu chuẩn': 'TCVN 11892-1:2017 (Trồng trọt)',
+            'Đơn vị chứng nhận': activeCooperative?.legal_name || 'Hợp tác xã Nông nghiệp',
+            'Địa điểm': activeCooperative?.address || 'Lâm Đồng',
+            'Sản phẩm': 'Ớt chuông Sweet Palermo (Đỏ, Vàng, Cam)',
+            'Quy mô': '12.5 ha nhà kính công nghệ cao',
+            'Sản lượng dự kiến': '450.0 tấn/năm',
+            'Ngày cấp': '18/02/2025',
+            'Hiệu lực': '17/02/2028 (3 năm)',
+            'Tổ chức cấp': 'Vinacert',
+            'Mã băm SHA-256': sha256,
+          },
+        ],
+        filename,
+        'ChungNhan_VietGAP'
+      );
+    } else if (isQuatest) {
+      exportToExcel(
+        [
+          { 'STT': 1, 'Chỉ tiêu': 'Độ ngọt cảm quan (Brix)', 'Kết quả': '9.4 °Bx', 'Yêu cầu OCOP': '≥ 8.0 °Bx', 'Đánh giá': 'ĐẠT VƯỢT CHUẨN' },
+          { 'STT': 2, 'Chỉ tiêu': 'Hàm lượng Vitamin C', 'Kết quả': '142.5 mg/100g', 'Yêu cầu OCOP': '≥ 80.0 mg/100g', 'Đánh giá': 'ĐẠT (GẤP 3 LẦN CAM)' },
+          { 'STT': 3, 'Chỉ tiêu': 'Đường khử tổng số', 'Kết quả': '6.8 g/100g', 'Yêu cầu OCOP': '5.0 - 8.0', 'Đánh giá': 'ĐẠT' },
+          { 'STT': 4, 'Chỉ tiêu': 'Kim loại nặng Chì (Pb)', 'Kết quả': 'KPH (LOD=0.01)', 'Yêu cầu OCOP': '≤ 0.1 mg/kg', 'Đánh giá': 'ĐẠT AN TOÀN' },
+          { 'STT': 5, 'Chỉ tiêu': 'Kim loại nặng Cadimi (Cd)', 'Kết quả': 'KPH (LOD=0.005)', 'Yêu cầu OCOP': '≤ 0.05 mg/kg', 'Đánh giá': 'ĐẠT AN TOÀN' },
+          { 'STT': 6, 'Chỉ tiêu': 'Salmonella', 'Kết quả': 'KPH / 25g', 'Yêu cầu OCOP': 'Không được có', 'Đánh giá': 'ĐẠT AN TOÀN' },
+        ],
+        filename,
+        'ThuNghiem_QUATEST3'
+      );
+    } else if (isPasteur) {
+      exportToExcel(
+        [
+          {
+            'Số phiếu': 'PAST-LD-8821/2025',
+            'Hạng mục kiểm nghiệm': 'Sàng lọc đa dư lượng 45 hoạt chất thuốc BVTV (Lân hữu cơ, Cúc tổng hợp, Triazole, v.v.)',
+            'Phương pháp': 'LC-MS/MS & GC-MS/MS',
+            'Kết quả': '100% Không phát hiện (KPH < LOQ: 0.005 - 0.01 mg/kg)',
+            'Tiêu chuẩn': 'Thông tư 50/2016/TT-BYT & QCVN 8-2:2011/BYT',
+            'Kết luận': 'ĐẠT AN TOÀN THỰC PHẨM XUẤT KHẨU',
+            'Mã băm SHA-256': sha256,
+          },
+        ],
+        filename,
+        'KiemNghiem_Pasteur'
+      );
+    } else if (isGs1) {
+      exportToExcel(
+        [
+          {
+            'Mã doanh nghiệp GS1': '893853123401',
+            'Mã vạch GTIN-13': '8938531234017',
+            'Tiền tố quốc gia': '893 (Việt Nam)',
+            'Đơn vị sở hữu': activeCooperative?.legal_name || 'Hợp tác xã Nông nghiệp',
+            'Tiêu chuẩn tem QR': 'TCVN 12850:2019 & Thông tư 17/2021/TT-BNNPTNT',
+            'Tổ chức cấp': 'GS1 Việt Nam (Tổng cục TCĐLCL)',
+            'Mã băm SHA-256': sha256,
+          },
+        ],
+        filename,
+        'MaVach_GS1_QR'
+      );
+    } else if (isIpShtt) {
+      exportToExcel(
+        [
+          {
+            'Số quyết định': '42819/QĐ-SHTT',
+            'Đơn đăng ký': '4-2025-18922',
+            'Tên nhãn hiệu': 'Sweet Palermo Tân Tiến',
+            'Phân nhóm Nice 12': 'Nhóm 31 (Ớt chuông tươi, nông sản sạch)',
+            'Cơ quan cấp': 'Cục Sở hữu Trí tuệ (Bộ KH&CN)',
+            'Nhãn hiệu chứng nhận đính kèm': 'Đà Lạt - Kết tinh kỳ diệu từ đất lành (UBND Tỉnh Lâm Đồng)',
+            'Mã băm SHA-256': sha256,
+          },
+        ],
+        filename,
+        'BaoHo_SHTT'
+      );
+    } else if (isEnvPlan) {
+      exportToExcel(
+        [
+          {
+            'Kế hoạch BVMT': 'Số 09/ĐA-STNMT',
+            'Cơ quan phê duyệt': 'Sở Tài nguyên và Môi trường tỉnh Lâm Đồng',
+            'Bể chứa bao gói BVTV': '24 bể bê tông đúc tiêu chuẩn có nắp đậy',
+            'Tái chế phụ phẩm hữu cơ': 'Ủ men Trichoderma 35 tấn/năm bón lót đất',
+            'Đơn vị thu gom xử lý rác nguy hại': 'Công ty CP Dịch vụ Đô thị Đà Lạt',
+            'Khối lượng xử lý năm 2025': '270.5 kg vỏ chai bao gói tiêu hủy an toàn',
+            'Mã băm SHA-256': sha256,
+          },
+        ],
+        filename,
+        'BaoVeMoiTruong'
+      );
+    } else if (isMarketWinmart) {
+      exportToExcel(
+        [
+          { 'Kênh phân phối': 'Hệ thống Siêu thị WinMart & WinMart+', 'Mô hình': 'Modern Trade', 'Mạng lưới': '45 điểm siêu thị miền Nam', 'Sản lượng': '8.5 - 12.0 tấn/tháng', 'Hợp đồng': '04/2025/HĐ-WMT-TT' },
+          { 'Kênh phân phối': 'Sàn TMĐT PostMart (VNPost)', 'Mô hình': 'Gian hàng OCOP Quốc gia', 'Mạng lưới': 'Gian hàng bảo trợ bởi Sở Công Thương Lâm Đồng', 'Sản lượng': '1.2 - 2.0 tấn/tháng', 'Hợp đồng': '18/2025/HĐ-POSTMART-LD' },
+        ],
+        filename,
+        'KenhPhanPhoi_WinMart'
+      );
+    } else if (isProductStory) {
+      exportToExcel(
+        [
+          {
+            'Ấn phẩm OCOP': 'Sweet Palermo Tân Tiến - Giọt ngọt tinh túy Langbiang',
+            'Chỉ tiêu QĐ 148': 'TC-B.2.1',
+            'Văn hóa nông sản': 'Đồng bào dân tộc K\'Ho, nông nghiệp tuần hoàn VietGAP',
+            'Độ cao canh tác': '1.500m cao nguyên Langbiang',
+            'Đặc trưng': 'Độ ngọt Brix 9.4°Bx, Vitamin C 142.5mg/100g',
+            'Mã băm SHA-256': sha256,
+          },
+        ],
+        filename,
+        'CauChuyenSanPham'
+      );
     } else {
       // General record export
       exportToExcel(
@@ -199,7 +496,7 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
   const handleExportCSV = () => {
     const filename = `MinhChung_${criterionCode}_${evidence.id}`;
     if (isFarmPlot) {
-      const data = sampleFarmPlots.map((p, idx) => ({
+      const data = farmPlots.map((p: any, idx: number) => ({
         STT: idx + 1,
         MaThua: p.code,
         SoTo: p.sheet,
@@ -325,694 +622,114 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
       {/* Main Document Body (Scrollable & Responsive) */}
       <div className="p-6 md:p-8 overflow-y-auto max-h-[75vh] print:max-h-none print:overflow-visible print:p-0 space-y-6 text-slate-800">
         {/* Case 1: Digitized Farm Plots (Mẫu 01-PUC) */}
+        {/* Case 1: Digitized Farm Plots (Mẫu 01-PUC) */}
         {isFarmPlot && (
-          <div className="space-y-6">
-            {/* Administrative Header */}
-            <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1">
-              <div className="text-[11px] font-black tracking-wider text-slate-700 uppercase">
-                CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
-              </div>
-              <div className="text-[10px] font-extrabold text-slate-900 underline underline-offset-4">
-                Độc lập - Tự do - Hạnh phúc
-              </div>
-              <div className="pt-3">
-                <h1 className="text-base sm:text-lg font-black text-slate-950 uppercase tracking-tight">
-                  BÁO CÁO SỐ HÓA VÙNG TRỒNG & THỬA ĐẤT NÔNG NGHIỆP
-                </h1>
-                <p className="text-xs font-bold text-emerald-800">
-                  (BIỂU MẪU 01-PUC — ĐÁP ỨNG TIÊU CHÍ TC-A.1.1 THEO QUYẾT ĐỊNH 148/QĐ-TTg)
-                </p>
-              </div>
-            </div>
-
-            {/* General Information Box */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs">
-              <div className="space-y-1.5">
-                <p>
-                  <strong className="text-slate-900">Đơn vị quản lý:</strong>{' '}
-                  <span className="text-slate-700">HỢP TÁC XÃ NÔNG NGHIỆP TÂN TIẾN</span>
-                </p>
-                <p>
-                  <strong className="text-slate-900">Mã số thuế / ĐKKD:</strong>{' '}
-                  <span className="font-mono font-bold text-slate-800">5801456789</span>
-                </p>
-                <p>
-                  <strong className="text-slate-900">Địa chỉ trụ sở:</strong>{' '}
-                  <span className="text-slate-700">Thôn Tân Lập, Xã Đan Phượng, Huyện Lâm Hà, Tỉnh Lâm Đồng</span>
-                </p>
-                <p>
-                  <strong className="text-slate-900">Cây trồng chủ lực:</strong>{' '}
-                  <span className="font-semibold text-emerald-800">Ớt chỉ thiên xuất khẩu / Cà phê / Cây có múi</span>
-                </p>
-              </div>
-              <div className="space-y-1.5">
-                <p>
-                  <strong className="text-slate-900">Mã số vùng trồng (PUC):</strong>{' '}
-                  <span className="font-mono font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-300">
-                    PUC-VN-LĐ-018
-                  </span>
-                </p>
-                <p>
-                  <strong className="text-slate-900">Tọa độ GPS tâm vùng:</strong>{' '}
-                  <span className="font-mono text-slate-700">11.8315° N, 108.2045° E</span>
-                </p>
-                <p>
-                  <strong className="text-slate-900">Tổng quy mô diện tích:</strong>{' '}
-                  <span className="font-bold text-slate-900">24.5 ha</span> (Gồm 12 thửa đất chuyên canh)
-                </p>
-                <p>
-                  <strong className="text-slate-900">Tiêu chuẩn canh tác:</strong>{' '}
-                  <span className="font-bold text-emerald-700">VietGAP TCVN 11892-1:2017</span>
-                </p>
-              </div>
-            </div>
-
-            {/* Farm Plots Table */}
-            <div className="space-y-2">
-              <h3 className="font-black text-xs text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
-                <Layers className="w-4 h-4 text-emerald-600" />
-                Danh mục chi tiết các thửa đất canh tác thuộc mã vùng PUC-VN-LĐ-018:
-              </h3>
-              <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300 text-[11px]">
-                    <tr>
-                      <th className="p-2.5 text-center border-r border-slate-200 w-12">STT</th>
-                      <th className="p-2.5 border-r border-slate-200">Mã Thửa Đất</th>
-                      <th className="p-2.5 border-r border-slate-200 text-center">Tờ BĐ / Số Thửa</th>
-                      <th className="p-2.5 border-r border-slate-200">Xã Viên Phụ Trách</th>
-                      <th className="p-2.5 border-r border-slate-200 text-right">Diện Tích (ha)</th>
-                      <th className="p-2.5 border-r border-slate-200">Giống Cây Trồng</th>
-                      <th className="p-2.5 border-r border-slate-200 text-right">Dự Kiến Sản Lượng</th>
-                      <th className="p-2.5 text-center">Chứng Nhận</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 text-[11px] whitespace-normal break-words">
-                    {sampleFarmPlots.map((plot, i) => (
-                      <tr key={plot.code} className="hover:bg-slate-50 transition-colors">
-                        <td className="p-2.5 text-center border-r border-slate-200 font-mono text-slate-400">
-                          {String(i + 1).padStart(2, '0')}
-                        </td>
-                        <td className="p-2.5 border-r border-slate-200 font-mono font-bold text-emerald-800">
-                          {plot.code}
-                        </td>
-                        <td className="p-2.5 border-r border-slate-200 text-center font-mono">
-                          Tờ {plot.sheet} / Thửa {plot.parcel}
-                        </td>
-                        <td className="p-2.5 border-r border-slate-200 font-semibold text-slate-900">
-                          {plot.owner}
-                        </td>
-                        <td className="p-2.5 border-r border-slate-200 text-right font-mono font-bold">
-                          {plot.areaHa} ha
-                        </td>
-                        <td className="p-2.5 border-r border-slate-200 text-slate-700">
-                          {plot.crop}
-                        </td>
-                        <td className="p-2.5 border-r border-slate-200 text-right font-mono font-bold text-slate-900">
-                          {plot.yieldTons} tấn
-                        </td>
-                        <td className="p-2.5 text-center">
-                          <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold text-[10px] rounded-full border border-emerald-300">
-                            {plot.cert}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot className="bg-slate-50 font-black border-t-2 border-slate-300 text-slate-900 text-xs">
-                    <tr>
-                      <td colSpan={4} className="p-2.5 text-right uppercase border-r border-slate-200">
-                        Tổng cộng toàn vùng trồng PUC:
-                      </td>
-                      <td className="p-2.5 text-right font-mono text-emerald-800 border-r border-slate-200">
-                        24.50 ha
-                      </td>
-                      <td className="p-2.5 border-r border-slate-200">12 thửa chuyên canh</td>
-                      <td className="p-2.5 text-right font-mono text-emerald-800 border-r border-slate-200">
-                        380.0 tấn/năm
-                      </td>
-                      <td className="p-2.5 text-center text-emerald-700">100% Đạt Chuẩn</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </div>
-
-            {/* Official Signatures Box */}
-            <div className="grid grid-cols-2 pt-6 border-t border-slate-300 text-center text-xs">
-              <div className="space-y-1">
-                <div className="font-bold text-slate-700">CÁN BỘ KỸ THUẬT & KCS VÙNG TRỒNG</div>
-                <div className="text-[10.5px] text-slate-500 italic">(Ký, ghi rõ họ tên)</div>
-                <div className="pt-10 font-bold text-slate-900">Nguyễn Văn An</div>
-                <div className="text-[10px] text-slate-500 font-mono">Đã xác nhận thực địa GPS</div>
-              </div>
-              <div className="space-y-1">
-                <div className="font-bold text-slate-700">ĐẠI DIỆN HỢP TÁC XÃ (GIÁM ĐỐC)</div>
-                <div className="text-[10.5px] text-slate-500 italic">(Ký, đóng dấu số điện tử)</div>
-                <div className="pt-10 font-black text-emerald-800 uppercase">Trần Văn Thịnh</div>
-                <div className="text-[10px] text-emerald-700 font-bold">Chữ ký số hợp lệ & con dấu HTX Tân Tiến</div>
-              </div>
-            </div>
-          </div>
+          <FarmPlotPucDocument
+            activeCooperative={activeCooperative}
+            totalPlotArea={totalPlotArea}
+            totalPlotYield={totalPlotYield}
+            farmPlots={farmPlots}
+          />
         )}
 
         {/* Case 2: Digitized Member Supply Chain & Harvest Purchasing Settlements (TC-A.3.1 & TC-A.3.2) */}
         {isMemberChain && (
-          <div className="space-y-6">
-            <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1">
-              <div className="text-[11px] font-black tracking-wider text-slate-700 uppercase">
-                CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
-              </div>
-              <div className="text-[10px] font-extrabold text-slate-900 underline underline-offset-4">
-                Độc lập - Tự do - Hạnh phúc
-              </div>
-              <div className="pt-3">
-                <h1 className="text-base sm:text-lg font-black text-slate-950 uppercase tracking-tight">
-                  BÁO CÁO CHUỖI THU MUA, CAM KẾT BAO TIÊU &amp; BẢNG THANH TOÁN TIỀN NÔNG SẢN
-                </h1>
-                <p className="text-xs font-bold text-emerald-800">
-                  (CĂN CỨ LUẬT HTX SỐ 17/2023/QH15 &amp; TIÊU CHÍ TC-A.3.1, TC-A.3.2 QUYẾT ĐỊNH 148/QĐ-TTg)
-                </p>
-              </div>
-            </div>
-
-            {/* 4 Financial & Supply Chain KPI Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200">
-                <div className="text-[10px] font-bold text-emerald-800 uppercase tracking-wide">Tỷ Lệ Bao Tiêu</div>
-                <div className="text-xl font-black text-emerald-900 mt-0.5">100%</div>
-                <div className="text-[10px] text-emerald-700 font-medium">31/31 hộ ký cam kết chuỗi</div>
-              </div>
-              <div className="p-3 bg-blue-50 rounded-xl border border-blue-200">
-                <div className="text-[10px] font-bold text-blue-800 uppercase tracking-wide">Sản Lượng Thu Mua</div>
-                <div className="text-xl font-black text-blue-900 mt-0.5">380.5 Tấn</div>
-                <div className="text-[10px] text-blue-700 font-medium">Đạt 100.1% chỉ tiêu vụ</div>
-              </div>
-              <div className="p-3 bg-amber-50 rounded-xl border border-amber-200">
-                <div className="text-[10px] font-bold text-amber-800 uppercase tracking-wide">Cấn Trừ Nợ Vật Tư</div>
-                <div className="text-xl font-black text-amber-900 mt-0.5">1.425 Tỷ ₫</div>
-                <div className="text-[10px] text-amber-700 font-medium">Thu hồi 100% vốn ứng trước</div>
-              </div>
-              <div className="p-3 bg-purple-50 rounded-xl border border-purple-200">
-                <div className="text-[10px] font-bold text-purple-800 uppercase tracking-wide">Tiền Thực Chi Xã Viên</div>
-                <div className="text-xl font-black text-purple-900 mt-0.5">4.140 Tỷ ₫</div>
-                <div className="text-[10px] text-purple-700 font-medium">100% qua Ngân hàng / Sổ Quỹ</div>
-              </div>
-            </div>
-
-            <div className="p-4 bg-emerald-50/50 rounded-xl border border-emerald-200 text-xs space-y-2">
-              <p className="leading-relaxed">
-                Hợp tác xã Nông nghiệp Tân Tiến xác nhận toàn bộ <strong>31 hộ thành viên</strong> đã ký cam kết
-                bao tiêu 100% sản lượng nông sản chất lượng cao theo hợp đồng liên kết chuỗi giá trị. Quy chế nội bộ
-                đảm bảo trích quỹ dịch vụ và phân chia lợi nhuận theo mức độ sử dụng dịch vụ theo đúng tinh thần Luật
-                HTX năm 2023. Hệ thống đã cấn trừ tự động nợ vật tư đầu vụ và thanh toán minh bạch không nợ đọng.
-              </p>
-            </div>
-
-            {/* View Mode Toggle (Interactive for UI, print displays all) */}
-            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2 print:hidden">
-              <h3 className="font-black text-xs text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
-                <Building2 className="w-4 h-4 text-emerald-600" />
-                Hồ sơ chuỗi giá trị &amp; bảng kê tài chính quyết toán:
-              </h3>
-              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setChainTab('COMBINED')}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1 cursor-pointer ${
-                    chainTab === 'COMBINED'
-                      ? 'bg-white text-emerald-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  Xem kết hợp
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChainTab('CONTRACTS')}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1 cursor-pointer ${
-                    chainTab === 'CONTRACTS'
-                      ? 'bg-white text-emerald-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Building2 className="w-3.5 h-3.5" />
-                  Hợp đồng &amp; Cam kết
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChainTab('PAYMENTS')}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1 cursor-pointer ${
-                    chainTab === 'PAYMENTS'
-                      ? 'bg-white text-emerald-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  Bảng thanh toán tiền nông sản
-                </button>
-              </div>
-            </div>
-
-            {/* SECTION 1: Member Chain & Contracts */}
-            {(chainTab === 'COMBINED' || chainTab === 'CONTRACTS') && (
-              <div className="space-y-2">
-                <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
-                  <Building2 className="w-3.5 h-3.5 text-emerald-600" />
-                  Phần 1: Danh bạ hộ nông dân liên kết chuỗi &amp; chỉ tiêu bao tiêu:
-                </div>
-                <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300 text-[11px]">
-                      <tr>
-                        <th className="p-2.5 text-center border-r border-slate-200 w-12">STT</th>
-                        <th className="p-2.5 border-r border-slate-200">Mã Xã Viên</th>
-                        <th className="p-2.5 border-r border-slate-200">Họ và Tên</th>
-                        <th className="p-2.5 border-r border-slate-200">Số CCCD</th>
-                        <th className="p-2.5 border-r border-slate-200">Địa Chỉ Cư Trú</th>
-                        <th className="p-2.5 border-r border-slate-200 text-right">Diện Tích (ha)</th>
-                        <th className="p-2.5 border-r border-slate-200 text-right">Cam Kết Bao Tiêu</th>
-                        <th className="p-2.5 text-center">Hợp Đồng</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 text-[11px] whitespace-normal break-words">
-                      {sampleMemberChain.map((m, i) => (
-                        <tr key={m.code} className="hover:bg-slate-50 transition-colors">
-                          <td className="p-2.5 text-center border-r border-slate-200 font-mono text-slate-400">
-                            {String(i + 1).padStart(2, '0')}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 font-mono font-bold text-emerald-800">
-                            {m.code}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 font-bold text-slate-900">
-                            {m.name}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 font-mono text-slate-600">
-                            {m.cccd}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-slate-700">
-                            {m.address}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-right font-mono font-bold">
-                            {m.area} ha
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-right font-mono font-bold text-slate-900">
-                            {m.quota} tấn/vụ
-                          </td>
-                          <td className="p-2.5 text-center">
-                            <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold text-[10px] rounded-full border border-emerald-300">
-                              {m.contract}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-
-            {/* SECTION 2: Purchasing Settlements & Debt Offset Payments Table */}
-            {(chainTab === 'COMBINED' || chainTab === 'PAYMENTS') && (
-              <div className="space-y-2 pt-2">
-                <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center justify-between">
-                  <span className="flex items-center gap-1.5">
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                    Phần 2: Bảng thanh toán tiền nông sản &amp; quyết toán cấn trừ nợ thực tế:
-                  </span>
-                  <span className="text-[10.5px] text-emerald-700 font-bold">
-                    Căn cứ Điều 74 Luật HTX 2023 &bull; 100% Đã thanh toán
-                  </span>
-                </div>
-                <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300 text-[10.5px]">
-                      <tr>
-                        <th className="p-2.5 text-center border-r border-slate-200 w-10">STT</th>
-                        <th className="p-2.5 border-r border-slate-200">Mã Quyết Toán</th>
-                        <th className="p-2.5 border-r border-slate-200">Xã Viên Thụ Hưởng</th>
-                        <th className="p-2.5 border-r border-slate-200 text-right">Sản Lượng (Kg)</th>
-                        <th className="p-2.5 border-r border-slate-200 text-right">Đơn Giá (₫)</th>
-                        <th className="p-2.5 border-r border-slate-200 text-right">Tổng Tiền Hàng</th>
-                        <th className="p-2.5 border-r border-slate-200 text-right text-amber-800">Cấn Trừ Nợ Đầu Vụ</th>
-                        <th className="p-2.5 border-r border-slate-200 text-right text-slate-600">Phí DV (2.5%)</th>
-                        <th className="p-2.5 border-r border-slate-200 text-right font-black text-emerald-900 bg-emerald-50/50">Thực Nhận (₫)</th>
-                        <th className="p-2.5 border-r border-slate-200 text-center">Chứng Từ Chi</th>
-                        <th className="p-2.5 text-center">Trạng Thái Chi Trả</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 text-[11px] whitespace-normal break-words">
-                      {sampleHarvestPayments.map((p, i) => (
-                        <tr key={p.settlementCode} className="hover:bg-slate-50 transition-colors">
-                          <td className="p-2.5 text-center border-r border-slate-200 font-mono text-slate-400">
-                            {String(i + 1).padStart(2, '0')}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 font-mono font-bold text-slate-800">
-                            {p.settlementCode}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 font-bold text-slate-900">
-                            {p.memberName} <span className="font-mono text-slate-400 text-[10px]">({p.memberCode})</span>
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-right font-mono font-semibold">
-                            {p.volumeKg.toLocaleString('vi-VN')}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-right font-mono">
-                            {p.avgPrice.toLocaleString('vi-VN')}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-right font-mono font-bold text-slate-900">
-                            {p.grossAmount.toLocaleString('vi-VN')} ₫
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-right font-mono font-bold text-amber-700 bg-amber-50/30">
-                            -{p.debtOffset.toLocaleString('vi-VN')} ₫
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-right font-mono text-slate-600">
-                            -{p.serviceFee.toLocaleString('vi-VN')} ₫
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-right font-mono font-black text-emerald-800 bg-emerald-50/60">
-                            {p.netPayout.toLocaleString('vi-VN')} ₫
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-center font-mono text-[10px] text-blue-800 font-semibold">
-                            {p.voucherNo}
-                          </td>
-                          <td className="p-2.5 text-center">
-                            <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-black text-[10px] rounded-full border border-emerald-300">
-                              ✓ {p.status}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
+          <MemberChainDocument
+            activeCooperative={activeCooperative}
+            memberChain={memberChain}
+            harvestPayments={harvestPayments}
+            totalPurchasedVolumeTons={totalPurchasedVolumeTons}
+            totalDebtOffsetBillion={totalDebtOffsetBillion}
+            totalNetPayoutBillion={totalNetPayoutBillion}
+            chainTab={chainTab}
+            setChainTab={setChainTab}
+          />
         )}
 
         {/* Case 3: Local Labor Ratio (TC-A.2.1) */}
         {isLabor && (
-          <div className="space-y-6">
-            <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1">
-              <div className="text-[11px] font-black tracking-wider text-slate-700 uppercase">
-                CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
-              </div>
-              <div className="text-[10px] font-extrabold text-slate-900 underline underline-offset-4">
-                Độc lập - Tự do - Hạnh phúc
-              </div>
-              <div className="pt-3">
-                <h1 className="text-base sm:text-lg font-black text-slate-950 uppercase tracking-tight">
-                  BÁO CÁO TỶ LỆ SỬ DỤNG LAO ĐỘNG ĐỊA PHƯƠNG
-                </h1>
-                <p className="text-xs font-bold text-emerald-800">
-                  (ĐÁP ỨNG TIÊU CHÍ TC-A.2.1 THEO QUYẾT ĐỊNH 148/QĐ-TTg — YÊU CẦU &ge; 80%)
-                </p>
-              </div>
-            </div>
-
-            <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
-              <div className="space-y-1">
-                <div className="text-emerald-950 font-bold">Kết quả thống kê từ sổ quản lý lao động HTX:</div>
-                <div className="text-slate-700">
-                  Tổng số lao động thường xuyên: <strong>31 người</strong> &bull; Lao động có hộ khẩu tại huyện Lâm Hà:{' '}
-                  <strong className="text-emerald-800">31/31 người (100%)</strong>.
-                </div>
-                <div className="text-emerald-800 font-black">
-                  &rarr; ĐẠT ĐIỂM TỐI ĐA (10/10 ĐIỂM) CHO TIÊU CHÍ LAO ĐỘNG ĐỊA PHƯƠNG.
-                </div>
-              </div>
-              <div className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-center shrink-0 shadow-xs">
-                <div className="text-[10px] font-bold uppercase">Tỷ Lệ Đạt Được</div>
-                <div className="text-2xl font-black">100%</div>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <h3 className="font-black text-xs text-slate-900 uppercase tracking-wide">
-                Danh sách trích lục nhân sự & hộ khẩu địa phương:
-              </h3>
-              <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300 text-[11px]">
-                    <tr>
-                      <th className="p-2.5 text-center border-r border-slate-200 w-12">STT</th>
-                      <th className="p-2.5 border-r border-slate-200">Họ và Tên</th>
-                      <th className="p-2.5 border-r border-slate-200 text-center">Năm Sinh</th>
-                      <th className="p-2.5 border-r border-slate-200">Số CCCD</th>
-                      <th className="p-2.5 border-r border-slate-200">Hộ Khẩu Thường Trú</th>
-                      <th className="p-2.5 border-r border-slate-200">Vị Trí Công Tác</th>
-                      <th className="p-2.5 text-center">Xác Nhận</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 text-[11px] whitespace-normal break-words">
-                    {sampleLocalLabor.map((l, i) => (
-                      <tr key={l.cccd} className="hover:bg-slate-50 transition-colors">
-                        <td className="p-2.5 text-center border-r border-slate-200 font-mono text-slate-400">
-                          {String(i + 1).padStart(2, '0')}
-                        </td>
-                        <td className="p-2.5 border-r border-slate-200 font-bold text-slate-900">
-                          {l.name}
-                        </td>
-                        <td className="p-2.5 border-r border-slate-200 text-center font-mono">
-                          {l.birthYear}
-                        </td>
-                        <td className="p-2.5 border-r border-slate-200 font-mono text-slate-600">
-                          {l.cccd}
-                        </td>
-                        <td className="p-2.5 border-r border-slate-200 text-slate-700">
-                          {l.address}
-                        </td>
-                        <td className="p-2.5 border-r border-slate-200 font-semibold text-slate-800">
-                          {l.role}
-                        </td>
-                        <td className="p-2.5 text-center text-emerald-700 font-bold">
-                          100% Cư trú địa phương
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
+          <LocalLaborDocument
+            localLabor={localLabor}
+          />
         )}
 
         {/* Case 4: VietGAP Farming Log & PHI Safety (TC-C.2.2) */}
         {isPhi && (
-          <div className="space-y-6">
-            <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1">
-              <div className="text-[11px] font-black tracking-wider text-slate-700 uppercase">
-                CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
-              </div>
-              <div className="text-[10px] font-extrabold text-slate-900 underline underline-offset-4">
-                Độc lập - Tự do - Hạnh phúc
-              </div>
-              <div className="pt-3">
-                <h1 className="text-base sm:text-lg font-black text-slate-950 uppercase tracking-tight">
-                  SỔ NHẬT KÝ CANH TÁC ĐIỆN TỬ & KIỂM SOÁT THỜI GIAN CÁCH LY (PHI)
-                </h1>
-                <p className="text-xs font-bold text-emerald-800">
-                  (CĂN CỨ TIÊU CHUẨN VIETGAP TCVN 11892-1:2017 & TIÊU CHÍ TC-C.2.2 QUYẾT ĐỊNH 148/QĐ-TTg)
-                </p>
-              </div>
-            </div>
-
-            {/* KPI Summary Banner */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200">
-                <div className="text-[10px] font-bold text-emerald-800 uppercase tracking-wide">Tuân Thủ PHI</div>
-                <div className="text-xl font-black text-emerald-900 mt-0.5">100%</div>
-                <div className="text-[10px] text-emerald-700 font-medium">4/4 lượt đạt an toàn</div>
-              </div>
-              <div className="p-3 bg-blue-50 rounded-xl border border-blue-200">
-                <div className="text-[10px] font-bold text-blue-800 uppercase tracking-wide">Vật Tư Sinh Học</div>
-                <div className="text-xl font-black text-blue-900 mt-0.5">100%</div>
-                <div className="text-[10px] text-blue-700 font-medium">Danh mục VietGAP cho phép</div>
-              </div>
-              <div className="p-3 bg-amber-50 rounded-xl border border-amber-200">
-                <div className="text-[10px] font-bold text-amber-800 uppercase tracking-wide">Chốt Chặn KCS</div>
-                <div className="text-xl font-black text-amber-900 mt-0.5">0 Vi Phạm</div>
-                <div className="text-[10px] text-amber-700 font-medium">Khóa thu hoạch non ngày</div>
-              </div>
-              <div className="p-3 bg-purple-50 rounded-xl border border-purple-200">
-                <div className="text-[10px] font-bold text-purple-800 uppercase tracking-wide">Điểm Đánh Giá OCOP</div>
-                <div className="text-xl font-black text-purple-900 mt-0.5">10 / 10</div>
-                <div className="text-[10px] text-purple-700 font-medium">Tiêu chí TC-C.2.2 tối đa</div>
-              </div>
-            </div>
-
-            <div className="p-4 bg-emerald-50/80 rounded-xl border border-emerald-200 text-xs space-y-2">
-              <p>
-                Toàn bộ quy trình chăm bón và bảo vệ thực vật đều được cán bộ kỹ thuật ghi chép và kiểm soát
-                nghiêm ngặt thời gian cách ly (Pre-Harvest Interval - PHI). <strong>100% các lô thu hoạch</strong> đều
-                tuân thủ thời gian cách ly tối thiểu, không sử dụng thuốc trong danh mục cấm theo quy định của Bộ NN&PTNT.
-              </p>
-            </div>
-
-            {/* View Mode Toggle (Interactive for UI, print displays all) */}
-            <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2 print:hidden">
-              <h3 className="font-black text-xs text-slate-900 uppercase tracking-wide flex items-center gap-1.5">
-                <Clock className="w-4 h-4 text-emerald-600" />
-                Giám sát tiến trình cách ly & trích lục nhật ký:
-              </h3>
-              <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setPhiDocTab('COMBINED')}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1 cursor-pointer ${
-                    phiDocTab === 'COMBINED'
-                      ? 'bg-white text-emerald-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  Xem kết hợp
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPhiDocTab('TIMELINE')}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1 cursor-pointer ${
-                    phiDocTab === 'TIMELINE'
-                      ? 'bg-white text-emerald-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <GitCommit className="w-3.5 h-3.5" />
-                  Tiến trình trực quan
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPhiDocTab('TABLE')}
-                  className={`px-2.5 py-1 rounded-lg font-bold transition flex items-center gap-1 cursor-pointer ${
-                    phiDocTab === 'TABLE'
-                      ? 'bg-white text-emerald-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <LayoutList className="w-3.5 h-3.5" />
-                  Bảng chi tiết
-                </button>
-              </div>
-            </div>
-
-            {/* Visual Timeline Cards (Rendered when COMBINED or TIMELINE) */}
-            {(phiDocTab === 'COMBINED' || phiDocTab === 'TIMELINE') && (
-              <div className="space-y-3">
-                <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
-                  <GitCommit className="w-3.5 h-3.5 text-emerald-600" />
-                  Thanh tiến trình thời gian cách ly (PHI Timeline Tracker):
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  {samplePhiLogs.map((log, i) => (
-                    <div
-                      key={i}
-                      className="p-3.5 rounded-xl border border-emerald-200 bg-white shadow-xs hover:border-emerald-300 transition break-inside-avoid"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="font-extrabold text-xs text-slate-900">
-                            {log.plot} &bull; <span className="text-emerald-800 font-bold">{log.material}</span>
-                          </div>
-                          <div className="text-[11px] text-slate-600 mt-0.5">
-                            Hoạt chất: <span className="font-semibold text-slate-800">{log.activeIngredient}</span> ({log.dose})
-                          </div>
-                        </div>
-                        <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-black text-[10px] rounded-full border border-emerald-300 shrink-0">
-                          {log.phiDays === 0 ? 'AN TOÀN NGAY' : `CÁCH LY ${log.phiDays} NGÀY`}
-                        </span>
-                      </div>
-
-                      {/* Visual Timeline Bar */}
-                      <div className="mt-3 pt-2.5 border-t border-slate-100 space-y-1.5">
-                        <div className="flex items-center justify-between text-[10px] font-bold">
-                          <span className="text-slate-500 flex items-center gap-1 font-mono">
-                            <Clock className="w-3 h-3 text-slate-400" /> Ngày xử lý: {log.date}
-                          </span>
-                          <span className="text-emerald-700 flex items-center gap-1 font-mono">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600" /> An toàn: {log.safeDate}
-                          </span>
-                        </div>
-                        {/* Progress bar (100% full green for completed sample logs) */}
-                        <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                          <div className="bg-emerald-600 h-full rounded-full w-full transition-all duration-500" />
-                        </div>
-                        <div className="flex items-center justify-between text-[9.5px]">
-                          <span className="text-slate-500">Tiến độ cách ly: 100%</span>
-                          <span className="text-emerald-800 font-bold">✓ ĐÃ ĐỦ THỜI GIAN CÁCH LY (CHO PHÉP THU HOẠCH)</span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Tabular View (Rendered when COMBINED or TABLE) */}
-            {(phiDocTab === 'COMBINED' || phiDocTab === 'TABLE') && (
-              <div className="space-y-2">
-                <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
-                  <LayoutList className="w-3.5 h-3.5 text-emerald-600" />
-                  Bảng trích lục chi tiết theo quy cách kế toán & VietGAP:
-                </div>
-                <div className="overflow-x-auto border border-slate-200 rounded-xl">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300 text-[11px]">
-                      <tr>
-                        <th className="p-2.5 text-center border-r border-slate-200 w-12">STT</th>
-                        <th className="p-2.5 border-r border-slate-200">Ngày Xử Lý</th>
-                        <th className="p-2.5 border-r border-slate-200">Lô / Thửa Đất</th>
-                        <th className="p-2.5 border-r border-slate-200">Hoạt Động / Vật Tư</th>
-                        <th className="p-2.5 border-r border-slate-200">Hoạt Chất / Hoạt Tính</th>
-                        <th className="p-2.5 border-r border-slate-200 text-center">PHI (Ngày)</th>
-                        <th className="p-2.5 border-r border-slate-200 text-center">Ngày Thu Hoạch An Toàn</th>
-                        <th className="p-2.5 text-center">Tiến Độ & Kiểm Định</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200 text-[11px] whitespace-normal break-words">
-                      {samplePhiLogs.map((log, i) => (
-                        <tr key={i} className="hover:bg-slate-50 transition-colors">
-                          <td className="p-2.5 text-center border-r border-slate-200 font-mono text-slate-400">
-                            {String(i + 1).padStart(2, '0')}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 font-mono font-medium">
-                            {log.date}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 font-bold text-slate-800">
-                            {log.plot}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-slate-900">
-                            <span className="font-bold">{log.material}</span> ({log.action})
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-slate-700">
-                            {log.activeIngredient} &bull; {log.dose}
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-center font-mono font-bold text-amber-700">
-                            {log.phiDays} ngày
-                          </td>
-                          <td className="p-2.5 border-r border-slate-200 text-center font-mono font-bold text-emerald-800">
-                            {log.safeDate}
-                          </td>
-                          <td className="p-2.5 text-center">
-                            <div className="flex flex-col items-center gap-1">
-                              <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-black text-[10px] rounded-full border border-emerald-300">
-                                100% ĐẠT AN TOÀN
-                              </span>
-                              <div className="w-16 bg-slate-100 h-1 rounded-full overflow-hidden">
-                                <div className="bg-emerald-600 h-full w-full" />
-                              </div>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
+          <VietgapPhiLogDocument
+            activeCooperative={activeCooperative}
+            phiLogs={phiLogs}
+            phiDocTab={phiDocTab}
+            setPhiDocTab={setPhiDocTab}
+          />
+        )}
+        {/* Case 5: VietGAP Certificate */}
+        {isVietgapCert && (
+          <VietgapCertDocument
+            cooperativeName={activeCooperative?.legal_name}
+            taxCode={activeCooperative?.tax_code}
+            address={activeCooperative?.address}
+            sha256={sha256}
+          />
         )}
 
-        {/* Case 5: Image View */}
+        {/* Case 6: QUATEST 3 Test Report */}
+        {isQuatest && (
+          <Quatest3ReportDocument
+            cooperativeName={activeCooperative?.legal_name}
+            sha256={sha256}
+          />
+        )}
+
+        {/* Case 7: Pasteur Residue Lab Report */}
+        {isPasteur && (
+          <PasteurReportDocument
+            cooperativeName={activeCooperative?.legal_name}
+            sha256={sha256}
+          />
+        )}
+
+        {/* Case 8: GS1 Barcode & Traceability QR */}
+        {isGs1 && (
+          <Gs1BarcodeDocument
+            cooperativeName={activeCooperative?.legal_name}
+            taxCode={activeCooperative?.tax_code}
+            sha256={sha256}
+          />
+        )}
+
+        {/* Case 9: Intellectual Property (SHTT) & Certification Mark */}
+        {isIpShtt && (
+          <ShttDecisionDocument
+            cooperativeName={activeCooperative?.legal_name}
+            sha256={sha256}
+          />
+        )}
+
+        {/* Case 10: Environmental Protection Plan */}
+        {isEnvPlan && (
+          <EnvProtectionDocument
+            cooperativeName={activeCooperative?.legal_name}
+            sha256={sha256}
+          />
+        )}
+
+        {/* Case 11: Market Distribution WinMart & PostMart */}
+        {isMarketWinmart && (
+          <MarketDistributionDocument
+            cooperativeName={activeCooperative?.legal_name}
+            sha256={sha256}
+          />
+        )}
+
+        {/* Case 12: Product Story Brochure */}
+        {isProductStory && (
+          <ProductStoryDocument
+            cooperativeName={activeCooperative?.legal_name}
+            sha256={sha256}
+          />
+        )}
+
+        {/* Case 13: Image View */}
         {isImage && evidence.previewUrl && (
           <div className="space-y-4 text-center">
             <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-md inline-block max-w-full">
@@ -1028,8 +745,20 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
           </div>
         )}
 
-        {/* Case 6: Fallback Physical Stream / PDF Iframe */}
-        {!isFarmPlot && !isMemberChain && !isLabor && !isPhi && !isImage && (
+        {/* Case 14: Fallback Physical Stream / PDF Iframe */}
+        {!isFarmPlot &&
+          !isMemberChain &&
+          !isLabor &&
+          !isPhi &&
+          !isVietgapCert &&
+          !isQuatest &&
+          !isPasteur &&
+          !isGs1 &&
+          !isIpShtt &&
+          !isEnvPlan &&
+          !isMarketWinmart &&
+          !isProductStory &&
+          !isImage && (
           <div className="space-y-4">
             {evidence.downloadUrl ? (
               <iframe
@@ -1067,59 +796,3 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
     </div>
   );
 };
-
-// -------------------------------------------------------------
-// Realistic HTX Tan Tien Data for Live Digitized Evidence
-// -------------------------------------------------------------
-const sampleFarmPlots = [
-  { code: 'PL-PUC-01', sheet: '14', parcel: '201', owner: 'Trần Văn Thịnh', areaM2: 25000, areaHa: '2.50', crop: 'Ớt chỉ thiên VietGAP', yieldTons: '40.0', cert: 'VietGAP' },
-  { code: 'PL-PUC-02', sheet: '14', parcel: '202', owner: 'Nguyễn Thị Hoa', areaM2: 20000, areaHa: '2.00', crop: 'Ớt chỉ thiên VietGAP', yieldTons: '32.0', cert: 'VietGAP' },
-  { code: 'PL-PUC-03', sheet: '14', parcel: '205', owner: 'Lê Văn Nam', areaM2: 18000, areaHa: '1.80', crop: 'Ớt chỉ thiên VietGAP', yieldTons: '28.8', cert: 'VietGAP' },
-  { code: 'PL-PUC-04', sheet: '15', parcel: '110', owner: 'Phạm Văn Dũng', areaM2: 22000, areaHa: '2.20', crop: 'Ớt chỉ thiên VietGAP', yieldTons: '35.2', cert: 'VietGAP' },
-  { code: 'PL-PUC-05', sheet: '15', parcel: '112', owner: 'Hoàng Thị Mai', areaM2: 20000, areaHa: '2.00', crop: 'Ớt chỉ thiên VietGAP', yieldTons: '32.0', cert: 'VietGAP' },
-  { code: 'PL-PUC-06', sheet: '15', parcel: '115', owner: 'Vũ Đức Thành', areaM2: 25000, areaHa: '2.50', crop: 'Ớt chỉ thiên VietGAP', yieldTons: '40.0', cert: 'VietGAP' },
-  { code: 'PL-PUC-07', sheet: '16', parcel: '301', owner: 'Đỗ Quốc Bảo', areaM2: 15000, areaHa: '1.50', crop: 'Ớt chỉ thiên VietGAP', yieldTons: '24.0', cert: 'VietGAP' },
-  { code: 'PL-PUC-08', sheet: '16', parcel: '304', owner: 'Bùi Thị Lan', areaM2: 20000, areaHa: '2.00', crop: 'Ớt chỉ thiên VietGAP', yieldTons: '32.0', cert: 'VietGAP' },
-  { code: 'PL-PUC-09', sheet: '17', parcel: '405', owner: 'Ngô Thanh Hải', areaM2: 20000, areaHa: '2.00', crop: 'Ớt chỉ thiên VietGAP', yieldTons: '32.0', cert: 'VietGAP' },
-  { code: 'PL-PUC-10', sheet: '17', parcel: '408', owner: 'Dương Văn Tùng', areaM2: 20000, areaHa: '2.00', crop: 'Ớt chỉ thiên VietGAP', yieldTons: '32.0', cert: 'VietGAP' },
-  { code: 'PL-PUC-11', sheet: '18', parcel: '502', owner: 'Phan Thị Thảo', areaM2: 20000, areaHa: '2.00', crop: 'Ớt chỉ thiên VietGAP', yieldTons: '32.0', cert: 'VietGAP' },
-  { code: 'PL-PUC-12', sheet: '18', parcel: '505', owner: 'Trịnh Quốc Tuấn', areaM2: 20000, areaHa: '2.00', crop: 'Ớt chỉ thiên VietGAP', yieldTons: '20.0', cert: 'VietGAP' },
-];
-
-const sampleMemberChain = [
-  { code: 'TV-001', name: 'Trần Văn Thịnh', cccd: '068085001234', address: 'Thôn Tân Lập, Xã Đan Phượng, Lâm Hà', area: '2.5', quota: '40', contract: 'HĐ-LK-001', status: 'Bao tiêu 100%' },
-  { code: 'TV-002', name: 'Nguyễn Thị Hoa', cccd: '068187002345', address: 'Thôn Tân Lập, Xã Đan Phượng, Lâm Hà', area: '2.0', quota: '32', contract: 'HĐ-LK-002', status: 'Bao tiêu 100%' },
-  { code: 'TV-003', name: 'Lê Văn Nam', cccd: '068080003456', address: 'Thôn Tân Đức, Xã Đan Phượng, Lâm Hà', area: '1.8', quota: '28.8', contract: 'HĐ-LK-003', status: 'Bao tiêu 100%' },
-  { code: 'TV-004', name: 'Phạm Văn Dũng', cccd: '068082004567', address: 'Thôn Tân Đức, Xã Đan Phượng, Lâm Hà', area: '2.2', quota: '35.2', contract: 'HĐ-LK-004', status: 'Bao tiêu 100%' },
-  { code: 'TV-005', name: 'Hoàng Thị Mai', cccd: '068189005678', address: 'Thôn Liên Trì, Xã Liên Hà, Lâm Hà', area: '2.0', quota: '32', contract: 'HĐ-LK-005', status: 'Bao tiêu 100%' },
-  { code: 'TV-006', name: 'Vũ Đức Thành', cccd: '068084006789', address: 'Thôn Liên Trì, Xã Liên Hà, Lâm Hà', area: '2.5', quota: '40', contract: 'HĐ-LK-006', status: 'Bao tiêu 100%' },
-  { code: 'TV-007', name: 'Đỗ Quốc Bảo', cccd: '068088007890', address: 'Thôn Tân Lập, Xã Đan Phượng, Lâm Hà', area: '1.5', quota: '24', contract: 'HĐ-LK-007', status: 'Bao tiêu 100%' },
-  { code: 'TV-008', name: 'Bùi Thị Lan', cccd: '068192008901', address: 'Thôn Tân Đức, Xã Đan Phượng, Lâm Hà', area: '2.0', quota: '32', contract: 'HĐ-LK-008', status: 'Bao tiêu 100%' },
-];
-
-const sampleLocalLabor = [
-  { name: 'Trần Văn Thịnh', birthYear: '1975', cccd: '068085001234', address: 'Thôn Tân Lập, Xã Đan Phượng, Lâm Hà, Lâm Đồng', role: 'Giám đốc HTX / Quản lý vùng' },
-  { name: 'Nguyễn Thị Hoa', birthYear: '1982', cccd: '068187002345', address: 'Thôn Tân Lập, Xã Đan Phượng, Lâm Hà, Lâm Đồng', role: 'Kế toán trưởng / Quản lý sổ sách' },
-  { name: 'Nguyễn Văn An', birthYear: '1988', cccd: '068088009876', address: 'Thôn Tân Đức, Xã Đan Phượng, Lâm Hà, Lâm Đồng', role: 'Cán bộ Kỹ thuật & KCS VietGAP' },
-  { name: 'Lê Văn Nam', birthYear: '1980', cccd: '068080003456', address: 'Thôn Tân Đức, Xã Đan Phượng, Lâm Hà, Lâm Đồng', role: 'Thủ kho vật tư nông nghiệp' },
-  { name: 'Phạm Văn Dũng', birthYear: '1984', cccd: '068082004567', address: 'Thôn Liên Trì, Xã Liên Hà, Lâm Hà, Lâm Đồng', role: 'Tổ trưởng tổ thu hoạch sơ chế' },
-  { name: 'Hoàng Thị Mai', birthYear: '1989', cccd: '068189005678', address: 'Thôn Tân Lập, Xã Đan Phượng, Lâm Hà, Lâm Đồng', role: 'KCS đóng gói bao bì OCOP' },
-];
-
-const samplePhiLogs = [
-  { date: '10/09/2026', plot: 'PL-PUC-01 (2.5 ha)', action: 'Phun phòng trừ rệp sinh học', material: 'Thuốc trừ sâu thảo mộc Matrine', activeIngredient: 'Matrine 0.5% SL', dose: '400 ml/ha', phiDays: 3, safeDate: '14/09/2026' },
-  { date: '15/09/2026', plot: 'PL-PUC-02 (2.0 ha)', action: 'Bón phân hữu cơ vi sinh', material: 'Phân trùn quế sinh học Sông Gianh', activeIngredient: 'Hữu cơ 25%, VSV cố định đạm', dose: '500 kg/ha', phiDays: 0, safeDate: '15/09/2026' },
-  { date: '22/09/2026', plot: 'PL-PUC-03 (1.8 ha)', action: 'Phun trừ nấm thán thư', material: 'Chế phẩm sinh học Trichoderma', activeIngredient: 'Trichoderma harzianum 10^9 CFU/g', dose: '1 kg/ha', phiDays: 2, safeDate: '25/09/2026' },
-  { date: '28/09/2026', plot: 'PL-PUC-04 (2.2 ha)', action: 'Phun dưỡng hoa đậu quả', material: 'Dịch đạm cá hồi thủy phân Ami-Fish', activeIngredient: 'Amino Axit & Bo sinh học', dose: '250 ml/ha', phiDays: 0, safeDate: '28/09/2026' },
-];
-
-const sampleHarvestPayments = [
-  { settlementCode: 'QT-2026-001', memberName: 'Trần Văn Thịnh', memberCode: 'TV-001', volumeKg: 40000, avgPrice: 15000, grossAmount: 600000000, debtOffset: 150000000, serviceFee: 15000000, netPayout: 435000000, voucherNo: 'PC-QT-20260930-01', status: 'Đã thanh toán (VietQR)', date: '30/09/2026' },
-  { settlementCode: 'QT-2026-002', memberName: 'Nguyễn Thị Hoa', memberCode: 'TV-002', volumeKg: 32000, avgPrice: 15000, grossAmount: 480000000, debtOffset: 120000000, serviceFee: 12000000, netPayout: 348000000, voucherNo: 'PC-QT-20260930-02', status: 'Đã thanh toán (VietQR)', date: '30/09/2026' },
-  { settlementCode: 'QT-2026-003', memberName: 'Lê Văn Nam', memberCode: 'TV-003', volumeKg: 28800, avgPrice: 15000, grossAmount: 432000000, debtOffset: 110000000, serviceFee: 10800000, netPayout: 311200000, voucherNo: 'PC-QT-20261005-01', status: 'Đã thanh toán (VietQR)', date: '05/10/2026' },
-  { settlementCode: 'QT-2026-004', memberName: 'Phạm Văn Dũng', memberCode: 'TV-004', volumeKg: 35200, avgPrice: 15000, grossAmount: 528000000, debtOffset: 135000000, serviceFee: 13200000, netPayout: 379800000, voucherNo: 'PC-QT-20261005-02', status: 'Đã thanh toán (VietQR)', date: '05/10/2026' },
-  { settlementCode: 'QT-2026-005', memberName: 'Hoàng Thị Mai', memberCode: 'TV-005', volumeKg: 32000, avgPrice: 15000, grossAmount: 480000000, debtOffset: 125000000, serviceFee: 12000000, netPayout: 343000000, voucherNo: 'PC-QT-20261010-01', status: 'Đã thanh toán (VietQR)', date: '10/10/2026' },
-  { settlementCode: 'QT-2026-006', memberName: 'Vũ Đức Thành', memberCode: 'TV-006', volumeKg: 40000, avgPrice: 15000, grossAmount: 600000000, debtOffset: 160000000, serviceFee: 15000000, netPayout: 425000000, voucherNo: 'PC-QT-20261010-02', status: 'Đã thanh toán (VietQR)', date: '10/10/2026' },
-  { settlementCode: 'QT-2026-007', memberName: 'Đỗ Quốc Bảo', memberCode: 'TV-007', volumeKg: 24000, avgPrice: 15000, grossAmount: 360000000, debtOffset: 90000000, serviceFee: 9000000, netPayout: 261000000, voucherNo: 'PC-QT-20261015-01', status: 'Đã thanh toán (VietQR)', date: '15/10/2026' },
-  { settlementCode: 'QT-2026-008', memberName: 'Bùi Thị Lan', memberCode: 'TV-008', volumeKg: 32000, avgPrice: 15000, grossAmount: 480000000, debtOffset: 120000000, serviceFee: 12000000, netPayout: 348000000, voucherNo: 'PC-QT-20261015-02', status: 'Đã thanh toán (VietQR)', date: '15/10/2026' },
-];

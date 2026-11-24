@@ -1,6 +1,23 @@
-import React from 'react';
-import { Package } from 'lucide-react';
-import { CreateProductPayload } from '@/services/productApi';
+import React, { useRef } from 'react';
+import { Package, Award, ShieldCheck, Calendar, FileText, QrCode, Sparkles, Image as ImageIcon, X, MapPin } from 'lucide-react';
+import { CreateProductPayload, OCOP_STANDARDS_CATEGORIES } from '@/services/productApi';
+import { FarmPlot } from '@/services/farmPlotApi';
+
+/**
+ * Thuật toán tính chữ số kiểm tra (check digit) GTIN-13 theo chuẩn GS1 Modulo 10
+ */
+export function generateGtin13(prefix7: string = '8938500'): string {
+  const random5 = Math.floor(10000 + Math.random() * 90000).toString();
+  const base12 = (prefix7.padEnd(7, '0').slice(0, 7) + random5).slice(0, 12);
+  let sum = 0;
+  for (let i = 0; i < 12; i++) {
+    const digit = parseInt(base12[i], 10);
+    const weight = (i + 1) % 2 === 0 ? 3 : 1;
+    sum += digit * weight;
+  }
+  const checkDigit = (10 - (sum % 10)) % 10;
+  return `${base12}${checkDigit}`;
+}
 
 interface CreateProductModalProps {
   isOpen: boolean;
@@ -9,6 +26,7 @@ interface CreateProductModalProps {
   setForm: React.Dispatch<React.SetStateAction<CreateProductPayload>>;
   onSubmit: (e: React.FormEvent) => void;
   isPending: boolean;
+  plots?: FarmPlot[];
 }
 
 export const CreateProductModal: React.FC<CreateProductModalProps> = ({
@@ -18,21 +36,38 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
   setForm,
   onSubmit,
   isPending,
+  plots = [],
 }) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
   if (!isOpen) return null;
+
+  const handleDecisionDateChange = (val: string) => {
+    let exp = '';
+    if (val) {
+      const d = new Date(val);
+      d.setFullYear(d.getFullYear() + 3);
+      exp = d.toISOString().slice(0, 10);
+    }
+    setForm({
+      ...form,
+      decision_date: val,
+      expiry_date: exp,
+    });
+  };
 
   return (
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
-      <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-modal border border-slate-100">
+      <div className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-modal border border-slate-100 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center gap-2 text-emerald-800">
           <Package className="w-5 h-5 text-emerald-600" />
           <h3 className="text-lg font-extrabold text-slate-900">Thêm Sản Phẩm OCOP Mới</h3>
         </div>
         <p className="text-xs text-slate-500">
-          Đăng ký sản phẩm thương mại và định danh hồ sơ OCOP theo quy định Luật HTX 2023.
+          Khai báo sản phẩm thương phẩm và chuẩn hóa dữ liệu hồ sơ đánh giá theo Quyết định 148/QĐ-TTg & 1489/QĐ-TTg.
         </p>
 
         <form onSubmit={onSubmit} className="space-y-3.5 text-xs">
+          {/* Nhóm 1: Thông tin cơ bản */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-bold text-slate-700 mb-1">Mã sản phẩm *</label>
@@ -40,20 +75,27 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
                 type="text"
                 value={form.product_code}
                 onChange={(e) => setForm({ ...form, product_code: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono font-bold text-slate-900"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold text-slate-900"
                 required
               />
             </div>
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Phân hạng OCOP dự kiến</label>
+              <label className="block font-bold text-slate-700 mb-1">Trạng thái OCOP pháp lý *</label>
               <select
-                value={form.star_rating}
-                onChange={(e) => setForm({ ...form, star_rating: Number(e.target.value) })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold text-amber-800"
+                value={form.ocop_status || 'CANDIDATE'}
+                onChange={(e) => {
+                  const status = e.target.value as any;
+                  setForm({
+                    ...form,
+                    ocop_status: status,
+                    star_rating: status === 'CERTIFIED' ? (form.star_rating || 4) : undefined,
+                  });
+                }}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold text-emerald-900"
               >
-                <option value={3}>3 sao (Cấp Huyện)</option>
-                <option value={4}>4 sao (Cấp Tỉnh)</option>
-                <option value={5}>5 sao (Cấp Quốc gia)</option>
+                <option value="CANDIDATE">Dự kiến tham gia OCOP (Chưa có sao)</option>
+                <option value="IN_EVALUATION">Đang thẩm định hồ sơ OCOP</option>
+                <option value="CERTIFIED">Đã được UBND công nhận sao chính thức</option>
               </select>
             </div>
           </div>
@@ -64,45 +106,264 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
               type="text"
               value={form.product_name}
               onChange={(e) => setForm({ ...form, product_name: e.target.value })}
-              placeholder="Ví dụ: Ớt Chuông Sweet Palermo Đỏ"
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold"
+              placeholder="Ví dụ: Ớt Chuông Sweet Palermo Đỏ Đà Lạt"
+              className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
               required
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Danh mục nông sản</label>
-              <input
-                type="text"
+              <label className="block font-bold text-slate-700 mb-1">
+                Phân nhóm ngành hàng (Chuẩn QĐ 148) *
+              </label>
+              <select
                 value={form.category}
                 onChange={(e) => setForm({ ...form, category: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-              />
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium text-slate-900"
+                required
+              >
+                {OCOP_STANDARDS_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
-              <label className="block font-bold text-slate-700 mb-1">Thương hiệu / Xuất xứ</label>
+              <label className="block font-bold text-slate-700 mb-1">Thương hiệu / Chủ thể</label>
               <input
                 type="text"
                 value={form.brand}
                 onChange={(e) => setForm({ ...form, brand: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold text-emerald-800"
+                placeholder="Tên HTX hoặc nhãn hiệu bảo hộ"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold text-emerald-800"
               />
             </div>
           </div>
 
-          <div>
-            <label className="block font-bold text-slate-700 mb-1">Quy cách đóng gói & Bảo quản</label>
-            <input
-              type="text"
-              value={form.specification}
-              onChange={(e) => setForm({ ...form, specification: e.target.value })}
-              placeholder="Ví dụ: Túi hút chân không 500g, bảo quản 8-12°C"
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-            />
+          {/* Nhóm 2: Quyết định công nhận sao (Chỉ hiển thị khi CERTIFIED) */}
+          {form.ocop_status === 'CERTIFIED' && (
+            <div className="p-3.5 bg-amber-50/80 border border-amber-300 rounded-xl space-y-3">
+              <div className="flex items-center gap-1.5 font-bold text-amber-900 text-xs">
+                <Award className="w-4 h-4 text-amber-600" />
+                <span>Quyết Định Công Nhận OCOP & Chu Kỳ Hiệu Lực 36 Tháng</span>
+              </div>
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Hạng sao OCOP *</label>
+                  <select
+                    value={form.star_rating || 4}
+                    onChange={(e) => setForm({ ...form, star_rating: Number(e.target.value) })}
+                    className="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg font-black text-amber-900 bg-white"
+                  >
+                    <option value={3}>3 sao (Cấp Huyện)</option>
+                    <option value={4}>4 sao (Cấp Tỉnh)</option>
+                    <option value={5}>5 sao (Cấp Quốc Gia)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Số Quyết định UBND *</label>
+                  <input
+                    type="text"
+                    value={form.decision_number || ''}
+                    onChange={(e) => setForm({ ...form, decision_number: e.target.value })}
+                    placeholder="QĐ-UBND-2026-089"
+                    className="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg font-mono font-bold bg-white"
+                    required={form.ocop_status === 'CERTIFIED'}
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Ngày ban hành QĐ *</label>
+                  <input
+                    type="date"
+                    value={form.decision_date || ''}
+                    onChange={(e) => handleDecisionDateChange(e.target.value)}
+                    className="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg font-mono bg-white"
+                    required={form.ocop_status === 'CERTIFIED'}
+                  />
+                </div>
+              </div>
+
+              {form.expiry_date && (
+                <div className="text-[11px] text-amber-800 bg-amber-100/60 p-2 rounded-lg flex items-center justify-between">
+                  <span>Hạn chứng nhận OCOP 36 tháng:</span>
+                  <strong className="font-mono text-rose-800 font-bold">{form.expiry_date}</strong>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Nhóm 3: Dữ liệu nguồn gốc OCOP (Thửa đất, PUC, GTIN, Tiêu chuẩn) */}
+          <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="font-bold text-slate-800 flex items-center gap-1.5 text-xs">
+                <MapPin className="w-4 h-4 text-emerald-600" />
+                Nguồn Gốc Xuất Xứ &amp; Chuẩn Hóa GS1 (VietGAP / Mã PUC)
+              </span>
+              {plots && plots.length > 0 && (
+                <span className="text-[10.5px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                  {plots.length} thửa đất HTX khả dụng
+                </span>
+              )}
+            </div>
+
+            {/* Chọn Thửa đất canh tác từ CSDL HTX */}
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Thửa đất vùng trồng liên kết (CSDL Bản đồ HTX)
+              </label>
+              <select
+                value={form.farm_plot_id || ''}
+                onChange={(e) => {
+                  const plotId = e.target.value;
+                  const selected = plots.find((p) => p.id === plotId);
+                  if (selected) {
+                    setForm({
+                      ...form,
+                      farm_plot_id: selected.id,
+                      farm_plot_name: selected.plot_code,
+                      puc_code: (selected as any).puc_code || (selected as any).unit_code || form.puc_code || '',
+                    });
+                  } else {
+                    setForm({
+                      ...form,
+                      farm_plot_id: undefined,
+                      farm_plot_name: undefined,
+                    });
+                  }
+                }}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium bg-white text-slate-900"
+              >
+                <option value="">-- Nhập thủ công hoặc chọn thửa đất từ bản đồ HTX --</option>
+                {plots.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Thửa {p.plot_code} - {p.area} m² {p.unit_name ? `(${p.unit_name})` : ''} {p.quarantine_until ? '• Đang cách ly' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Mã vùng trồng (PUC)</label>
+                <input
+                  type="text"
+                  value={form.puc_code || ''}
+                  onChange={(e) => setForm({ ...form, puc_code: e.target.value })}
+                  placeholder="VD: PUC-49-015-9923"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono bg-white"
+                />
+              </div>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-bold text-slate-700">Mã vạch GS1 (GTIN-13)</label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const newGtin = generateGtin13();
+                      setForm({ ...form, gtin_barcode: newGtin });
+                    }}
+                    className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-1.5 py-0.5 rounded border border-emerald-200 cursor-pointer inline-flex items-center gap-0.5"
+                    title="Tự động tính chữ số kiểm tra Modulo 10 GS1"
+                  >
+                    <Sparkles className="w-3 h-3 text-emerald-600" />
+                    Tự sinh GS1
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={form.gtin_barcode || ''}
+                  onChange={(e) => setForm({ ...form, gtin_barcode: e.target.value })}
+                  placeholder="VD: 8938501234015"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono bg-white"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Tiêu chuẩn công bố</label>
+                <input
+                  type="text"
+                  value={form.standard_applied || ''}
+                  onChange={(e) => setForm({ ...form, standard_applied: e.target.value })}
+                  placeholder="VietGAP / GlobalGAP / HACCP"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
+                />
+              </div>
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          {/* Khối Ảnh bao bì / Nhãn mác sản phẩm */}
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">
+              Ảnh bao bì / Nhãn mác thương phẩm OCOP
+            </label>
+            <div className="flex items-center gap-3 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+              {form.image_url ? (
+                <div className="relative w-16 h-16 rounded-xl border border-slate-200 overflow-hidden shrink-0 group bg-white shadow-2xs">
+                  <img src={form.image_url} alt="Ảnh sản phẩm" className="w-full h-full object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, image_url: '' })}
+                    className="absolute inset-0 bg-slate-900/60 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity font-bold text-xs cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              ) : (
+                <div className="w-16 h-16 rounded-xl border-2 border-dashed border-slate-300 flex flex-col items-center justify-center text-slate-400 bg-white shrink-0">
+                  <ImageIcon className="w-5 h-5 text-slate-300" />
+                  <span className="text-[9px] mt-0.5">Chưa có ảnh</span>
+                </div>
+              )}
+              <div className="flex-1 space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 rounded-lg font-bold text-xs cursor-pointer border border-slate-300 shadow-2xs transition-colors"
+                  >
+                    Tải ảnh từ máy tính
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          setForm({ ...form, image_url: reader.result as string });
+                        };
+                        reader.readAsDataURL(file);
+                      }
+                    }}
+                  />
+                  <span className="text-slate-400 text-xs">hoặc dán liên kết URL</span>
+                </div>
+                <input
+                  type="text"
+                  value={form.image_url?.startsWith('data:') ? '' : (form.image_url || '')}
+                  onChange={(e) => setForm({ ...form, image_url: e.target.value })}
+                  placeholder="https://images.unsplash.com/... hoặc link ảnh nhãn mác"
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-800 bg-white font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Quy cách đóng gói</label>
+              <input
+                type="text"
+                value={form.specification || ''}
+                onChange={(e) => setForm({ ...form, specification: e.target.value })}
+                placeholder="Túi hút chân không 500g..."
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">Giá bán tham chiếu (đ)</label>
               <input
@@ -110,7 +371,7 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
                 step="1000"
                 value={form.price}
                 onChange={(e) => setForm({ ...form, price: Number(e.target.value) })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-black text-emerald-800 text-sm"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-black text-emerald-800 text-sm"
               />
             </div>
             <div>
@@ -119,26 +380,39 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
                 type="text"
                 value={form.unit}
                 onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                placeholder="Túi 500g, Hộp 1kg, Kg..."
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold"
+                placeholder="Túi 500g, Hộp 1kg..."
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">
+              Tóm tắt Câu chuyện sản phẩm OCOP (Product Story)
+            </label>
+            <textarea
+              rows={2}
+              value={form.product_story || ''}
+              onChange={(e) => setForm({ ...form, product_story: e.target.value })}
+              placeholder="Giống thuần chủng bản địa canh tác bán thủy canh trên mùn xơ dừa vi sinh, giàu vitamin C và chất chống oxy hóa bản sắc xứ sở sương mù Đà Lạt..."
+              className="w-full px-3 py-2 border border-slate-300 rounded-xl text-slate-800"
+            />
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 border border-slate-300 rounded-lg font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              className="px-4 py-2 border border-slate-300 rounded-xl font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={isPending}
-              className="px-5 py-2 bg-emerald-700 text-white rounded-lg font-extrabold hover:bg-emerald-800 shadow-md cursor-pointer"
+              className="px-5 py-2 bg-emerald-700 text-white rounded-xl font-extrabold hover:bg-emerald-800 shadow-md cursor-pointer transition-all"
             >
-              {isPending ? 'Đang tạo...' : 'Lưu sản phẩm'}
+              {isPending ? 'Đang tạo...' : 'Lưu sản phẩm OCOP'}
             </button>
           </div>
         </form>

@@ -28,6 +28,7 @@ class CropSeasonModel extends Model
         'expected_end_date',
         'actual_end_date',
         'status',
+        'current_growth_stage',
         'plan_information',
     ];
 

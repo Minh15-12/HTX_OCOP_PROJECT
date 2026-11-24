@@ -122,6 +122,7 @@ export const EvidencePreviewDrawer: React.FC<EvidencePreviewDrawerProps> = ({
               evidence={{
                 id: activeRecord.id,
                 title: activeRecord.name,
+                criterionCode: activeRecord.criterionCode,
                 category: activeRecord.category,
                 fileName: activeRecord.fileName || activeRecord.name,
                 fileSize: activeRecord.size,

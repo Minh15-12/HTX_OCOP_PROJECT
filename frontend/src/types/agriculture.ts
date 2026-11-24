@@ -204,6 +204,7 @@ export interface FarmingLog {
   log_code?: string;
   farm_plot_id?: string;
   activity_type: ActivityType;
+  growth_stage?: string;
   activity_date: string;
   description?: string;
   notes?: string;
@@ -280,6 +281,7 @@ export interface FarmingLogPayload {
   crop_season_id: string;
   plot_id: string;
   activity_type: ActivityType;
+  growth_stage?: string;
   activity_date: string;
   description?: string;
   fertigation_method?: 'DRIP_EMITTER' | 'DRENCH' | 'FOLIAR';
@@ -352,6 +354,14 @@ export interface KcsGateCheck {
   note?: string;
 }
 
+export interface KcsEvidenceImage {
+  id?: string;
+  type: 'TEST_KIT' | 'BRIX_METER' | 'OTHER';
+  url: string;
+  caption?: string;
+  uploaded_at?: string;
+}
+
 export interface KcsQuickLab {
   test_result: QuickLabResult;
   kit_code?: string;
@@ -359,6 +369,7 @@ export interface KcsQuickLab {
   active_substances_tested?: string[];
   tested_at?: string;
   tester_name?: string;
+  evidence_images?: KcsEvidenceImage[];
   note?: string;
 }
 
@@ -382,6 +393,8 @@ export interface HarvestItem {
   plot_id: string;
   plot_code: string;
   plot_name: string;
+  member_name?: string;
+  member_code?: string;
   crop_season_id: string;
   crop_season_name?: string;
   quantity_kg: number;
@@ -406,6 +419,15 @@ export interface HarvestItem {
   quota_excess_kg?: number;
   quota_audit_status?: 'APPROVED' | 'REJECTED' | 'NEEDS_RECONCILIATION';
   quota_audit_note?: string | null;
+  scale_slip_photo_url?: string;
+  harvest_window_status?: 'OPTIMAL' | 'EARLY_WARNING' | 'LATE_WARNING';
+  harvest_ripeness_percent?: number;
+  cutting_tool_sterilized?: boolean;
+  stem_length_cm?: number;
+  crate_layer_count?: number;
+  transport_duration_hours?: number;
+  cold_storage_temp_c?: number;
+  cold_storage_humidity_percent?: number;
   status: string;
   created_at?: string;
 }
@@ -424,9 +446,17 @@ export interface HarvestPayload {
   quality_grade: QualityGrade;
   stage_number?: number;
   weighing_slip_code?: string;
+  scale_slip_photo_url?: string;
   kcs_status?: KcsStatus;
   kcs_gate_check?: KcsGateCheck;
   kcs_quick_lab?: KcsQuickLab;
+  harvest_ripeness_percent?: number;
+  cutting_tool_sterilized?: boolean;
+  stem_length_cm?: number;
+  crate_layer_count?: number;
+  transport_duration_hours?: number;
+  cold_storage_temp_c?: number;
+  cold_storage_humidity_percent?: number;
 }
 
 /**
@@ -525,6 +555,16 @@ export interface PublicTraceabilityData {
     inspector: string;
     overall_status: 'PASSED' | 'REJECTED';
   };
+  cold_chain?: {
+    harvest_ripeness_percent?: number;
+    cutting_tool_sterilized?: boolean;
+    stem_length_cm?: number;
+    crate_layer_count?: number;
+    transport_duration_hours?: number;
+    cold_storage_temp_c?: number;
+    cold_storage_humidity_percent?: number;
+    is_standard_compliant?: boolean;
+  };
   certifications: {
     name: string;
     code: string;
@@ -535,9 +575,16 @@ export interface PublicTraceabilityData {
   }[];
   integrity_hash: string;
   qr_verify_url: string;
+  gtin?: string;
+  expiry_date?: string;
+  is_recalled?: boolean;
+  recalled_at?: string;
+  recall_reason?: string;
+  transformation_type?: 'DIRECT' | 'SPLIT' | 'MERGED';
+  tare_loss_kg?: number;
 }
 
-export type LotLifecycleStatus = 'AVAILABLE' | 'PACKED' | 'DISTRIBUTED' | 'EXPIRED' | 'REJECTED';
+export type LotLifecycleStatus = 'AVAILABLE' | 'PACKED' | 'DISTRIBUTED' | 'EXPIRED' | 'REJECTED' | 'RECALLED' | 'TRANSFORMED';
 
 export interface Gs1LotItem {
   id: string;
@@ -548,12 +595,34 @@ export interface Gs1LotItem {
   remaining_quantity?: number;
   unit: string;
   status: LotLifecycleStatus;
-  source_information?: string;
+  gtin?: string;
+  expiry_date?: string;
+  is_recalled?: boolean;
+  recalled_at?: string;
+  recall_reason?: string;
+  parent_lot_id?: string;
+  transformation_type?: 'DIRECT' | 'SPLIT' | 'MERGED';
+  tare_loss_kg?: number;
+  source_information?: any;
   season_name?: string;
   plot_code?: string;
   unit_code?: string;
   crop_name?: string;
   created_at: string;
+}
+
+export interface HarvestWindowInfo {
+  plot_id: string;
+  plot_code: string;
+  crop_season_id: string;
+  season_name: string;
+  planting_date: string;
+  optimal_start_date: string;
+  optimal_end_date: string;
+  safe_harvest_date: string | null;
+  status: 'READY' | 'IN_QUARANTINE' | 'TOO_EARLY' | 'OVERDUE';
+  days_difference: number;
+  message: string;
 }
 
 export interface CropItem {

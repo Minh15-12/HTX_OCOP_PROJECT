@@ -1,13 +1,29 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Plus, Search, Award, CheckCircle2, AlertCircle, Link as LinkIcon, FileSpreadsheet } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Plus,
+  Search,
+  Award,
+  CheckCircle2,
+  AlertCircle,
+  Link as LinkIcon,
+  FileSpreadsheet,
+  BookOpen,
+  Filter,
+  Building2,
+  Layers,
+} from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   productApi,
   ProductItem,
   CreateProductPayload,
   AttachProductLotPayload,
+  OcopProductStatus,
+  OCOP_STANDARDS_CATEGORIES,
 } from '@/services/productApi';
 import { fetchHarvests } from '@/services/harvestApi';
+import { fetchAllPlots, FarmPlot } from '@/services/farmPlotApi';
 import type { HarvestItem } from '@/types/agriculture';
 import { exportToExcel } from '@/utils/exportUtils';
 import { Pagination } from '@/components/ui/Pagination';
@@ -15,22 +31,26 @@ import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { ProductCard } from '../components/ProductCard';
 import { CreateProductModal } from '../components/CreateProductModal';
 import { AttachLotModal } from '../components/AttachLotModal';
+import { OcopProductCatalogueModal } from '../components/OcopProductCatalogueModal';
 import { ProductDrawer } from '../components/drawer/ProductDrawer';
 import { ProductKpiCards } from '../components/ProductKpiCards';
 import { FinishedWarehousesTab } from '../components/FinishedWarehousesTab';
-import { Building2, Layers } from 'lucide-react';
 
 export const ProductsPage: React.FC = () => {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { activeCooperative } = useTenantContextStore();
 
   const [activeTab, setActiveTab] = useState<'products' | 'warehouses'>('products');
   const [search, setSearch] = useState('');
   const [starFilter, setStarFilter] = useState<number | 'ALL'>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<OcopProductStatus | 'ALL'>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(9);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'danger' } | null>(null);
   const [selectedProduct, setSelectedProduct] = useState<ProductItem | null>(null);
+  const [catalogueModalOpen, setCatalogueModalOpen] = useState(false);
 
   const showToast = (message: string, type: 'success' | 'danger' = 'success') => {
     setToast({ message, type });
@@ -46,6 +66,11 @@ export const ProductsPage: React.FC = () => {
   const { data: harvests = [] } = useQuery<HarvestItem[]>({
     queryKey: ['harvests'],
     queryFn: () => fetchHarvests(),
+  });
+
+  const { data: plots = [] } = useQuery<FarmPlot[]>({
+    queryKey: ['farm-plots'],
+    queryFn: () => fetchAllPlots(),
   });
 
   // Modals state
@@ -99,15 +124,29 @@ export const ProductsPage: React.FC = () => {
       !term ||
       normalizeSearch(p.product_name).includes(term) ||
       normalizeSearch(p.product_code).includes(term) ||
-      normalizeSearch(p.category).includes(term);
-    const star = p.star_rating || p.quality_information?.star_rating || 0;
-    const matchStar = starFilter === 'ALL' || star === starFilter;
-    return matchSearch && matchStar;
+      normalizeSearch(p.category).includes(term) ||
+      normalizeSearch(p.puc_code || '').includes(term) ||
+      normalizeSearch(p.gtin_barcode || '').includes(term);
+
+    const ocopStatus = p.ocop_status || (p.decision_number || p.quality_information?.ocop_cert_number ? 'CERTIFIED' : 'CANDIDATE');
+    const star = p.star_rating || p.quality_information?.star_rating || (ocopStatus === 'CERTIFIED' ? 4 : 0);
+
+    const matchStar =
+      starFilter === 'ALL' ||
+      (starFilter === 0 ? star === 0 : star === starFilter);
+
+    const matchCategory =
+      categoryFilter === 'ALL' || p.category === categoryFilter;
+
+    const matchStatus =
+      statusFilter === 'ALL' || ocopStatus === statusFilter;
+
+    return matchSearch && matchStar && matchCategory && matchStatus;
   });
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, starFilter]);
+  }, [search, starFilter, categoryFilter, statusFilter]);
 
   const paginatedProducts = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
@@ -189,6 +228,14 @@ export const ProductsPage: React.FC = () => {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
+            onClick={() => setCatalogueModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 font-extrabold text-[12.5px] border border-amber-300 transition-all cursor-pointer shadow-xs"
+            title="In trực tiếp hoặc tải PDF Catalogue OCOP chuẩn khổ A4"
+          >
+            <BookOpen className="w-4 h-4 text-amber-700" />
+            In Catalogue OCOP
+          </button>
+          <button
             onClick={() => handleExportProductsExcel()}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-[12.5px] border border-slate-300 transition-all cursor-pointer shadow-xs"
           >
@@ -269,78 +316,118 @@ export const ProductsPage: React.FC = () => {
         <>
           {/* Filter and Search Bar */}
           <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-subtle flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-1 max-w-sm">
-          <div className="relative w-full">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-            <input
-              type="text"
-              placeholder="Tìm theo tên sản phẩm, mã OCOP, danh mục..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold text-slate-500">Phân hạng OCOP:</span>
-          <select
-            value={starFilter}
-            onChange={(e) =>
-              setStarFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))
-            }
-            className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-bold text-slate-700"
-          >
-            <option value="ALL">Tất cả phân hạng</option>
-            <option value={5}>5 sao (Cấp Quốc gia)</option>
-            <option value={4}>4 sao (Cấp Tỉnh)</option>
-            <option value={3}>3 sao (Cấp Huyện)</option>
-          </select>
-        </div>
-      </div>
-
-      {/* Grid of Product Cards */}
-      {loadingProducts ? (
-        <div className="text-center py-12 text-slate-400 text-xs font-medium">
-          Đang nạp danh mục sản phẩm OCOP...
-        </div>
-      ) : filteredProducts.length === 0 ? (
-        <div className="text-center py-12 text-slate-400 text-xs font-medium">
-          Không tìm thấy sản phẩm nào phù hợp điều kiện tìm kiếm.
-        </div>
-      ) : (
-        <>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {paginatedProducts.map((p) => (
-              <ProductCard
-                key={p.id}
-                product={p}
-                onOpenAttachLot={(id) => handleOpenAttachLot(id)}
-                onSelectProduct={(prod) => setSelectedProduct(prod)}
-                isSelected={selectedProduct?.id === p.id}
-              />
-            ))}
-          </div>
-
-          {filteredProducts.length > 0 && (
-            <div className="bg-white border border-[#e7e9ec] rounded-2xl p-3 shadow-subtle">
-              <Pagination
-                currentPage={currentPage}
-                totalItems={filteredProducts.length}
-                pageSize={pageSize}
-                onPageChange={setCurrentPage}
-                onPageSizeChange={(newSize) => {
-                  setPageSize(newSize);
-                  setCurrentPage(1);
-                }}
-                pageSizeOptions={[6, 9, 12, 24]}
-              />
+            <div className="flex items-center gap-2 flex-1 min-w-[240px] max-w-sm">
+              <div className="relative w-full">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  placeholder="Tìm theo tên sản phẩm, mã SKU, PUC, GTIN..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                />
+              </div>
             </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Ngành hàng theo QĐ 148 */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11.5px] font-bold text-slate-500">Ngành hàng:</span>
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-bold text-slate-700 max-w-[170px] truncate"
+                >
+                  <option value="ALL">Tất cả ngành hàng (6)</option>
+                  {OCOP_STANDARDS_CATEGORIES.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Trạng thái Pháp lý */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11.5px] font-bold text-slate-500">Trạng thái OCOP:</span>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as any)}
+                  className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-bold text-slate-700"
+                >
+                  <option value="ALL">Tất cả trạng thái</option>
+                  <option value="CERTIFIED">Đã đạt sao OCOP</option>
+                  <option value="IN_EVALUATION">Đang thẩm định</option>
+                  <option value="CANDIDATE">Tiềm năng tham gia</option>
+                  <option value="EXPIRED_RENEWAL">Hết hạn 36 tháng</option>
+                </select>
+              </div>
+
+              {/* Phân hạng Sao */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11.5px] font-bold text-slate-500">Phân hạng:</span>
+                <select
+                  value={starFilter}
+                  onChange={(e) =>
+                    setStarFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))
+                  }
+                  className="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white font-bold text-slate-700"
+                >
+                  <option value="ALL">Tất cả sao</option>
+                  <option value={5}>5 sao (Quốc gia)</option>
+                  <option value={4}>4 sao (Tỉnh)</option>
+                  <option value={3}>3 sao (Huyện)</option>
+                  <option value={0}>Chưa cấp sao (0 sao)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Grid of Product Cards */}
+          {loadingProducts ? (
+            <div className="text-center py-12 text-slate-400 text-xs font-medium">
+              Đang nạp danh mục sản phẩm OCOP...
+            </div>
+          ) : filteredProducts.length === 0 ? (
+            <div className="text-center py-12 text-slate-400 text-xs font-medium">
+              Không tìm thấy sản phẩm nào phù hợp điều kiện tìm kiếm.
+            </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {paginatedProducts.map((p) => (
+                  <ProductCard
+                    key={p.id}
+                    product={p}
+                    onOpenAttachLot={(id) => handleOpenAttachLot(id)}
+                    onSelectProduct={(prod) => setSelectedProduct(prod)}
+                    onOpenDossierWizard={(prod) =>
+                      navigate('/ocop/dossiers/create', { state: { product: prod } })
+                    }
+                    isSelected={selectedProduct?.id === p.id}
+                  />
+                ))}
+              </div>
+
+              {filteredProducts.length > 0 && (
+                <div className="bg-white border border-[#e7e9ec] rounded-2xl p-3 shadow-subtle">
+                  <Pagination
+                    currentPage={currentPage}
+                    totalItems={filteredProducts.length}
+                    pageSize={pageSize}
+                    onPageChange={setCurrentPage}
+                    onPageSizeChange={(newSize) => {
+                      setPageSize(newSize);
+                      setCurrentPage(1);
+                    }}
+                    pageSizeOptions={[6, 9, 12, 24]}
+                  />
+                </div>
+              )}
+            </>
           )}
         </>
       )}
-    </>
-  )}
 
       {/* Modals */}
       <CreateProductModal
@@ -348,6 +435,7 @@ export const ProductsPage: React.FC = () => {
         onClose={() => setCreateModalOpen(false)}
         form={createForm}
         setForm={setCreateForm}
+        plots={plots}
         onSubmit={(e) => {
           e.preventDefault();
           createProductMutation.mutate(createForm);
@@ -392,6 +480,13 @@ export const ProductsPage: React.FC = () => {
           setSelectedProduct(null);
           handleOpenAttachLot(id);
         }}
+      />
+
+      {/* OCOP Product Catalogue Modal (Print & PDF) */}
+      <OcopProductCatalogueModal
+        isOpen={catalogueModalOpen}
+        onClose={() => setCatalogueModalOpen(false)}
+        products={filteredProducts}
       />
     </div>
   );

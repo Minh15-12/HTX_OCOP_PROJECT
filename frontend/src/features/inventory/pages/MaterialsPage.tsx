@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { Material, StockReceipt, StockIssue, Voucher02Data } from '../../../types/inventory';
 import { inventoryApi } from '../../../services/inventoryApi';
+import { financeApi } from '@/services/financeApi';
 import { reportApi } from '@/services/reportApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { MaterialsTable } from '../components/MaterialsTable';
@@ -103,11 +104,18 @@ export const MaterialsPage: React.FC = () => {
     qty: number;
     note: string;
     type: 'IN' | 'OUT';
+    paymentMethod?: 'DEBT_ADVANCE' | 'CASH_NOW' | 'SUPPLIER_DEBT' | 'CASH_PAYMENT';
+    supplierName?: string;
     seasonName?: string;
     memberName?: string;
+    farmPlotName?: string;
+    serialNumber?: string;
+    nextCalibrationDate?: string;
   }) => {
     try {
       const selectedMat = items.find((i) => i.id === payload.itemId);
+      const orderAmount = payload.qty * (selectedMat?.unitPrice || 0);
+
       if (payload.type === 'IN') {
         await inventoryApi.createStockReceipt({
           material_id: payload.itemId,
@@ -115,7 +123,50 @@ export const MaterialsPage: React.FC = () => {
           unit_price: selectedMat?.unitPrice || 0,
           note: payload.note,
         });
-        showToast(`Đã ghi nhận nhập kho +${payload.qty} ${selectedMat?.unit || ''}`);
+
+        // TỰ ĐỘNG ĐỒNG BỘ PHÂN HỆ TÀI CHÍNH KHI NHẬP KHO (GIAI ĐOẠN 2)
+        const supplier = payload.supplierName || 'Công ty CP Phân bón Bình Điền';
+
+        if (orderAmount > 0) {
+          if (payload.paymentMethod === 'CASH_PAYMENT') {
+            try {
+              await financeApi.createCashTransaction({
+                transaction_type: 'EXPENSE',
+                category: 'Chi mua vật tư nông nghiệp đầu vào',
+                amount: orderAmount,
+                description: payload.note || `Chi tiền mua vật tư: ${selectedMat?.name || 'Vật tư'} (${payload.qty} ${selectedMat?.unit || ''}) từ ${supplier}`,
+                payer_payee: supplier,
+                payment_method: 'CASH',
+              });
+              queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+              queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
+              showToast(`Đã nhập kho +${payload.qty} ${selectedMat?.unit || ''} & Lập Phiếu Chi Sổ quỹ: ${money(orderAmount)}`);
+            } catch (cashErr) {
+              console.warn('Auto create cash transaction warning:', cashErr);
+              showToast(`Đã ghi nhận nhập kho +${payload.qty} ${selectedMat?.unit || ''}`);
+            }
+          } else {
+            // Mặc định: Mua nợ trả chậm gối đầu NCC (SUPPLIER_DEBT)
+            try {
+              await financeApi.createReceivablePayable({
+                debt_type: 'PAYABLE',
+                counterparty_type: 'SUPPLIER',
+                counterparty_name: supplier,
+                original_amount: orderAmount,
+                due_date: new Date(Date.now() + 45 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+                description: payload.note || `Nợ tiền mua vật tư gối đầu: ${selectedMat?.name || 'Vật tư'} (${payload.qty} ${selectedMat?.unit || ''}) từ ${supplier}`,
+              });
+              queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
+              queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
+              showToast(`Đã nhập kho +${payload.qty} ${selectedMat?.unit || ''} & Ghi nợ phải trả NCC: ${money(orderAmount)}`);
+            } catch (debtErr) {
+              console.warn('Auto create supplier payable warning:', debtErr);
+              showToast(`Đã ghi nhận nhập kho +${payload.qty} ${selectedMat?.unit || ''}`);
+            }
+          }
+        } else {
+          showToast(`Đã ghi nhận nhập kho +${payload.qty} ${selectedMat?.unit || ''}`);
+        }
       } else {
         await inventoryApi.createStockIssue({
           material_id: payload.itemId,
@@ -124,7 +175,70 @@ export const MaterialsPage: React.FC = () => {
           member_name: payload.memberName,
           note: payload.note,
         });
-        showToast(`Đã ghi nhận xuất kho cấp phát -${payload.qty} ${selectedMat?.unit || ''}`);
+
+        // Nếu là Nông cụ lâu bền, tự động đồng bộ sang TK 005
+        if (selectedMat?.isDurableTool || selectedMat?.category === 'Nông cụ') {
+          try {
+            await inventoryApi.assignTool({
+              material_id: payload.itemId,
+              member_id: payload.memberName?.match(/\(([^)]+)\)/)?.[1] || 'XV-001',
+              serial_number: payload.serialNumber || `TOOL-${Date.now().toString().slice(-4)}`,
+              quantity: payload.qty,
+              note: `Cấp nợ đầu vụ: ${payload.note || ''}`,
+            });
+            queryClient.invalidateQueries({ queryKey: ['toolTrackings'] });
+          } catch (toolErr) {
+            console.warn('Auto assign tool warning:', toolErr);
+          }
+        }
+
+        // TỰ ĐỘNG ĐỒNG BỘ SANG PHÂN HỆ TÀI CHÍNH (GIAI ĐOẠN 3):
+        const orderAmount = payload.qty * (selectedMat?.unitPrice || 0);
+        const memberIdMatch = payload.memberName?.match(/\(([^)]+)\)/)?.[1];
+        const memberCleanName = payload.memberName?.replace(/\s*\([^)]+\)/, '').trim() || payload.memberName || 'Xã viên HTX';
+
+        if (orderAmount > 0) {
+          if (payload.paymentMethod === 'CASH_NOW') {
+            try {
+              await financeApi.createCashTransaction({
+                transaction_type: 'INCOME',
+                category: 'Thu tiền bán vật tư nông nghiệp',
+                amount: orderAmount,
+                description: `Thu tiền mặt bán vật tư: ${selectedMat?.name || 'Vật tư'} (${payload.qty} ${selectedMat?.unit || ''}) cho ${payload.memberName || 'Xã viên'}`,
+                payer_payee: payload.memberName || 'Xã viên',
+                payment_method: 'CASH',
+                member_id: memberIdMatch,
+              });
+              queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+              queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
+              showToast(`Đã xuất kho -${payload.qty} ${selectedMat?.unit || ''} & Lập Phiếu Thu Sổ Quỹ: ${money(orderAmount)}`);
+            } catch (cashErr) {
+              console.warn('Auto create cash transaction warning:', cashErr);
+              showToast(`Đã ghi nhận xuất kho -${payload.qty} ${selectedMat?.unit || ''}`);
+            }
+          } else {
+            // Mặc định: Ghi nhận nợ ứng trước đầu vụ (DEBT_ADVANCE)
+            try {
+              await financeApi.createReceivablePayable({
+                debt_type: 'RECEIVABLE',
+                counterparty_type: 'MEMBER',
+                counterparty_name: memberCleanName,
+                counterparty_id: memberIdMatch,
+                original_amount: orderAmount,
+                due_date: new Date(Date.now() + 120 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+                description: `Nợ ứng trước vật tư đầu vụ: ${selectedMat?.name || 'Vật tư'} (${payload.qty} ${selectedMat?.unit || ''}) - Vụ: ${payload.seasonName || 'Vụ mùa'}`,
+              });
+              queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
+              queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
+              showToast(`Đã xuất kho -${payload.qty} ${selectedMat?.unit || ''} & Tự động ghi nợ ứng trước: ${money(orderAmount)} cho ${memberCleanName}`);
+            } catch (debtErr) {
+              console.warn('Auto create receivable debt warning:', debtErr);
+              showToast(`Đã ghi nhận xuất kho cấp nợ -${payload.qty} ${selectedMat?.unit || ''}`);
+            }
+          }
+        } else {
+          showToast(`Đã ghi nhận xuất kho cấp nợ -${payload.qty} ${selectedMat?.unit || ''}`);
+        }
       }
       queryClient.invalidateQueries({ queryKey: ['materials'] });
       queryClient.invalidateQueries({ queryKey: ['stockReceipts'] });

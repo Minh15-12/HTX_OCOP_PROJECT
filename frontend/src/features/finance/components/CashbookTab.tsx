@@ -25,11 +25,35 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
 }) => {
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState<'ALL' | 'INCOME' | 'EXPENSE'>('ALL');
+  const [filterMethod, setFilterMethod] = useState<'ALL' | 'CASH' | 'BANK_TRANSFER'>('ALL');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
 
+  // Tính số dư lũy kế từng dòng theo thứ tự thời gian chứng từ (Mẫu S01-HTX theo TT 24/2017/TT-BTC)
+  const itemsWithBalance = useMemo(() => {
+    const sorted = [...cashList].sort((a, b) => a.transactionDate.localeCompare(b.transactionDate));
+    let currentBalance = 0;
+    const balanceMap = new Map<string, number>();
+
+    sorted.forEach((item) => {
+      if (item.transactionType === 'INCOME') {
+        currentBalance += (item.amount || 0);
+      } else {
+        currentBalance -= (item.amount || 0);
+      }
+      balanceMap.set(item.id, currentBalance);
+    });
+
+    return cashList.map((item) => ({
+      ...item,
+      runningBalance: balanceMap.get(item.id) ?? 0,
+    }));
+  }, [cashList]);
+
   const filtered = useMemo(() => {
-    return cashList.filter((item) => {
+    return itemsWithBalance.filter((item) => {
       const q = search.toLowerCase().trim();
       const matchText =
         !q ||
@@ -39,9 +63,14 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
         item.category.toLowerCase().includes(q);
 
       const matchType = filterType === 'ALL' || item.transactionType === filterType;
-      return matchText && matchType;
+      const matchMethod = filterMethod === 'ALL' || item.paymentMethod === filterMethod;
+      const matchDate =
+        (!startDate || item.transactionDate >= startDate) &&
+        (!endDate || item.transactionDate <= endDate);
+
+      return matchText && matchType && matchMethod && matchDate;
     });
-  }, [cashList, search, filterType]);
+  }, [itemsWithBalance, search, filterType, filterMethod, startDate, endDate]);
 
   const totalPages = Math.ceil(filtered.length / pageSize) || 1;
   const pagedList = useMemo(() => {
@@ -49,14 +78,55 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
     return filtered.slice(start, start + pageSize);
   }, [filtered, currentPage, pageSize]);
 
+  const setFilterToday = () => {
+    const today = new Date().toISOString().slice(0, 10);
+    setStartDate(today);
+    setEndDate(today);
+    setCurrentPage(1);
+  };
+
+  const setFilterThisMonth = () => {
+    const now = new Date();
+    const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+    const today = now.toISOString().slice(0, 10);
+    setStartDate(firstDay);
+    setEndDate(today);
+    setCurrentPage(1);
+  };
+
+  const setFilterThisQuarter = () => {
+    const now = new Date();
+    const currentQuarter = Math.floor(now.getMonth() / 3);
+    const firstMonth = currentQuarter * 3;
+    const lastMonth = firstMonth + 2;
+    const start = new Date(now.getFullYear(), firstMonth, 1).toISOString().slice(0, 10);
+    const end = new Date(now.getFullYear(), lastMonth + 1, 0).toISOString().slice(0, 10);
+    setStartDate(start);
+    setEndDate(end);
+    setCurrentPage(1);
+  };
+
+  const setFilterYear = (year: number) => {
+    setStartDate(`${year}-01-01`);
+    setEndDate(`${year}-12-31`);
+    setCurrentPage(1);
+  };
+
+  const clearDateFilter = () => {
+    setStartDate('');
+    setEndDate('');
+    setCurrentPage(1);
+  };
+
   const exportCSV = () => {
-    const headers = ['Số phiếu', 'Loại phiếu', 'Ngày chứng từ', 'Hạng mục', 'Số tiền (VNĐ)', 'Đối tác', 'Hình thức', 'Mô tả'];
+    const headers = ['Số phiếu', 'Loại phiếu', 'Ngày chứng từ', 'Hạng mục', 'Số tiền (VNĐ)', 'Tồn quỹ lũy kế (VNĐ)', 'Đối tác', 'Hình thức', 'Mô tả'];
     const rows = filtered.map((c) => [
       c.voucherNumber,
       c.transactionType === 'INCOME' ? 'Thu tiền' : 'Chi tiền',
       c.transactionDate,
       `"${c.category.replace(/"/g, '""')}"`,
       c.amount,
+      c.runningBalance,
       `"${c.personName.replace(/"/g, '""')}"`,
       c.paymentMethod === 'BANK_TRANSFER' ? 'Chuyển khoản' : 'Tiền mặt',
       `"${(c.description || '').replace(/"/g, '""')}"`,
@@ -98,7 +168,8 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
   return (
     <div className="bg-white border border-slate-200 rounded-b-2xl shadow-xs overflow-hidden space-y-0">
       {/* Controls Bar */}
-      <div className="p-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+      <div className="p-3.5 border-b border-slate-200 bg-slate-50/70 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="relative flex-1 min-w-[240px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -119,11 +190,24 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
               setFilterType(e.target.value as any);
               setCurrentPage(1);
             }}
-            className="bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none"
+            className="bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
           >
-            <option value="ALL">Tất cả giao dịch ({cashList.length})</option>
+            <option value="ALL">Tất cả loại phiếu ({cashList.length})</option>
             <option value="INCOME">Phiếu Thu (Tiền vào quỹ)</option>
             <option value="EXPENSE">Phiếu Chi (Tiền ra khỏi quỹ)</option>
+          </select>
+
+          <select
+            value={filterMethod}
+            onChange={(e) => {
+              setFilterMethod(e.target.value as any);
+              setCurrentPage(1);
+            }}
+            className="bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
+          >
+            <option value="ALL">Mọi hình thức TT</option>
+            <option value="CASH">Tiền mặt</option>
+            <option value="BANK_TRANSFER">Chuyển khoản</option>
           </select>
 
           <button
@@ -154,26 +238,137 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
           </button>
         </div>
 
-        {/* Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 uppercase text-[11px] tracking-wider">
-                <th className="py-3 px-4">Số chứng từ</th>
-                <th className="py-3 px-4">Loại phiếu</th>
-                <th className="py-3 px-4">Hạng mục</th>
-                <th className="py-3 px-4 text-right">Số tiền</th>
-                <th className="py-3 px-4">Ngày chứng từ</th>
-                <th className="py-3 px-4">Đối tác / Người nộp-nhận</th>
-                <th className="py-3 px-4">Hình thức</th>
-                <th className="py-3 px-4">Nội dung / Diễn giải</th>
-                <th className="py-3 px-4 text-center">In phiếu</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-              {pagedList.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="py-12 text-center text-slate-400">
+        {/* Date Range Sub-controls with Quick Past Years Filter */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-200/60 text-xs text-slate-600">
+          <span className="font-bold text-[11px] uppercase tracking-wider text-slate-400 mr-1">Thời gian:</span>
+          <button
+            type="button"
+            onClick={clearDateFilter}
+            className={`px-2 py-0.5 rounded-lg font-bold text-[11px] transition-colors cursor-pointer ${
+              !startDate && !endDate ? 'bg-emerald-600 text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            Toàn thời gian
+          </button>
+          <button
+            type="button"
+            onClick={setFilterToday}
+            className={`px-2 py-0.5 rounded-lg font-bold text-[11px] transition-colors cursor-pointer ${
+              startDate && startDate === endDate ? 'bg-emerald-600 text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            Hôm nay
+          </button>
+          <button
+            type="button"
+            onClick={setFilterThisMonth}
+            className={`px-2 py-0.5 rounded-lg font-bold text-[11px] transition-colors cursor-pointer ${
+              startDate && !startDate.endsWith('-01-01') && startDate !== endDate ? 'bg-emerald-600 text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            Tháng này
+          </button>
+          <button
+            type="button"
+            onClick={setFilterThisQuarter}
+            className={`px-2 py-0.5 rounded-lg font-bold text-[11px] transition-colors cursor-pointer bg-white border border-slate-200 text-slate-700 hover:bg-slate-100`}
+          >
+            Quý này
+          </button>
+
+          <span className="h-3.5 w-px bg-slate-300 mx-1 hidden sm:inline-block" />
+
+          {/* Quick Past Years Buttons */}
+          <span className="font-bold text-[11px] uppercase tracking-wider text-slate-400 mr-0.5 hidden sm:inline-block">Niên độ:</span>
+          <button
+            type="button"
+            onClick={() => setFilterYear(2026)}
+            className={`px-2.5 py-0.5 rounded-lg font-bold text-[11px] transition-colors cursor-pointer ${
+              startDate === '2026-01-01' && endDate === '2026-12-31'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            Năm 2026
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilterYear(2025)}
+            className={`px-2.5 py-0.5 rounded-lg font-bold text-[11px] transition-colors cursor-pointer ${
+              startDate === '2025-01-01' && endDate === '2025-12-31'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            Năm 2025 (Quá khứ)
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilterYear(2024)}
+            className={`px-2.5 py-0.5 rounded-lg font-bold text-[11px] transition-colors cursor-pointer ${
+              startDate === '2024-01-01' && endDate === '2024-12-31'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            Năm 2024 (Quá khứ)
+          </button>
+
+          <div className="flex items-center gap-1.5 ml-auto">
+            <span className="text-[11px] text-slate-400">Từ:</span>
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => {
+                setStartDate(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="px-2 py-0.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-700 outline-none"
+            />
+            <span className="text-[11px] text-slate-400">Đến:</span>
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => {
+                setEndDate(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="px-2 py-0.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-700 outline-none"
+            />
+            {(startDate || endDate) && (
+              <button
+                type="button"
+                onClick={clearDateFilter}
+                className="text-[11px] text-rose-600 font-bold hover:underline ml-1 cursor-pointer"
+              >
+                Xóa lọc
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs border-collapse">
+          <thead>
+            <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 uppercase text-[11px] tracking-wider">
+              <th className="py-3 px-4">Số chứng từ</th>
+              <th className="py-3 px-4">Loại phiếu</th>
+              <th className="py-3 px-4">Hạng mục</th>
+              <th className="py-3 px-4 text-right">Số tiền phát sinh</th>
+              <th className="py-3 px-4 text-right">Tồn quỹ lũy kế</th>
+              <th className="py-3 px-4">Ngày chứng từ</th>
+              <th className="py-3 px-4">Đối tác / Người nộp-nhận</th>
+              <th className="py-3 px-4">Hình thức</th>
+              <th className="py-3 px-4">Nội dung / Diễn giải</th>
+              <th className="py-3 px-4 text-center">In phiếu</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+            {pagedList.length === 0 ? (
+              <tr>
+                <td colSpan={10} className="py-12 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <Wallet className="w-8 h-8 text-slate-300" />
                       {search || filterType !== 'ALL' ? (
@@ -247,6 +442,13 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
                     >
                       {isIncome ? '+' : '-'}{money(item.amount)}
                     </td>
+                    <td
+                      className={`py-3 px-4 text-right font-mono font-bold text-xs ${
+                        item.runningBalance >= 0 ? 'text-slate-900' : 'text-rose-700'
+                      }`}
+                    >
+                      {money(item.runningBalance)}
+                    </td>
                     <td className="py-3 px-4 font-mono text-slate-600">{item.transactionDate}</td>
                     <td className="py-3 px-4 font-medium text-slate-800">{item.personName}</td>
                     <td className="py-3 px-4">
@@ -264,7 +466,7 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
                           e.stopPropagation();
                           onPrintVoucher(item);
                         }}
-                        title="Xem & in phiếu thu/chi theo TT 200/2014/TT-BTC"
+                        title="Xem & in phiếu thu/chi theo Thông tư 24/2017/TT-BTC & TT 71/2024/TT-BTC"
                         className="p-1.5 hover:bg-emerald-50 text-emerald-700 rounded-lg transition-colors cursor-pointer"
                       >
                         <Printer className="w-4 h-4" />

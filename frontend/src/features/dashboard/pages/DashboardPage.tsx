@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { LayoutDashboard, CheckSquare } from 'lucide-react';
-import { useTaskNotificationStore, TaskItem } from '@/stores/taskNotificationStore';
+import { useTaskNotificationStore, TaskItem, deriveActionableTasks } from '@/stores/taskNotificationStore';
 import { QuickActionTaskModal } from '@/features/dashboard/components/QuickActionTaskModal';
 import { getMembersFromApi } from '@/services/memberService';
 import { fetchAllPlots, getAllStoredPlots } from '@/services/farmPlotApi';
@@ -9,6 +9,10 @@ import { inventoryApi } from '@/services/inventoryApi';
 import { harvestApi } from '@/services/harvestApi';
 import { financeApi } from '@/services/financeApi';
 import { apiClient } from '@/services/apiClient';
+import { fetchCropSeasons } from '@/services/cropSeasonApi';
+import { productApi } from '@/services/productApi';
+import { meetingApi } from '@/services/meetingApi';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { Member } from '@/types/memberTypes';
 import { DashboardStatCards } from '../components/DashboardStatCards';
 import { DashboardOcopBreakdown } from '../components/DashboardOcopBreakdown';
@@ -87,7 +91,7 @@ export const DashboardPage: React.FC = () => {
   const ocopCertifiedCount = ocopApplications.filter((a: any) =>
     ['APPROVED', 'CERTIFIED'].includes(a.status)
   ).length;
-  const ocopTotal = ocopApplications.length || 1;
+  const ocopTotal = ocopApplications.length;
 
   // 5. Harvests Query (Sweet Palermo Harvest & KCS)
   const { data: harvests = [], isLoading: harvestsLoading } = useQuery({
@@ -129,6 +133,46 @@ export const DashboardPage: React.FC = () => {
     staleTime: 60000,
   });
 
+  // 7. Tenant Context & Dynamic Active Season
+  const { activeCooperative } = useTenantContextStore();
+
+  const { data: cropSeasons = [] } = useQuery({
+    queryKey: ['cropSeasonsDashboard'],
+    queryFn: () => fetchCropSeasons().catch(() => []),
+    staleTime: 60000,
+  });
+
+  const activeSeason = (cropSeasons as any[]).find((s) => s.status === 'ACTIVE') || (cropSeasons as any[])[0] || null;
+
+  const totalReceivablesAmount = receivables
+    .filter((r) => r.debtType === 'RECEIVABLE' && r.status !== 'SETTLED')
+    .reduce((sum, r) => sum + (Number(r.remainingAmount) || 0), 0);
+
+  const pendingReceivablesCount = receivables.filter(
+    (r) => r.debtType === 'RECEIVABLE' && r.status !== 'SETTLED'
+  ).length;
+
+  // 8. OCOP Products Query (Theo dõi chu kỳ 36 tháng QĐ 148 & 1489)
+  const { data: products = [] } = useQuery({
+    queryKey: ['productsDashboard'],
+    queryFn: () => productApi.getProducts().catch(() => []),
+    staleTime: 60000,
+  });
+
+  // 9. Cooperative Meetings Query (Theo dõi lịch họp ĐHĐCĐ & HĐQT)
+  const { data: meetings = [] } = useQuery({
+    queryKey: ['meetingsDashboard'],
+    queryFn: async () => {
+      try {
+        const res = await meetingApi.getMeetings();
+        return Array.isArray(res) ? res : (res as any)?.data || [];
+      } catch {
+        return [];
+      }
+    },
+    staleTime: 60000,
+  });
+
   // Actionable Task Store
   const {
     tasks,
@@ -141,7 +185,31 @@ export const DashboardPage: React.FC = () => {
     completeTask,
     snoozeTask,
     resetDefaultTasks,
+    syncLiveTasks,
   } = useTaskNotificationStore();
+
+  // Dynamically derive actionable tasks from real data across 5 core modules
+  useEffect(() => {
+    const pendingMembers = members.filter(
+      (m) => m.status === 'DRAFT' || m.status === 'PROSPECTIVE' || m.status === 'PENDING'
+    );
+    const lowStockItems = materials.filter((m) => m.stockQty < m.minSafetyStock);
+    const draftOcopApps = ocopApplications.filter((a: any) =>
+      ['DRAFT', 'READY_FOR_SUBMISSION'].includes(a.status)
+    );
+
+    const liveTasks = deriveActionableTasks({
+      pendingMembers,
+      lowStockMaterials: lowStockItems,
+      pendingOcopApplications: draftOcopApps,
+      plots,
+      products,
+      receivables,
+      harvests,
+      meetings,
+    });
+    syncLiveTasks(liveTasks);
+  }, [members, materials, ocopApplications, plots, products, receivables, harvests, meetings]);
 
   const [taskFilter, setTaskFilter] = useState<'PENDING' | 'CRITICAL' | 'COMPLETED' | 'ALL'>('PENDING');
   const [activeTask, setActiveTask] = useState<TaskItem | null>(null);
@@ -168,16 +236,16 @@ export const DashboardPage: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight flex items-center gap-2">
-              <span>Bàn làm việc Điều hành & Tác nghiệp HTX Tân Tiến</span>
+              <span>Bàn làm việc Điều hành & Tác nghiệp {activeCooperative?.legal_name || 'Hợp tác xã'}</span>
             </h1>
             <p className="text-[12.8px] text-slate-500 mt-0.5 max-w-2xl">
-              Giám sát chuỗi giá trị Ớt chuông Sweet Palermo (Đỏ, Vàng, Cam), kiểm soát an toàn VietGAP PHI, tài chính và OCOP 4 sao.
+              Giám sát chuỗi giá trị nông nghiệp công nghệ cao, kiểm soát an toàn VietGAP PHI, tài chính và OCOP.
             </p>
           </div>
           <div className="flex items-center gap-2 self-start sm:self-auto">
             <span className="text-[12px] font-semibold text-slate-500">Mùa vụ hiện tại:</span>
             <span className="pill-badge pill-green text-[12px] px-3 py-1 font-bold">
-              Đông Xuân 2025–2026
+              {activeSeason?.season_name || 'Chưa mở mùa vụ mới'}
             </span>
           </div>
         </div>
@@ -250,6 +318,8 @@ export const DashboardPage: React.FC = () => {
             totalPlotArea={totalPlotArea}
             plotsCount={plots.length}
             lowStockCount={lowStockCount}
+            totalReceivablesAmount={totalReceivablesAmount}
+            pendingReceivablesCount={pendingReceivablesCount}
           />
 
           {/* Row 1: Farm Plots VietGAP PHI Status & OCOP Certification Breakdown */}
@@ -273,6 +343,7 @@ export const DashboardPage: React.FC = () => {
             <DashboardSeasonHarvestProgress
               harvests={harvests}
               isLoading={harvestsLoading}
+              activeSeasonName={activeSeason?.season_name}
             />
 
             <DashboardFinancialHealth

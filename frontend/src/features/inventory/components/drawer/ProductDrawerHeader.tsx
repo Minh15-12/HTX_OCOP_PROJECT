@@ -25,26 +25,61 @@ export const ProductDrawerHeader: React.FC<ProductDrawerHeaderProps> = ({
   onClose,
   onOpenAttachLot,
 }) => {
-  const star = product.star_rating || product.quality_information?.star_rating || 4;
-  const certNum = product.quality_information?.ocop_cert_number || 'QĐ-UBND-2026-089';
+  const ocopStatus = product.ocop_status || (product.decision_number || product.quality_information?.ocop_cert_number ? 'CERTIFIED' : 'CANDIDATE');
+  const star = product.star_rating || product.quality_information?.star_rating || (ocopStatus === 'CERTIFIED' ? 4 : 0);
+  const certNum = product.decision_number || product.quality_information?.ocop_cert_number;
+  const imageUrl = product.image_url || product.quality_information?.image_url;
+
+  const renderStatusBadge = () => {
+    switch (ocopStatus) {
+      case 'CERTIFIED':
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full border bg-amber-400/20 text-amber-300 border-amber-300/30">
+            <Star className="w-3 h-3 fill-amber-300 text-amber-300" />
+            OCOP {star} Sao
+          </span>
+        );
+      case 'IN_EVALUATION':
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full border bg-blue-500/20 text-blue-200 border-blue-400/30">
+            Đang Thẩm Định
+          </span>
+        );
+      case 'EXPIRED_RENEWAL':
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full border bg-rose-500/20 text-rose-200 border-rose-400/30">
+            Hết Hạn 36 Tháng
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full border bg-white/10 text-slate-200 border-white/20">
+            Tiềm Năng OCOP
+          </span>
+        );
+    }
+  };
 
   return (
     <div className="bg-gradient-to-r from-emerald-900 via-teal-950 to-slate-900 text-white p-5 border-b border-emerald-800/40">
       {/* Top action row */}
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/10 backdrop-blur-md text-amber-300 border border-white/10 shadow-inner">
-            <Award className="h-6 w-6" strokeWidth={2.2} />
-          </div>
+          {imageUrl ? (
+            <div className="h-12 w-12 shrink-0 rounded-2xl overflow-hidden border border-white/20 shadow-inner bg-white/10">
+              <img src={imageUrl} alt={product.product_name} className="w-full h-full object-cover" />
+            </div>
+          ) : (
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/10 backdrop-blur-md text-amber-300 border border-white/10 shadow-inner">
+              <Award className="h-6 w-6" strokeWidth={2.2} />
+            </div>
+          )}
           <div>
             <div className="flex items-center gap-2">
               <span className="font-mono text-xs font-bold text-emerald-300 bg-emerald-900/60 px-2 py-0.5 rounded border border-emerald-500/30">
                 {product.product_code}
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full border bg-amber-400/20 text-amber-300 border-amber-300/30">
-                <Star className="w-3 h-3 fill-amber-300 text-amber-300" />
-                OCOP {star} Sao
-              </span>
+              {renderStatusBadge()}
             </div>
             <h2 className="text-lg font-black tracking-tight text-white mt-1">
               {product.product_name}

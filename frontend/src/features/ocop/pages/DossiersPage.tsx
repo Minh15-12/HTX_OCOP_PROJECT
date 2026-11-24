@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Search, FileSpreadsheet, Loader2 } from 'lucide-react';
+import { Plus, Search, FileSpreadsheet, Loader2, AlertTriangle, Trash2 } from 'lucide-react';
 import { ocopServiceFull, OcopDossierItem } from '../../../services/ocopService';
 import { Qd148DocumentModal } from '../components/Qd148DocumentModal';
 import { exportToExcel } from '@/utils/exportUtils';
 import { DossiersKpiCards } from '../components/DossiersKpiCards';
 import { DossiersTable } from '../components/DossiersTable';
-import { DossiersStatsCharts } from '../components/DossiersStatsCharts';
+import { OcopCertificationLifecycleCard } from '../components/OcopCertificationLifecycleCard';
 import { DossierQuickPreviewDrawer } from '../components/DossierQuickPreviewDrawer';
 
 export const DossiersPage: React.FC = () => {
@@ -21,6 +21,9 @@ export const DossiersPage: React.FC = () => {
   const [pageSize, setPageSize] = useState<number>(10);
   const [selectedDossier, setSelectedDossier] = useState<OcopDossierItem | null>(null);
   const [isFormModalOpen, setIsFormModalOpen] = useState<boolean>(false);
+  const [dossierToDelete, setDossierToDelete] = useState<OcopDossierItem | null>(null);
+  const [isDeleting, setIsDeleting] = useState<boolean>(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     const loadData = async () => {
@@ -85,6 +88,25 @@ export const DossiersPage: React.FC = () => {
     setCurrentPage(1);
   };
 
+  const handleDeleteConfirm = async () => {
+    if (!dossierToDelete) return;
+    try {
+      setIsDeleting(true);
+      setDeleteError(null);
+      await ocopServiceFull.deleteDossier(dossierToDelete.id);
+      setDossiers((prev) => prev.filter((d) => d.id !== dossierToDelete.id));
+      if (selectedDossier?.id === dossierToDelete.id) {
+        setSelectedDossier(null);
+      }
+      setDossierToDelete(null);
+    } catch (err: any) {
+      console.error('Lỗi khi xóa hồ sơ OCOP:', err);
+      setDeleteError(err.response?.data?.message || err.message || 'Không thể xóa hồ sơ OCOP');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-slate-500 gap-3">
@@ -144,6 +166,7 @@ export const DossiersPage: React.FC = () => {
           dossiers={filteredDossiers}
           selectedDossier={selectedDossier}
           onSelectDossier={setSelectedDossier}
+          onDeleteDossier={(d) => setDossierToDelete(d)}
           activeTabFilter={activeTabFilter}
           setActiveTabFilter={setActiveTabFilter}
           categoryFilter={categoryFilter}
@@ -155,8 +178,8 @@ export const DossiersPage: React.FC = () => {
           setPageSize={setPageSize}
         />
 
-        {/* Bottom 3 Summary Charts Row */}
-        <DossiersStatsCharts dossiers={dossiers} />
+        {/* OCOP Certification Lifecycle (36 Months) Tracking Card */}
+        <OcopCertificationLifecycleCard dossiers={dossiers} />
       </div>
 
       {/* Slide-over Preview Drawer */}
@@ -174,6 +197,71 @@ export const DossiersPage: React.FC = () => {
           onClose={() => setIsFormModalOpen(false)}
           dossier={selectedDossier}
         />
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {dossierToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200 animate-slide-in-up">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="font-black text-sm text-slate-900">Xác nhận xóa hồ sơ OCOP</h4>
+                <p className="text-xs text-slate-500">Thao tác này sẽ xóa hồ sơ và toàn bộ dữ liệu tự đánh giá liên quan.</p>
+              </div>
+            </div>
+
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
+              <div>Mã hồ sơ: <strong className="font-mono text-slate-800">{dossierToDelete.code}</strong></div>
+              <div>Sản phẩm: <strong className="text-slate-900">{dossierToDelete.productName}</strong></div>
+              <div>Trạng thái: <span className="font-semibold text-amber-700">{dossierToDelete.statusLabel}</span></div>
+            </div>
+
+            {deleteError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-700 font-medium">
+                {deleteError}
+              </div>
+            )}
+
+            <p className="text-[11.5px] text-slate-500">
+              * Căn cứ QĐ 148/QĐ-TTg: Chỉ cho phép xóa hồ sơ ở trạng thái <strong>Bản nháp</strong> hoặc <strong>Đang tự đánh giá</strong> chưa nộp chính thức.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setDossierToDelete(null);
+                  setDeleteError(null);
+                }}
+                disabled={isDeleting}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 font-bold text-xs rounded-xl cursor-pointer"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteConfirm}
+                disabled={isDeleting}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 disabled:bg-slate-300 text-white font-black text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {isDeleting ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Đang xóa...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Xác nhận xóa</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -4,6 +4,19 @@ export type TaskPriority = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'INFO';
 export type TaskStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'SNOOZED';
 export type TaskCategory = 'FINANCE' | 'MEMBER' | 'INVENTORY' | 'OCOP' | 'AGRICULTURE';
 
+export type TaskActionType =
+  | 'REFUND_CAPITAL'
+  | 'APPROVE_MEMBER'
+  | 'RESTOCK_INVENTORY'
+  | 'DISPATCH_BIOLOGICAL'
+  | 'UPLOAD_EVIDENCE'
+  | 'VIEW_PLOT_QUARANTINE'
+  | 'SCHEDULE_HARVEST'
+  | 'RENEW_OCOP'
+  | 'COLLECT_DEBT'
+  | 'VIEW_MEETING'
+  | 'SUBMIT_OCOP';
+
 export interface TaskItem {
   id: string;
   title: string;
@@ -17,7 +30,7 @@ export interface TaskItem {
   isOverdue?: boolean;
   timeAgo: string;
   link: string;
-  actionType: 'REFUND_CAPITAL' | 'APPROVE_MEMBER' | 'RESTOCK_INVENTORY' | 'DISPATCH_BIOLOGICAL' | 'UPLOAD_EVIDENCE';
+  actionType: TaskActionType;
   actionLabel: string;
   quickAction?: boolean;
   meta?: {
@@ -29,6 +42,26 @@ export interface TaskItem {
     dossierCode?: string;
     dossierName?: string;
     expiryDate?: string;
+    plotCode?: string;
+    plotName?: string;
+    areaM2?: number;
+    quarantineUntil?: string;
+    quarantineReason?: string;
+    daysRemaining?: number;
+    debtorName?: string;
+    partnerName?: string;
+    debtCode?: string;
+    dueDate?: string;
+    overdueDays?: number;
+    meetingTitle?: string;
+    meetingDate?: string;
+    location?: string;
+    productName?: string;
+    productCode?: string;
+    ocopStars?: number;
+    currentStock?: number;
+    reorderThreshold?: number;
+    unit?: string;
   };
   completedAt?: string;
   resolutionNote?: string;
@@ -37,130 +70,310 @@ export interface TaskItem {
 const STORAGE_KEY = 'htx_ocop_actionable_tasks';
 const EVENT_NAME = 'htx_tasks_updated';
 
-const DEFAULT_TASKS: TaskItem[] = [
-  {
-    id: 'TASK-001',
-    title: 'Hoàn tiền vốn nộp lại cho xã viên Võ Văn G (TV008)',
-    description: 'Hồ sơ bị từ chối kết nạp do không đạt tiêu chí diện tích tối thiểu. Kế toán cần lập Phiếu Chi hoàn trả số tiền tạm thu: 10.000.000 ₫.',
-    category: 'FINANCE',
-    categoryLabel: 'Quản lý Xã viên & Vốn',
-    priority: 'CRITICAL',
-    priorityLabel: 'Cần chi trả',
-    status: 'PENDING',
-    dueLabel: 'Hạn chót: 17:00 hôm nay',
-    isOverdue: false,
-    timeAgo: '10 phút trước',
-    link: '/members',
-    actionType: 'REFUND_CAPITAL',
-    actionLabel: 'Lập phiếu chi hoàn tiền',
-    quickAction: true,
-    meta: {
-      memberName: 'Võ Văn G',
-      memberCode: 'TV008',
-      amount: 10000000,
-    },
-  },
-  {
-    id: 'TASK-002',
-    title: 'Duyệt đơn gia nhập xã viên Nguyễn Thành Đạt (TV007)',
-    description: 'Đã hoàn thành thẩm tra hồ sơ đăng ký chính thức & cam kết nộp 10.000.000 ₫ tiền vốn điều lệ vào tài khoản HTX.',
-    category: 'MEMBER',
-    categoryLabel: 'Ban Giám đốc / HĐQT',
-    priority: 'HIGH',
-    priorityLabel: 'Chờ duyệt',
-    status: 'PENDING',
-    dueLabel: 'Trong ngày hôm nay',
-    isOverdue: false,
-    timeAgo: 'Hôm nay',
-    link: '/members',
-    actionType: 'APPROVE_MEMBER',
-    actionLabel: 'Xem & Phê duyệt',
-    quickAction: true,
-    meta: {
-      memberName: 'Nguyễn Thành Đạt',
-      memberCode: 'TV007',
-      amount: 10000000,
-    },
-  },
-  {
-    id: 'TASK-003',
-    title: 'Phân bón NPK 16-16-8 dưới ngưỡng tồn kho an toàn',
-    description: 'Tồn kho hiện tại còn 150 kg (ngưỡng an toàn tối thiểu là 300 kg). Cần lập phiếu mua bổ sung cho mùa vụ Đông Xuân.',
-    category: 'INVENTORY',
-    categoryLabel: 'Quản lý Kho vật tư',
-    priority: 'MEDIUM',
-    priorityLabel: 'Cảnh báo kho',
-    status: 'PENDING',
-    dueLabel: 'Trước ngày 25/10/2026',
-    isOverdue: false,
-    timeAgo: 'Hôm qua',
-    link: '/inventory/materials',
-    actionType: 'RESTOCK_INVENTORY',
-    actionLabel: 'Tạo phiếu nhập kho',
-    quickAction: false,
-    meta: {
-      materialName: 'Phân bón NPK 16-16-8 Đầu Trâu',
-      materialCode: 'VT001',
-    },
-  },
-  {
-    id: 'TASK-004',
-    title: 'Chế phẩm Trichoderma Bio-VT sắp hết hạn (15/10/2026)',
-    description: 'Còn 45 chai Trichoderma Bio-VT có HSD đến tháng 10/2026. Ưu tiên tạo phiếu xuất cấp cho Vụ Đông Xuân để xử lý rơm rạ & khử nấm đất.',
-    category: 'INVENTORY',
-    categoryLabel: 'Kho Vật tư & Mùa vụ',
-    priority: 'CRITICAL',
-    priorityLabel: 'Cảnh báo HSD',
-    status: 'PENDING',
-    dueLabel: 'Hạn dùng: 15/10/2026',
-    isOverdue: true,
-    timeAgo: 'Mới phát hiện',
-    link: '/inventory/materials',
-    actionType: 'DISPATCH_BIOLOGICAL',
-    actionLabel: 'Cấp phát mùa vụ',
-    quickAction: false,
-    meta: {
-      materialName: 'Chế phẩm sinh học Trichoderma Bio-VT',
-      materialCode: 'VT002',
-      expiryDate: '15/10/2026',
-    },
-  },
-  {
-    id: 'TASK-005',
-    title: 'Bổ sung minh chứng OCOP Trà Oolong Mê Linh',
-    description: 'Hội đồng thẩm định yêu cầu tải bổ sung Giấy chứng nhận ATVSTP & Phiếu xét nghiệm mẫu nước trước ngày 15/11/2026.',
-    category: 'OCOP',
-    categoryLabel: 'Quản lý Hồ sơ OCOP',
-    priority: 'HIGH',
-    priorityLabel: 'Hồ sơ OCOP',
-    status: 'PENDING',
-    dueLabel: 'Hạn chót: 15/11/2026',
-    isOverdue: false,
-    timeAgo: '2 ngày trước',
-    link: '/ocop/dossiers',
-    actionType: 'UPLOAD_EVIDENCE',
-    actionLabel: 'Tải lên minh chứng',
-    quickAction: false,
-    meta: {
-      dossierCode: 'DOS-2026-001',
-      dossierName: 'Trà Oolong Mê Linh Thượng Hạng',
-    },
-  },
-];
+export const DEFAULT_TASKS: TaskItem[] = [];
+
+export interface TaskDerivationContext {
+  pendingMembers?: any[];
+  lowStockMaterials?: any[];
+  pendingOcopApplications?: any[];
+  plots?: any[];
+  products?: any[];
+  receivables?: any[];
+  harvests?: any[];
+  meetings?: any[];
+}
+
+/**
+ * Derive actionable tasks dynamically from real business records across all 5 HTX modules
+ */
+export function deriveActionableTasks(
+  param1: any[] | TaskDerivationContext = [],
+  param2: any[] = [],
+  param3: any[] = []
+): TaskItem[] {
+  let ctx: TaskDerivationContext = {};
+
+  if (!Array.isArray(param1) && typeof param1 === 'object') {
+    ctx = param1;
+  } else {
+    ctx = {
+      pendingMembers: Array.isArray(param1) ? param1 : [],
+      lowStockMaterials: param2 || [],
+      pendingOcopApplications: param3 || [],
+    };
+  }
+
+  const {
+    pendingMembers = [],
+    lowStockMaterials = [],
+    pendingOcopApplications = [],
+    plots = [],
+    products = [],
+    receivables = [],
+    harvests = [],
+    meetings = [],
+  } = ctx;
+
+  const generated: TaskItem[] = [];
+  const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
+
+  // 1. Phân hệ NÔNG NGHIỆP: Cảnh báo thửa đất đang cách ly thuốc BVTV (VietGAP PHI)
+  plots.forEach((plot) => {
+    const isQuarantine =
+      plot.is_in_quarantine ||
+      plot.status === 'IN_QUARANTINE' ||
+      (plot.quarantine_until && plot.quarantine_until >= todayStr);
+
+    if (isQuarantine && plot.quarantine_until) {
+      const diffDays = Math.ceil(
+        (new Date(plot.quarantine_until).getTime() - now.getTime()) / (1000 * 60 * 60 * 24)
+      );
+
+      generated.push({
+        id: `task-phi-${plot.id || plot.plot_code}`,
+        title: `Cảnh báo VietGAP: Thửa ${plot.plot_code} đang cách ly thuốc BVTV (PHI)`,
+        description: `Thửa đất thuộc khu vực ${plot.unit_name || plot.unit_code || 'HTX'} đang trong thời gian cách ly an toàn đến ngày ${plot.quarantine_until} (còn ${Math.max(1, diffDays)} ngày). Tuyệt đối nghiêm cấm thu hoạch trước hạn!`,
+        category: 'AGRICULTURE',
+        categoryLabel: 'Canh tác & VietGAP PHI',
+        priority: 'CRITICAL',
+        priorityLabel: 'VietGAP PHI',
+        status: 'PENDING',
+        dueLabel: `Cách ly đến ${plot.quarantine_until}`,
+        isOverdue: false,
+        timeAgo: 'Giám sát an toàn',
+        link: '/agriculture/plots',
+        actionType: 'VIEW_PLOT_QUARANTINE',
+        actionLabel: 'Xem nhật ký cách ly',
+        quickAction: true,
+        meta: {
+          plotCode: plot.plot_code,
+          quarantineUntil: plot.quarantine_until,
+          daysRemaining: diffDays,
+        },
+      });
+    }
+  });
+
+  // 2. Phân hệ SẢN PHẨM OCOP: Cảnh báo chu kỳ chứng nhận 36 tháng (Quyết định 148 & 1489)
+  products.forEach((prod) => {
+    const isExplicitExpired = prod.ocop_status === 'EXPIRED_RENEWAL';
+    let daysRemaining: number | null = null;
+    let isExpired = false;
+    let isExpiringSoon = false;
+
+    if (prod.expiry_date) {
+      const diffMs = new Date(prod.expiry_date).getTime() - now.getTime();
+      daysRemaining = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+      isExpired = daysRemaining <= 0;
+      isExpiringSoon = !isExpired && daysRemaining <= 180; // Dưới 6 tháng (180 ngày)
+    }
+
+    if (isExplicitExpired || isExpired) {
+      generated.push({
+        id: `task-ocop-exp-${prod.id || prod.product_code}`,
+        title: `Chứng nhận OCOP 36 tháng đã hết hạn: ${prod.product_name}`,
+        description: `Sản phẩm ${prod.product_code} đã hết hiệu lực chứng nhận theo QĐ 148/QĐ-TTg (${prod.expiry_date || 'Quá hạn 3 năm'}). Cần lập hồ sơ tái đánh giá gia hạn theo QĐ 1489/QĐ-TTg.`,
+        category: 'OCOP',
+        categoryLabel: 'Chứng nhận OCOP 36T',
+        priority: 'CRITICAL',
+        priorityLabel: 'Hết hạn 36T',
+        status: 'PENDING',
+        dueLabel: 'Hết hạn chứng nhận',
+        isOverdue: true,
+        timeAgo: 'Cần tái đánh giá',
+        link: '/ocop/dossiers/create',
+        actionType: 'RENEW_OCOP',
+        actionLabel: 'Lập hồ sơ tái đánh giá',
+        quickAction: true,
+        meta: {
+          productName: prod.product_name,
+          productCode: prod.product_code,
+          expiryDate: prod.expiry_date,
+        },
+      });
+    } else if (isExpiringSoon && daysRemaining !== null) {
+      generated.push({
+        id: `task-ocop-warn-${prod.id || prod.product_code}`,
+        title: `Nhắc hạn OCOP 36 tháng: ${prod.product_name} (còn ${daysRemaining} ngày)`,
+        description: `Chứng nhận OCOP cấp sao sẽ hết hạn vào ngày ${prod.expiry_date}. HTX cần rà soát chỉ tiêu và lập hồ sơ tái đánh giá trước 6 tháng theo quy định.`,
+        category: 'OCOP',
+        categoryLabel: 'Chứng nhận OCOP 36T',
+        priority: 'HIGH',
+        priorityLabel: 'Sắp hết hạn',
+        status: 'PENDING',
+        dueLabel: `Hạn: ${prod.expiry_date}`,
+        isOverdue: false,
+        timeAgo: `Còn ${daysRemaining} ngày`,
+        link: '/ocop/dossiers/create',
+        actionType: 'RENEW_OCOP',
+        actionLabel: 'Chuẩn bị gia hạn OCOP',
+        quickAction: true,
+        meta: {
+          productName: prod.product_name,
+          productCode: prod.product_code,
+          expiryDate: prod.expiry_date,
+          daysRemaining,
+        },
+      });
+    }
+  });
+
+  // 3. Phân hệ TÀI CHÍNH: Cảnh báo công nợ phải thu quá hạn
+  receivables.forEach((rec) => {
+    if (rec.debtType === 'RECEIVABLE' && rec.status !== 'SETTLED' && rec.dueDate) {
+      const isOverdue = new Date(rec.dueDate) < now;
+      if (isOverdue) {
+        const remaining = Number(rec.remainingAmount || rec.totalAmount || 0);
+        generated.push({
+          id: `task-debt-${rec.id || rec.debtCode}`,
+          title: `Công nợ quá hạn: ${rec.debtorName} (${remaining.toLocaleString('vi-VN')} ₫)`,
+          description: `Khoản phải thu ${rec.debtCode ? `[${rec.debtCode}] ` : ''}của đối tác/xã viên ${rec.debtorName} đã quá hạn ngày ${rec.dueDate}. Kế toán cần đối soát và gửi thông báo nhắc nợ.`,
+          category: 'FINANCE',
+          categoryLabel: 'Kế toán & Công nợ',
+          priority: 'HIGH',
+          priorityLabel: 'Nợ quá hạn',
+          status: 'PENDING',
+          dueLabel: `Hạn chót: ${rec.dueDate}`,
+          isOverdue: true,
+          timeAgo: 'Quá hạn thanh toán',
+          link: '/finance',
+          actionType: 'COLLECT_DEBT',
+          actionLabel: 'Xem sổ công nợ',
+          quickAction: true,
+          meta: {
+            debtorName: rec.debtorName,
+            debtCode: rec.debtCode,
+            amount: remaining,
+            dueDate: rec.dueDate,
+          },
+        });
+      }
+    }
+  });
+
+  // 4. Phân hệ XÃ VIÊN & ĐẠI HỘI: Lịch họp ĐHĐCĐ / HĐQT sắp tới
+  meetings.forEach((m) => {
+    if (m.status === 'PLANNED' && m.meeting_date) {
+      const meetTime = new Date(m.meeting_date).getTime();
+      const diffDays = Math.ceil((meetTime - now.getTime()) / (1000 * 60 * 60 * 24));
+      if (diffDays >= 0 && diffDays <= 7) {
+        generated.push({
+          id: `task-meet-${m.id}`,
+          title: `Lịch họp HTX sắp tới: ${m.title}`,
+          description: `Cuộc họp ${m.meeting_type === 'ANNUAL' ? 'Đại hội thành viên thường niên' : 'Hội đồng quản trị'} sẽ diễn ra vào ngày ${m.meeting_date} (còn ${diffDays === 0 ? 'hôm nay' : `${diffDays} ngày`}). Cần chuẩn bị tài liệu và kiểm tra cổng biểu quyết.`,
+          category: 'MEMBER',
+          categoryLabel: 'Họp ĐHĐCĐ & Biểu quyết',
+          priority: 'INFO',
+          priorityLabel: 'Lịch họp',
+          status: 'PENDING',
+          dueLabel: `Họp ngày ${m.meeting_date}`,
+          isOverdue: false,
+          timeAgo: diffDays === 0 ? 'Hôm nay' : `Còn ${diffDays} ngày`,
+          link: '/meetings',
+          actionType: 'VIEW_MEETING',
+          actionLabel: 'Xem phòng họp & biểu quyết',
+          quickAction: false,
+          meta: {
+            meetingTitle: m.title,
+            meetingDate: m.meeting_date,
+          },
+        });
+      }
+    }
+  });
+
+  // 5. Phân hệ XÃ VIÊN: Duyệt đơn gia nhập xã viên mới
+  pendingMembers.forEach((m) => {
+    const memberName = m.full_name || m.identity_information?.full_name || m.member_code || 'Xã viên mới';
+    generated.push({
+      id: `task-mem-${m.id || m.member_code}`,
+      title: `Duyệt đơn gia nhập xã viên: ${memberName}`,
+      description: `Hồ sơ đăng ký gia nhập HTX đang chờ duyệt. Vốn cam kết: ${Number(m.committed_capital || 0).toLocaleString('vi-VN')} ₫.`,
+      category: 'MEMBER',
+      categoryLabel: 'Quản lý Xã viên',
+      priority: 'HIGH',
+      priorityLabel: 'Chờ duyệt',
+      status: 'PENDING',
+      dueLabel: 'Trong ngày hôm nay',
+      timeAgo: m.join_date ? `Đăng ký ${m.join_date}` : 'Gần đây',
+      link: '/members',
+      actionType: 'APPROVE_MEMBER',
+      actionLabel: 'Xem & Phê duyệt',
+      quickAction: true,
+      meta: {
+        memberName,
+        memberCode: m.member_code,
+        amount: Number(m.committed_capital || 0),
+      },
+    });
+  });
+
+  // 6. Phân hệ KHO VẬT TƯ: Cảnh báo tồn kho dưới ngưỡng an toàn
+  lowStockMaterials.forEach((mat) => {
+    generated.push({
+      id: `task-mat-${mat.id || mat.materialCode}`,
+      title: `${mat.materialName || 'Vật tư'} dưới ngưỡng tồn kho an toàn`,
+      description: `Tồn kho hiện tại còn ${mat.stockQty || 0} ${mat.unit || 'đơn vị'} (ngưỡng an toàn tối thiểu là ${mat.minSafetyStock || 0} ${mat.unit || ''}). Cần lập phiếu nhập kho.`,
+      category: 'INVENTORY',
+      categoryLabel: 'Quản lý Kho vật tư',
+      priority: 'MEDIUM',
+      priorityLabel: 'Cảnh báo kho',
+      status: 'PENDING',
+      dueLabel: 'Cần bổ sung',
+      timeAgo: 'Cảnh báo tự động',
+      link: '/inventory/materials',
+      actionType: 'RESTOCK_INVENTORY',
+      actionLabel: 'Tạo phiếu nhập kho',
+      quickAction: false,
+      meta: {
+        materialName: mat.materialName,
+        materialCode: mat.materialCode,
+      },
+    });
+  });
+
+  // 7. Phân hệ OCOP: Hoàn thiện hồ sơ đánh giá đang soạn thảo
+  pendingOcopApplications.forEach((app) => {
+    const productName = app.product?.name || app.product_name || app.code || 'Sản phẩm OCOP';
+    generated.push({
+      id: `task-ocop-${app.id || app.code}`,
+      title: `Hoàn thiện hồ sơ & minh chứng OCOP: ${productName}`,
+      description: `Hồ sơ đang ở trạng thái ${app.status || 'DRAFT'}. Cần rà soát và tải lên các minh chứng VietGAP / kết quả kiểm nghiệm đạt chuẩn.`,
+      category: 'OCOP',
+      categoryLabel: 'Quản lý Hồ sơ OCOP',
+      priority: 'HIGH',
+      priorityLabel: 'Hồ sơ OCOP',
+      status: 'PENDING',
+      dueLabel: 'Hạn chót mùa vụ',
+      timeAgo: 'Hồ sơ đang mở',
+      link: app.id ? `/ocop/dossiers/${app.id}` : '/ocop/dossiers',
+      actionType: 'UPLOAD_EVIDENCE',
+      actionLabel: 'Tải lên minh chứng',
+      quickAction: false,
+      meta: {
+        dossierCode: app.code,
+        dossierName: productName,
+      },
+    });
+  });
+
+  return generated;
+}
 
 function getStoredTasks(): TaskItem[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed;
       }
     }
   } catch (e) {
     console.error('Failed to parse stored tasks:', e);
   }
-  return DEFAULT_TASKS;
+  return [];
 }
 
 function saveTasks(tasks: TaskItem[]) {
@@ -250,6 +463,27 @@ export function useTaskNotificationStore() {
     setTasks(DEFAULT_TASKS);
   };
 
+  const syncLiveTasks = (liveTasks: TaskItem[]) => {
+    const existing = getStoredTasks();
+    const existingMap = new Map(existing.map((t) => [t.id, t]));
+
+    const merged: TaskItem[] = liveTasks.map((live) => {
+      const prev = existingMap.get(live.id);
+      if (prev && (prev.status === 'COMPLETED' || prev.status === 'SNOOZED')) {
+        return {
+          ...live,
+          status: prev.status,
+          completedAt: prev.completedAt,
+          resolutionNote: prev.resolutionNote,
+        };
+      }
+      return live;
+    });
+
+    saveTasks(merged);
+    setTasks(merged);
+  };
+
   return {
     tasks,
     pendingTasks,
@@ -264,5 +498,6 @@ export function useTaskNotificationStore() {
     dismissTask,
     markAllAsRead,
     resetDefaultTasks,
+    syncLiveTasks,
   };
 }

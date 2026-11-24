@@ -279,6 +279,11 @@ class OcopEvidenceAutoExtractionService
         $members = MemberModel::where('cooperative_id', $coopId)->get();
         $total = $members->count();
 
+        $coop = $application->cooperative;
+        $contact = is_array($coop?->contact_information) ? $coop->contact_information : [];
+        $coopProv = $contact['province'] ?? 'Lâm Đồng';
+        $coopDist = $contact['district'] ?? 'Lâm Hà';
+
         // Calculate local residency stats
         $localCount = 0;
         foreach ($members as $m) {
@@ -286,7 +291,12 @@ class OcopEvidenceAutoExtractionService
             $dist = $info['district'] ?? '';
             $prov = $info['province'] ?? '';
             $addr = $info['address'] ?? ($info['detail_address'] ?? '');
-            if (str_contains($dist, 'Lâm Hà') || str_contains($prov, 'Lâm Đồng') || str_contains($addr, 'Lâm Hà') || str_contains($addr, 'Lâm Đồng') || empty($dist)) {
+            if (
+                (!empty($coopDist) && (str_contains($dist, $coopDist) || str_contains($addr, $coopDist))) ||
+                (!empty($coopProv) && (str_contains($prov, $coopProv) || str_contains($addr, $coopProv))) ||
+                str_contains($dist, 'Lâm Hà') || str_contains($prov, 'Lâm Đồng') ||
+                empty($dist)
+            ) {
                 $localCount++;
             }
         }
@@ -410,7 +420,13 @@ class OcopEvidenceAutoExtractionService
     private function preparePhiJournalConfig(OcopApplicationModel $application): array
     {
         $coopId = $application->cooperative_id;
-        $totalLogs = FarmingLogModel::where('cooperative_id', $coopId)->count();
+        $totalLogs = FarmingLogModel::where(function ($q) use ($coopId) {
+            $q->whereHas('cropSeason.productionUnit', function ($sub) use ($coopId) {
+                $sub->where('cooperative_id', $coopId);
+            })->orWhereHas('plot.productionUnit', function ($sub) use ($coopId) {
+                $sub->where('cooperative_id', $coopId);
+            });
+        })->count();
 
         $title = "Sổ nhật ký canh tác điện tử & Báo cáo kiểm soát thời gian cách ly PHI ({$totalLogs} lượt ghi)";
 

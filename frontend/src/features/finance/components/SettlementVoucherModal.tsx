@@ -16,6 +16,7 @@ import {
 import { HarvestSettlementRecord } from '@/services/financeApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
+import { numberToVietnameseWords } from '@/utils/formatters';
 
 interface SettlementVoucherModalProps {
   isOpen: boolean;
@@ -52,15 +53,17 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
   if (!isOpen || !settlement) return null;
 
   // Four-tier financial balance breakdown (Article 74 Law on Coops 2023)
-  const netPayout = (settlement as any).net_payout ?? settlement.amount;
-  const debtOffset = (settlement as any).debt_offset ?? Math.round(settlement.amount * 0.25);
-  const serviceFee = (settlement as any).service_fee ?? Math.round((netPayout + debtOffset) * 0.025);
-  const grossAmount = (settlement as any).gross_amount ?? (netPayout + debtOffset + serviceFee);
+  const netPayout = settlement.net_payout ?? settlement.amount;
+  const debtOffset = settlement.debt_offset ?? 0;
+  const serviceFee = settlement.service_fee ?? 0;
+  const grossAmount = settlement.gross_amount ?? (netPayout + debtOffset + serviceFee);
 
-  const bankName = (settlement as any).bank_name || 'Agribank - Chi nhánh Lâm Hà';
-  const bankAccount = (settlement as any).bank_account || '10148920948';
+  const bankName = settlement.bank_name || null;
+  const bankAccount = settlement.bank_account || null;
   const qrTransferMemo = `QT ${settlement.voucher_number || settlement.id} ${settlement.member_name}`;
-  const vietQrUrl = `https://img.vietqr.io/image/agribank-10148920948-compact2.png?amount=${netPayout}&addInfo=${encodeURIComponent(qrTransferMemo)}&accountName=${encodeURIComponent(settlement.member_name)}`;
+  const vietQrUrl = bankAccount
+    ? `https://img.vietqr.io/image/agribank-${bankAccount}-compact2.png?amount=${netPayout}&addInfo=${encodeURIComponent(qrTransferMemo)}&accountName=${encodeURIComponent(settlement.member_name)}`
+    : null;
 
   const handlePrint = () => {
     window.print();
@@ -88,7 +91,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
       ['ĐỊA CHỈ', activeCooperative?.address || 'Hệ thống Quản trị HTX & Nông sản OCOP'],
       [],
       ['PHIẾU CHI THANH TOÁN QUYẾT TOÁN NÔNG SẢN', `Số: ${settlement.voucher_number || 'PC-QT-001'}`],
-      ['Căn cứ pháp lý', 'Biên bản bù trừ công nợ cung ứng vật tư theo Điều 74 Luật HTX 2023 & Thông tư 71/2024/TT-BTC'],
+      ['Căn cứ pháp lý', 'Biên bản bù trừ công nợ cung ứng vật tư theo Điều 74 Luật HTX 2023 & Thông tư 24/2017/TT-BTC / TT 71/2024/TT-BTC'],
       ['Mã quyết toán', settlement.id],
       ['Ngày quyết toán', settlement.settlement_date],
       [],
@@ -104,7 +107,8 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
       ['2. Phí dịch vụ hỗ trợ kỹ thuật HTX (2.5%)', -serviceFee],
       ['3. Bù trừ nợ cung ứng giống/vật tư đầu vụ (Điều 74 Luật HTX)', -debtOffset],
       ['4. Tổng số tiền thanh toán thực nhận cho xã viên', netPayout],
-      ['5. Ghi chú / Căn cứ nghiệm thu KCS', settlement.note || 'Quyết toán mùa vụ hoàn tất nghiệm thu KCS 3 cấp'],
+      ['5. Số tiền viết bằng chữ', numberToVietnameseWords(netPayout)],
+      ['6. Ghi chú / Căn cứ nghiệm thu KCS', settlement.note || 'Quyết toán mùa vụ hoàn tất nghiệm thu KCS 3 cấp'],
       [],
       ['Người lập biểu', 'Xã viên thụ hưởng', 'Đại diện Ban Giám Đốc HTX'],
       ['(Kế toán)', settlement.member_name, activeCooperative?.representative_name || 'Ban Quản Trị HTX'],
@@ -303,23 +307,38 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
                     {money(netPayout)}
                   </td>
                 </tr>
+                <tr className="bg-emerald-50/40 border-t border-emerald-100 font-medium text-xs">
+                  <td colSpan={2} className="py-2 px-3 text-slate-800">
+                    <span className="text-slate-500 font-medium">Viết bằng chữ: </span>
+                    <strong className="text-emerald-900 italic font-bold">
+                      {numberToVietnameseWords(netPayout)}
+                    </strong>
+                  </td>
+                </tr>
               </tbody>
             </table>
           </div>
 
           {/* VietQR Dynamic Napas 24/7 Section (OCOP TC-A.3.2) */}
           <div className="bg-slate-50 border border-emerald-200 rounded-xl p-3.5 flex flex-col sm:flex-row items-center gap-4 text-xs">
-            <div className="shrink-0 bg-white p-2 rounded-xl border border-slate-200 shadow-2xs flex flex-col items-center">
-              <img
-                src={vietQrUrl}
-                alt="Mã VietQR Quyết toán nông sản"
-                className="w-28 h-28 object-contain rounded-lg"
-                loading="lazy"
-              />
-              <span className="text-[9.5px] font-black text-emerald-800 uppercase tracking-wider mt-1 flex items-center gap-1">
-                <QrCode className="w-3 h-3 text-emerald-600" /> VietQR Napas 24/7
-              </span>
-            </div>
+            {vietQrUrl ? (
+              <div className="shrink-0 bg-white p-2 rounded-xl border border-slate-200 shadow-2xs flex flex-col items-center">
+                <img
+                  src={vietQrUrl}
+                  alt="Mã VietQR Quyết toán nông sản"
+                  className="w-28 h-28 object-contain rounded-lg"
+                  loading="lazy"
+                />
+                <span className="text-[9.5px] font-black text-emerald-800 uppercase tracking-wider mt-1 flex items-center gap-1">
+                  <QrCode className="w-3 h-3 text-emerald-600" /> VietQR Napas 24/7
+                </span>
+              </div>
+            ) : (
+              <div className="shrink-0 bg-amber-50 p-3 rounded-xl border border-amber-200 text-center w-28">
+                <QrCode className="w-8 h-8 text-amber-600 mx-auto opacity-40" />
+                <span className="text-[9.5px] font-bold text-amber-800 block mt-1">Chi tiền mặt</span>
+              </div>
+            )}
 
             <div className="flex-1 space-y-1.5 w-full">
               <div className="flex items-center gap-2 flex-wrap">
@@ -334,24 +353,26 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
               <div className="space-y-1 bg-white p-2.5 rounded-lg border border-slate-200 text-[11px]">
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500">Ngân hàng thụ hưởng:</span>
-                  <span className="font-bold text-slate-800">{bankName}</span>
+                  <span className="font-bold text-slate-800">{bankName || 'Chưa đăng ký (Chi tiền mặt tại quỹ)'}</span>
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500">Số tài khoản:</span>
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono font-black text-emerald-800">{bankAccount}</span>
-                    <button
-                      type="button"
-                      onClick={() => copyToClipboard(bankAccount, 'bankAccount')}
-                      className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-emerald-700 transition cursor-pointer"
-                      title="Sao chép số tài khoản"
-                    >
-                      {copiedField === 'bankAccount' ? (
-                        <Check className="w-3 h-3 text-emerald-600" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
-                    </button>
+                    <span className="font-mono font-black text-emerald-800">{bankAccount || 'N/A'}</span>
+                    {bankAccount && (
+                      <button
+                        type="button"
+                        onClick={() => copyToClipboard(bankAccount, 'bankAccount')}
+                        className="p-1 hover:bg-slate-100 rounded text-slate-400 hover:text-emerald-700 transition cursor-pointer"
+                        title="Sao chép số tài khoản"
+                      >
+                        {copiedField === 'bankAccount' ? (
+                          <Check className="w-3 h-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
                 <div className="flex justify-between items-center">
@@ -361,7 +382,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500">Nội dung chuyển khoản:</span>
                   <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-slate-700 text-[10.5px] truncate max-w-[170px]">{qrTransferMemo}</span>
+                    <span className="font-mono text-slate-700 text-[10.5px] break-all whitespace-normal">{qrTransferMemo}</span>
                     <button
                       type="button"
                       onClick={() => copyToClipboard(qrTransferMemo, 'memo')}

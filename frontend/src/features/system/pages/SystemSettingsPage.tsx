@@ -35,30 +35,6 @@ import { TenantManagementCard } from '../components/TenantManagementCard';
 
 type TabKey = 'overview' | 'permissions' | 'users' | 'roles' | 'config' | 'business' | 'audit' | 'backup' | 'tenants';
 
-
-const MOCK_PERMISSION_GROUPS: PermissionGroup[] = [
-  {
-    module: 'Quản lý Xã viên',
-    permissions: [
-      { id: 'p1', code: 'MEMBER.READ', name: 'Xem danh sách xã viên', module: 'Xã viên' },
-      { id: 'p2', code: 'MEMBER.CREATE', name: 'Tạo hồ sơ xã viên', module: 'Xã viên' },
-      { id: 'p3', code: 'MEMBER.APPROVE', name: 'Phê duyệt kết nạp', module: 'Xã viên' },
-      { id: 'p4', code: 'MEMBER.UPDATE', name: 'Cập nhật thông tin', module: 'Xã viên' },
-      { id: 'p5', code: 'MEMBER.APPROVE_LEGAL_CHANGE', name: 'Duyệt thay đổi pháp lý', module: 'Xã viên' },
-      { id: 'p6', code: 'MEMBER.SUSPEND', name: 'Đình chỉ tư cách', module: 'Xã viên' },
-      { id: 'p7', code: 'MEMBER.TERMINATE', name: 'Chấm dứt tư cách', module: 'Xã viên' },
-      { id: 'p8', code: 'MEMBER.READ_OWN', name: 'Xem hồ sơ cá nhân', module: 'Xã viên' },
-    ],
-  },
-  {
-    module: 'Quản lý Vốn góp',
-    permissions: [
-      { id: 'p9', code: 'CAPITAL.MANAGE', name: 'Ghi nhận vốn góp', module: 'Vốn góp' },
-      { id: 'p10', code: 'CAPITAL.APPROVE', name: 'Phê duyệt vốn góp', module: 'Vốn góp' },
-    ],
-  },
-];
-
 export const SystemSettingsPage: React.FC = () => {
   const { showToast } = useToast();
   const { activeCooperative, setCooperative } = useTenantContextStore();
@@ -81,18 +57,9 @@ export const SystemSettingsPage: React.FC = () => {
     idle_timeout_minutes: 30,
   });
 
-  const [roles, setRoles] = useState<Role[]>([
-    { id: 'r1', code: 'HTX_OWNER', name: 'Ban Giám Đốc HTX', description: 'Toàn quyền tại HTX', user_count: 3, status: 'Hoạt động', permissions: ['MEMBER.READ', 'MEMBER.CREATE', 'FINANCE.READ', 'FINANCE.TRANSACTION.APPROVE'] },
-    { id: 'r2', code: 'ACCOUNTANT', name: 'Kế toán HTX', description: 'Quản lý tài chính, vốn góp', user_count: 2, status: 'Hoạt động', permissions: ['MEMBER.READ', 'FINANCE.READ', 'FINANCE.TRANSACTION.CREATE'] },
-    { id: 'r3', code: 'STOREKEEPER', name: 'Thủ kho', description: 'Quản lý xuất nhập tồn', user_count: 3, status: 'Hoạt động', permissions: ['INVENTORY.READ', 'INVENTORY.CREATE', 'INVENTORY.UPDATE'] },
-    { id: 'r4', code: 'AGRICULTURE_OFFICER', name: 'Cán bộ Nông nghiệp', description: 'Quản lý vùng trồng, mùa vụ', user_count: 5, status: 'Hoạt động', permissions: ['AGRICULTURE.READ', 'AGRICULTURE.CREATE', 'AGRICULTURE.UPDATE'] },
-    { id: 'r5', code: 'OCOP_PREPARER', name: 'Cán bộ OCOP', description: 'Lập hồ sơ OCOP', user_count: 2, status: 'Hoạt động', permissions: ['OCOP_APPLICATION.READ', 'OCOP_APPLICATION.CREATE', 'OCOP_APPLICATION.SUBMIT', 'OCOP_EVIDENCE.UPLOAD'] },
-    { id: 'r6', code: 'COUNCIL_MEMBER', name: 'Hội đồng OCOP', description: 'Thẩm định hồ sơ OCOP', user_count: 15, status: 'Hoạt động', permissions: ['OCOP_EVALUATION.READ', 'OCOP_EVALUATION.SCORE'] },
-    { id: 'r7', code: 'SYSTEM_ADMIN', name: 'Quản trị hệ thống', description: 'Cấu hình kỹ thuật', user_count: 1, status: 'Hoạt động', permissions: ['USER.CREATE', 'ROLE.MANAGE'] },
-  ]);
-
-  const [selectedRoleId, setSelectedRoleId] = useState<string | null>('r2');
-  const [permissionsGrouped, setPermissionsGrouped] = useState<PermissionGroup[]>(MOCK_PERMISSION_GROUPS);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null);
+  const [permissionsGrouped, setPermissionsGrouped] = useState<PermissionGroup[]>([]);
   const [users, setUsers] = useState<UserItem[]>([]);
 
   const [isLoading, setIsLoading] = useState(false);

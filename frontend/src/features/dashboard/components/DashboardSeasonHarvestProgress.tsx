@@ -6,11 +6,13 @@ import { HarvestItem } from '@/types/agriculture';
 interface DashboardSeasonHarvestProgressProps {
   harvests: HarvestItem[];
   isLoading?: boolean;
+  activeSeasonName?: string;
 }
 
 export const DashboardSeasonHarvestProgress: React.FC<DashboardSeasonHarvestProgressProps> = ({
   harvests = [],
   isLoading = false,
+  activeSeasonName,
 }) => {
   const navigate = useNavigate();
 
@@ -24,16 +26,16 @@ export const DashboardSeasonHarvestProgress: React.FC<DashboardSeasonHarvestProg
   const avgBrix =
     brixItems.length > 0
       ? (brixItems.reduce((acc, h) => acc + (h.brix_level || 0), 0) / brixItems.length).toFixed(1)
-      : '7.8';
+      : '--';
 
-  // Planned season target for 15 greenhouses (e.g. 120 tons)
+  // Planned season target for greenhouses (e.g. 120 tons)
   const targetSeasonKg = 120000;
   const progressPercent = Math.min(100, Math.round((totalHarvestKg / targetSeasonKg) * 100));
 
   const gradeAPercent =
-    totalHarvestKg > 0 ? Math.round((totalGradeAKg / totalHarvestKg) * 100) : 88;
+    totalHarvestKg > 0 ? Math.round((totalGradeAKg / totalHarvestKg) * 100) : 0;
   const gradeBPercent =
-    totalHarvestKg > 0 ? Math.round((totalGradeBKg / totalHarvestKg) * 100) : 12;
+    totalHarvestKg > 0 ? Math.round((totalGradeBKg / totalHarvestKg) * 100) : 0;
 
   return (
     <div className="bg-white border border-[#e7e9ec] rounded-xl shadow-subtle overflow-hidden flex flex-col h-full">
@@ -44,7 +46,9 @@ export const DashboardSeasonHarvestProgress: React.FC<DashboardSeasonHarvestProg
             <h3 className="font-extrabold text-[14.5px] text-slate-900">
               Sản lượng & KCS Ớt Chuông Sweet Palermo
             </h3>
-            <span className="pill-badge pill-amber text-[10.5px]">Đông Xuân 2025–2026</span>
+            <span className="pill-badge pill-amber text-[10.5px]">
+              {activeSeasonName || 'Mùa vụ canh tác'}
+            </span>
           </div>
           <p className="text-[11.8px] text-slate-500 mt-0.5">
             Phân loại chất lượng tiêu chuẩn WinMart & Kiểm định độ ngọt Brix

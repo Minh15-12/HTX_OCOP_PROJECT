@@ -14,6 +14,8 @@ export interface Cooperative {
   director_name?: string;
   chief_accountant?: string;
   commune?: string;
+  district?: string;
+  province?: string;
   legal_information?: Record<string, any>;
   contact_information?: Record<string, any>;
   status: string;

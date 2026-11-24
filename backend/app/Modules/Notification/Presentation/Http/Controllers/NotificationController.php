@@ -69,4 +69,23 @@ class NotificationController extends BaseController
             message: 'Đã đánh dấu tất cả thông báo là đã đọc'
         );
     }
+
+    /**
+     * Kích hoạt quét và đồng bộ thông báo hệ thống tức thì
+     */
+    public function syncSystemNotifications(
+        Request $request,
+        \Modules\Notification\Application\Services\SystemNotificationGeneratorService $generatorService
+    ): JsonResponse {
+        $user = auth()->user();
+        $cooperativeId = $user?->cooperative_id;
+
+        $result = $generatorService->generateNotifications($cooperativeId);
+
+        return ApiResponse::success(
+            data: $result,
+            message: $result['message']
+        );
+    }
 }
+

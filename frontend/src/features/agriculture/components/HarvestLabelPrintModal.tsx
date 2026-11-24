@@ -1,8 +1,9 @@
 import React, { useRef, useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
-import { X, Printer, QrCode, CheckCircle, ShieldCheck, Award, Download, FileSpreadsheet, Loader2 } from 'lucide-react';
+import { X, Printer, QrCode, CheckCircle, ShieldCheck, Award, Download, FileSpreadsheet, Loader2, Barcode } from 'lucide-react';
 import type { HarvestItem } from '@/types/agriculture';
 import { QrCodeSvg } from './QrCodeSvg';
+import { Gs1BarcodeSvg } from './Gs1BarcodeSvg';
 import { downloadDocumentHtml, openInteractivePrintWindow, exportPdfFromElement } from '@/utils/pdfExportUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 
@@ -40,6 +41,17 @@ export const HarvestLabelPrintModal: React.FC<HarvestLabelPrintModalProps> = ({
   const productName = (harvest as any).product_name || (harvest as any).crop_name || 'Ớt chuông Sweet Palermo Đỏ Đà Lạt';
   const pucCode = (harvest as any).puc_code || 'PUC-49-015-9923';
 
+  // GS1 Application Identifiers (AI)
+  const gtin = (harvest as any).gtin || '8938500000014';
+  const expDateStr = (harvest as any).expiry_date || (() => {
+    const d = new Date(harvest.harvest_date);
+    d.setDate(d.getDate() + 21);
+    return d.toISOString().split('T')[0];
+  })();
+  const expYymmdd = expDateStr.replace(/-/g, '').slice(2, 8);
+  const gs1BarcodeValue = `(01)${gtin}(10)${lotCode}(15)${expYymmdd}`;
+  const gs1HriText = `(01) ${gtin} (10) ${lotCode} (15) ${expYymmdd}`;
+
   // 1. Tải file PDF thực sự
   const handleExportPdf = async () => {
     if (!labelRef.current) return;
@@ -70,14 +82,16 @@ export const HarvestLabelPrintModal: React.FC<HarvestLabelPrintModalProps> = ({
       [`Hợp tác xã: ${coopName}`],
       [`Địa chỉ: ${coopAddress}`],
       [''],
-      ['Mã Lô GS1', 'Tên Sản Phẩm', 'Mã Vùng Trồng (PUC)', 'Thửa Đất', 'Ngày Thu Hoạch', 'Hạn Sử Dụng', 'Phẩm Cấp KCS', 'Độ Ngọt Brix', 'Link Tra Cứu Nguồn Gốc'],
+      ['Mã Lô GS1', 'Mã GTIN-13', 'GS1 AI HRI', 'Tên Sản Phẩm', 'Mã Vùng Trồng (PUC)', 'Thửa Đất', 'Ngày Thu Hoạch', 'Hạn Sử Dụng', 'Phẩm Cấp KCS', 'Độ Ngọt Brix', 'Link Tra Cứu Nguồn Gốc'],
       [
         lotCode,
+        gtin,
+        gs1HriText,
         productName,
         pucCode,
         `${harvest.plot_code} - ${harvest.plot_name}`,
         harvest.harvest_date,
-        '15 ngày (7°C-10°C)',
+        `${expDateStr} (Bảo quản 7°C-10°C)`,
         harvest.quality_grade === 'GRADE_A' ? 'GRADE A (Thượng hạng)' : 'GRADE B',
         `≥ ${harvest.brix_level || 7.5}°`,
         qrUrl,
@@ -192,17 +206,17 @@ export const HarvestLabelPrintModal: React.FC<HarvestLabelPrintModalProps> = ({
               id="harvest-label-print-area"
               ref={labelRef}
               data-pdf-container="true"
-              className="w-[380px] h-[285px] border-2 border-slate-900 rounded-xl p-3 bg-white text-slate-900 shadow-lg flex flex-col justify-between font-sans select-none"
+              className="w-[390px] min-h-[325px] border-2 border-slate-900 rounded-xl p-2.5 bg-white text-slate-900 shadow-lg flex flex-col justify-between font-sans select-none"
             >
               {/* Header section */}
-              <div className="border-b-2 border-slate-900 pb-1.5 text-center">
+              <div className="border-b-2 border-slate-900 pb-1 text-center">
                 <div className="text-[11px] font-black tracking-wider uppercase text-slate-900 break-words">
                   {coopName}
                 </div>
-                <div className="text-[13px] font-extrabold text-emerald-800 tracking-tight leading-tight mt-0.5 uppercase break-words">
+                <div className="text-[12.5px] font-extrabold text-emerald-800 tracking-tight leading-tight mt-0.5 uppercase break-words">
                   {productName}
                 </div>
-                <div className="flex items-center justify-center gap-2 text-[9px] font-extrabold text-amber-700 mt-0.5 flex-wrap">
+                <div className="flex items-center justify-center gap-1.5 text-[8.5px] font-extrabold text-amber-700 mt-0.5 flex-wrap">
                   <span>⭐⭐⭐⭐ OCOP 4 SAO</span>
                   <span>•</span>
                   <span>VIETGAP TCVN 11892-1:2017</span>
@@ -216,57 +230,67 @@ export const HarvestLabelPrintModal: React.FC<HarvestLabelPrintModalProps> = ({
                 {/* QR Code (Col 2) */}
                 <div className="col-span-2 flex flex-col items-center justify-center border-r border-slate-200 pr-1.5">
                   <div className="p-1 bg-white border border-slate-900 rounded-md shadow-2xs">
-                    <QrCodeSvg value={qrUrl} size={105} />
+                    <QrCodeSvg value={qrUrl} size={90} />
                   </div>
-                  <span className="text-[7.5px] font-mono text-slate-500 mt-1 uppercase text-center font-bold">
-                    Quét tra cứu nguồn gốc
+                  <span className="text-[7px] font-mono text-slate-500 mt-0.5 uppercase text-center font-bold">
+                    GS1 Digital Link
                   </span>
                 </div>
 
                 {/* Information Table (Col 3) */}
-                <div className="col-span-3 space-y-1 text-[10px] pl-0.5">
+                <div className="col-span-3 space-y-0.5 text-[9.5px] pl-0.5">
                   <div>
-                    <span className="text-slate-500 font-semibold block text-[8.5px] uppercase">Mã Lô GS1 (Lot Code):</span>
-                    <span className="font-mono font-black text-slate-950 text-[10.5px] leading-tight block break-words">
+                    <span className="text-slate-500 font-semibold block text-[8px] uppercase">Mã Lô GS1 (Lot Code):</span>
+                    <span className="font-mono font-black text-slate-950 text-[10px] leading-tight block break-words">
                       {lotCode}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1 pt-0.5">
+                  <div className="grid grid-cols-2 gap-1">
                     <div>
-                      <span className="text-slate-500 text-[8px] uppercase font-bold block">Ngày thu hoạch:</span>
-                      <span className="font-bold text-slate-900 text-[10px]">{harvest.harvest_date}</span>
+                      <span className="text-slate-500 text-[7.5px] uppercase font-bold block">Thu hoạch:</span>
+                      <span className="font-bold text-slate-900 text-[9px]">{harvest.harvest_date}</span>
                     </div>
                     <div>
-                      <span className="text-slate-500 text-[8px] uppercase font-bold block">Hạn sử dụng:</span>
-                      <span className="font-bold text-slate-900 text-[10px]">15 ngày (7°C-10°C)</span>
+                      <span className="text-slate-500 text-[7.5px] uppercase font-bold block">Hạn dùng (15):</span>
+                      <span className="font-bold text-slate-900 text-[9px]">{expDateStr}</span>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1 pt-0.5">
+                  <div className="grid grid-cols-2 gap-1">
                     <div>
-                      <span className="text-slate-500 text-[8px] uppercase font-bold block">Phân hạng KCS:</span>
-                      <span className="font-black text-emerald-800 text-[10.5px]">
-                        {harvest.quality_grade === 'GRADE_A' ? 'GRADE A (Thượng hạng)' : 'GRADE B'}
+                      <span className="text-slate-500 text-[7.5px] uppercase font-bold block">Phân hạng:</span>
+                      <span className="font-black text-emerald-800 text-[9.5px]">
+                        {harvest.quality_grade === 'GRADE_A' ? 'GRADE A' : 'GRADE B'}
                       </span>
                     </div>
                     <div>
-                      <span className="text-slate-500 text-[8px] uppercase font-bold block">Độ ngọt Brix:</span>
-                      <span className="font-bold text-slate-900 text-[10px]">≥ {harvest.brix_level || 7.5}°</span>
+                      <span className="text-slate-500 text-[7.5px] uppercase font-bold block">Độ ngọt Brix:</span>
+                      <span className="font-bold text-slate-900 text-[9.5px]">≥ {harvest.brix_level || 7.5}°</span>
                     </div>
                   </div>
 
-                  <div className="pt-0.5">
-                    <span className="text-slate-500 text-[8px] uppercase font-bold block">Thửa đất xuất xứ:</span>
-                    <span className="font-bold text-slate-800 text-[9.5px] break-words block">
+                  <div>
+                    <span className="text-slate-500 text-[7.5px] uppercase font-bold block">Thửa đất xuất xứ:</span>
+                    <span className="font-bold text-slate-800 text-[9px] break-words block">
                       {harvest.plot_code} • {harvest.plot_name}
                     </span>
                   </div>
                 </div>
               </div>
 
+              {/* Linear Barcode Section (GS1-128) */}
+              <div className="border-t border-slate-200 pt-1 pb-0.5 px-1 bg-slate-50/50 rounded-lg">
+                <Gs1BarcodeSvg
+                  value={gs1BarcodeValue}
+                  hriText={gs1HriText}
+                  height={36}
+                  width="100%"
+                />
+              </div>
+
               {/* Footer Bar */}
-              <div className="border-t border-slate-900 pt-1 flex items-center justify-between text-[8px] text-slate-600 font-medium">
+              <div className="border-t border-slate-900 pt-0.5 flex items-center justify-between text-[7.5px] text-slate-600 font-medium">
                 <div className="break-words max-w-[240px]">Đóng gói tại: {coopName}, {coopAddress}</div>
                 <div className="font-mono font-bold whitespace-nowrap">Hotline: {activeCooperative?.phone_number || activeCooperative?.contact_phone || '0263 382 9988'}</div>
               </div>

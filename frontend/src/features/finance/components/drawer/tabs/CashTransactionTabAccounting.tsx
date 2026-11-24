@@ -41,7 +41,7 @@ export const CashTransactionTabAccounting: React.FC<CashTransactionTabAccounting
       <div className="bg-slate-50/80 rounded-2xl p-4 border border-slate-200">
         <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2.5 flex items-center gap-1.5">
           <Receipt className="w-3.5 h-3.5 text-emerald-600" />
-          Định khoản kế toán theo TT 88/2021/TT-BTC
+          Định khoản kế toán theo TT 24/2017/TT-BTC & TT 71/2024/TT-BTC
         </h4>
         <div className="divide-y divide-slate-200/60 text-xs">
           <DataFieldRow label="Số hiệu chứng từ" value={transaction.voucherNumber} isMono />

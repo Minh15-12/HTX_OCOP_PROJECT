@@ -66,6 +66,10 @@ desktop.ini
 /frontend/src_backup/
 /frontend/e2e/screenshots/
 
+# Test results
+/test-results/
+/frontend/test-results/
+
 # SSL Certificates & Keys
 /docker/ssl/*
 !/docker/ssl/.gitkeep

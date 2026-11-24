@@ -81,7 +81,15 @@ class HarvestController extends BaseController
             rejectKg: $request->has('reject_kg') ? (float) $request->input('reject_kg') : null,
             stageNumber: $request->has('stage_number') ? (int) $request->input('stage_number') : null,
             weighingSlipCode: $request->input('weighing_slip_code'),
-            rejectionWeightKg: $request->has('rejection_weight_kg') ? (float) $request->input('rejection_weight_kg') : null
+            rejectionWeightKg: $request->has('rejection_weight_kg') ? (float) $request->input('rejection_weight_kg') : null,
+            scaleSlipPhotoUrl: $request->input('scale_slip_photo_url'),
+            harvestRipenessPercent: $request->has('harvest_ripeness_percent') ? (float) $request->input('harvest_ripeness_percent') : null,
+            cuttingToolSterilized: $request->has('cutting_tool_sterilized') ? (bool) $request->input('cutting_tool_sterilized') : null,
+            stemLengthCm: $request->has('stem_length_cm') ? (float) $request->input('stem_length_cm') : null,
+            crateLayerCount: $request->has('crate_layer_count') ? (int) $request->input('crate_layer_count') : null,
+            transportDurationHours: $request->has('transport_duration_hours') ? (float) $request->input('transport_duration_hours') : null,
+            coldStorageTempC: $request->has('cold_storage_temp_c') ? (float) $request->input('cold_storage_temp_c') : null,
+            coldStorageHumidityPercent: $request->has('cold_storage_humidity_percent') ? (float) $request->input('cold_storage_humidity_percent') : null
         );
 
         $harvest = $this->harvestService->createHarvest($dto);
@@ -230,6 +238,28 @@ class HarvestController extends BaseController
         return ApiResponse::success(
             data: new HarvestResource($harvest),
             message: 'Cập nhật kết quả đối soát sản lượng trần thành công'
+        );
+    }
+
+    public function harvestWindow(Request $request): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền truy vấn thông tin mùa vụ', status: 403);
+        }
+
+        $request->validate([
+            'plot_id' => 'required',
+            'season_id' => 'required',
+        ]);
+
+        $window = $this->harvestService->calculateHarvestWindow(
+            (string) $request->input('plot_id'),
+            (string) $request->input('season_id')
+        );
+
+        return ApiResponse::success(
+            data: $window,
+            message: 'Tính toán cửa sổ thu hoạch thành công'
         );
     }
 }

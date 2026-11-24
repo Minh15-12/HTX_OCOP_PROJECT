@@ -22,6 +22,12 @@ class MemberToolTrackingModel extends Model
         'farm_plot_id',
         'material_id',
         'serial_number',
+        'device_type',
+        'brand',
+        'last_calibration_date',
+        'next_calibration_date',
+        'calibration_status',
+        'calibration_certificate_url',
         'quantity',
         'status', // IN_USE, MAINTENANCE, DAMAGED_RETURNED, LOST
         'assigned_date',
@@ -33,6 +39,8 @@ class MemberToolTrackingModel extends Model
     protected $casts = [
         'assigned_date' => 'date:Y-m-d',
         'returned_date' => 'date:Y-m-d',
+        'last_calibration_date' => 'date:Y-m-d',
+        'next_calibration_date' => 'date:Y-m-d',
         'quantity' => 'integer',
     ];
 

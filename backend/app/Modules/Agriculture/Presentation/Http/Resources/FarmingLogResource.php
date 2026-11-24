@@ -19,6 +19,7 @@ class FarmingLogResource extends JsonResource
             'plot_id' => $this->plot_id,
             'plot_code' => $this->plot?->plot_code,
             'plot_name' => $this->plot?->name ?? $this->plot?->plot_code,
+            'growth_stage' => $this->growth_stage,
             'activity_type' => $this->activity_type,
             'fertigation_method' => $this->fertigation_method,
             'ec_solution' => $this->ec_solution ? (float) $this->ec_solution : null,

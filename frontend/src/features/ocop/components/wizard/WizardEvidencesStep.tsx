@@ -22,7 +22,7 @@ import {
   Loader2,
   FileText
 } from 'lucide-react';
-import { UploadedEvidence } from './wizardTypes';
+import { UploadedEvidence, WizardFormData } from './wizardTypes';
 import { ALL_INDICATORS } from '../../data/ocopQd148Data';
 import { LiveEvidenceDocumentViewer } from '../evidences/LiveEvidenceDocumentViewer';
 import { apiClient } from '@/services/apiClient';
@@ -31,6 +31,7 @@ interface WizardEvidencesStepProps {
   evidences: UploadedEvidence[];
   onAddEvidence: (newEv: UploadedEvidence | UploadedEvidence[]) => void;
   onDeleteEvidence: (id: string) => void;
+  formData?: WizardFormData;
   onNext: () => void;
   onBack: () => void;
 }
@@ -39,6 +40,7 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
   evidences,
   onAddEvidence,
   onDeleteEvidence,
+  formData,
   onNext,
   onBack,
 }) => {
@@ -62,24 +64,29 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
     setTimeout(() => setNotification(null), 4000);
   };
 
-  // Pre-configured Available HTX Extraction Sources
+  const plotCount = formData?.selectedPlots?.length || 12;
+  const plotArea = formData?.area || '24.5 ha';
+  const plotLocation = formData?.rawLocation?.split('(')[0]?.trim() || 'Vùng trồng công nghệ cao Đạ Sar';
+  const quotaYield = formData?.yield || '380 tấn/năm';
+
+  // Dynamic Available HTX Extraction Sources based on selected plots and product info
   const extractionSources = [
     {
       id: 'FARM_PLOT',
-      title: 'Báo cáo số hóa vùng trồng PUC-VN-LĐ-018 & 12 thửa đất (Mẫu 01-PUC)',
+      title: `Báo cáo số hóa vùng trồng ${plotLocation} & ${plotCount} thửa đất (Mẫu 01-PUC)`,
       criterionCode: 'TC-A.1.1',
       category: 'Vùng nguyên liệu',
-      description: 'Trích xuất tự động dữ liệu GIS, diện tích 24.5 ha và danh sách 12 thửa đất canh tác VietGAP.',
+      description: `Trích xuất tự động dữ liệu GIS, diện tích ${plotArea} và danh sách ${plotCount} thửa đất canh tác VietGAP.`,
       icon: MapPin,
       badge: 'Mẫu 01-PUC',
       filePrefix: 'farm_plots_puc_evidence',
     },
     {
       id: 'MEMBER_CHAIN',
-      title: 'Báo cáo chuỗi liên kết thu mua & Bảng thanh toán tiền nông sản (TC-A.3.1 & TC-A.3.2)',
+      title: `Báo cáo chuỗi liên kết thu mua & Bảng thanh toán tiền nông sản (${quotaYield})`,
       criterionCode: 'TC-A.3.1',
       category: 'Liên kết chuỗi & Thanh toán',
-      description: 'Trích xuất tự động hợp đồng bao tiêu 380 tấn nông sản và bảng kê thanh toán cấn trừ nợ vật tư theo Điều 74 Luật HTX 2023.',
+      description: `Trích xuất tự động hợp đồng bao tiêu ${quotaYield} nông sản và bảng kê thanh toán cấn trừ nợ vật tư theo Điều 74 Luật HTX 2023.`,
       icon: Building2,
       badge: 'Điều 74 Luật HTX',
       filePrefix: 'member_chain_payment_evidence',
@@ -118,33 +125,9 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
       setIsLoadingVault(true);
       const res: any = await apiClient.get('/ocop/evidences');
       const list = res.data?.data || res.data || [];
-      setVaultEvidences(list);
     } catch (err) {
-      // Fallback sample items if network/API delayed
-      setVaultEvidences([
-        {
-          id: 'EV-VAULT-01',
-          title: 'Giấy chứng nhận VietGAP số 11892-1:2017 còn hiệu lực',
-          evidence_type: 'CERTIFICATE',
-          indicators: [{ code: 'TC-B.1.1' }],
-          current_version: {
-            file_name: 'Chung_Nhan_VietGAP_TanTien_2026.pdf',
-            file_size: 2450000,
-            checksum: '9f83c68383a123bcdefa90214812b123fa78bca61234123bbca987612345bcde',
-          },
-        },
-        {
-          id: 'EV-VAULT-02',
-          title: 'Phiếu kiểm nghiệm chỉ tiêu vi sinh vật & kim loại nặng QUATEST 3',
-          evidence_type: 'LAB_REPORT',
-          indicators: [{ code: 'TC-C.1.2' }],
-          current_version: {
-            file_name: 'Phieu_Kiem_Nghiem_QUATEST3_2026.pdf',
-            file_size: 1850000,
-            checksum: '8a123fbcde4567890123456789abcdef0123456789abcdef0123456789abcdef',
-          },
-        },
-      ]);
+      console.error('Failed to load vault evidences from backend API:', err);
+      setVaultEvidences([]);
     } finally {
       setIsLoadingVault(false);
     }
@@ -171,6 +154,13 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
         pseudoHash += chars[Math.floor(Math.random() * chars.length)];
       }
 
+      let extractedData: any = undefined;
+      if (src.id === 'FARM_PLOT' && formData?.selectedPlots && formData.selectedPlots.length > 0) {
+        extractedData = { plots: formData.selectedPlots };
+      } else if (src.id === 'MEMBER_CHAIN' && formData?.selectedPlots && formData.selectedPlots.length > 0) {
+        extractedData = { plots: formData.selectedPlots };
+      }
+
       const newEv: UploadedEvidence = {
         id: `EV-EXT-${Date.now().toString().slice(-4)}-${src.id.slice(0, 3)}`,
         title: src.title,
@@ -182,6 +172,7 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
         status: 'Hợp lệ',
         sourceType: 'AUTO_EXTRACTED',
         extractedType: src.id as any,
+        extractedData,
         uploadedAt: new Date().toLocaleString('vi-VN'),
       };
 

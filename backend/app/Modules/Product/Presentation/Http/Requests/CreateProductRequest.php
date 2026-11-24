@@ -19,6 +19,16 @@ class CreateProductRequest extends FormRequest
             'category' => ['required', 'string', 'max:100'],
             'specification' => ['nullable'],
             'brand' => ['nullable', 'string', 'max:255'],
+            'puc_code' => ['nullable', 'string', 'max:100'],
+            'farm_plot_id' => ['nullable', 'uuid'],
+            'gtin_barcode' => ['nullable', 'string', 'max:50'],
+            'standard_applied' => ['nullable', 'string', 'max:100'],
+            'product_story' => ['nullable', 'string', 'max:5000'],
+            'ocop_status' => ['nullable', 'string', 'in:CANDIDATE,IN_EVALUATION,CERTIFIED,EXPIRED_RENEWAL'],
+            'decision_number' => ['nullable', 'string', 'max:100'],
+            'decision_date' => ['nullable', 'date'],
+            'expiry_date' => ['nullable', 'date'],
+            'dossier_id' => ['nullable', 'uuid'],
             'quality_information' => ['nullable', 'array'],
         ];
     }

@@ -25,6 +25,7 @@ import { ProfitAllocationTable } from '../components/profit/ProfitAllocationTabl
 import { ProfitCharts } from '../components/profit/ProfitCharts';
 import { CreateSurplusPlanModal } from '../components/profit/CreateSurplusPlanModal';
 import { SurplusVoucherPrintModal } from '../components/profit/SurplusVoucherPrintModal';
+import { ExecuteSurplusModal } from '../components/profit/ExecuteSurplusModal';
 
 export const ProfitPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -40,6 +41,7 @@ export const ProfitPage: React.FC = () => {
   // Modals state
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [isExecuteModalOpen, setIsExecuteModalOpen] = useState(false);
 
   const triggerToast = (message: string, type: 'success' | 'danger' = 'success') => {
     setToast({ message, type });
@@ -116,7 +118,13 @@ export const ProfitPage: React.FC = () => {
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['surplusPlans'] });
       queryClient.invalidateQueries({ queryKey: ['surplusPlanDetail', activePlanId] });
-      triggerToast(res?.message || 'Đã thực thi phân chia thặng dư thành công!');
+      queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+      queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
+      queryClient.invalidateQueries({ queryKey: ['members'] });
+      queryClient.invalidateQueries({ queryKey: ['capital-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
+      setIsExecuteModalOpen(false);
+      triggerToast(res?.message || 'Đã thực thi phân chia thặng dư thành công! Hệ thống đã tự động hạch toán sổ sách.');
     },
     onError: (err: any) => {
       triggerToast(err?.response?.data?.message || err?.message || 'Thực thi phương án thất bại', 'danger');
@@ -230,9 +238,12 @@ export const ProfitPage: React.FC = () => {
     service_usage_output_kg: Number(alloc.service_usage_snapshot || 0),
     service_share_amount: Number(alloc.service_share_amount || 0),
     total_payout_amount: Number(alloc.total_allocated_amount || 0),
+    debt_deduction: Number(alloc.debt_deduction || 0),
+    net_payout_amount: Number(alloc.net_payout_amount ?? alloc.total_allocated_amount ?? 0),
+    reinvest_as_capital: Boolean(alloc.reinvest_as_capital),
     payout_method: 'BANK_TRANSFER',
-    payout_status: planData.status === 'APPROVED' ? 'DA_NHAN' : 'CHUA_NHAN',
-    payout_date: planData.status === 'APPROVED' ? planData.updated_at?.split('T')[0] : '',
+    payout_status: (planData.status === 'EXECUTED' || planData.status === 'DISTRIBUTED') ? 'DA_NHAN' : 'CHUA_NHAN',
+    payout_date: (planData.status === 'EXECUTED' || planData.status === 'DISTRIBUTED') ? planData.updated_at?.split('T')[0] : '',
     transaction_code: `LN-${planData.financial_year || 2025}-${alloc.id.substring(0, 4)}`,
   }));
 
@@ -271,6 +282,7 @@ export const ProfitPage: React.FC = () => {
   ];
 
   // Real Bar chart data - Distribution by member categories
+  const isExecuted = planData.status === 'EXECUTED' || planData.status === 'DISTRIBUTED';
   const officialTotal = surplusItems
     .filter((i) => i.member_type === 'CHINH_THUC')
     .reduce((s, i) => s + i.total_payout_amount, 0);
@@ -279,8 +291,8 @@ export const ProfitPage: React.FC = () => {
     .reduce((s, i) => s + i.total_payout_amount, 0);
 
   const barData = [
-    { month: 'Thành viên chính thức', paid: planData.status === 'APPROVED' ? officialTotal : 0, unpaid: planData.status === 'APPROVED' ? 0 : officialTotal },
-    { month: 'Thành viên liên kết', paid: planData.status === 'APPROVED' ? associatedTotal : 0, unpaid: planData.status === 'APPROVED' ? 0 : associatedTotal },
+    { month: 'Thành viên chính thức', paid: isExecuted ? officialTotal : 0, unpaid: isExecuted ? 0 : officialTotal },
+    { month: 'Thành viên liên kết', paid: isExecuted ? associatedTotal : 0, unpaid: isExecuted ? 0 : associatedTotal },
   ];
 
   const filteredSurplusItems = surplusItems.filter((i) => {
@@ -342,24 +354,14 @@ export const ProfitPage: React.FC = () => {
           )}
 
           {planData.status === 'APPROVED' && (
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => executePlanMutation.mutate({ id: planData.id, options: { reinvest_as_capital: true } })}
-                disabled={executePlanMutation.isPending}
-                className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
-                title="Tự động ghi nhận vốn góp bổ sung, cấp Giấy chứng nhận và tăng hạn mức tín dụng mùa vụ sau"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" /> Tái đầu tư thành Vốn góp & Tăng hạn mức
-              </button>
-              <button
-                onClick={() => executePlanMutation.mutate({ id: planData.id, options: { reinvest_as_capital: false } })}
-                disabled={executePlanMutation.isPending}
-                className="px-3.5 py-2 bg-slate-700 hover:bg-slate-800 text-white font-bold text-xs rounded-xl shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
-                title="Tự động sinh phiếu chi trong Sổ quỹ tiền mặt/ngân hàng HTX"
-              >
-                <Coins className="w-3.5 h-3.5" /> Chi trả Tiền mặt (Phiếu chi)
-              </button>
-            </div>
+            <button
+              onClick={() => setIsExecuteModalOpen(true)}
+              disabled={executePlanMutation.isPending}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+              title="Mở bảng xác nhận hình thức chi trả tiền mặt hoặc tái đầu tư vốn góp cho từng xã viên"
+            >
+              <CheckCircle2 className="w-4 h-4" /> Thực thi Chi trả & Tái đầu tư...
+            </button>
           )}
 
           {planData.status === 'EXECUTED' && (
@@ -409,7 +411,7 @@ export const ProfitPage: React.FC = () => {
           setCurrentPage={setCurrentPage}
           pageSize={pageSize}
           setPageSize={setPageSize}
-          onToggleReinvest={() => {}}
+          onToggleReinvest={() => setIsExecuteModalOpen(true)}
           onOpenPrintModal={() => setIsPrintModalOpen(true)}
         />
       )}
@@ -430,6 +432,17 @@ export const ProfitPage: React.FC = () => {
         onClose={() => setIsPrintModalOpen(false)}
         selectedSurplusItem={selectedSurplusItem}
         surplusPlan={activeSurplusPlan}
+      />
+
+      <ExecuteSurplusModal
+        isOpen={isExecuteModalOpen}
+        onClose={() => setIsExecuteModalOpen(false)}
+        onConfirm={(options) =>
+          executePlanMutation.mutate({ id: planData.id, options })
+        }
+        isPending={executePlanMutation.isPending}
+        plan={planData}
+        allocations={surplusItems}
       />
     </div>
   );

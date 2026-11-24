@@ -168,7 +168,7 @@ class HarvestSettlementService
         $coopId = $this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null;
 
         $query = DebtSettlementModel::with([
-            'debt',
+            'debt.member',
             'cashTransaction',
         ])->where(function ($q) {
             $q->where('payment_method', 'HARVEST_OFFSET')
@@ -185,15 +185,27 @@ class HarvestSettlementService
         $settlements = $query->orderBy('settlement_date', 'desc')->get();
 
         return $settlements->map(function ($s) {
+            $memberInfo = $s->debt?->member?->identity_information ?? [];
+            $debtOffset = (float) $s->amount;
+            $netPayout = $s->cashTransaction ? (float) $s->cashTransaction->amount : 0.0;
+            $fee = round(($debtOffset + $netPayout) * 0.025, 2);
+            $gross = $debtOffset + $netPayout + $fee;
+
             return [
                 'id' => $s->id,
                 'settlement_date' => $s->settlement_date ? (is_string($s->settlement_date) ? $s->settlement_date : $s->settlement_date->format('Y-m-d')) : date('Y-m-d'),
-                'amount' => (float) $s->amount,
+                'amount' => $netPayout > 0 ? $netPayout : $debtOffset,
+                'gross_amount' => $gross,
+                'debt_offset' => $debtOffset,
+                'service_fee' => $fee,
+                'net_payout' => $netPayout > 0 ? $netPayout : $debtOffset,
                 'payment_method' => $s->payment_method,
                 'note' => $s->note,
                 'debt_code' => $s->debt?->debt_code ?? 'CN-001',
                 'member_id' => $s->debt?->counterparty_id,
-                'member_name' => $s->debt?->counterparty_name ?? 'Xã viên HTX',
+                'member_name' => $s->debt?->counterparty_name ?? ($memberInfo['full_name'] ?? 'Xã viên HTX'),
+                'bank_name' => $memberInfo['bank_name'] ?? null,
+                'bank_account' => $memberInfo['bank_account'] ?? null,
                 'voucher_number' => $s->cashTransaction?->voucher_number ?? 'PC-QT-001',
                 'status' => $s->status ?? 'POSTED',
             ];

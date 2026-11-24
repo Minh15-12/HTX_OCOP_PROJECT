@@ -165,10 +165,29 @@ class SurplusDistributionService
 
             foreach ($activeMembers as $m) {
                 $cap = (float) CapitalContributionModel::where('member_id', $m->id)->sum('amount');
-                $svc = (float) StockIssueModel::where('cooperative_id', $coopId)
+
+                // 1. Dịch vụ cung ứng vật tư đầu vào
+                $materialSvc = (float) StockIssueModel::where('cooperative_id', $coopId)
                     ->where('member_id', $m->id)
                     ->where('status', 'APPROVED')
                     ->sum('total_amount');
+
+                // 2. Dịch vụ tiêu thụ nông sản đầu ra (Điều 74 Luật HTX 2023)
+                $plotIds = \Modules\Agriculture\Infrastructure\Persistence\Models\MemberPlotAssignmentModel::where('member_id', $m->id)
+                    ->pluck('plot_id');
+
+                $produceSvc = 0.0;
+                if ($plotIds->isNotEmpty()) {
+                    $harvests = \Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel::whereIn('plot_id', $plotIds)
+                        ->whereYear('harvest_date', $dto->financialYear)
+                        ->get();
+
+                    foreach ($harvests as $h) {
+                        $produceSvc += ((float) $h->grade_a_kg * 65000.0) + ((float) $h->grade_b_kg * 45000.0);
+                    }
+                }
+
+                $svc = $materialSvc + $produceSvc;
 
                 $memberCapitals[$m->id] = $cap;
                 $memberServices[$m->id] = $svc;

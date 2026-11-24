@@ -24,6 +24,7 @@ class OverdueCapitalNotification extends Notification
     {
         return [
             'type' => 'OVERDUE_CAPITAL',
+            'title' => 'Cảnh báo chậm nộp vốn góp xã viên',
             'member_id' => $this->member->id,
             'member_code' => $this->member->member_code,
             'deficit' => $this->deficit,

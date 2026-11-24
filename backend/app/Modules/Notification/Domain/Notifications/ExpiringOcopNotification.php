@@ -40,6 +40,7 @@ class ExpiringOcopNotification extends Notification
 
         return [
             'type' => 'OCOP_EXPIRING',
+            'title' => 'Cảnh báo hết hạn chứng nhận OCOP 36 tháng',
             'application_id' => $application->id,
             'application_number' => $application->application_number,
             'product_name' => $application->product ? $application->product->name : 'N/A',

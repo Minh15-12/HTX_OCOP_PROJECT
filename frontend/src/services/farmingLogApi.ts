@@ -445,6 +445,18 @@ export async function rejectFarmingLog(
 }
 
 /**
+ * Thu hồi thẩm định nhật ký canh tác (ICS Unverify)
+ */
+export async function unverifyFarmingLog(
+  id: string,
+  reason?: string
+): Promise<FarmingLog> {
+  const payload = reason ? { reason } : {};
+  const response = await apiClient.post<{ data: FarmingLog }>(`/farming-logs/${id}/unverify`, payload);
+  return (response as any).data || response;
+}
+
+/**
  * Lấy danh mục 31 hoạt chất cấm theo Thông tư 75/2025/TT-BNNMT
  */
 export async function fetchBannedPesticides(): Promise<string[]> {

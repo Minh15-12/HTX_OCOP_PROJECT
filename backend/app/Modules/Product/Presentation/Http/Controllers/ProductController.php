@@ -76,6 +76,16 @@ class ProductController extends BaseController
             category: $request->input('category'),
             specification: $spec,
             brand: $request->input('brand'),
+            pucCode: $request->input('puc_code'),
+            farmPlotId: $request->input('farm_plot_id'),
+            gtinBarcode: $request->input('gtin_barcode'),
+            standardApplied: $request->input('standard_applied'),
+            productStory: $request->input('product_story'),
+            ocopStatus: $request->input('ocop_status', 'CANDIDATE'),
+            decisionNumber: $request->input('decision_number'),
+            decisionDate: $request->input('decision_date'),
+            expiryDate: $request->input('expiry_date'),
+            dossierId: $request->input('dossier_id'),
             qualityInformation: $request->input('quality_information'),
             cooperativeId: $request->input('cooperative_id')
         );

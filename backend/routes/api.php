@@ -189,6 +189,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::delete('/farming-logs/{id}', [FarmingLogController::class, 'destroy'])->name('api.farming-logs.destroy');
     Route::post('/farming-logs/{id}/verify', [FarmingLogController::class, 'verify'])->name('api.farming-logs.verify');
     Route::post('/farming-logs/{id}/reject', [FarmingLogController::class, 'reject'])->name('api.farming-logs.reject');
+    Route::post('/farming-logs/{id}/unverify', [FarmingLogController::class, 'unverify'])->name('api.farming-logs.unverify');
 
     // Material Usage APIs (Section 17 of 12_API_SPECIFICATION.md)
     Route::get('/farming-logs/{log_id}/material-usages', [MaterialUsageController::class, 'indexByLog'])->name('api.farming-logs.usages.index');
@@ -203,6 +204,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     // Harvest & Lot APIs (Section 19 of 12_API_SPECIFICATION.md)
     Route::get('/harvests', [HarvestController::class, 'index'])->name('api.harvests.index');
     Route::post('/harvests', [HarvestController::class, 'store'])->name('api.harvests.store');
+    Route::get('/harvests/harvest-window', [HarvestController::class, 'harvestWindow'])->name('api.harvests.harvest-window');
     Route::post('/harvests/settle-season', [HarvestController::class, 'settleSeason'])->name('api.harvests.settle-season');
     Route::get('/harvests/settlements', [HarvestController::class, 'listSettlements'])->name('api.harvests.settlements.index');
     Route::get('/harvests/{id}', [HarvestController::class, 'show'])->name('api.harvests.show');
@@ -216,6 +218,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::post('/lots', [LotController::class, 'store'])->name('api.lots.store');
     Route::get('/lots/{id}', [LotController::class, 'show'])->name('api.lots.show');
     Route::get('/lots/{id}/traceability', [LotController::class, 'traceability'])->name('api.lots.traceability');
+    Route::post('/lots/{id}/recall', [LotController::class, 'recall'])->name('api.lots.recall');
+    Route::post('/lots/{id}/split', [LotController::class, 'split'])->name('api.lots.split');
 
     // Product APIs (Section 20 of 12_API_SPECIFICATION.md)
     Route::get('/products', [ProductController::class, 'index'])->name('api.products.index');
@@ -319,6 +323,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::post('/ocop/applications/{id}/self-assessments', [SelfAssessmentController::class, 'store'])->name('api.ocop.applications.self-assessments.store');
     Route::post('/ocop/applications/{id}/ready-for-submission', [OcopApplicationController::class, 'readyForSubmission'])->name('api.ocop.applications.ready-for-submission');
     Route::post('/ocop/applications/{id}/submit', [OcopApplicationController::class, 'submit'])->name('api.ocop.applications.submit');
+    Route::delete('/ocop/applications/{id}', [OcopApplicationController::class, 'destroy'])->name('api.ocop.applications.destroy');
 
     // OCOP Evidence Management APIs (Section 31 of 12_API_SPECIFICATION.md)
     Route::get('/ocop/evidences', [EvidenceController::class, 'index'])->name('api.ocop.evidences.index');
@@ -382,6 +387,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
 
     // Notifications
     Route::get('/notifications', [NotificationController::class, 'index'])->name('api.notifications.index');
+    Route::post('/notifications/sync-system', [NotificationController::class, 'syncSystemNotifications'])->name('api.notifications.sync-system');
     Route::post('/notifications/{id}/mark-as-read', [NotificationController::class, 'markAsRead'])->name('api.notifications.mark-as-read');
     Route::post('/notifications/mark-all-read', [NotificationController::class, 'markAllAsRead'])->name('api.notifications.mark-all-read');
 });

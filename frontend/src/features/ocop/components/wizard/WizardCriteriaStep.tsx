@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck, Sparkles, CheckCircle2, ChevronRight } from 'lucide-react';
+import { ShieldCheck, Sparkles, CheckCircle2, ChevronRight, ShieldAlert } from 'lucide-react';
 import { OCOP_QD148_CRITERIA_DATA, calculateOcopScores } from '../../data/ocopQd148Data';
 import { RealtimeProgressBar } from '../RealtimeProgressBar';
 import { FarmerCriterionCard } from '../FarmerCriterionCard';
@@ -25,7 +25,14 @@ export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
   onNext,
   onBack,
 }) => {
-  const [expandedGroup, setExpandedGroup] = useState<'GA' | 'GB' | 'GC' | 'ALL'>('ALL');
+  const [expandedGroup, setExpandedGroup] = useState<'ALL' | 'MANDATORY' | 'GA' | 'GB' | 'GC'>('ALL');
+
+  const allMandatoryIndicators = OCOP_QD148_CRITERIA_DATA.flatMap((g) => g.indicators).filter(
+    (ind) => ind.isMandatory
+  );
+  const completedMandatoryCount = allMandatoryIndicators.filter(
+    (ind) => (scores[ind.code] || 0) > 0
+  ).length;
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-6 animate-fade-in">
@@ -33,7 +40,7 @@ export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-4">
         <div>
           <h3 className="font-black text-slate-900 text-sm flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" /> 4. Tự đánh giá & Chấm điểm 11 Tiêu chí (QĐ 148/QĐ-TTg)
+            <ShieldCheck className="w-4 h-4 text-emerald-600" /> 4. Tự đánh giá &amp; Chấm điểm 11 Tiêu chí (QĐ 148/QĐ-TTg)
           </h3>
           <p className="text-[11.5px] text-slate-500 mt-0.5">
             Nông dân chủ động chạm chọn điểm từng tiêu chí hoặc áp dụng gợi ý tự động từ dữ liệu HTX.
@@ -76,6 +83,18 @@ export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
         </button>
         <button
           type="button"
+          onClick={() => setExpandedGroup('MANDATORY')}
+          className={`px-3 py-1.5 rounded-xl transition-all whitespace-nowrap cursor-pointer flex items-center gap-1.5 ${
+            expandedGroup === 'MANDATORY'
+              ? 'bg-rose-700 text-white shadow-xs font-black'
+              : 'bg-rose-50 text-rose-800 hover:bg-rose-100 border border-rose-200'
+          }`}
+        >
+          <ShieldAlert className="w-3.5 h-3.5" />
+          <span>(*) Tiêu chí bắt buộc ({completedMandatoryCount}/{allMandatoryIndicators.length})</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setExpandedGroup('GA')}
           className={`px-3 py-1.5 rounded-xl transition-all whitespace-nowrap cursor-pointer ${
             expandedGroup === 'GA'
@@ -83,7 +102,7 @@ export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
               : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
           }`}
         >
-          Phần A: Sản phẩm & Cộng đồng (40đ)
+          Phần A: Sản phẩm &amp; Cộng đồng (40đ)
         </button>
         <button
           type="button"
@@ -111,9 +130,16 @@ export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
 
       {/* Interactive Farmer Criterion Cards List */}
       <div className="space-y-4">
-        {OCOP_QD148_CRITERIA_DATA
-          .filter((group) => expandedGroup === 'ALL' || expandedGroup === group.code)
-          .map((group) => (
+        {OCOP_QD148_CRITERIA_DATA.map((group) => {
+          const filteredIndicators = group.indicators.filter((ind) => {
+            if (expandedGroup === 'MANDATORY') return ind.isMandatory;
+            if (expandedGroup === 'ALL') return true;
+            return expandedGroup === group.code;
+          });
+
+          if (filteredIndicators.length === 0) return null;
+
+          return (
             <div key={group.code} className="space-y-3">
               <div className="flex items-center justify-between bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-200">
                 <span className="font-black text-xs text-slate-900 uppercase tracking-wide">
@@ -125,7 +151,7 @@ export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
               </div>
 
               <div className="space-y-3 pl-1">
-                {group.indicators.map((ind) => (
+                {filteredIndicators.map((ind) => (
                   <FarmerCriterionCard
                     key={ind.code}
                     indicator={ind}
@@ -136,7 +162,8 @@ export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
                 ))}
               </div>
             </div>
-          ))}
+          );
+        })}
       </div>
 
       <div className="flex justify-between pt-4 border-t">

@@ -142,7 +142,7 @@ export const FarmPlotMapView: React.FC<FarmPlotMapViewProps> = ({
       const map = L.map(mapContainerRef.current, {
         center: [centerLat, centerLng],
         zoom: 16,
-        minZoom: 13,
+        minZoom: 5, // Cho phép zoom rộng ra toàn tỉnh / vùng xa
         maxZoom: 20,
         zoomControl: false,
         attributionControl: false,

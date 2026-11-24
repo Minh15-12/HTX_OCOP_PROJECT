@@ -711,15 +711,38 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={handleGetGps}
-            disabled={gpsLoading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition shadow-2xs cursor-pointer disabled:opacity-50"
-          >
-            {gpsLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MapPin className="w-3.5 h-3.5" />}
-            <span>{gpsLatitude ? 'Cập nhật lại GPS' : 'Lấy tọa độ tại ruộng'}</span>
-          </button>
+          <div className="flex items-center gap-2 flex-wrap">
+            {plotGpsLat && plotGpsLng && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGpsLatitude(plotGpsLat);
+                  setGpsLongitude(plotGpsLng);
+                  setGpsAccuracy(5);
+                  setDistanceToEdge(0);
+                  showToast(
+                    `Đã nạp tọa độ GIS tâm thửa ${selectedPlotCode} (${plotGpsLat.toFixed(4)}, ${plotGpsLng.toFixed(4)})!`,
+                    'info'
+                  );
+                }}
+                title="Sử dụng tọa độ GIS của thửa đất từ CSDL (Dành cho kiểm thử trên Laptop hoặc ghi sổ tại văn phòng)"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-bold transition shadow-2xs cursor-pointer active:scale-95"
+              >
+                <MapPin className="w-3.5 h-3.5 text-slate-500" />
+                <span>Dùng GPS thửa {selectedPlotCode}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleGetGps}
+              disabled={gpsLoading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition shadow-2xs cursor-pointer disabled:opacity-50 active:scale-95"
+            >
+              {gpsLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MapPin className="w-3.5 h-3.5" />}
+              <span>{gpsLatitude ? 'Lấy lại GPS thiết bị' : 'Lấy tọa độ tại ruộng'}</span>
+            </button>
+          </div>
         </div>
 
         {gpsLatitude && gpsLongitude ? (

@@ -112,7 +112,7 @@ class OcopEvidenceAndEvaluationSeeder extends Seeder
                 'source_type' => 'SYSTEM_GENERATED',
                 'file_name' => '14_XN_NN_LD_Xac_Nhan_Vung_Trong_Sweet_Palermo_12.5ha.pdf',
                 'file_reference' => 'evidences/2026/01/14_XN_NN_LD_Xac_Nhan_Vung_Trong_Sweet_Palermo_12.5ha.pdf',
-                'checksum' => 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+                'checksum' => 'a1b2c3d4e5f67890123456789abcdef0123456789abcdef0123456789abcdef0',
                 'mime_type' => 'application/pdf',
                 'file_size' => 2415800,
                 'note' => 'Xác nhận 100% diện tích 12.5 ha nhà màng của 31 xã viên nằm trên địa bàn xã Đạ Sar và Phường 12 Đà Lạt, tỉnh Lâm Đồng.',

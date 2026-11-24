@@ -308,6 +308,7 @@ export const FinancePage: React.FC = () => {
         isOpen={settlementModalOpen}
         seasons={seasons}
         members={members}
+        debts={debtsList}
         onClose={() => setSettlementModalOpen(false)}
         onSubmit={(payload) => settleSeasonMutation.mutate(payload)}
         isSubmitting={settleSeasonMutation.isPending}

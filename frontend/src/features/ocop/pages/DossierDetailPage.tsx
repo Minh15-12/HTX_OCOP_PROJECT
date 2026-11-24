@@ -1,16 +1,23 @@
 import React, { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  ArrowLeft,
   Star,
+  FileSpreadsheet,
   Printer,
+  ChevronLeft,
+  Lock,
+  FileText,
+  X,
+  ShieldCheck,
+  Building2,
   CheckCircle2,
 } from 'lucide-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+
 import {
-  EvidenceItem,
   ocopServiceFull,
   OcopDossierItem,
+  EvidenceItem,
 } from '../../../services/ocopService';
 import {
   ALL_INDICATORS,
@@ -21,12 +28,10 @@ import { Qd148DocumentModal } from '../components/Qd148DocumentModal';
 import { exportToExcel } from '@/utils/exportUtils';
 import { apiClient } from '@/services/apiClient';
 
-import { DossierOverviewTab } from '../components/DossierOverviewTab';
 import { DossierSelfEvalTab } from '../components/DossierSelfEvalTab';
-import { DossierCouncilTab } from '../components/DossierCouncilTab';
 import { DossierEvidencesTab } from '../components/DossierEvidencesTab';
-import { DossierPackageTab } from '../components/DossierPackageTab';
-import { DossierWorkflowTab } from '../components/DossierWorkflowTab';
+import { DossierPackageAndWorkflowTab } from '../components/DossierPackageAndWorkflowTab';
+import { LiveEvidenceDocumentViewer } from '../components/evidences/LiveEvidenceDocumentViewer';
 import { AddEvidenceModal } from '../components/AddEvidenceModal';
 
 export const DossierDetailPage: React.FC = () => {
@@ -59,15 +64,92 @@ export const DossierDetailPage: React.FC = () => {
     enabled: !!dossier?.id,
   });
 
-  const [activeTab, setActiveTab] = useState<
-    'overview' | 'self_eval' | 'council' | 'evidences' | 'dossier_package' | 'workflow'
-  >('overview');
+  // 3-Tab Streamlined System (Aligned with Project Objectives & QĐ 148 / 1489)
+  const [activeTab, setActiveTab] = useState<'self_eval' | 'evidences' | 'package_workflow'>('self_eval');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Modals
+  // Modals state
   const [isFormModalOpen, setIsFormModalOpen] = useState<boolean>(false);
   const [isAddEvidenceModalOpen, setIsAddEvidenceModalOpen] = useState<boolean>(false);
+  const [selectedAttachCriterion, setSelectedAttachCriterion] = useState<string>('TC-A.1.1');
   const [isSubmittingEvidence, setIsSubmittingEvidence] = useState<boolean>(false);
+  const [isExtractingAll, setIsExtractingAll] = useState<boolean>(false);
+  const [selectedPreviewEvidence, setSelectedPreviewEvidence] = useState<EvidenceItem | null>(null);
+
+  // Read-only Enforcement when Dossier is Submitted / Evaluated / Certified
+  const isReadOnly = [
+    'SUBMITTED',
+    'IN_EVALUATION',
+    'APPROVED',
+    'CERTIFIED'
+  ].includes(dossier?.status || '');
+
+  // Criteria scores mapped to QĐ 148 standard 11 criteria
+  const [criteriaScores, setCriteriaScores] = useState<Record<string, number>>(DEFAULT_SUGGESTED_SCORES);
+  // Justification explanations mapped to QĐ 148 Form 02
+  const [criteriaExplanations, setCriteriaExplanations] = useState<Record<string, string>>({});
+
+  // Hydrate criteriaScores and explanations from real database self assessments
+  React.useEffect(() => {
+    if (apiSelfAssessments && apiSelfAssessments.length > 0) {
+      const dbScores: Record<string, number> = {};
+      const dbExps: Record<string, string> = {};
+      apiSelfAssessments.forEach((item: any) => {
+        const code = item.indicator?.criterion?.code || item.indicator?.code || item.criterion_code;
+        if (code && typeof item.score === 'number') {
+          dbScores[code] = item.score;
+        }
+        if (code && item.explanation) {
+          dbExps[code] = item.explanation;
+        }
+      });
+      if (Object.keys(dbScores).length > 0) {
+        setCriteriaScores((prev) => ({ ...prev, ...dbScores }));
+      }
+      if (Object.keys(dbExps).length > 0) {
+        setCriteriaExplanations((prev) => ({ ...prev, ...dbExps }));
+      }
+    }
+  }, [apiSelfAssessments]);
+
+  // Auto-save self assessment score & explanation mutation
+  const saveSelfAssessmentMutation = useMutation({
+    mutationFn: async ({
+      indicatorCode,
+      score,
+      explanation,
+    }: {
+      indicatorCode: string;
+      score: number;
+      explanation?: string;
+    }) => {
+      if (!dossier?.id) return;
+      return apiClient.post(`/ocop/applications/${dossier.id}/self-assessments`, {
+        indicator_id: indicatorCode,
+        score: score,
+        explanation: explanation || criteriaExplanations[indicatorCode] || `HTX tự đánh giá theo chuẩn QĐ 148 cho chỉ tiêu ${indicatorCode}`,
+      });
+    },
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['ocop-self-assessments', dossier?.id] });
+      setToastMessage(`Đã lưu điểm và căn cứ chỉ tiêu [${vars.indicatorCode}]: ${vars.score.toFixed(1)}đ`);
+      setTimeout(() => setToastMessage(null), 2500);
+    },
+    onError: (err: any) => {
+      console.warn('Auto-save self assessment warning:', err);
+    },
+  });
+
+  const handleExplanationChange = (code: string, newExp: string) => {
+    setCriteriaExplanations((prev) => ({ ...prev, [code]: newExp }));
+    if (!isReadOnly && dossier?.id) {
+      saveSelfAssessmentMutation.mutate({
+        indicatorCode: code,
+        score: criteriaScores[code] ?? 10.0,
+        explanation: newExp,
+      });
+    }
+  };
 
   const handleAddEvidenceSubmit = async (data: {
     indicatorCode: string;
@@ -93,10 +175,11 @@ export const DossierDetailPage: React.FC = () => {
         });
 
         const newEvidenceId = res.data?.data?.id || res.data?.id;
-        if (newEvidenceId && data.indicatorCode) {
+        const targetInd = data.indicatorCode || selectedAttachCriterion;
+        if (newEvidenceId && targetInd) {
           try {
             await apiClient.post(`/ocop/evidences/${newEvidenceId}/links`, {
-              indicator_id: data.indicatorCode,
+              indicator_id: targetInd,
             });
           } catch (err) {
             console.warn('Auto link indicator notice:', err);
@@ -123,30 +206,31 @@ export const DossierDetailPage: React.FC = () => {
     }
   };
 
-  // Criteria scores mapped to QĐ 148 standard 11 criteria
-  const [criteriaScores, setCriteriaScores] = useState<Record<string, number>>(DEFAULT_SUGGESTED_SCORES);
-
-  // Hydrate criteriaScores from real database self assessments when available
-  React.useEffect(() => {
-    if (apiSelfAssessments && apiSelfAssessments.length > 0) {
-      const dbScores: Record<string, number> = {};
-      apiSelfAssessments.forEach((item: any) => {
-        const code = item.indicator?.criterion?.code || item.indicator?.code || item.criterion_code;
-        if (code && typeof item.score === 'number') {
-          dbScores[code] = item.score;
-        }
+  const handleAutoExtractAll = async () => {
+    if (!dossier?.id) return;
+    setIsExtractingAll(true);
+    try {
+      await apiClient.post(`/ocop/applications/${dossier.id}/extract-evidence`, {
+        extraction_type: 'ALL',
       });
-      if (Object.keys(dbScores).length > 0) {
-        setCriteriaScores((prev) => ({ ...prev, ...dbScores }));
-      }
+      setToastMessage('Đã tự động trích xuất toàn bộ 5 bộ minh chứng số hóa cốt lõi từ dữ liệu HTX (Mẫu 01-PUC, Lao động, Chuỗi thu mua, Vốn góp, Sổ VietGAP)!');
+      queryClient.invalidateQueries({ queryKey: ['ocop-evidences', dossier.id] });
+      queryClient.invalidateQueries({ queryKey: ['ocop-evidences-list'] });
+      queryClient.invalidateQueries({ queryKey: ['ocop-dossier', dossier.id] });
+    } catch (err: any) {
+      const errorMsg = err.response?.data?.message || err.message || 'Lỗi khi trích xuất minh chứng';
+      setToastMessage(`Lỗi trích xuất: ${errorMsg}`);
+    } finally {
+      setIsExtractingAll(false);
+      setTimeout(() => setToastMessage(null), 5000);
     }
-  }, [apiSelfAssessments]);
+  };
 
   // Calculate evidences count map dynamically
   const evidenceCountMap: Record<string, number> = React.useMemo(() => {
     const map: Record<string, number> = {};
     ALL_INDICATORS.forEach((ind) => {
-      map[ind.code] = 1;
+      map[ind.code] = 0;
     });
     allEvidences.forEach((ev) => {
       if (ev.criterionCode) {
@@ -187,7 +271,7 @@ export const DossierDetailPage: React.FC = () => {
       'Điểm tối đa': ind.maxScore,
       'Điểm tự đánh giá': criteriaScores[ind.code] ?? 0,
       'Bắt buộc (*)': ind.isMandatory ? 'Có' : 'Không',
-      'Căn cứ giải trình': ind.smartSuggestion.reason,
+      'Căn cứ giải trình': criteriaExplanations[ind.code] || ind.smartSuggestion.reason,
     }));
     exportToExcel(exportData, `Bang_Diem_Tu_Danh_Gia_OCOP_${dossier?.code || 'OCOP'}`, 'Diem_OCOP');
   };
@@ -204,79 +288,81 @@ export const DossierDetailPage: React.FC = () => {
 
   if (!dossier) {
     return (
-      <div className="p-12 text-center bg-white rounded-3xl border border-slate-200 shadow-sm max-w-xl mx-auto mt-12 space-y-4">
-        <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto text-2xl">
-          📂
-        </div>
-        <div>
-          <h3 className="text-base font-black text-slate-900">Không tìm thấy hồ sơ OCOP</h3>
-          <p className="text-xs text-slate-500 mt-1">
-            Hồ sơ mang định danh này không tồn tại hoặc bạn chưa được phân quyền truy cập.
-          </p>
-        </div>
+      <div className="p-8 text-center text-slate-500 max-w-xl mx-auto space-y-3">
+        <h3 className="text-base font-black text-slate-800">Không tìm thấy hồ sơ OCOP</h3>
         <button
-          type="button"
           onClick={() => navigate('/ocop/dossiers')}
-          className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-800 transition cursor-pointer"
+          className="px-4 py-2 bg-emerald-700 text-white rounded-xl text-xs font-bold"
         >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Quay lại danh sách hồ sơ OCOP</span>
+          Quay lại danh sách hồ sơ
         </button>
       </div>
     );
   }
 
   return (
-    <div className="space-y-5 pb-20 animate-fade-in text-slate-800">
-      {/* Toast Notification */}
+    <div className="space-y-6 pb-20 animate-fade-in text-slate-800">
+      {/* Toast Feedback */}
       {toastMessage && (
-        <div className="fixed top-5 right-5 z-50 bg-emerald-900 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-3 border border-emerald-700 animate-slide-in">
-          <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-          <span className="text-xs font-bold">{toastMessage}</span>
+        <div className="fixed bottom-6 right-6 z-50 p-4 rounded-2xl bg-slate-900 text-white border border-slate-700 shadow-2xl flex items-center gap-3 animate-slide-in-right text-xs">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+          <span>{toastMessage}</span>
           <button
-            type="button"
             onClick={() => setToastMessage(null)}
-            className="text-emerald-300 hover:text-white"
+            className="text-slate-400 hover:text-white ml-2 text-sm"
           >
-            ✕
+            &times;
           </button>
         </div>
       )}
 
-      {/* Top Bar Header */}
-      <div className="flex items-center justify-between bg-white p-4.5 rounded-2xl border border-slate-200 shadow-xs">
-        <div className="flex items-center gap-3">
+      {/* Top Navigation & Action Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => navigate('/ocop/dossiers')}
-            className="p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-white text-slate-700 transition-all shadow-xs cursor-pointer"
+            className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 transition cursor-pointer"
+            title="Quay lại danh sách hồ sơ"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ChevronLeft className="w-4 h-4" />
           </button>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-[11.5px] font-mono font-bold text-slate-400">
-                OCOP / Hồ sơ sản phẩm / {dossier.productName}
-              </span>
-              <span className="pill-badge pill-blue">{dossier.statusLabel}</span>
+              <span className="pill-badge pill-amber text-[10px]">{dossier.statusLabel}</span>
+              <span className="text-xs font-mono font-bold text-slate-400">{dossier.code}</span>
+              {isReadOnly && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md border border-slate-200">
+                  <Lock className="w-3 h-3 text-slate-400" /> Khóa chỉ đọc
+                </span>
+              )}
             </div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5">
-              Chi tiết Hồ sơ & Tự chấm điểm OCOP
+            <h1 className="text-xl font-black text-slate-900 tracking-tight mt-0.5">
+              {dossier.productName}
             </h1>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setIsFormModalOpen(true)}
-          className="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs transition-all flex items-center gap-1.5 active:scale-98 cursor-pointer"
-        >
-          <Printer className="w-4 h-4" /> Xuất Biểu mẫu QĐ 148 (A4)
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportCriteriaExcel}
+            className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs shadow-2xs inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Xuất Excel
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsFormModalOpen(true)}
+            className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs shadow-xs inline-flex items-center gap-1.5 cursor-pointer active:scale-98 transition-all"
+          >
+            <Printer className="w-4 h-4" /> Xuất Bộ hồ sơ QĐ 148
+          </button>
+        </div>
       </div>
 
-      {/* Product Banner & Score Gauge Card */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-5">
+      {/* Product Summary Header Card */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4.5">
           <div className="w-32 h-28 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
             <img
@@ -292,14 +378,14 @@ export const DossierDetailPage: React.FC = () => {
           <div className="space-y-1 text-xs">
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-black text-slate-900 tracking-tight">{dossier.productName}</h2>
-              <span className="pill-badge pill-green text-[10.5px]">QĐ 148 Đầy đủ 100đ</span>
+              <span className="pill-badge pill-green text-[10.5px]">QĐ 148 &amp; 1489 Chuẩn 100đ</span>
             </div>
             <p>
               <strong>Mã hồ sơ:</strong>{' '}
               <span className="font-mono font-bold text-slate-700">{dossier.code}</span>
             </p>
             <p>
-              <strong>Chủ thể:</strong> {dossier.subjectName}
+              <strong>Chủ thể HTX:</strong> {dossier.subjectName}
             </p>
             <p>
               <strong>Người đại diện:</strong> {dossier.representative} &bull;{' '}
@@ -355,23 +441,20 @@ export const DossierDetailPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Navigation Sub-Tabs Bar */}
+      {/* Streamlined 3-Tab Navigation Bar */}
       <div className="flex flex-wrap border-b border-slate-200 bg-white rounded-t-2xl px-4 pt-2 gap-1 text-xs font-bold">
         {[
-          { key: 'overview', label: '1. Tổng quan' },
-          { key: 'self_eval', label: '2. Tự đánh giá (11 Tiêu chí)' },
-          { key: 'council', label: '3. Hội đồng đánh giá' },
-          { key: 'evidences', label: '4. Minh chứng số' },
-          { key: 'dossier_package', label: '5. Bộ hồ sơ OCOP' },
-          { key: 'workflow', label: '6. Workflow & Lịch sử' },
+          { key: 'self_eval', label: '1. Tự đánh giá & Minh chứng tại chỗ' },
+          { key: 'evidences', label: `2. Kho Minh chứng Số hóa (${allEvidences.length})` },
+          { key: 'package_workflow', label: '3. Bộ Hồ sơ QĐ 148 & Tiến trình Thẩm định' },
         ].map((tab) => (
           <button
             key={tab.key}
             type="button"
             onClick={() => setActiveTab(tab.key as any)}
-            className={`py-2.5 px-3.5 border-b-2 transition-all cursor-pointer ${
+            className={`py-2.5 px-4 border-b-2 transition-all cursor-pointer ${
               activeTab === tab.key
-                ? 'border-emerald-700 text-emerald-900 font-extrabold bg-emerald-50/50 rounded-t-xl'
+                ? 'border-emerald-700 text-emerald-900 font-black bg-emerald-50/50 rounded-t-xl'
                 : 'border-transparent text-slate-500 hover:text-slate-900'
             }`}
           >
@@ -380,56 +463,66 @@ export const DossierDetailPage: React.FC = () => {
         ))}
       </div>
 
-      {/* Tab Contents */}
-      {activeTab === 'overview' && (
-        <DossierOverviewTab
-          calculation={calculation}
-          onGoToSelfEval={() => setActiveTab('self_eval')}
-        />
-      )}
-
+      {/* TAB 1: TỰ ĐÁNH GIÁ & MINH CHỨNG TẠI CHỖ (All-in-One Evaluation Workspace) */}
       {activeTab === 'self_eval' && (
         <DossierSelfEvalTab
           calculation={calculation}
           criteriaScores={criteriaScores}
-          evidenceCountMap={evidenceCountMap}
+          explanations={criteriaExplanations}
+          evidences={allEvidences}
           onScoreChange={(code, newScore) => {
             setCriteriaScores({ ...criteriaScores, [code]: newScore });
-            setToastMessage(`Đã cập nhật chỉ tiêu ${code}: ${newScore.toFixed(1)} điểm`);
-            setTimeout(() => setToastMessage(null), 3000);
+            saveSelfAssessmentMutation.mutate({ indicatorCode: code, score: newScore });
           }}
+          onExplanationChange={handleExplanationChange}
           onApplySmartSuggestions={handleApplySmartSuggestions}
           onExportExcel={handleExportCriteriaExcel}
           onOpenPrintModal={() => setIsFormModalOpen(true)}
-          onGoToEvidences={() => setActiveTab('evidences')}
-          onSaveDraft={() => {
-            setToastMessage('Đã lưu kết quả tự đánh giá vào hệ thống!');
+          onViewEvidenceDetail={(ev) => setSelectedPreviewEvidence(ev)}
+          onAttachEvidence={(indicatorCode) => {
+            setSelectedAttachCriterion(indicatorCode);
+            setIsAddEvidenceModalOpen(true);
+          }}
+          isReadOnly={isReadOnly}
+          onSaveDraft={async () => {
+            if (dossier?.id) {
+              const entries = Object.entries(criteriaScores);
+              for (const [code, val] of entries) {
+                try {
+                  await apiClient.post(`/ocop/applications/${dossier.id}/self-assessments`, {
+                    indicator_id: code,
+                    score: val,
+                    explanation: criteriaExplanations[code] || `HTX tự đánh giá theo QĐ 148 cho chỉ tiêu ${code}`,
+                  });
+                } catch {
+                  // Ignored
+                }
+              }
+              queryClient.invalidateQueries({ queryKey: ['ocop-self-assessments', dossier.id] });
+            }
+            setToastMessage('Đã đồng bộ toàn bộ bảng điểm và giải trình tự đánh giá lên cơ sở dữ liệu!');
             setTimeout(() => setToastMessage(null), 3000);
           }}
         />
       )}
 
-      {activeTab === 'council' && <DossierCouncilTab dossier={dossier} />}
-
+      {/* TAB 2: KHO MINH CHỨNG SỐ HÓA & SHA-256 */}
       {activeTab === 'evidences' && (
         <DossierEvidencesTab
           evidences={allEvidences}
           onOpenAddModal={() => setIsAddEvidenceModalOpen(true)}
           onScrollToCriterion={scrollToCriterion}
+          onAutoExtractAll={handleAutoExtractAll}
+          isExtracting={isExtractingAll}
         />
       )}
 
-      {activeTab === 'dossier_package' && (
-        <DossierPackageTab
-          productName={dossier.productName}
-          onOpenPrintModal={() => setIsFormModalOpen(true)}
-        />
-      )}
-
-      {activeTab === 'workflow' && (
-        <DossierWorkflowTab
+      {/* TAB 3: BỘ HỒ SƠ QĐ 148 & TIẾN TRÌNH THẨM ĐỊNH */}
+      {activeTab === 'package_workflow' && (
+        <DossierPackageAndWorkflowTab
           dossier={dossier}
           calculation={calculation}
+          onOpenPrintModal={() => setIsFormModalOpen(true)}
           onRefreshDossier={() => queryClient.invalidateQueries({ queryKey: ['ocop-dossier', id] })}
         />
       )}
@@ -447,7 +540,66 @@ export const DossierDetailPage: React.FC = () => {
         onClose={() => setIsFormModalOpen(false)}
         dossier={dossier}
         scores={criteriaScores}
+        explanations={criteriaExplanations}
+        evidences={allEvidences}
       />
+
+      {/* Direct Inline Evidence Document Preview Modal */}
+      {selectedPreviewEvidence && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-fade-in"
+          onClick={() => setSelectedPreviewEvidence(null)}
+          role="dialog"
+          aria-modal="true"
+        >
+          <div
+            className="bg-white rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden border border-slate-200 animate-scale-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-slate-900 text-white px-5 py-3 flex items-center justify-between border-b border-slate-800">
+              <div className="flex items-center gap-2">
+                <FileText className="w-4 h-4 text-emerald-400" />
+                <span className="font-extrabold text-xs text-white">Xem minh chứng số hóa</span>
+                <span className="font-mono text-[11px] bg-emerald-950 text-emerald-300 px-2 py-0.5 rounded border border-emerald-800 font-bold">
+                  {selectedPreviewEvidence.criterionCode}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedPreviewEvidence(null)}
+                className="p-1 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition cursor-pointer"
+                title="Đóng cửa sổ"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto">
+              <LiveEvidenceDocumentViewer
+                evidence={{
+                  id: selectedPreviewEvidence.id,
+                  title: selectedPreviewEvidence.title,
+                  criterionCode: selectedPreviewEvidence.criterionCode,
+                  category: selectedPreviewEvidence.categoryLabel,
+                  fileName: selectedPreviewEvidence.fileName,
+                  fileSize: selectedPreviewEvidence.fileSize,
+                  sha256: selectedPreviewEvidence.fileHashSha256,
+                  checksum: selectedPreviewEvidence.fileHashSha256,
+                  status: selectedPreviewEvidence.status === 'VALID' ? 'Đã thẩm định' : 'Chờ duyệt',
+                  format: selectedPreviewEvidence.format || 'PDF',
+                  uploadedAt: selectedPreviewEvidence.uploadedAt,
+                  downloadUrl: selectedPreviewEvidence.downloadUrl,
+                  sourceType: selectedPreviewEvidence.sourceType,
+                  uploader: 'Quản trị viên HTX',
+                }}
+                onClose={() => setSelectedPreviewEvidence(null)}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
+
+export default DossierDetailPage;

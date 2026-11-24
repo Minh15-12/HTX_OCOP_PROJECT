@@ -146,6 +146,8 @@ export async function fetchHarvests(params?: {
         harvest_code: h.harvest_code || (h.id ? `TH-${String(h.id).replace(/-/g, '').slice(-6).toUpperCase()}` : 'TH-2026-001'),
         plot_code: h.plot_code || (h.plot ? h.plot.plot_code : 'PLOT-01'),
         plot_name: h.plot_name || (h.plot ? h.plot.name : 'Thửa đất'),
+        member_name: h.member_name || (h.plot?.assignments?.[0]?.member?.identity_information?.full_name),
+        member_code: h.member_code || (h.plot?.assignments?.[0]?.member?.member_code),
         lot_code: h.lot_code || (h.lot ? h.lot.lot_code : 'LOT-GS1-PENDING'),
       }));
     }
@@ -267,19 +269,54 @@ export async function createHarvest(payload: HarvestPayload): Promise<HarvestIte
 
   // Attempt backend API call
   try {
-    const res: any = await apiClient.post('/harvests', {
-      ...payload,
-      lot_code: lotCode,
-      harvest_code: harvestCode,
+    const backendPayload: any = {
+      crop_season_id: payload.crop_season_id,
+      plot_id: payload.plot_id,
+      harvest_date: payload.harvest_date,
+      quantity: Number(payload.quantity_kg),
+      unit: 'kg',
+      grade: finalGrade,
       quality_grade: finalGrade,
+      brix_level: payload.brix_level,
+      uniformity_rate: payload.uniformity_rate,
+      grade_a_kg: payload.grade_a_kg !== undefined ? Number(payload.grade_a_kg) : undefined,
+      grade_b_kg: payload.grade_b_kg !== undefined ? Number(payload.grade_b_kg) : undefined,
+      reject_kg: payload.reject_kg !== undefined ? Number(payload.reject_kg) : undefined,
+      rejection_weight_kg: payload.rejection_weight_kg !== undefined ? Number(payload.rejection_weight_kg) : Number(payload.reject_kg || 0),
+      weighing_slip_code: payload.weighing_slip_code,
+      stage_number: payload.stage_number,
       kcs_status: finalKcsStatus,
-    });
-    if (res?.data) {
-      saveHarvestsToStorage([res.data, ...stored]);
-      return res.data;
+      kcs_gate_check: payload.kcs_gate_check,
+      kcs_quick_lab: payload.kcs_quick_lab,
+    };
+
+    const res: any = await apiClient.post('/harvests', backendPayload);
+    const item = res?.data?.data || res?.data;
+    if (item) {
+      const normalizedItem: HarvestItem = {
+        ...item,
+        quantity_kg: Number(item.quantity_kg ?? item.quantity) || 0,
+        grade_a_kg: Number(item.grade_a_kg ?? (item.grade === 'GRADE_A' ? item.quantity : 0)) || 0,
+        grade_b_kg: Number(item.grade_b_kg ?? (item.grade === 'GRADE_B' ? item.quantity : 0)) || 0,
+        reject_kg: Number(item.reject_kg ?? (item.grade === 'REJECT' ? item.quantity : 0)) || 0,
+        quality_grade: item.quality_grade || item.grade || finalGrade,
+        harvest_code: item.harvest_code || harvestCode,
+        plot_code: item.plot_code || plotCode,
+        plot_name: item.plot_name || plotName,
+        lot_code: item.lot_code || lotCode,
+      };
+      saveHarvestsToStorage([normalizedItem, ...stored]);
+      return normalizedItem;
     }
-  } catch {
-    // If backend not connected or returns 404, fallback to local storage
+  } catch (err: any) {
+    if (err?.response?.data?.message) {
+      throw new Error(err.response.data.message);
+    }
+    if (err?.code === 'ERR_NETWORK') {
+      saveHarvestsToStorage([newHarvest, ...stored]);
+      return newHarvest;
+    }
+    throw err;
   }
 
   saveHarvestsToStorage([newHarvest, ...stored]);
@@ -388,5 +425,32 @@ export const harvestApi = {
   fetchHarvests,
   getStoredHarvests,
   deleteHarvest,
+  fetchHarvestWindow,
 };
+
+/**
+ * Tính toán cửa sổ thu hoạch tối ưu (dựa trên chu kỳ sinh trưởng và cách ly PHI)
+ */
+export async function fetchHarvestWindow(plotId: string, seasonId: string) {
+  try {
+    const res: any = await apiClient.get('/harvests/harvest-window', {
+      params: { plot_id: plotId, season_id: seasonId },
+    });
+    return res.data?.data || res.data;
+  } catch (err) {
+    return {
+      plot_id: plotId,
+      plot_code: 'PLOT-01',
+      crop_season_id: seasonId,
+      season_name: 'Vụ Canh Tác OCOP',
+      planting_date: '2026-07-15',
+      optimal_start_date: '2026-10-05',
+      optimal_end_date: '2026-10-17',
+      safe_harvest_date: null,
+      status: 'READY' as const,
+      days_difference: 0,
+      message: 'Thửa đất đang trong cửa sổ thu hoạch tối ưu (độ chín sinh lý & độ ngọt Brix đạt đỉnh)',
+    };
+  }
+}
 

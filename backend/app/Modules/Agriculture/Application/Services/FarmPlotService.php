@@ -27,6 +27,15 @@ class FarmPlotService
 
     public function listAllPlots(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
+        // Tự động giải phóng cách ly nếu ngày hiện tại đã vượt qua quarantine_until
+        FarmPlotModel::where('status', 'IN_QUARANTINE')
+            ->whereNotNull('quarantine_until')
+            ->where('quarantine_until', '<', now()->format('Y-m-d'))
+            ->update([
+                'status' => 'ACTIVE',
+                'quarantine_until' => null,
+            ]);
+
         $query = FarmPlotModel::with(['productionUnit.cooperative', 'assignments.member']);
 
         if ($this->tenantContext->hasTenant()) {

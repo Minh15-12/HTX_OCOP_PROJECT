@@ -246,6 +246,42 @@ class OcopApplicationService
         return $app->fresh(['cooperative', 'product', 'criteriaVersion', 'selfAssessments']);
     }
 
+    public function deleteApplication(string $id, ?string $actorId = null): void
+    {
+        $app = $this->getApplicationById($id);
+
+        $domainEntity = new OcopApplication(
+            id: $app->id,
+            cooperativeId: $app->cooperative_id,
+            productId: $app->product_id,
+            criteriaVersionId: $app->criteria_version_id,
+            applicationNumber: $app->application_number,
+            applicationType: $app->application_type,
+            status: $app->status
+        );
+        $domainEntity->assertCanDelete();
+
+        DB::transaction(function () use ($app, $actorId) {
+            $beforeData = $app->toArray();
+
+            // Xóa các quan hệ phụ thuộc trước khi xóa hồ sơ
+            $app->selfAssessments()->delete();
+            $app->reviews()->delete();
+            $app->evidences()->delete();
+
+            $app->delete();
+
+            $this->auditService->log(
+                action: 'OCOP_APPLICATION_DELETED',
+                entityType: 'OcopApplication',
+                entityId: $app->id,
+                before: $beforeData,
+                actorId: $actorId,
+                cooperativeId: $app->cooperative_id
+            );
+        });
+    }
+
     private function countTotalIndicatorsInVersion(string $versionId): int
     {
         $version = CriteriaVersionModel::with('groups.criteria.indicators')->find($versionId);

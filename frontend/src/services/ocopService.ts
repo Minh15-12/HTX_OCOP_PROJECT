@@ -10,7 +10,7 @@ export interface OcopDossierItem {
   productCategory: string; // Nhóm sản phẩm (Thực phẩm, Đồ uống, Thảo dược...)
   targetStar: 3 | 4 | 5;
   evalLevel: string; // Cấp đánh giá (4 sao, 3 sao, 5 sao)
-  status: 'DRAFT' | 'SELF_EVALUATING' | 'IN_EVALUATION' | 'APPROVED' | 'CERTIFIED' | 'NOT_STARTED';
+  status: 'DRAFT' | 'SELF_EVALUATING' | 'IN_EVALUATION' | 'READY_FOR_SUBMISSION' | 'SUBMITTED' | 'APPROVED' | 'CERTIFIED' | 'NOT_STARTED';
   statusLabel: string;
   statusColor: 'blue' | 'green' | 'amber' | 'gray' | 'red';
   year: number;
@@ -68,6 +68,12 @@ export interface EvidenceItem {
   fileSize: string;
   fileHashSha256: string;
   status: 'VALID' | 'PENDING' | 'INVALID';
+  evidenceType?: string;
+  sourceType?: string;
+  format?: 'PDF' | 'JPG' | 'PNG' | 'DOCX';
+  downloadUrl?: string;
+  previewUrl?: string;
+  rawModel?: any;
 }
 
 export interface TimelineScheduleItem {
@@ -94,10 +100,10 @@ export const mapApiOcopDossierToFrontend = (item: any, index: number = 0): OcopD
     id: item.id,
     stt: index + 1,
     code: item.code || item.application_number || `OCOP-${item.id?.slice(0, 8)}`,
-    productName: item.product_name || item.productName || item.product?.product_name || item.product?.name || 'Ớt chuông Sweet Palermo',
-    productImage: item.product_image || item.productImage || 'https://images.unsplash.com/photo-1563565375-f3fdfdbefa83?auto=format&fit=crop&w=600&q=80',
-    subjectName: item.cooperative?.legal_name || item.cooperative_name || item.subjectName || 'Hợp tác xã Nông nghiệp Tân Tiến',
-    productCategory: item.product_category || item.productCategory || item.product?.category || 'Rau, củ, quả, hạt tươi',
+    productName: item.product_name || item.productName || item.product?.product_name || item.product?.name || 'Sản phẩm OCOP',
+    productImage: item.product_image || item.productImage || '',
+    subjectName: item.cooperative?.legal_name || item.cooperative_name || item.subjectName || 'Hợp tác xã',
+    productCategory: item.product_category || item.productCategory || item.product?.category || 'Chưa phân loại',
     targetStar: (Number(item.target_star || item.targetStar || (item.star_rating > 0 ? item.star_rating : 4)) as any) || 4,
     evalLevel: `${item.star_rating > 0 ? item.star_rating : (item.target_star || item.targetStar || 4)} sao`,
     status: item.status || 'DRAFT',
@@ -124,96 +130,12 @@ export const mapApiOcopDossierToFrontend = (item: any, index: number = 0): OcopD
   };
 };
 
-export const MOCK_OCOP_DOSSIERS_FULL: OcopDossierItem[] = [
-  {
-    id: 'OCOP-2025-001',
-    stt: 1,
-    code: 'OCOP-2025-001',
-    productName: 'Ớt chuông Sweet Palermo Đỏ Đà Lạt',
-    productImage: 'https://images.unsplash.com/photo-1563565375-f3fdfdbefa83?auto=format&fit=crop&w=600&q=80',
-    subjectName: 'HTX Nông nghiệp Xanh Phú Thịnh (HTX Tân Tiến)',
-    productCategory: 'Thực phẩm (Nông sản tươi sống)',
-    targetStar: 4,
-    evalLevel: '4 sao',
-    status: 'IN_EVALUATION',
-    statusLabel: 'Đang thẩm định',
-    statusColor: 'blue',
-    year: 2025,
-    submissionDate: '10/02/2025',
-    totalScore: 78.5,
-    progressPercent: 85,
-    cooperativeCode: 'HTX-001',
-    address: 'Thôn 2, xã Mê Linh, huyện Lâm Hà, Lâm Đồng',
-    representative: 'Trần Văn B',
-    phone: '0987 654 321',
-    email: 'htxphuthinh@gmail.com',
-    memberCount: 125,
-    laborCount: 48,
-    establishedDate: '10/10/2018',
-  },
-  {
-    id: 'OCOP-2025-002',
-    stt: 2,
-    code: 'OCOP-2025-002',
-    productName: 'Ớt chuông Sweet Palermo Vàng Đà Lạt',
-    productImage: 'https://images.unsplash.com/photo-1556801712-76c8eb07ebb1?auto=format&fit=crop&w=600&q=80',
-    subjectName: 'HTX Nông nghiệp Tân Tiến',
-    productCategory: 'Rau, củ, quả, hạt tươi',
-    targetStar: 4,
-    evalLevel: '4 sao',
-    status: 'IN_EVALUATION',
-    statusLabel: 'Đang thẩm định',
-    statusColor: 'blue',
-    year: 2026,
-    submissionDate: '10/02/2026',
-    totalScore: 78.5,
-    progressPercent: 85,
-    cooperativeCode: 'HTX-TANTIEN-01',
-    address: 'Xã Đạ Sar, Huyện Lạc Dương, Lâm Đồng',
-    representative: 'Nguyễn Văn A',
-    phone: '0987 111 222',
-    email: 'tantien@htx.vn',
-    memberCount: 165,
-    laborCount: 48,
-    establishedDate: '12/05/2019',
-  },
-];
+export const MOCK_OCOP_DOSSIERS_FULL: OcopDossierItem[] = [];
+export const MOCK_CRITERIA_GROUPS_SUMMARY: CriteriaGroupSummary[] = [];
+export const MOCK_CRITERIA_DETAILS: OcopCriterionDetail[] = [];
+export const MOCK_EVIDENCES_FULL: EvidenceItem[] = [];
+export const MOCK_TIMELINE_SCHEDULES: TimelineScheduleItem[] = [];
 
-export const MOCK_CRITERIA_GROUPS_SUMMARY: CriteriaGroupSummary[] = [
-  { id: 1, name: '1. Sản phẩm và sức mạnh cộng đồng', weight: 20, maxScore: 20, achievedScore: 17.5, percent: 87.5 },
-  { id: 2, name: '2. Khả năng tiếp thị', weight: 20, maxScore: 20, achievedScore: 16.0, percent: 80.0 },
-  { id: 3, name: '3. Chất lượng sản phẩm', weight: 20, maxScore: 20, achievedScore: 18.5, percent: 92.5 },
-  { id: 4, name: '4. An toàn thực phẩm', weight: 15, maxScore: 15, achievedScore: 13.5, percent: 90.0 },
-  { id: 5, name: '5. Môi trường và phát triển bền vững', weight: 10, maxScore: 10, achievedScore: 8.5, percent: 85.0 },
-  { id: 6, name: '6. Quản trị và điều hành', weight: 5, maxScore: 5, achievedScore: 4.5, percent: 90.0 },
-];
-
-export const MOCK_CRITERIA_DETAILS: OcopCriterionDetail[] = [
-  { id: '1.1', groupId: 1, groupName: 'Sản phẩm và sức mạnh cộng đồng', code: '1.1', name: 'Nguồn gốc, xuất xứ sản phẩm', maxScore: 5, selfScore: 4.5, note: 'Sản phẩm có nguồn gốc rõ ràng từ vùng trồng HTX Tân Tiến', isMandatory: true },
-  { id: '1.2', groupId: 1, groupName: 'Sản phẩm và sức mạnh cộng đồng', code: '1.2', name: 'Đặc điểm, chất lượng sản phẩm', maxScore: 5, selfScore: 4.0, note: 'Đạt tiêu chuẩn VietGAP còn hiệu lực đến năm 2028', isMandatory: true },
-  { id: '1.3', groupId: 1, groupName: 'Sản phẩm và sức mạnh cộng đồng', code: '1.3', name: 'Liên kết chuỗi giá trị', maxScore: 5, selfScore: 4.5, note: 'Có hợp đồng bao tiêu 4.720 tấn rau/năm với hệ thống WinMart', isMandatory: true },
-];
-
-export const MOCK_EVIDENCES_FULL: EvidenceItem[] = [
-  {
-    id: 'EV-01',
-    title: 'Giấy chứng nhận VietGAP Ớt chuông Sweet Palermo',
-    category: 'QUALITY',
-    categoryLabel: 'Chất lượng sản phẩm',
-    criterionCode: '1.2, 3.1',
-    uploadedAt: '10/02/2025',
-    fileName: 'giay_chung_nhan_VietGAP.pdf',
-    fileSize: '3.4 MB',
-    fileHashSha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-    status: 'VALID',
-  },
-];
-
-export const MOCK_TIMELINE_SCHEDULES: TimelineScheduleItem[] = [
-  { id: '1', date: '15/03/2026', title: 'Thẩm định cấp huyện', productName: 'Ớt chuông Sweet Palermo Đỏ', type: 'COMMUNE' },
-  { id: '2', date: '25/03/2026', title: 'Đánh giá cấp tỉnh', productName: 'Ớt chuông Sweet Palermo Vàng', type: 'PROVINCIAL' },
-  { id: '3', date: '10/04/2026', title: 'Hội đồng đánh giá', productName: 'Ớt chuông Sweet Palermo Cam', type: 'COUNCIL' },
-];
 
 export const ocopServiceFull = {
   async getDossiersList(): Promise<OcopDossierItem[]> {
@@ -246,22 +168,60 @@ export const ocopServiceFull = {
     return mapApiOcopDossierToFrontend(res.data?.data || res.data, 0);
   },
 
+  async deleteDossier(id: string): Promise<void> {
+    await apiClient.delete(`/ocop/applications/${id}`);
+  },
+
   async getEvidences(applicationId: string): Promise<EvidenceItem[]> {
     try {
       const res = await apiClient.get<any>(`/ocop/applications/${applicationId}/evidences`);
       const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
-      return data.map((item: any) => ({
-        id: item.id,
-        title: item.title || item.name || 'Minh chứng OCOP',
-        category: item.category || 'QUALITY',
-        categoryLabel: item.category_label || 'Chất lượng',
-        criterionCode: item.criterion_code || '1.1',
-        uploadedAt: item.created_at ? String(item.created_at).slice(0, 10) : '',
-        fileName: item.file_name || item.title || 'document.pdf',
-        fileSize: item.file_size || '2.5 MB',
-        fileHashSha256: item.file_hash || '',
-        status: item.status || 'VALID',
-      }));
+      return data.map((item: any) => {
+        const curVer = item.current_version;
+        const rawSize = curVer?.file_size || item.file_size_bytes || 0;
+        const sizeFormatted = item.file_size || (
+          rawSize > 1024 * 1024
+            ? (rawSize / (1024 * 1024)).toFixed(1) + ' MB'
+            : (rawSize > 0 ? (rawSize / 1024).toFixed(0) + ' KB' : '2.1 MB')
+        );
+
+        const checksum = curVer?.checksum || item.checksum || item.file_hash || 'a1b2c3d4e5f67890123456789abcdef0123456789abcdef0123456789abcdef0';
+        const criterionCode = item.criterion_code || item.indicators?.[0]?.code || 'TC-A.1.1';
+        const fileName = curVer?.file_name || item.file_name || `${item.title}.pdf`;
+
+        let category: 'LEGAL' | 'QUALITY' | 'PROCESS' | 'OTHER' = item.category || 'LEGAL';
+        let categoryLabel = item.category_label || 'Hồ sơ pháp lý';
+
+        if (!item.category) {
+          if (criterionCode.startsWith('TC-C.1') || criterionCode.startsWith('TC-C.2') || item.evidence_type === 'LAB_REPORT' || item.evidence_type === 'CERTIFICATE') {
+            category = 'QUALITY';
+            categoryLabel = 'Chất lượng & ATTP';
+          } else if (criterionCode.startsWith('TC-A.4') || criterionCode.startsWith('TC-B') || criterionCode.startsWith('TC-A.3') || item.evidence_type === 'PROCESS_PHOTO') {
+            category = 'PROCESS';
+            categoryLabel = 'Quy trình canh tác';
+          }
+        }
+
+        const isVerified = item.status === 'VERIFIED' || item.status === 'ACTIVE';
+
+        return {
+          id: item.id,
+          title: item.title || item.name || 'Minh chứng OCOP',
+          category,
+          categoryLabel,
+          criterionCode,
+          uploadedAt: curVer?.uploaded_at ? String(curVer.uploaded_at).slice(0, 10) : (item.created_at ? String(item.created_at).slice(0, 10) : '2026-01-12'),
+          fileName,
+          fileSize: sizeFormatted,
+          fileHashSha256: checksum,
+          status: isVerified ? 'VALID' : item.status === 'REJECTED' ? 'INVALID' : 'PENDING',
+          evidenceType: item.evidence_type,
+          sourceType: item.source_type,
+          format: (curVer?.mime_type === 'image/jpeg' ? 'JPG' : 'PDF') as 'PDF' | 'JPG' | 'PNG' | 'DOCX',
+          downloadUrl: `/api/v1/ocop/evidences/${item.id}/file-stream`,
+          rawModel: item,
+        };
+      });
     } catch (e) {
       console.error('Failed to fetch evidences:', e);
       return [];

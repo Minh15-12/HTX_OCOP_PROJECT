@@ -172,4 +172,30 @@ class OcopApplicationController extends BaseController
             message: 'Tải danh sách gợi ý điểm tự chấm OCOP thông minh thành công'
         );
     }
+
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        $user = $request->user();
+        if (!$user) {
+            return $this->error('UNAUTHENTICATED', 'Chưa đăng nhập', 401);
+        }
+
+        $forbiddenRoles = ['STOREKEEPER', 'ACCOUNTANT', 'EVALUATOR', 'COUNCIL_MEMBER', 'AUDITOR', 'MEMBER', 'HTX_MEMBER'];
+        foreach ($forbiddenRoles as $forbiddenRole) {
+            if ($user->hasRole($forbiddenRole) && !$user->hasRole('HTX_OWNER') && !$user->hasRole('SYSTEM_ADMIN')) {
+                return $this->error(
+                    code: 'FORBIDDEN_ROLE',
+                    message: 'Vai trò của bạn không có thẩm quyền xóa hồ sơ OCOP',
+                    status: 403
+                );
+            }
+        }
+
+        $this->applicationService->deleteApplication($id, $user->id);
+
+        return $this->success(
+            data: null,
+            message: 'Đã xóa hồ sơ OCOP thành công'
+        );
+    }
 }

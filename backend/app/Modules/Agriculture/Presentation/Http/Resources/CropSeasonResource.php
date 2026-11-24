@@ -27,6 +27,7 @@ class CropSeasonResource extends JsonResource
             'expected_end_date' => $this->expected_end_date?->format('Y-m-d'),
             'actual_end_date' => $this->actual_end_date?->format('Y-m-d'),
             'status' => $this->status,
+            'current_growth_stage' => $this->current_growth_stage,
             'plan_information' => $this->plan_information,
             'created_at' => $this->created_at?->toIso8601String(),
         ];

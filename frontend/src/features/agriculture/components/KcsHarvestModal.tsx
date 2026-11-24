@@ -1,20 +1,36 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+  Scale,
+  ShieldCheck,
+  ShieldAlert,
+  AlertTriangle,
+  CheckCircle2,
+  Send,
+  Loader2,
+} from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import {
-  ShieldAlert,
-  ShieldCheck,
-  FlaskConical,
-  Scale,
-} from 'lucide-react';
-import { FarmPlot } from '@/services/farmPlotApi';
-import type { QualityGrade, QuickLabResult } from '@/types/agriculture';
+  FarmPlot,
+  HarvestPayload,
+  QualityGrade,
+  QuickLabResult,
+  KcsEvidenceImage,
+  HarvestWindowInfo,
+} from '@/types/agriculture';
+import { useAuthStore } from '@/stores/authStore';
+import { fetchHarvestWindow } from '@/services/harvestApi';
+import { KcsGateCheckStep } from './kcs/KcsGateCheckStep';
+import { KcsQuickLabStep } from './kcs/KcsQuickLabStep';
+import { KcsGradingStep } from './kcs/KcsGradingStep';
+import { KcsColdChainStep } from './kcs/KcsColdChainStep';
 
-interface KcsHarvestModalProps {
+export interface KcsHarvestModalProps {
   isOpen: boolean;
   onClose: () => void;
   plots: FarmPlot[];
-  onSubmit: (payload: any) => Promise<void>;
+  plotId?: string;
+  onSubmit: (payload: HarvestPayload) => Promise<void>;
   isSubmitting?: boolean;
 }
 
@@ -22,11 +38,15 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
   isOpen,
   onClose,
   plots,
+  plotId: initialPlotId,
   onSubmit,
   isSubmitting = false,
 }) => {
-  const [plotId, setPlotId] = useState(plots[0]?.id || '');
+  const { user } = useAuthStore();
+
+  const [plotId, setPlotId] = useState(initialPlotId || (plots[0]?.id ?? ''));
   const [harvestDate, setHarvestDate] = useState(new Date().toISOString().split('T')[0]);
+  const [weighingSlipCode, setWeighingSlipCode] = useState('');
   const [quantityKg, setQuantityKg] = useState('');
   const [gradeAKg, setGradeAKg] = useState('');
   const [gradeBKg, setGradeBKg] = useState('');
@@ -34,16 +54,38 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
   const [qualityGrade, setQualityGrade] = useState<QualityGrade>('GRADE_A');
   const [brixLevel, setBrixLevel] = useState('');
   const [uniformityRate, setUniformityRate] = useState('');
-
-  // Quick Lab Form
   const [quickLabResult, setQuickLabResult] = useState<QuickLabResult>('LAB_PASSED');
   const [labKitCode, setLabKitCode] = useState('');
   const [residuePpm, setResiduePpm] = useState('');
+  const [testerName, setTesterName] = useState(user?.full_name || 'Tổ KCS HTX');
+  const [evidenceImages, setEvidenceImages] = useState<KcsEvidenceImage[]>([]);
+  const [scaleSlipPhotoUrl, setScaleSlipPhotoUrl] = useState('');
 
-  React.useEffect(() => {
+  // Cold Chain & Picking Standards (VietGAP TCVN 11892-1:2017)
+  const [harvestRipenessPercent, setHarvestRipenessPercent] = useState('88');
+  const [cuttingToolSterilized, setCuttingToolSterilized] = useState(true);
+  const [stemLengthCm, setStemLengthCm] = useState('1.5');
+  const [crateLayerCount, setCrateLayerCount] = useState('2');
+  const [transportDurationHours, setTransportDurationHours] = useState('1.0');
+  const [coldStorageTempC, setColdStorageTempC] = useState('11.0');
+  const [coldStorageHumidityPercent, setColdStorageHumidityPercent] = useState('92');
+
+  const [harvestWindow, setHarvestWindow] = useState<HarvestWindowInfo | null>(null);
+  const [, setIsLoadingWindow] = useState(false);
+  const [viewMode, setViewMode] = useState<'ALL_IN_ONE' | 'STAGED'>('ALL_IN_ONE');
+  const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
+
+  const kitFileInputRef = useRef<HTMLInputElement>(null);
+  const brixFileInputRef = useRef<HTMLInputElement>(null);
+  const scaleSlipFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Sync initial plot
+  useEffect(() => {
     if (isOpen) {
-      setPlotId(plots[0]?.id || '');
+      const targetPlot = initialPlotId || plots[0]?.id || '';
+      setPlotId(targetPlot);
       setHarvestDate(new Date().toISOString().split('T')[0]);
+      setWeighingSlipCode('');
       setQuantityKg('');
       setGradeAKg('');
       setGradeBKg('');
@@ -54,31 +96,154 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
       setQuickLabResult('LAB_PASSED');
       setLabKitCode('');
       setResiduePpm('');
+      setTesterName(user?.full_name || 'Tổ KCS HTX');
+      setEvidenceImages([]);
+      setScaleSlipPhotoUrl('');
+      setHarvestRipenessPercent('88');
+      setCuttingToolSterilized(true);
+      setStemLengthCm('1.5');
+      setCrateLayerCount('2');
+      setTransportDurationHours('1.0');
+      setColdStorageTempC('11.0');
+      setColdStorageHumidityPercent('92');
+      setHarvestWindow(null);
+      setViewMode('ALL_IN_ONE');
+      setCurrentStep(1);
     }
-  }, [isOpen, plots]);
+  }, [isOpen, initialPlotId, plots, user]);
 
-  const selectedPlot = plots.find((p) => p.id === plotId || p.plot_code === plotId) || plots[0];
+  // Current Plot Resolution
+  const selectedPlot = useMemo(() => {
+    return plots.find((p) => p.id === plotId || p.plot_code === plotId) || plots[0];
+  }, [plots, plotId]);
+
+  // Fetch Harvest Window Advisory
+  useEffect(() => {
+    if (!isOpen || !plotId) return;
+    let isMounted = true;
+    const loadWindow = async () => {
+      try {
+        setIsLoadingWindow(true);
+        const seasonId = (selectedPlot as any)?.active_season_id || (selectedPlot as any)?.crop_season_id || 'season-palermo-01';
+        const res = await fetchHarvestWindow(selectedPlot?.id || plotId, seasonId);
+        if (isMounted) setHarvestWindow(res);
+      } catch (err) {
+        console.error('Lỗi tính cửa sổ thu hoạch:', err);
+      } finally {
+        if (isMounted) setIsLoadingWindow(false);
+      }
+    };
+    loadWindow();
+    return () => { isMounted = false; };
+  }, [isOpen, plotId, selectedPlot]);
+
+  const assignedMemberName = useMemo(() => {
+    const rawAssignments = selectedPlot?.assignments;
+    if (Array.isArray(rawAssignments) && rawAssignments.length > 0) {
+      const first: any = rawAssignments[0];
+      return first?.member_name || first?.name || 'Xã viên HTX';
+    }
+    return 'Xã viên liên kết HTX';
+  }, [selectedPlot]);
+
+  const assignedMemberCode = useMemo(() => {
+    const rawAssignments = selectedPlot?.assignments;
+    if (Array.isArray(rawAssignments) && rawAssignments.length > 0) {
+      return rawAssignments[0]?.member_code || '';
+    }
+    return '';
+  }, [selectedPlot]);
+
   const effectiveSafeDate = (selectedPlot as any)?.safe_harvest_date || (selectedPlot as any)?.quarantine_until;
 
   // Real-time Gate Check PHI verification
   const isPhiViolated = Boolean(
-    effectiveSafeDate &&
-      new Date(harvestDate) < new Date(effectiveSafeDate)
+    effectiveSafeDate && new Date(harvestDate) < new Date(effectiveSafeDate)
   );
 
+  // Mass Balance Calculation
+  const totalWeight = parseFloat(quantityKg) || 0;
+  const valGradeA = parseFloat(gradeAKg) || 0;
+  const valGradeB = parseFloat(gradeBKg) || 0;
+  const valReject = parseFloat(rejectKg) || 0;
+  const distributedSum = Math.round((valGradeA + valGradeB + valReject) * 100) / 100;
+  const massDifference = Math.round((distributedSum - totalWeight) * 100) / 100;
+  const isMassBalanced = totalWeight > 0 && massDifference === 0;
 
+  // Auto-distribute standard ratio (85% Grade A / 15% Grade B)
+  const handleAutoDistributeStandard = () => {
+    if (totalWeight <= 0) return;
+    const a = Math.round(totalWeight * 0.85 * 10) / 10;
+    const b = Math.round((totalWeight - a) * 10) / 10;
+    setGradeAKg(String(a));
+    setGradeBKg(String(b));
+    setRejectKg('0');
+  };
+
+  // Auto-balance remaining quantity to Grade B
+  const handleBalanceRemainingToGradeB = () => {
+    if (totalWeight <= 0) return;
+    const remaining = Math.round((totalWeight - valGradeA - valReject) * 100) / 100;
+    setGradeBKg(String(Math.max(0, remaining)));
+  };
+
+  // Handle Image Upload
+  const handleFileUpload = (type: 'TEST_KIT' | 'BRIX_METER', e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const base64Url = reader.result as string;
+      setEvidenceImages((prev) => [
+        ...prev.filter((img) => img.type !== type),
+        {
+          id: `img-${Date.now()}`,
+          type,
+          url: base64Url,
+          caption: type === 'TEST_KIT' ? `Ảnh que test: ${file.name}` : `Ảnh Brix: ${file.name}`,
+          uploaded_at: new Date().toISOString(),
+        },
+      ]);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemoveImage = (type: 'TEST_KIT' | 'BRIX_METER') => {
+    setEvidenceImages((prev) => prev.filter((img) => img.type !== type));
+  };
+
+  const handleScaleSlipUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setScaleSlipPhotoUrl(reader.result as string);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Submit Handler
   const handleSubmit = async () => {
+    if (totalWeight <= 0) return;
+
     await onSubmit({
       plot_id: selectedPlot?.id || plotId,
-      crop_season_id: (selectedPlot as any)?.active_season_id || (selectedPlot as any)?.crop_season_id || 'season-palermo-01',
+      crop_season_id:
+        (selectedPlot as any)?.active_season_id ||
+        (selectedPlot as any)?.crop_season_id ||
+        'season-palermo-01',
       harvest_date: harvestDate,
-      quantity_kg: parseFloat(quantityKg) || 0,
-      grade_a_kg: parseFloat(gradeAKg) || 0,
-      grade_b_kg: parseFloat(gradeBKg) || 0,
-      reject_kg: parseFloat(rejectKg) || 0,
-      brix_level: parseFloat(brixLevel) || 8.0,
+      weighing_slip_code: weighingSlipCode.trim() || undefined,
+      scale_slip_photo_url: scaleSlipPhotoUrl.trim() || undefined,
+      quantity_kg: totalWeight,
+      grade_a_kg: valGradeA,
+      grade_b_kg: valGradeB,
+      reject_kg: valReject,
+      rejection_weight_kg: valReject,
+      brix_level: parseFloat(brixLevel) || 7.5,
       uniformity_rate: parseFloat(uniformityRate) || 90.0,
-      quality_grade: qualityGrade,
+      quality_grade: quickLabResult === 'LAB_REJECTED' ? 'REJECT' : qualityGrade,
       kcs_status: quickLabResult === 'LAB_PASSED' ? 'PASSED' : 'REJECTED',
       kcs_gate_check: {
         passed: !isPhiViolated,
@@ -92,8 +257,20 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
         kit_code: labKitCode,
         residue_ppm: parseFloat(residuePpm) || 0,
         tested_at: new Date().toISOString(),
-        tester_name: 'Tổ KCS HTX',
+        tester_name: testerName.trim() || 'Tổ KCS HTX',
+        evidence_images: evidenceImages,
+        note:
+          quickLabResult === 'LAB_PASSED'
+            ? 'Đạt kiểm nghiệm an toàn dư lượng'
+            : 'Phát hiện hoạt chất cấm vượt ngưỡng',
       },
+      harvest_ripeness_percent: parseFloat(harvestRipenessPercent) || undefined,
+      cutting_tool_sterilized: cuttingToolSterilized,
+      stem_length_cm: parseFloat(stemLengthCm) || undefined,
+      crate_layer_count: parseInt(crateLayerCount) || undefined,
+      transport_duration_hours: parseFloat(transportDurationHours) || undefined,
+      cold_storage_temp_c: parseFloat(coldStorageTempC) || undefined,
+      cold_storage_humidity_percent: parseFloat(coldStorageHumidityPercent) || undefined,
     });
   };
 
@@ -101,233 +278,310 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Ghi Nhận Thu Hoạch & Kiểm Soát KCS 3 Cấp"
+      size="xl"
+      title={
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between w-full pr-6 gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-100 text-emerald-800">
+              <Scale className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-base font-black text-slate-900 tracking-tight">
+                Ghi Nhận Thu Hoạch & Kiểm Soát KCS 3 Cấp
+              </h3>
+              <p className="text-[11px] font-semibold text-slate-500">
+                Chuẩn hóa GS1 Traceability · VietGAP TCVN 11892-1 · Tiêu chí 2.1 & 3.1 OCOP
+              </p>
+            </div>
+          </div>
+
+          {/* Mode Switcher */}
+          <div className="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 shrink-0">
+            <button
+              type="button"
+              onClick={() => setViewMode('ALL_IN_ONE')}
+              className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-all ${
+                viewMode === 'ALL_IN_ONE'
+                  ? 'bg-white text-emerald-800 shadow-2xs font-extrabold'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              Trọn gói (All-in-One)
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('STAGED')}
+              className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition-all ${
+                viewMode === 'STAGED'
+                  ? 'bg-white text-emerald-800 shadow-2xs font-extrabold'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              Phân kỳ 4 Bước
+            </button>
+          </div>
+        </div>
+      }
       footer={
-        <>
-          <Button variant="secondary" onClick={onClose}>
-            Hủy
-          </Button>
-          <Button
-            variant="primary"
-            disabled={isPhiViolated || isSubmitting}
-            isLoading={isSubmitting}
-            onClick={handleSubmit}
-          >
-            Xác Nhận Thu Hoạch & Sinh Mã Lô GS1
-          </Button>
-        </>
+        <div className="flex items-center justify-between w-full">
+          <div className="text-[11px] text-slate-500 hidden sm:block">
+            {isMassBalanced ? (
+              <span className="text-emerald-700 font-bold flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5" /> Khối lượng phân bổ hợp lệ (100%)
+              </span>
+            ) : totalWeight > 0 ? (
+              <span className="text-rose-600 font-bold flex items-center gap-1">
+                <AlertTriangle className="w-3.5 h-3.5" /> Khối lượng chưa cân bằng (Lệch{' '}
+                {Math.abs(massDifference)} kg)
+              </span>
+            ) : (
+              <span>Vui lòng nhập tổng sản lượng thu hoạch</span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={onClose} disabled={isSubmitting}>
+              Đóng
+            </Button>
+
+            {viewMode === 'STAGED' && currentStep > 1 && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentStep((prev) => (prev - 1) as any)}
+                disabled={isSubmitting}
+              >
+                Quay lại
+              </Button>
+            )}
+
+            {viewMode === 'STAGED' && currentStep < 4 ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setCurrentStep((prev) => (prev + 1) as any)}
+                disabled={isPhiViolated && currentStep === 1}
+              >
+                Bước tiếp theo
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={handleSubmit}
+                disabled={
+                  isSubmitting ||
+                  totalWeight <= 0 ||
+                  !isMassBalanced ||
+                  isPhiViolated
+                }
+                className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />
+                    Đang lưu KCS...
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-4 h-4 mr-1.5" />
+                    Xác nhận & Cấp Lô GS1
+                  </>
+                )}
+              </Button>
+            )}
+          </div>
+        </div>
       }
     >
-      <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1 text-xs">
-        {/* HARD PHI BLOCK ALERT IF VIOLATED */}
+      <div className="space-y-4">
+        {/* GATE CHECK STATUS BANNER */}
         {isPhiViolated ? (
-          <div className="p-4 bg-rose-100 border-2 border-rose-500 rounded-2xl text-rose-950 text-xs shadow-md animate-pulse">
+          <div className="p-3.5 bg-rose-50 border-2 border-rose-500 rounded-2xl text-xs text-rose-900 shadow-sm animate-pulse">
             <div className="flex items-start gap-2.5">
-              <ShieldAlert className="w-6 h-6 text-rose-600 shrink-0 mt-0.5" />
+              <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
               <div>
-                <h4 className="font-extrabold text-sm text-rose-900 uppercase">
-                  🛑 Khóa an toàn PHI: Chặn thu hoạch hoàn toàn (ERR_HARVEST_PHI_VIOLATION)
+                <h4 className="font-black text-rose-950 uppercase tracking-wide text-xs">
+                  Cảnh Báo Cấp 1: Vi Phạm Thời Gian Cách Ly PHI (Chống Thu Hoạch Sớm)
                 </h4>
-                <p className="mt-1 leading-relaxed text-rose-900 font-semibold">
-                  Thửa đất <strong>[{selectedPlot?.plot_code}]</strong> đang trong thời gian cách ly thuốc BVTV an toàn đến hết ngày{' '}
-                  <span className="underline font-bold text-rose-950">{effectiveSafeDate}</span>.
-                  Lệnh thu hoạch vào ngày <span className="underline font-bold">{harvestDate}</span> vi phạm quy tắc an toàn BR-FARM-001.
+                <p className="mt-1 leading-relaxed text-rose-900 font-medium">
+                  Thửa đất đang trong thời gian cách ly thuốc BVTV đến ngày{' '}
+                  <span className="font-mono font-bold underline bg-rose-200/80 px-1 py-0.5 rounded">
+                    {effectiveSafeDate}
+                  </span>
+                  . Lệnh thu hoạch vào ngày <span className="underline font-bold">{harvestDate}</span> vi phạm quy tắc an toàn BR-FARM-001.
                 </p>
-                <p className="mt-1.5 font-bold text-rose-800">
+                <p className="mt-1.5 font-bold text-rose-800 text-[11px]">
                   Hệ thống đã khóa nút Xác nhận. Vui lòng dời ngày thu hoạch sau khi hết thời hạn cách ly!
                 </p>
               </div>
             </div>
           </div>
         ) : (
-          <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-xs text-emerald-900 flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>
-              <strong>Cấp 1 - Gate Check Hợp Lệ:</strong> Thửa đất đã vượt qua thời hạn cách ly an toàn PHI (hoặc không dùng thuốc BVTV có cách ly).
-            </span>
+          <div className="p-3 bg-emerald-50/80 border border-emerald-300 rounded-xl text-xs text-emerald-900 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="leading-snug">
+                <strong>Cấp 1 - Gate Check Hợp Lệ:</strong> Thửa đất đã vượt qua thời hạn cách ly an toàn PHI (hoặc không dùng thuốc BVTV có cách ly).
+              </span>
+            </div>
+            {effectiveSafeDate && (
+              <span className="text-[11px] font-mono bg-white px-2 py-0.5 rounded border border-emerald-200 text-emerald-800 font-bold shrink-0 ml-2">
+                Hết cách ly: {effectiveSafeDate}
+              </span>
+            )}
           </div>
         )}
 
-        {/* Plot & Date Selection */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Chọn Thửa Đất Canh Tác <span className="text-rose-500">*</span>
-            </label>
-            <select
-              value={plotId}
-              onChange={(e) => setPlotId(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 focus:bg-white focus:border-emerald-500 outline-none"
+        {/* STEPPER HEADER (IF STAGED MODE) */}
+        {viewMode === 'STAGED' && (
+          <div className="grid grid-cols-4 gap-2 bg-slate-100 p-1.5 rounded-xl border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setCurrentStep(1)}
+              className={`py-1.5 px-2 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
+                currentStep === 1
+                  ? 'bg-emerald-700 text-white shadow-2xs'
+                  : 'text-slate-600 hover:bg-slate-200'
+              }`}
             >
-              {plots.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.plot_code} - {p.unit_name || 'Nhà kính Sweet Palermo'} {p.safe_harvest_date ? `(Cách ly đến ${p.safe_harvest_date})` : ''}
-                </option>
-              ))}
-            </select>
+              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/20 text-[10px]">1</span>
+              <span className="truncate">Cổng PHI & Cân</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentStep(2)}
+              className={`py-1.5 px-2 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
+                currentStep === 2
+                  ? 'bg-emerald-700 text-white shadow-2xs'
+                  : 'text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/20 text-[10px]">2</span>
+              <span className="truncate">Quick Lab Dư lượng</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentStep(3)}
+              className={`py-1.5 px-2 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
+                currentStep === 3
+                  ? 'bg-emerald-700 text-white shadow-2xs'
+                  : 'text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/20 text-[10px]">3</span>
+              <span className="truncate">Grading & Phẩm cấp</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCurrentStep(4)}
+              className={`py-1.5 px-2 rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
+                currentStep === 4
+                  ? 'bg-emerald-700 text-white shadow-2xs'
+                  : 'text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/20 text-[10px]">4</span>
+              <span className="truncate">Chuỗi Lạnh VietGAP</span>
+            </button>
           </div>
+        )}
 
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Ngày Thu Hoạch <span className="text-rose-500">*</span>
-            </label>
-            <input
-              type="date"
-              value={harvestDate}
-              onChange={(e) => setHarvestDate(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 focus:bg-white focus:border-emerald-500 outline-none"
-            />
-          </div>
-        </div>
+        {/* SECTION 1: CỔNG NÔNG TRƯỜNG & THỬA ĐẤT */}
+        {(viewMode === 'ALL_IN_ONE' || currentStep === 1) && (
+          <KcsGateCheckStep
+            plots={plots}
+            plotId={plotId}
+            setPlotId={setPlotId}
+            selectedPlot={selectedPlot}
+            harvestDate={harvestDate}
+            setHarvestDate={setHarvestDate}
+            assignedMemberName={assignedMemberName}
+            assignedMemberCode={assignedMemberCode}
+            effectiveSafeDate={effectiveSafeDate}
+            isPhiViolated={isPhiViolated}
+            harvestWindow={harvestWindow}
+            weighingSlipCode={weighingSlipCode}
+            setWeighingSlipCode={setWeighingSlipCode}
+            testerName={testerName}
+            setTesterName={setTesterName}
+            scaleSlipPhotoUrl={scaleSlipPhotoUrl}
+            setScaleSlipPhotoUrl={setScaleSlipPhotoUrl}
+            scaleSlipFileInputRef={scaleSlipFileInputRef}
+            handleScaleSlipUpload={handleScaleSlipUpload}
+          />
+        )}
 
-        {/* Tier 2: Quick Lab Test */}
-        <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-          <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-            <FlaskConical className="w-4 h-4 text-emerald-600" />
-            Cấp 2 - Quick Lab: Kiểm Nghiệm Dư Lượng Nhanh
-          </h4>
+        {/* SECTION 2: CẤP 2 - QUICK LAB */}
+        {(viewMode === 'ALL_IN_ONE' || currentStep === 2) && (
+          <KcsQuickLabStep
+            quickLabResult={quickLabResult}
+            setQuickLabResult={setQuickLabResult}
+            setQualityGrade={setQualityGrade}
+            labKitCode={labKitCode}
+            setLabKitCode={setLabKitCode}
+            residuePpm={residuePpm}
+            setResiduePpm={setResiduePpm}
+            evidenceImages={evidenceImages}
+            kitFileInputRef={kitFileInputRef}
+            handleFileUpload={handleFileUpload}
+            handleRemoveImage={handleRemoveImage}
+          />
+        )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Kết quả test kit
-              </label>
-              <select
-                value={quickLabResult}
-                onChange={(e) => {
-                  const res = e.target.value as QuickLabResult;
-                  setQuickLabResult(res);
-                  if (res === 'LAB_REJECTED') {
-                    setQualityGrade('REJECT');
-                  }
-                }}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800"
-              >
-                <option value="LAB_PASSED">ÂM TÍNH (Pass - An toàn)</option>
-                <option value="LAB_REJECTED">DƯƠNG TÍNH (Reject - Có chất cấm)</option>
-              </select>
-            </div>
+        {/* SECTION 3: CẤP 3 - GRADING */}
+        {(viewMode === 'ALL_IN_ONE' || currentStep === 3) && (
+          <KcsGradingStep
+            quantityKg={quantityKg}
+            setQuantityKg={setQuantityKg}
+            gradeAKg={gradeAKg}
+            setGradeAKg={setGradeAKg}
+            gradeBKg={gradeBKg}
+            setGradeBKg={setGradeBKg}
+            rejectKg={rejectKg}
+            setRejectKg={setRejectKg}
+            totalWeight={totalWeight}
+            valGradeA={valGradeA}
+            valGradeB={valGradeB}
+            valReject={valReject}
+            distributedSum={distributedSum}
+            massDifference={massDifference}
+            isMassBalanced={isMassBalanced}
+            brixLevel={brixLevel}
+            setBrixLevel={setBrixLevel}
+            uniformityRate={uniformityRate}
+            setUniformityRate={setUniformityRate}
+            qualityGrade={qualityGrade}
+            setQualityGrade={setQualityGrade}
+            quickLabResult={quickLabResult}
+            handleAutoDistributeStandard={handleAutoDistributeStandard}
+            handleBalanceRemainingToGradeB={handleBalanceRemainingToGradeB}
+            evidenceImages={evidenceImages}
+            brixFileInputRef={brixFileInputRef}
+            handleFileUpload={handleFileUpload}
+            handleRemoveImage={handleRemoveImage}
+          />
+        )}
 
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Mã Kit Test Nhanh
-              </label>
-              <input
-                type="text"
-                value={labKitCode}
-                onChange={(e) => setLabKitCode(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-800"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Chỉ số dư lượng (ppm)
-              </label>
-              <input
-                type="number"
-                step="0.001"
-                value={residuePpm}
-                onChange={(e) => setResiduePpm(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono font-bold text-slate-800"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* Tier 3: Grading & Quality */}
-        <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-          <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-            <Scale className="w-4 h-4 text-emerald-600" />
-            Cấp 3 - Grading: Phân Loại Phẩm Cấp Nông Sản
-          </h4>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Tổng SL (kg) <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="number"
-                value={quantityKg}
-                onChange={(e) => {
-                  const total = parseFloat(e.target.value) || 0;
-                  setQuantityKg(e.target.value);
-                  setGradeAKg(String(Math.round(total * 0.85)));
-                  setGradeBKg(String(Math.round(total * 0.15)));
-                }}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Grade A (kg)
-              </label>
-              <input
-                type="number"
-                value={gradeAKg}
-                onChange={(e) => setGradeAKg(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-emerald-700"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Grade B (kg)
-              </label>
-              <input
-                type="number"
-                value={gradeBKg}
-                onChange={(e) => setGradeBKg(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-amber-700"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Độ Brix (≥ 7.0°)
-              </label>
-              <input
-                type="number"
-                step="0.1"
-                value={brixLevel}
-                onChange={(e) => setBrixLevel(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Độ đồng đều quả (≥ 90%)
-              </label>
-              <input
-                type="number"
-                step="0.5"
-                value={uniformityRate}
-                onChange={(e) => setUniformityRate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-900"
-              />
-            </div>
-
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Xếp Hạng Phẩm Cấp KCS
-              </label>
-              <select
-                value={qualityGrade}
-                onChange={(e) => setQualityGrade(e.target.value as QualityGrade)}
-                className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-extrabold text-slate-800"
-              >
-                <option value="GRADE_A">GRADE A (Thượng hạng: Brix ≥ 7°, Đồng đều ≥ 90%)</option>
-                <option value="GRADE_B">GRADE B (Tiêu chuẩn an toàn)</option>
-                <option value="REJECT">REJECT (Không đạt an toàn/Dư lượng)</option>
-              </select>
-            </div>
-          </div>
-        </div>
+        {/* SECTION 4: QUY CHUẨN THU HÁI & CHUỖI LẠNH (VIETGAP) */}
+        {(viewMode === 'ALL_IN_ONE' || currentStep === 4) && (
+          <KcsColdChainStep
+            harvestRipenessPercent={harvestRipenessPercent}
+            setHarvestRipenessPercent={setHarvestRipenessPercent}
+            cuttingToolSterilized={cuttingToolSterilized}
+            setCuttingToolSterilized={setCuttingToolSterilized}
+            stemLengthCm={stemLengthCm}
+            setStemLengthCm={setStemLengthCm}
+            crateLayerCount={crateLayerCount}
+            setCrateLayerCount={setCrateLayerCount}
+            transportDurationHours={transportDurationHours}
+            setTransportDurationHours={setTransportDurationHours}
+            coldStorageTempC={coldStorageTempC}
+            setColdStorageTempC={setColdStorageTempC}
+            coldStorageHumidityPercent={coldStorageHumidityPercent}
+            setColdStorageHumidityPercent={setColdStorageHumidityPercent}
+          />
+        )}
       </div>
     </Modal>
   );

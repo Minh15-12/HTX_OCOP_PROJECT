@@ -15,6 +15,10 @@ class FarmingLogModel extends Model
 
     protected $table = 'farming_logs';
 
+    protected $attributes = [
+        'status' => 'SUBMITTED',
+    ];
+
     protected $fillable = [
         'crop_season_id',
         'plot_id',
@@ -57,6 +61,7 @@ class FarmingLogModel extends Model
         'gps_distance_to_edge_meters',
         'is_gps_verified',
         'voice_raw_text',
+        'growth_stage',
     ];
 
     protected $casts = [

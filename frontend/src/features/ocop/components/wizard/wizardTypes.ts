@@ -26,6 +26,7 @@ export interface WizardFormData {
   evalLevel: string;
   creatorName: string;
   creatorRole: string;
+  creatorPhone?: string;
 
   subjectName: string;
   subjectCode: string;
@@ -44,11 +45,25 @@ export interface WizardFormData {
   establishedDate: string;
   notes: string;
 
-  // Step 2: Product info
+  // Step 2: Product info (Chuẩn Quyết định 148/QĐ-TTg, Biểu mẫu 01 & Biểu mẫu 02)
   productName: string;
   productCode: string;
   category: string;
+  subCategory?: string;
   rawLocation: string;
   area: string;
   yield: string;
+
+  // Trường chuẩn bổ sung theo Biểu số 01 & Biểu số 02 (QĐ 148/QĐ-TTg)
+  registrationType?: 'FIRST_TIME' | 'UPGRADE' | 'RE_EVALUATION' | string;
+  targetStar?: '3' | '4' | '5' | string;
+  packagingSpec?: string;
+  qualityStandard?: string;
+  brandName?: string;
+  gtinCode?: string;
+  productStorySummary?: string;
+
+  // Step 2: Vùng trồng & Thửa đất liên kết
+  selectedPlotIds?: string[];
+  selectedPlots?: any[];
 }

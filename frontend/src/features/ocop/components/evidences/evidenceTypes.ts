@@ -12,6 +12,7 @@ export interface EvidenceRecord {
   uploadDate: string;
   uploader: string;
   sourceType?: string;
+  criterionCode?: string;
   rawModel?: any;
   downloadUrl?: string;
   fileName?: string;

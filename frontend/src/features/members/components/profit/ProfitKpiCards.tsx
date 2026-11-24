@@ -88,18 +88,48 @@ export const ProfitKpiCards: React.FC<ProfitKpiCardsProps> = ({
           </div>
         </div>
         <select
-          value={selectedPlanId}
+          value={selectedPlanId || (apiPlans[0]?.id ?? '')}
           onChange={(e) => setSelectedPlanId(e.target.value)}
-          className="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-xs font-bold text-slate-800 outline-none"
+          className="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1 text-xs font-bold text-slate-800 outline-none cursor-pointer focus:ring-2 focus:ring-emerald-500"
         >
-          <option value="">Niên độ 2025 (Mới nhất)</option>
-          {apiPlans.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.plan_code} (Năm {p.financial_year})
-            </option>
-          ))}
-          <option value="2024">Niên độ 2024 (Đã duyệt)</option>
+          {apiPlans.map((p) => {
+            const statusLabel =
+              p.status === 'EXECUTED' || p.status === 'DISTRIBUTED'
+                ? 'Đã thực thi'
+                : p.status === 'APPROVED'
+                ? 'Đã phê duyệt'
+                : p.status === 'PENDING_APPROVAL'
+                ? 'Chờ duyệt'
+                : 'Bản nháp';
+            return (
+              <option key={p.id} value={p.id}>
+                Năm {p.financial_year} — {p.plan_code} ({statusLabel})
+              </option>
+            );
+          })}
         </select>
+        {apiPlans.length > 1 && (
+          <div className="flex items-center gap-1 mt-1.5 overflow-x-auto pt-0.5">
+            {apiPlans.map((p) => {
+              const isSelected = (selectedPlanId || apiPlans[0]?.id) === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setSelectedPlanId(p.id)}
+                  className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                    isSelected
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                  title={`${p.plan_code} (Niên độ ${p.financial_year})`}
+                >
+                  Năm {p.financial_year} {p.status === 'EXECUTED' ? '✓' : ''}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

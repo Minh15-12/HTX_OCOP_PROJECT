@@ -16,6 +16,7 @@ export interface CashTransaction {
 
 export interface ReceivablePayable {
   id: string;
+  debtCode?: string;
   debtType: 'RECEIVABLE' | 'PAYABLE';
   debtorName: string;
   totalAmount: number;
@@ -39,11 +40,17 @@ export interface HarvestSettlementRecord {
   id: string;
   settlement_date: string;
   amount: number;
+  gross_amount?: number;
+  debt_offset?: number;
+  service_fee?: number;
+  net_payout?: number;
   payment_method: string;
   note?: string;
   debt_code: string;
   member_id?: string;
   member_name: string;
+  bank_name?: string | null;
+  bank_account?: string | null;
   voucher_number: string;
   status: string;
 }
@@ -81,7 +88,7 @@ export const mapApiCashTransactionToFrontend = (item: any): CashTransaction => {
     category: item.category || 'Thu chi nghiệp vụ',
     amount: Math.abs(Number(item.amount || 0)),
     transactionDate: item.transaction_date || item.created_at ? String(item.transaction_date || item.created_at).slice(0, 10) : new Date().toISOString().slice(0, 10),
-    personName: item.person_name || item.personName || item.created_by_name || 'Kế toán HTX',
+    personName: item.payer_payee || item.member_name || item.person_name || item.personName || item.creator_name || 'Kế toán HTX',
     description: item.description || item.note || '',
     status: item.status || 'POSTED',
     paymentMethod: item.payment_method || 'BANK_TRANSFER',
@@ -91,8 +98,10 @@ export const mapApiCashTransactionToFrontend = (item: any): CashTransaction => {
 
 export const financeApi = {
   // Cash Transactions
-  async getCashTransactions(): Promise<CashTransaction[]> {
-    const res = await apiClient.get<any>('/cash-transactions');
+  async getCashTransactions(params?: { per_page?: number }): Promise<CashTransaction[]> {
+    const res = await apiClient.get<any>('/cash-transactions', {
+      params: { per_page: params?.per_page ?? 100 },
+    });
     const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
     return data.map(mapApiCashTransactionToFrontend);
   },
@@ -146,6 +155,31 @@ export const financeApi = {
       status: item.status || 'PENDING',
       description: item.description || '',
     }));
+  },
+
+  async createReceivablePayable(payload: {
+    debt_type: 'RECEIVABLE' | 'PAYABLE';
+    counterparty_type: 'MEMBER' | 'CUSTOMER' | 'SUPPLIER' | 'OTHER';
+    counterparty_name: string;
+    original_amount: number;
+    due_date?: string;
+    counterparty_id?: string;
+    description?: string;
+    custom_debt_code?: string;
+  }): Promise<ReceivablePayable> {
+    const res = await apiClient.post<any>('/receivable-payables', payload);
+    const item = res.data?.data || res.data || res;
+    return {
+      id: item.id,
+      debtCode: item.debt_code || item.code || item.id,
+      debtType: item.type || item.debt_type || payload.debt_type,
+      debtorName: item.counterparty_name || payload.counterparty_name,
+      totalAmount: Number(item.original_amount ?? payload.original_amount),
+      remainingAmount: Number(item.outstanding_amount ?? payload.original_amount),
+      dueDate: item.due_date ? String(item.due_date).slice(0, 10) : (payload.due_date || ''),
+      status: item.status || 'PENDING',
+      description: item.description || payload.description || '',
+    };
   },
 
   // Surplus Distribution Plans

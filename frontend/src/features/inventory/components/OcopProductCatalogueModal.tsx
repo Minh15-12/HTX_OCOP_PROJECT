@@ -1,0 +1,308 @@
+import React, { useRef, useState, useEffect } from 'react';
+import { X, Printer, Download, Award, Star, ShieldCheck, QrCode, FileText, CheckCircle2, Loader2, Building2 } from 'lucide-react';
+import { ProductItem } from '@/services/productApi';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { QrCodeSvg } from '@/features/agriculture/components/QrCodeSvg';
+import { exportPdfFromElement } from '@/utils/pdfExportUtils';
+
+interface OcopProductCatalogueModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  products: ProductItem[];
+}
+
+const money = (n?: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
+
+export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps> = ({
+  isOpen,
+  onClose,
+  products,
+}) => {
+  const { activeCooperative } = useTenantContextStore();
+  const printRef = useRef<HTMLDivElement>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const coopName =
+    activeCooperative?.display_name ||
+    activeCooperative?.legal_name ||
+    'HỢP TÁC XÃ NÔNG NGHIỆP TÂN TIẾN';
+  const coopPhone = activeCooperative?.phone_number || activeCooperative?.phone || '0263.384.9999';
+  const coopAddress = activeCooperative?.address || 'TP. Đà Lạt, Tỉnh Lâm Đồng';
+  const coopEmail = activeCooperative?.email || 'contact@htxtantien.vn';
+
+  const handlePrint = () => {
+    window.print();
+  };
+
+  const handleExportPdf = async () => {
+    if (!printRef.current) return;
+    setIsExportingPdf(true);
+    try {
+      await exportPdfFromElement(
+        printRef.current,
+        `Catalogue_San_Pham_OCOP_${new Date().toISOString().slice(0, 10)}.pdf`,
+        {
+          format: 'a4',
+          orientation: 'portrait',
+          scale: 2,
+        }
+      );
+    } catch (err) {
+      console.error('Lỗi khi xuất PDF Catalogue OCOP:', err);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+      <div className="relative w-full max-w-4xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-scale-in flex flex-col max-h-[92vh]">
+        {/* Header Modal */}
+        <div className="flex items-center justify-between px-6 py-4 bg-emerald-950 text-white shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-emerald-500/20 flex items-center justify-center text-emerald-400">
+              <Award className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-extrabold tracking-wide uppercase">
+                Catalogue & Hồ Sơ Năng Lực Sản Phẩm OCOP
+              </h3>
+              <p className="text-[11px] text-emerald-200/80">
+                Tiêu chuẩn Quyết định số 148/QĐ-TTg & 1489/QĐ-TTg của Thủ tướng Chính phủ
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 text-emerald-200/70 hover:text-white rounded-lg transition-colors cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Action Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3 bg-slate-50 border-b border-slate-200 text-xs shrink-0">
+          <div className="flex items-center gap-2 text-slate-600 font-medium">
+            <Building2 className="w-4 h-4 text-emerald-700" />
+            <span>Chủ thể: <strong>{coopName}</strong> ({products.length} sản phẩm OCOP)</span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportPdf}
+              disabled={isExportingPdf}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 font-bold border border-blue-200 rounded-lg transition-colors cursor-pointer"
+              title="Tải Catalogue dạng file PDF về laptop để gửi đối tác hoặc in ấn"
+            >
+              {isExportingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+              <span>{isExportingPdf ? 'Đang tạo PDF...' : 'Tải PDF Catalogue'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold rounded-lg transition-colors cursor-pointer shadow-xs"
+              title="In trực tiếp ra máy in Laser văn phòng (Khổ A4)"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>In Catalogue (A4)</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Printable Preview Area */}
+        <div className="p-6 bg-slate-100 flex-1 overflow-y-auto flex justify-center">
+          <div
+            ref={printRef}
+            id="ocop-catalogue-printable"
+            className="w-full max-w-[800px] bg-white rounded-xl shadow-md p-8 text-slate-900 font-sans space-y-6"
+          >
+            {/* Header Trang In */}
+            <div className="border-b-2 border-emerald-800 pb-4 flex items-start justify-between">
+              <div>
+                <div className="text-[11px] font-bold text-slate-500 uppercase tracking-widest">
+                  HỒ SƠ NĂNG LỰC & CATALOGUE SẢN PHẨM OCOP
+                </div>
+                <h1 className="text-xl font-black text-emerald-950 uppercase tracking-wide mt-1">
+                  {coopName}
+                </h1>
+                <div className="text-xs text-slate-600 mt-1 space-y-0.5">
+                  <p>📍 Địa chỉ: {coopAddress}</p>
+                  <p>☎ Điện thoại: {coopPhone} | ✉ Email: {coopEmail}</p>
+                </div>
+              </div>
+              <div className="text-right shrink-0 flex flex-col items-end">
+                <div className="px-3 py-1 bg-emerald-800 text-white rounded-lg text-xs font-black uppercase tracking-wider">
+                  OCOP VIỆT NAM
+                </div>
+                <div className="text-[10px] text-slate-500 font-semibold mt-1">
+                  Quyết định 148 & 1489/QĐ-TTg
+                </div>
+              </div>
+            </div>
+
+            {/* Danh sách từng sản phẩm OCOP */}
+            <div className="space-y-6">
+              {products.map((p, idx) => {
+                const star = p.star_rating || p.quality_information?.star_rating || (p.ocop_status === 'CERTIFIED' ? 4 : 0);
+                const certNo = p.decision_number || p.quality_information?.ocop_cert_number || 'Đang thẩm định';
+                const traceUrl = `${window.location.origin}/trace/${p.product_code}`;
+
+                return (
+                  <div
+                    key={p.id || idx}
+                    className="border border-slate-300 rounded-xl p-4.5 bg-slate-50/50 space-y-3 break-inside-avoid"
+                  >
+                    {/* Hàng tiêu đề sản phẩm */}
+                    <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-2.5">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-black text-emerald-900 bg-emerald-100 px-2 py-0.5 rounded">
+                            {p.product_code}
+                          </span>
+                          <span className="text-[11px] font-bold text-slate-500">
+                            {p.category}
+                          </span>
+                        </div>
+                        <h2 className="text-base font-black text-slate-950 mt-1">
+                          {p.product_name}
+                        </h2>
+                      </div>
+
+                      {/* Huy hiệu sao OCOP */}
+                      <div className="shrink-0 text-right">
+                        {p.ocop_status === 'CERTIFIED' ? (
+                          <div className="bg-amber-50 border border-amber-300 px-3 py-1 rounded-xl shadow-2xs">
+                            <div className="flex items-center gap-1 justify-end">
+                              {Array.from({ length: star }).map((_, i) => (
+                                <Star key={i} className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+                              ))}
+                            </div>
+                            <div className="text-[11px] font-black text-amber-900 mt-0.5">
+                              ĐẠT OCOP {star} SAO
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="inline-block px-2.5 py-1 rounded-lg bg-slate-200 text-slate-700 text-xs font-bold">
+                            {p.ocop_status === 'IN_EVALUATION' ? 'Đang thẩm định Hội đồng' : 'Dự kiến tham gia OCOP'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Chi tiết thông số OCOP & QR GS1 */}
+                    <div className="grid grid-cols-12 gap-4 items-center">
+                      <div className="col-span-8 space-y-1.5 text-xs text-slate-700">
+                        {p.product_story && (
+                          <div className="italic text-slate-600 bg-white p-2 rounded-lg border border-slate-200">
+                            "{p.product_story}"
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-2 gap-2 text-[11.5px] pt-1">
+                          <div>
+                            <span className="font-bold text-slate-500">Mã vùng trồng (PUC): </span>
+                            <span className="font-mono font-bold text-slate-900">
+                              {p.puc_code || 'PUC-49-015-9923'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="font-bold text-slate-500">Mã vạch GTIN-13: </span>
+                            <span className="font-mono font-bold text-slate-900">
+                              {p.gtin_barcode || '8938501234015'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="font-bold text-slate-500">Tiêu chuẩn công bố: </span>
+                            <span className="font-semibold text-slate-900">
+                              {p.standard_applied || 'VietGAP TCVN 11892-1:2017'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="font-bold text-slate-500">Quy cách bao gói: </span>
+                            <span className="font-semibold text-slate-900">
+                              {p.specification || 'Túi hút chân không'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="font-bold text-slate-500">Quyết định cấp sao: </span>
+                            <span className="font-mono font-bold text-emerald-900">{certNo}</span>
+                          </div>
+                          <div>
+                            <span className="font-bold text-slate-500">Hạn chứng nhận: </span>
+                            <span className="font-mono font-bold text-slate-900">
+                              {p.expiry_date || '36 tháng kể từ ngày cấp'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="pt-1 flex items-baseline gap-2">
+                          <span className="text-slate-500 font-bold">Giá tham chiếu:</span>
+                          <span className="text-sm font-black text-emerald-700 font-mono">
+                            {money(p.price)} / {p.unit || 'Kg'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Cột QR Code GS1 (4/12) */}
+                      <div className="col-span-4 flex flex-col items-center justify-center p-2.5 bg-white border border-slate-300 rounded-xl text-center">
+                        <QrCodeSvg value={traceUrl} size={95} />
+                        <div className="text-[9px] font-mono font-bold text-slate-600 mt-1 uppercase">
+                          Quét mã GS1 Digital Link
+                        </div>
+                        <div className="text-[8.5px] text-slate-400">Truy xuất nhật ký VietGAP</div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Footer Xác thực HTX */}
+            <div className="pt-6 border-t-2 border-slate-800 flex justify-between text-xs">
+              <div className="text-slate-500 max-w-xs text-[11px] leading-relaxed">
+                Cam kết nông sản sạch sản xuất theo quy trình VietGAP, kiểm soát dư lượng PHI an toàn và đạt tiêu chuẩn phân hạng OCOP Việt Nam.
+              </div>
+              <div className="text-center font-bold">
+                <div className="uppercase tracking-wider">ĐẠI DIỆN HỢP TÁC XÃ</div>
+                <div className="text-[11px] font-medium text-slate-500 italic mt-0.5">
+                  (Ký tên, đóng dấu và chịu trách nhiệm)
+                </div>
+                <div className="mt-12 text-slate-900 font-black">
+                  {(activeCooperative as any)?.representative_name || 'Mai Văn Khẩn'}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer Modal */}
+        <div className="px-6 py-3.5 bg-white border-t border-slate-200 flex items-center justify-between text-xs shrink-0">
+          <div className="text-slate-500">
+            Hỗ trợ in ấn trực tiếp hoặc tải file PDF gửi đối tác thương mại, siêu thị.
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 font-bold text-slate-700 hover:bg-slate-100 rounded-xl transition-colors cursor-pointer"
+          >
+            Đóng
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

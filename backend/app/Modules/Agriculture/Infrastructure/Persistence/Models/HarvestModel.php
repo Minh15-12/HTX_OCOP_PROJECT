@@ -36,6 +36,15 @@ class HarvestModel extends Model
         'quota_excess_kg',
         'quota_audit_status',
         'quota_audit_note',
+        'scale_slip_photo_url',
+        'harvest_window_status',
+        'harvest_ripeness_percent',
+        'cutting_tool_sterilized',
+        'stem_length_cm',
+        'crate_layer_count',
+        'transport_duration_hours',
+        'cold_storage_temp_c',
+        'cold_storage_humidity_percent',
     ];
 
     protected $casts = [
@@ -52,6 +61,13 @@ class HarvestModel extends Model
         'uniformity_rate' => 'decimal:2',
         'is_over_quota' => 'boolean',
         'quota_excess_kg' => 'decimal:2',
+        'harvest_ripeness_percent' => 'decimal:2',
+        'cutting_tool_sterilized' => 'boolean',
+        'stem_length_cm' => 'decimal:2',
+        'crate_layer_count' => 'integer',
+        'transport_duration_hours' => 'decimal:2',
+        'cold_storage_temp_c' => 'decimal:2',
+        'cold_storage_humidity_percent' => 'decimal:2',
     ];
 
     protected $appends = [
