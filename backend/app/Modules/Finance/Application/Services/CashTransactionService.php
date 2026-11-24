@@ -211,17 +211,35 @@ class CashTransactionService
         $domainEntity->post();
 
         return DB::transaction(function () use ($tx, $domainEntity) {
-            $tx->update(['status' => $domainEntity->status]);
+            $lockedTx = CashTransactionModel::where('id', $tx->id)->lockForUpdate()->first();
+            if ($lockedTx->status === 'POSTED') {
+                return $lockedTx->fresh(['member', 'creator', 'approver']);
+            }
+
+            // Negative cash balance prevention: An EXPENSE cannot exceed current available cash balance
+            if ($lockedTx->transaction_type === 'EXPENSE') {
+                $currentBalance = $this->calculateCashBalance($lockedTx->cooperative_id);
+                if ($currentBalance < (float) $lockedTx->amount) {
+                    throw new DomainException(
+                        "Số dư quỹ tiền mặt hiện tại (".number_format($currentBalance, 0, ',', '.')." đ) không đủ để chi (".number_format((float) $lockedTx->amount, 0, ',', '.')." đ). Quỹ tiền mặt không được phép âm theo Luật Kế toán & Thông tư 71/2024/TT-BTC!",
+                        'INSUFFICIENT_CASH_BALANCE',
+                        null,
+                        422
+                    );
+                }
+            }
+
+            $lockedTx->update(['status' => $domainEntity->status]);
 
             $this->auditService->log(
                 action: 'CASH_TRANSACTION_POSTED',
                 entityType: 'CashTransaction',
-                entityId: $tx->id,
-                after: $tx->toArray(),
-                cooperativeId: $tx->cooperative_id
+                entityId: $lockedTx->id,
+                after: $lockedTx->toArray(),
+                cooperativeId: $lockedTx->cooperative_id
             );
 
-            return $tx->fresh(['member', 'creator', 'approver']);
+            return $lockedTx->fresh(['member', 'creator', 'approver']);
         });
     }
 }

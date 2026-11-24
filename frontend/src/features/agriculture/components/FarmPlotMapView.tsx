@@ -2,46 +2,24 @@ import React, { useState, useEffect, useRef } from 'react';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import {
-  MapPin,
   Layers,
-  ShieldAlert,
   CheckCircle2,
-  Clock,
-  Compass,
-  ZoomIn,
-  ZoomOut,
-  Maximize2,
-  Minimize2,
-  Info,
-  Satellite,
-  Globe,
-  Activity,
-  User,
-  Eye,
-  ChevronRight,
-  ExternalLink,
-  Sparkles,
-  Edit3,
-  FileSpreadsheet,
-  Printer,
-  Download,
   Save,
   Undo,
   X,
-  ShieldCheck,
-  AlertTriangle,
-  Database,
-  Target,
 } from 'lucide-react';
 import { ProductionUnit, FarmPlot, updatePlot } from '@/services/farmPlotApi';
 import {
-  convertVn2000ToWgs84,
   calculatePolygonAreaM2,
   calculatePolygonCentroid,
   Vn2000Point,
 } from '../utils/geoUtils';
 import { Vn2000ConverterModal } from './Vn2000ConverterModal';
 import { PrintPucMapModal } from './PrintPucMapModal';
+import { FarmPlotToolbar } from './map/FarmPlotToolbar';
+import { FarmPlotBanners } from './map/FarmPlotBanners';
+import { FarmPlotActiveCard } from './map/FarmPlotActiveCard';
+import { FarmPlotMiniGrid } from './map/FarmPlotMiniGrid';
 
 interface FarmPlotMapViewProps {
   units: ProductionUnit[];
@@ -72,7 +50,6 @@ export const FarmPlotMapView: React.FC<FarmPlotMapViewProps> = ({
   const [mapMode, setMapMode] = useState<'GOOGLE_SATELLITE' | 'SATELLITE_RGB' | 'SENTINEL_NDVI' | 'GIS_VECTOR'>('GOOGLE_SATELLITE');
   const [activePlot, setActivePlot] = useState<FarmPlot | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [showPlotListDrawer, setShowPlotListDrawer] = useState(true);
 
   // Trạng thái Trụ Cột 1: Vẽ đa giác WebGIS tương tác
   const [isDrawingMode, setIsDrawingMode] = useState(false);
@@ -118,23 +95,10 @@ export const FarmPlotMapView: React.FC<FarmPlotMapViewProps> = ({
     if (selectedPlotId) {
       const found = plots.find((p) => p.id === selectedPlotId);
       if (found) setActivePlot(found);
-    } else if (filteredPlots.length > 0) {
-      if (!activePlot || !filteredPlots.some((p) => p.id === activePlot.id)) {
-        setActivePlot(filteredPlots[0]);
-      }
     }
-  }, [selectedPlotId, plots, filterStatus]);
+  }, [selectedPlotId, plots]);
 
-  // Tự động di chuyển bản đồ (flyTo) đến tọa độ trung tâm khi người dùng chuyển đổi vùng trồng
-  useEffect(() => {
-    if (!mapRef.current) return;
-    mapRef.current.flyTo([centerLat, centerLng], selectedUnit ? 16 : 14, {
-      animate: true,
-      duration: 1.2,
-    });
-  }, [centerLat, centerLng, selectedUnit]);
-
-  // 1. Khởi tạo Leaflet Map
+  // Khởi tạo bản đồ Leaflet
   useEffect(() => {
     if (!mapContainerRef.current) return;
 
@@ -142,22 +106,21 @@ export const FarmPlotMapView: React.FC<FarmPlotMapViewProps> = ({
       const map = L.map(mapContainerRef.current, {
         center: [centerLat, centerLng],
         zoom: 16,
-        minZoom: 5, // Cho phép zoom rộng ra toàn tỉnh / vùng xa
-        maxZoom: 20,
+        maxZoom: 22,
         zoomControl: false,
-        attributionControl: false,
       });
 
-      mapRef.current = map;
+      // Lớp nền vệ tinh Google Maps HD mặc định
+      const tile = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+        attribution: '&copy; Google Maps &bull; HTX Nông nghiệp Tân Tiến',
+        maxZoom: 22,
+        maxNativeZoom: 20,
+      }).addTo(map);
+
+      tileLayerRef.current = tile;
       featureGroupRef.current = L.featureGroup().addTo(map);
-
-      // Thêm attribution control nhỏ gọn góc dưới
-      L.control.attribution({ position: 'bottomright', prefix: false }).addTo(map);
-
-      // Fix render kích thước
-      setTimeout(() => {
-        map.invalidateSize();
-      }, 250);
+      drawingLayerRef.current = L.layerGroup().addTo(map);
+      mapRef.current = map;
     }
 
     return () => {
@@ -168,333 +131,185 @@ export const FarmPlotMapView: React.FC<FarmPlotMapViewProps> = ({
     };
   }, []);
 
-  // 2. Cập nhật Lớp Bản đồ Tile Layers khi thay đổi mapMode
+  // Đổi Tile Layer khi chuyển chế độ bản đồ
   useEffect(() => {
-    if (!mapRef.current) return;
+    if (!mapRef.current || !tileLayerRef.current) return;
+    mapRef.current.removeLayer(tileLayerRef.current);
 
-    if (tileLayerRef.current) {
-      mapRef.current.removeLayer(tileLayerRef.current);
-    }
-
-    let tileUrl = '';
+    let newTileUrl = '';
     let attribution = '';
-    let maxZoom = 20;
-    let maxNativeZoom = 20;
+    let maxNative = 19;
 
-    if (mapMode === 'GOOGLE_SATELLITE') {
-      // Vệ tinh Google Hybrid độ phân giải cao, hỗ trợ zoom cực sâu tới tận zoom 20 tại Việt Nam, phóng to thấy rõ từng luống rau
-      tileUrl = 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}';
-      attribution = 'Ảnh Vệ Tinh Siêu Nét &copy; Google Maps &bull; Phóng to không giới hạn';
-      maxZoom = 20;
-      maxNativeZoom = 20;
-    } else if (mapMode === 'SATELLITE_RGB') {
-      // Ảnh Vệ Tinh Quang Học Esri World Imagery (có maxNativeZoom: 17 tự động nội suy khi phóng to, không bao giờ báo 'Map data not yet available')
-      tileUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-      attribution = 'Ảnh Vệ tinh &copy; Esri, Maxar &bull; Độ phân giải 0.5m';
-      maxZoom = 20;
-      maxNativeZoom = 17; // Điểm cốt lõi: Khi người dùng zoom 18, 19, 20 thì tự động phóng to ảnh từ zoom 17, loại bỏ hoàn toàn ô xám
-    } else if (mapMode === 'SENTINEL_NDVI') {
-      // Vệ tinh kết hợp chỉ số viễn thám thực vật NDVI
-      tileUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-      attribution = 'Sentinel-2B MSI &copy; ESA Copernicus &bull; Viễn thám NDVI';
-      maxZoom = 20;
-      maxNativeZoom = 17;
-    } else {
-      // Bản đồ Vector OpenStreetMap
-      tileUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-      attribution = '&copy; OpenStreetMap contributors &bull; Ranh giới địa chính';
-      maxZoom = 20;
-      maxNativeZoom = 19;
+    switch (mapMode) {
+      case 'GOOGLE_SATELLITE':
+        newTileUrl = 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}';
+        attribution = '&copy; Google Maps HD Hybrid &bull; HTX Tân Tiến';
+        maxNative = 20;
+        break;
+      case 'SATELLITE_RGB':
+        newTileUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+        attribution = 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics';
+        maxNative = 19;
+        break;
+      case 'SENTINEL_NDVI':
+        newTileUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+        attribution = 'Chỉ số NDVI &bull; Copernicus Sentinel-2B &bull; HTX Tân Tiến';
+        maxNative = 19;
+        break;
+      case 'GIS_VECTOR':
+      default:
+        newTileUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+        attribution = '&copy; OpenStreetMap contributors &bull; HTX Tân Tiến GIS';
+        maxNative = 19;
+        break;
     }
 
-    const newTileLayer = L.tileLayer(tileUrl, {
-      maxZoom,
-      maxNativeZoom,
+    const nextTile = L.tileLayer(newTileUrl, {
       attribution,
+      maxZoom: 22,
+      maxNativeZoom: maxNative,
     }).addTo(mapRef.current);
 
-    tileLayerRef.current = newTileLayer;
-    newTileLayer.bringToBack();
+    tileLayerRef.current = nextTile;
   }, [mapMode]);
 
-  // 3. Vẽ Ranh giới Vùng trồng PUC và các Đa giác Thửa đất (Polygons)
+  // Cập nhật tâm bản đồ khi đổi vùng sản xuất
+  useEffect(() => {
+    if (!mapRef.current) return;
+    mapRef.current.flyTo([centerLat, centerLng], 16, {
+      animate: true,
+      duration: 1.2,
+    });
+  }, [centerLat, centerLng]);
+
+  // Vẽ các đa giác thửa đất lên bản đồ
   useEffect(() => {
     if (!mapRef.current || !featureGroupRef.current) return;
-
     const group = featureGroupRef.current;
     group.clearLayers();
 
-    // Helper lấy tọa độ đa giác của một thửa đất
-    const getPlotCoords = (p: FarmPlot, index: number): [number, number][] => {
-      if (p.geometry_geojson?.coordinates?.[0]?.length >= 3) {
-        return p.geometry_geojson.coordinates[0].map((pt: [number, number]) => {
-          // Chuẩn GeoJSON: pt[0] là Lng (~108.x), pt[1] là Lat (~11.x)
-          if (pt[0] > 50 && pt[1] < 50) {
-            return [pt[1], pt[0]];
-          }
-          return [pt[0], pt[1]];
-        });
-      } else if (p.vn2000_coordinates && p.vn2000_coordinates.length >= 3) {
-        return p.vn2000_coordinates.map((pt: any) => {
-          if (Array.isArray(pt)) return convertVn2000ToWgs84(pt[0], pt[1]);
-          return convertVn2000ToWgs84(pt.x, pt.y);
-        });
-      } else {
-        const row = Math.floor(index / 4);
-        const col = index % 4;
-        const baseLat = centerLat - 0.0015 + row * 0.00067;
-        const baseLng = centerLng - 0.0020 + col * 0.00080;
-        return [
-          [baseLat, baseLng],
-          [baseLat, baseLng + 0.00065],
-          [baseLat + 0.00055, baseLng + 0.00065],
-          [baseLat + 0.00055, baseLng],
-        ];
-      }
-    };
+    // 1. Vẽ ranh giới bao quát toàn vùng sản xuất (PUC Buffer)
+    const unitBoundary = (selectedUnit as any)?.boundary_coordinates || selectedUnit?.location?.polygon_coordinates;
+    if (selectedUnit && unitBoundary && unitBoundary.length >= 3) {
+      const unitCoords: [number, number][] = unitBoundary.map((c: any) => [c.lat || c[0], c.lng || c[1]]);
+      const unitPoly = L.polygon(unitCoords, {
+        color: '#f59e0b',
+        weight: 3,
+        dashArray: '8, 8',
+        fillColor: '#fbbf24',
+        fillOpacity: 0.08,
+      }).addTo(group);
 
-    // Thu thập tất cả các tọa độ từ toàn bộ 15 thửa để vẽ ranh giới quy hoạch PUC bao phủ trọn vẹn
-    const allPlotPoints: [number, number][] = [];
-    plots.forEach((p, idx) => {
-      getPlotCoords(p, idx).forEach((pt) => allPlotPoints.push(pt));
-    });
+      unitPoly.bindTooltip(
+        `<div class="font-bold text-xs text-amber-900">Ranh Giới Vùng Vực PUC: ${selectedUnit.puc_code || selectedUnit.unit_code} (${selectedUnit.area} ha)</div>`,
+        { sticky: true }
+      );
+    }
 
-    // Vẽ từng thửa đất theo danh sách lọc (filteredPlots)
+    // 2. Vẽ từng thửa đất (FarmPlot)
     filteredPlots.forEach((plot) => {
-      const globalIdx = plots.findIndex((p) => p.id === plot.id);
-      const plotIndex = globalIdx >= 0 ? globalIdx : 0;
-      const plotPolygonCoords = getPlotCoords(plot, plotIndex);
-      const plotCenter: [number, number] = calculatePolygonCentroid(plotPolygonCoords);
+      let coords: [number, number][] = [];
+
+      if (plot.geometry_geojson && plot.geometry_geojson.coordinates) {
+        coords = plot.geometry_geojson.coordinates[0].map((pt: any) => [pt[1], pt[0]]);
+      } else if ((plot as any).coordinates && (plot as any).coordinates.length >= 3) {
+        coords = (plot as any).coordinates.map((pt: any) => [pt.lat || pt[0], pt.lng || pt[1]]);
+      }
+
+      if (coords.length < 3) return;
 
       const isPhi = isPlotInPhi(plot);
-      const isFallow = !isPhi && (plot.status === 'FALLOW' || plot.status !== 'ACTIVE');
       const isSelected = activePlot?.id === plot.id;
+      const isFallow = !isPhi && (plot.status === 'FALLOW' || plot.status !== 'ACTIVE');
 
-      // Tính điểm NDVI sinh thái mô phỏng chuẩn Sentinel-2
-      const ndviScore = isPhi
-        ? 0.72
-        : isFallow
-        ? 0.34
-        : Number((0.74 + (plotIndex % 5) * 0.04).toFixed(2));
-
-      // Màu sắc viền và nền - Tương phản cao trên ảnh vệ tinh tối màu
+      // Phối màu hiển thị thông minh
+      let strokeColor = '#059669';
       let fillColor = '#10b981';
-      let borderColor = '#059669';
-      let fillOpacity = 0.52;
-      let strokeWidth = isSelected ? 4.5 : 2.8;
+      let fillOpacity = 0.45;
 
       if (mapMode === 'SENTINEL_NDVI') {
-        if (ndviScore >= 0.75) {
+        const ndviVal = (plot as any).current_ndvi || 0.72;
+        if (ndviVal >= 0.7) {
+          strokeColor = '#047857';
           fillColor = '#10b981';
-          borderColor = '#34d399';
-          fillOpacity = 0.68;
-        } else if (ndviScore >= 0.5) {
+          fillOpacity = 0.65;
+        } else if (ndviVal >= 0.5) {
+          strokeColor = '#ca8a04';
           fillColor = '#eab308';
-          borderColor = '#fde047';
-          fillOpacity = 0.65;
+          fillOpacity = 0.55;
         } else {
+          strokeColor = '#c2410c';
           fillColor = '#f97316';
-          borderColor = '#fb923c';
-          fillOpacity = 0.65;
+          fillOpacity = 0.55;
         }
-      } else {
-        if (isPhi) {
-          fillColor = '#ef4444';
-          borderColor = '#ffffff';
-          fillOpacity = 0.68;
-        } else if (isFallow) {
-          fillColor = '#64748b';
-          borderColor = '#cbd5e1';
-          fillOpacity = 0.35;
-        }
+      } else if (isPhi) {
+        strokeColor = '#e11d48';
+        fillColor = '#f43f5e';
+        fillOpacity = 0.6;
+      } else if (isFallow) {
+        strokeColor = '#64748b';
+        fillColor = '#94a3b8';
+        fillOpacity = 0.35;
       }
 
       if (isSelected) {
-        borderColor = '#ffffff';
-        fillColor = '#06b6d4'; // Cyan neon nổi bật cho thửa đang chọn
-        fillOpacity = 0.75;
+        strokeColor = '#ffffff';
+        fillOpacity = Math.min(0.85, fillOpacity + 0.25);
       }
 
-      const polygon = L.polygon(plotPolygonCoords, {
-        color: borderColor,
-        weight: strokeWidth,
-        fillColor: fillColor,
-        fillOpacity: fillOpacity,
-        dashArray: isFallow ? '6, 4' : undefined,
+      const polygon = L.polygon(coords, {
+        color: strokeColor,
+        weight: isSelected ? 4 : 2,
+        fillColor,
+        fillOpacity,
       }).addTo(group);
 
-      // Nhãn Tooltip khi di chuột qua thửa đất
-      const safeDateDisplay = plot.quarantine_until || plot.safe_harvest_date;
-      const statusTitle = isPhi
-        ? `<span style="color:#ef4444;font-weight:bold;">🛑 Cách ly PHI (Cấm thu hoạch${safeDateDisplay ? ` đến ${safeDateDisplay}` : ''})</span>`
-        : isFallow
-        ? '<span style="color:#64748b;">⚪ Nghỉ vụ / Cải tạo đất</span>'
-        : '<span style="color:#10b981;font-weight:bold;">✅ Canh tác an toàn VietGAP</span>';
-
-      const plotAreaHa = Number(plot.area || 0);
-      const plotAreaM2 = plotAreaHa < 100 ? plotAreaHa * 10000 : plotAreaHa;
-      const quotaKg =
-        plot.max_harvest_quota_kg || Math.round(plotAreaM2 * (plot.max_yield_rate_per_sqm || 5.0) * 1.2);
-
+      // Nhãn đính kèm (Tooltip)
       polygon.bindTooltip(
-        `<div style="font-family:sans-serif;font-size:12px;line-height:1.4;">
-          <strong>Thửa đất: ${plot.plot_code}</strong> (Lô #${plotIndex + 1})<br/>
-          Diện tích: <strong>${plotAreaHa.toLocaleString('vi-VN')} ha</strong> (${plotAreaM2.toLocaleString('vi-VN')} m²)<br/>
-          Trần sản lượng: <strong style="color:#047857;">${quotaKg.toLocaleString('vi-VN')} kg/vụ</strong><br/>
-          ${statusTitle}<br/>
-          ${mapMode === 'SENTINEL_NDVI' ? `Chỉ số NDVI: <strong>${ndviScore}</strong>` : ''}
-          <div style="font-size:10px;color:#cbd5e1;margin-top:2px;">Nhấp để xem chi tiết & nhật ký</div>
+        `<div class="p-1 font-sans text-xs">
+          <div class="font-black text-slate-900">${plot.plot_code}</div>
+          <div class="text-[11px] text-slate-600">Diện tích: ${Number(plot.area || 0).toLocaleString('vi-VN')} ha</div>
+          <div class="text-[10px] font-bold ${isPhi ? 'text-rose-600' : isFallow ? 'text-slate-600' : 'text-emerald-700'}">
+            ${isPhi ? '🛑 Đang cách ly PHI' : isFallow ? '⚪ Nghỉ vụ' : '✅ An toàn thu hoạch'}
+          </div>
         </div>`,
-        { sticky: true }
+        { sticky: true, className: 'leaflet-custom-tooltip' }
       );
 
-      // Tạo Marker trung tâm thửa đất với số hiệu và diện tích cực kỳ nổi bật
-      const areaDisplay = `${plotAreaHa.toLocaleString('vi-VN')} ha`;
-
-      const badgeHtml = isPhi
-        ? `<div class="flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-600 text-white font-mono font-black text-[11px] shadow-2xl border-2 border-white animate-pulse whitespace-nowrap">
-            <span>🛑 #${plotIndex + 1}</span>
-            <span class="text-[9px] font-normal uppercase">PHI</span>
-           </div>`
-        : isSelected
-        ? `<div class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-950 text-cyan-300 font-mono font-black text-[12px] shadow-2xl border-2 border-white scale-110 ring-4 ring-cyan-400/60 whitespace-nowrap">
-            <span class="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-ping"></span>
-            <span>#${plotIndex + 1}</span>
-            <span class="text-[10px] text-white">(${areaDisplay})</span>
-           </div>`
-        : isFallow
-        ? `<div class="flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-800/90 text-slate-300 font-mono font-bold text-[10.5px] shadow-xl border border-slate-500 whitespace-nowrap">
-            <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
-            <span>#${plotIndex + 1}</span>
-            <span class="text-[9.5px] text-slate-400">(${areaDisplay})</span>
-           </div>`
-        : `<div class="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-900/90 text-white font-mono font-bold text-[10.5px] shadow-xl border border-emerald-400 whitespace-nowrap">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-            <span>#${plotIndex + 1}</span>
-            <span class="text-[9.5px] text-emerald-300">(${areaDisplay})</span>
-           </div>`;
-
-      const customIcon = L.divIcon({
-        className: 'custom-plot-pin',
-        html: badgeHtml,
-        iconSize: [85, 28],
-        iconAnchor: [42, 14],
-      });
-
-      const marker = L.marker(plotCenter, { icon: customIcon }).addTo(group);
-
-      // Bắt sự kiện click vào polygon hoặc marker -> Zoom cận cảnh trực tiếp thửa đất
-      const handlePlotClick = (e: L.LeafletMouseEvent) => {
-        if (isDrawingMode) {
-          if (e?.latlng) {
-            setDrawnPoints((prev) => [...prev, [e.latlng.lat, e.latlng.lng]]);
-          }
-          return;
-        }
+      // Bắt sự kiện chọn thửa
+      polygon.on('click', () => {
         setActivePlot(plot);
-        mapRef.current?.flyTo(plotCenter, 18, { animate: true, duration: 1.0 });
-      };
+      });
 
-      polygon.on('click', handlePlotClick);
-      marker.on('click', handlePlotClick);
+      // Nhãn số thửa ở tâm thửa đất
+      const center = calculatePolygonCentroid(coords);
+      const labelIcon = L.divIcon({
+        className: 'custom-plot-label',
+        html: `<div class="px-2 py-0.5 rounded-md font-mono text-[10px] font-black border shadow-xs whitespace-nowrap cursor-pointer ${
+          isSelected
+            ? 'bg-emerald-600 text-white border-white scale-110 ring-2 ring-emerald-400'
+            : isPhi
+            ? 'bg-rose-600 text-white border-rose-300'
+            : isFallow
+            ? 'bg-slate-700 text-white border-slate-500'
+            : 'bg-white/90 text-emerald-900 border-emerald-300'
+        }">${plot.plot_code.replace('PLOT-TT-', '')}</div>`,
+        iconSize: [60, 20],
+        iconAnchor: [30, 10],
+      });
+
+      const labelMarker = L.marker(center, { icon: labelIcon }).addTo(group);
+      labelMarker.on('click', () => setActivePlot(plot));
     });
+  }, [filteredPlots, activePlot, selectedUnit, mapMode]);
 
-    // Ranh giới Vùng trồng PUC bao bọc toàn bộ các thửa đất (Đường viền nét đứt vàng hổ phách)
-    const realUnitPolygon = selectedUnit?.location?.polygon_coordinates || selectedUnit?.location?.polygon;
-
-    if (Array.isArray(realUnitPolygon) && realUnitPolygon.length >= 3) {
-      const pucBoundaryCoords: [number, number][] = realUnitPolygon.map((pt: [number, number]) => {
-        if (pt[0] > 50 && pt[1] < 50) return [pt[1], pt[0]];
-        return [pt[0], pt[1]];
-      });
-      const pucPolygon = L.polygon(pucBoundaryCoords, {
-        color: '#f59e0b',
-        weight: 3.5,
-        dashArray: '10, 8',
-        fillColor: '#f59e0b',
-        fillOpacity: 0.10,
-      }).addTo(group);
-
-      pucPolygon.bindTooltip(
-        `<div style="font-family:sans-serif;font-weight:bold;color:#b45309;background:#fffbeb;padding:3px 6px;border:1px solid #f59e0b;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,0.15);">
-          📍 Ranh giới Vùng Trồng PUC: <strong>${selectedUnit?.unit_code || 'VT-DALAT-01'}</strong> (${selectedUnit?.area || 15} ha)
-        </div>`,
-        { sticky: true, className: 'leaflet-tooltip-puc' }
-      );
-    } else if (!selectedUnit && units && units.length > 0) {
-      // Khi xem tất cả vùng trồng: Vẽ ranh giới cho từng vùng trồng nếu có dữ liệu polygon_coordinates
-      units.forEach((u) => {
-        const poly = u.location?.polygon_coordinates || u.location?.polygon;
-        if (Array.isArray(poly) && poly.length >= 3) {
-          const coords: [number, number][] = poly.map((pt: [number, number]) => {
-            if (pt[0] > 50 && pt[1] < 50) return [pt[1], pt[0]];
-            return [pt[0], pt[1]];
-          });
-          const uPoly = L.polygon(coords, {
-            color: '#f59e0b',
-            weight: 2.5,
-            dashArray: '8, 6',
-            fillColor: '#f59e0b',
-            fillOpacity: 0.08,
-          }).addTo(group);
-
-          uPoly.bindTooltip(
-            `<div style="font-family:sans-serif;font-weight:bold;color:#b45309;background:#fffbeb;padding:3px 6px;border:1px solid #f59e0b;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,0.15);">
-              📍 Vùng Trồng: <strong>${u.unit_code}</strong> — ${u.name} (${u.area} ha)
-            </div>`,
-            { sticky: true, className: 'leaflet-tooltip-puc' }
-          );
-        }
-      });
-    } else if (allPlotPoints.length >= 4) {
-      const lats = allPlotPoints.map((p) => p[0]);
-      const lngs = allPlotPoints.map((p) => p[1]);
-      const minLat = Math.min(...lats) - 0.0006;
-      const maxLat = Math.max(...lats) + 0.0006;
-      const minLng = Math.min(...lngs) - 0.0008;
-      const maxLng = Math.max(...lngs) + 0.0008;
-      const pucBoundaryCoords: [number, number][] = [
-        [minLat, minLng],
-        [minLat, maxLng],
-        [maxLat, maxLng],
-        [maxLat, minLng],
-      ];
-      const pucPolygon = L.polygon(pucBoundaryCoords, {
-        color: '#f59e0b',
-        weight: 3.5,
-        dashArray: '10, 8',
-        fillColor: '#f59e0b',
-        fillOpacity: 0.10,
-      }).addTo(group);
-
-      pucPolygon.bindTooltip(
-        `<div style="font-family:sans-serif;font-weight:bold;color:#b45309;background:#fffbeb;padding:3px 6px;border:1px solid #f59e0b;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,0.15);">
-          📍 Ranh giới Vùng Trồng PUC: <strong>${selectedUnit?.unit_code || 'Vùng sản xuất'}</strong>
-        </div>`,
-        { sticky: true, className: 'leaflet-tooltip-puc' }
-      );
-    }
-
-    // Tự động canh khung hình vừa vặn toàn bộ vùng trồng, chừa khoảng trống bên phải cho thẻ chi tiết
-    if ((plots.length > 0 || units.length > 0) && mapRef.current) {
-      const bounds = group.getBounds();
-      if (bounds.isValid()) {
-        mapRef.current.fitBounds(bounds, {
-          paddingTopLeft: [50, 50],
-          paddingBottomRight: [330, 60],
-          maxZoom: 17,
-        });
-      }
-    }
-  }, [plots, mapMode, filterStatus, activePlot?.id, centerLat, centerLng, isDrawingMode, selectedUnit, units]);
-
-  // Xử lý sự kiện click trên bản đồ khi ở chế độ Vẽ Đa Giác
+  // Sự kiện click bản đồ khi ở chế độ vẽ ranh giới
   useEffect(() => {
     if (!mapRef.current) return;
     const map = mapRef.current;
+    const container = mapContainerRef.current;
 
-    if (isDrawingMode) {
-      const container = map.getContainer();
+    if (isDrawingMode && container) {
       container.style.cursor = 'crosshair';
 
       const handleMapClick = (e: L.LeafletMouseEvent) => {
@@ -687,6 +502,19 @@ export const FarmPlotMapView: React.FC<FarmPlotMapViewProps> = ({
     }
   };
 
+  const handleFitBounds = () => {
+    if (featureGroupRef.current && mapRef.current) {
+      const b = featureGroupRef.current.getBounds();
+      if (b.isValid()) {
+        mapRef.current.fitBounds(b, {
+          paddingTopLeft: [50, 50],
+          paddingBottomRight: [330, 60],
+          maxZoom: 17,
+        });
+      }
+    }
+  };
+
   return (
     <div
       className={`bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs space-y-3 p-4 transition-all ${
@@ -694,349 +522,42 @@ export const FarmPlotMapView: React.FC<FarmPlotMapViewProps> = ({
       }`}
     >
       {/* 1. GIS Toolbar */}
-      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 pb-3 border-b border-slate-200">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-          <div className="p-2.5 bg-emerald-50 text-emerald-700 rounded-xl border border-emerald-200 shrink-0">
-            <Compass className="w-5 h-5 text-emerald-700" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
-                Bản Đồ Số GIS Phân Lô Canh Tác &amp; Ranh Giới Vùng Trồng (PUC)
-              </h3>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-                Live WebGIS
-              </span>
-            </div>
-
-            {/* Smart Unit Selector Dropdown */}
-            <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-                <Layers className="w-3.5 h-3.5 text-emerald-600" />
-                <span>Vùng sản xuất:</span>
-              </div>
-              <div className="relative min-w-[260px] max-w-sm">
-                <select
-                  value={selectedUnit ? selectedUnit.id : 'ALL'}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    if (val === 'ALL') {
-                      onSelectUnit(null);
-                    } else {
-                      const found = units.find((u) => u.id === val);
-                      if (found) onSelectUnit(found);
-                    }
-                  }}
-                  className="w-full appearance-none rounded-xl border border-emerald-300 bg-emerald-50/70 px-3 py-1.5 pr-8 text-xs font-bold text-slate-900 outline-none hover:border-emerald-500 focus:border-emerald-600 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 cursor-pointer shadow-2xs transition"
-                >
-                  <option value="ALL" className="font-bold text-slate-900 bg-white">
-                    🌟 Xem tất cả vùng trồng (Toàn HTX: {units.length} vùng • {plots.length} thửa)
-                  </option>
-                  <optgroup label="Danh sách 6 vùng sản xuất chuyên canh" className="text-slate-500 font-semibold bg-white">
-                    {units.map((u) => (
-                      <option key={u.id} value={u.id} className="text-slate-800 font-semibold bg-white">
-                        {u.unit_code} — {u.name} ({u.area} ha)
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
-                <div className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-emerald-700 text-xs font-bold">
-                  ▼
-                </div>
-              </div>
-
-              {selectedUnit ? (
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-mono flex-wrap">
-                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-emerald-800 font-bold border border-slate-200">
-                    Mã PUC: {selectedUnit.puc_code || selectedUnit.unit_code}
-                  </span>
-                  <span>• {centerLat.toFixed(4)}°N, {centerLng.toFixed(4)}°E</span>
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">
-                    {selectedUnit.area} ha
-                  </span>
-                </div>
-              ) : (
-                <span className="text-[11px] text-slate-500 italic">
-                  Đang hiển thị bao quát toàn bộ 6 vùng trồng HTX
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* View Layer Mode Controls & WebGIS Actions */}
-        <div className="flex flex-wrap items-center gap-2">
-          {/* WebGIS Tools: Draw, VN-2000, Print PUC, Offline */}
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={() => {
-                const nextState = !isDrawingMode;
-                setIsDrawingMode(nextState);
-                setDrawnPoints([]);
-                if (nextState) {
-                  setActivePlot(null);
-                }
-              }}
-              className={`px-3 py-1.5 text-xs font-bold rounded-xl transition flex items-center gap-1.5 shadow-xs cursor-pointer ${
-                isDrawingMode
-                  ? 'bg-emerald-600 text-white ring-2 ring-emerald-400 animate-pulse'
-                  : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200'
-              }`}
-              title="Vẽ ranh giới đa giác thửa đất trực tiếp trên ảnh vệ tinh"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              {isDrawingMode ? 'Đang Chấm Đỉnh...' : 'Vẽ Ranh Giới'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsVn2000ModalOpen(true)}
-              className="px-3 py-1.5 text-xs font-bold bg-teal-50 text-teal-800 hover:bg-teal-100 border border-teal-200 rounded-xl transition flex items-center gap-1.5 shadow-xs cursor-pointer"
-              title="Nhập bảng tọa độ góc ranh X, Y từ Sổ đỏ sang GPS WGS-84"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-teal-700" />
-              Sổ Đỏ VN-2000
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsPrintPucModalOpen(true)}
-              className="px-3 py-1.5 text-xs font-bold bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200 rounded-xl transition flex items-center gap-1.5 shadow-xs cursor-pointer"
-              title="In / Tải PDF / Tải Excel Hồ sơ Mã số vùng trồng Mẫu 01-PUC (R-SYS-011 & R-SYS-012)"
-            >
-              <Printer className="w-3.5 h-3.5 text-blue-700" />
-              Xuất Mẫu 01-PUC
-            </button>
-
-            <button
-              type="button"
-              onClick={handleCacheTilesOffline}
-              disabled={isCachingOffline}
-              className="px-3 py-1.5 text-xs font-bold bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200 rounded-xl transition flex items-center gap-1.5 shadow-xs cursor-pointer disabled:opacity-50"
-              title="Lưu đệm ảnh vệ tinh vào bộ nhớ Cache máy tính/điện thoại để ra đồng mất mạng 4G vẫn xem được"
-            >
-              <Database className="w-3.5 h-3.5 text-amber-700" />
-              {isCachingOffline ? 'Đang tải đệm...' : 'Lưu Đệm Ngoại Tuyến'}
-            </button>
-          </div>
-
-          {/* Layer Selector */}
-          <div className="flex items-center border border-slate-200 rounded-xl overflow-hidden bg-slate-100 p-0.5">
-            <button
-              type="button"
-              onClick={() => setMapMode('GOOGLE_SATELLITE')}
-              className={`px-3 py-1.5 text-xs font-black rounded-lg transition flex items-center gap-1.5 cursor-pointer ${
-                mapMode === 'GOOGLE_SATELLITE'
-                  ? 'bg-emerald-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5" /> Vệ tinh Google HD (Zoom siêu nét)
-            </button>
-            <button
-              type="button"
-              onClick={() => setMapMode('SATELLITE_RGB')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 cursor-pointer ${
-                mapMode === 'SATELLITE_RGB'
-                  ? 'bg-sky-700 text-white shadow-xs font-black'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <Globe className="w-3.5 h-3.5" /> Esri True-Color
-            </button>
-            <button
-              type="button"
-              onClick={() => setMapMode('SENTINEL_NDVI')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 cursor-pointer ${
-                mapMode === 'SENTINEL_NDVI'
-                  ? 'bg-emerald-700 text-white shadow-xs font-black'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <Satellite className="w-3.5 h-3.5" /> Sentinel-2 NDVI
-            </button>
-            <button
-              type="button"
-              onClick={() => setMapMode('GIS_VECTOR')}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg transition flex items-center gap-1.5 cursor-pointer ${
-                mapMode === 'GIS_VECTOR'
-                  ? 'bg-white text-emerald-800 shadow-2xs font-black'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" /> Vector Địa chính
-            </button>
-          </div>
-
-          {/* Filter Status */}
-          <div className="flex items-center border border-slate-200 rounded-xl overflow-hidden bg-slate-100 p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setFilterStatus('ALL')}
-              className={`px-2.5 py-1 font-bold rounded-lg transition cursor-pointer ${
-                filterStatus === 'ALL' ? 'bg-white text-slate-900 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Tất cả ({plots.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterStatus('ACTIVE')}
-              className={`px-2.5 py-1 font-bold rounded-lg transition cursor-pointer ${
-                filterStatus === 'ACTIVE' ? 'bg-white text-emerald-800 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              An toàn ({safePlotsCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterStatus('PHI_QUARANTINE')}
-              className={`px-2.5 py-1 font-bold rounded-lg transition cursor-pointer flex items-center gap-1 ${
-                filterStatus === 'PHI_QUARANTINE' ? 'bg-white text-rose-700 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
-              <span>Cách ly PHI ({phiPlotsCount})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterStatus('FALLOW')}
-              className={`px-2.5 py-1 font-bold rounded-lg transition cursor-pointer flex items-center gap-1 ${
-                filterStatus === 'FALLOW' ? 'bg-white text-slate-800 shadow-2xs font-black' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <span className="w-2 h-2 rounded-full bg-slate-400"></span>
-              <span>Nghỉ vụ ({fallowPlotsCount})</span>
-            </button>
-          </div>
-
-          {/* Map Controls */}
-          <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl border border-slate-200">
-            <button
-              type="button"
-              onClick={() => {
-                if (featureGroupRef.current && mapRef.current) {
-                  const b = featureGroupRef.current.getBounds();
-                  if (b.isValid()) {
-                    mapRef.current.fitBounds(b, {
-                      paddingTopLeft: [50, 50],
-                      paddingBottomRight: [330, 60],
-                      maxZoom: 17,
-                    });
-                  }
-                }
-              }}
-              className="px-2.5 py-1 hover:bg-white rounded-lg text-emerald-800 font-bold text-xs transition cursor-pointer flex items-center gap-1"
-              title="Định vị vừa vặn toàn bộ vùng trồng và các thửa đất"
-            >
-              <Target className="w-3.5 h-3.5 text-emerald-600" />
-              <span>Khung Vùng Trồng</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => mapRef.current?.zoomIn()}
-              className="p-1.5 hover:bg-white rounded-lg text-slate-700 transition cursor-pointer"
-              title="Phóng to bản đồ"
-            >
-              <ZoomIn className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => mapRef.current?.zoomOut()}
-              className="p-1.5 hover:bg-white rounded-lg text-slate-700 transition cursor-pointer"
-              title="Thu nhỏ bản đồ"
-            >
-              <ZoomOut className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsFullscreen(!isFullscreen)}
-              className="p-1.5 hover:bg-white rounded-lg text-slate-700 transition cursor-pointer"
-              title={isFullscreen ? 'Thu gọn' : 'Toàn màn hình'}
-            >
-              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-            </button>
-          </div>
-        </div>
-      </div>
+      <FarmPlotToolbar
+        units={units}
+        selectedUnit={selectedUnit}
+        onSelectUnit={onSelectUnit}
+        totalPlotsCount={plots.length}
+        safePlotsCount={safePlotsCount}
+        phiPlotsCount={phiPlotsCount}
+        fallowPlotsCount={fallowPlotsCount}
+        filterStatus={filterStatus}
+        setFilterStatus={setFilterStatus}
+        mapMode={mapMode}
+        setMapMode={setMapMode}
+        isDrawingMode={isDrawingMode}
+        onToggleDrawingMode={() => {
+          const nextState = !isDrawingMode;
+          setIsDrawingMode(nextState);
+          setDrawnPoints([]);
+          if (nextState) {
+            setActivePlot(null);
+          }
+        }}
+        onOpenVn2000={() => setIsVn2000ModalOpen(true)}
+        onOpenPrintPuc={() => setIsPrintPucModalOpen(true)}
+        onCacheOffline={handleCacheTilesOffline}
+        isCachingOffline={isCachingOffline}
+        onFitBounds={handleFitBounds}
+        onZoomIn={() => mapRef.current?.zoomIn()}
+        onZoomOut={() => mapRef.current?.zoomOut()}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={() => setIsFullscreen(!isFullscreen)}
+        centerLat={centerLat}
+        centerLng={centerLng}
+      />
 
       {/* 2. Banner Thông tin Vệ tinh Viễn thám */}
-      {mapMode === 'GOOGLE_SATELLITE' && (
-        <div className="bg-emerald-950 border border-emerald-600/50 rounded-xl p-3 text-white flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs shadow-xs animate-fade-in">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-emerald-600/30 text-emerald-300 rounded-lg border border-emerald-500/40">
-              <Globe className="w-4 h-4 text-emerald-300" />
-            </div>
-            <div>
-              <div className="font-black text-emerald-100 flex items-center gap-2">
-                Ảnh Vệ Tinh Google Maps Hybrid HD (Phóng to cận cảnh)
-                <span className="px-2 py-0.2 bg-emerald-500 text-slate-950 text-[10px] font-black rounded-full">
-                  Zoom Level 20+ Nét Căng
-                </span>
-              </div>
-              <p className="text-[11px] text-emerald-200 mt-0.5">
-                Độ phân giải siêu cao: Cho phép phóng to cực đại thấy rõ từng mái nhà kính, đường nội đồng và bờ ruộng mà không bị mờ hay giới hạn dữ liệu.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 text-[11px] text-emerald-300 font-mono">
-            <span>Tọa độ WGS84: EPSG:4326</span>
-          </div>
-        </div>
-      )}
-
-      {mapMode === 'SATELLITE_RGB' && (
-        <div className="bg-sky-950 border border-sky-600/50 rounded-xl p-3 text-white flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs shadow-xs animate-fade-in">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-sky-600/30 text-sky-300 rounded-lg border border-sky-500/40">
-              <Globe className="w-4 h-4 text-sky-300" />
-            </div>
-            <div>
-              <div className="font-black text-sky-100 flex items-center gap-2">
-                Ảnh Vệ Tinh Quang Học Thực Địa True-Color (Esri World Imagery)
-                <span className="px-2 py-0.2 bg-sky-500 text-slate-950 text-[10px] font-black rounded-full">
-                  Độ phân giải 0.5m - 10m
-                </span>
-              </div>
-              <p className="text-[11px] text-sky-200 mt-0.5">
-                Chụp thực tế từ vũ trụ: Nhìn rõ các cụm nhà màng nông nghiệp công nghệ cao, hồ thủy lợi và đường giao thông nội đồng.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 text-[11px] text-sky-300 font-mono">
-            <span>Tọa độ WGS84: EPSG:4326</span>
-          </div>
-        </div>
-      )}
-
-      {mapMode === 'SENTINEL_NDVI' && (
-        <div className="bg-emerald-950 border border-emerald-600/50 rounded-xl p-3 text-white flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs shadow-xs animate-fade-in">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 bg-emerald-600/30 text-emerald-300 rounded-lg border border-emerald-500/40">
-              <Satellite className="w-4 h-4 text-emerald-300 animate-pulse" />
-            </div>
-            <div>
-              <div className="font-black text-emerald-100 flex items-center gap-2">
-                Chỉ Số Sức Khỏe Sinh Khối Cây Trồng (Copernicus Sentinel-2B NDVI)
-                <span className="px-2 py-0.2 bg-emerald-500 text-slate-950 text-[10px] font-black rounded-full">
-                  Viễn thám 5 ngày/lần
-                </span>
-              </div>
-              <p className="text-[11px] text-emerald-200 mt-0.5">
-                Đo phản xạ diệp lục quang hợp: Màu xanh lục ngọc = Tán lá phát triển cực tốt &bull; Màu vàng/đất = Cây còi cọc hoặc đất trống.
-              </p>
-            </div>
-          </div>
-
-          {/* NDVI Spectrum Bar */}
-          <div className="flex items-center gap-2 bg-slate-900/80 px-3 py-1.5 rounded-xl border border-emerald-500/30 text-[10.5px]">
-            <span className="text-amber-400 font-mono font-bold">0.0 (Đất)</span>
-            <div className="w-28 h-2.5 rounded-full bg-gradient-to-r from-orange-600 via-yellow-400 to-emerald-400 border border-white/20"></div>
-            <span className="text-emerald-400 font-black font-mono">1.0 (Tán lá đậm)</span>
-          </div>
-        </div>
-      )}
+      <FarmPlotBanners mapMode={mapMode} />
 
       {/* 3. Main Leaflet Interactive Map Canvas */}
       <div className="relative rounded-2xl overflow-hidden border border-slate-300 shadow-inner bg-slate-900">
@@ -1146,239 +667,40 @@ export const FarmPlotMapView: React.FC<FarmPlotMapViewProps> = ({
 
         {/* Selected Plot Quick Card Overlay */}
         {activePlot && (
-          <div className="absolute top-4 right-4 bg-slate-900/95 text-white border border-slate-700/80 p-4 rounded-2xl text-xs backdrop-blur-md z-10 shadow-2xl max-w-[320px] w-full animate-fade-in space-y-3">
-            <div className="flex items-start justify-between gap-2 border-b border-slate-700/80 pb-2.5">
-              <div>
-                <span className="text-[10px] font-mono text-emerald-400 font-bold uppercase tracking-wider">
-                  Thửa Đất Được Chọn
-                </span>
-                <h4 className="font-mono text-sm font-black text-white flex items-center gap-1.5 mt-0.5">
-                  <MapPin className="w-4 h-4 text-emerald-400 shrink-0" />
-                  {activePlot.plot_code}
-                </h4>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
-                    isPlotInPhi(activePlot)
-                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 animate-pulse'
-                      : activePlot.status === 'FALLOW' || activePlot.status !== 'ACTIVE'
-                      ? 'bg-slate-500/20 text-slate-300 border-slate-500/40'
-                      : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                  }`}
-                >
-                  {isPlotInPhi(activePlot)
-                    ? '🛑 Cách ly PHI'
-                    : activePlot.status === 'FALLOW' || activePlot.status !== 'ACTIVE'
-                    ? '⚪ Nghỉ vụ / Cải tạo'
-                    : '✅ An toàn'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setActivePlot(null)}
-                  className="p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition cursor-pointer"
-                  title="Đóng thẻ chi tiết"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 text-[11.5px]">
-              <div className="bg-slate-800/80 p-2 rounded-xl border border-slate-700">
-                <span className="text-[10px] text-slate-400 block">Diện tích canh tác</span>
-                <strong className="text-white text-xs font-mono">
-                  {Number(activePlot.area || 0).toLocaleString('vi-VN')} ha
-                  <span className="text-slate-400 font-normal text-[10px] ml-1 block">
-                    ({(Number(activePlot.area || 0) < 100 ? Number(activePlot.area || 0) * 10000 : Number(activePlot.area || 0)).toLocaleString('vi-VN')} m²)
-                  </span>
-                </strong>
-              </div>
-              <div className="bg-slate-800/80 p-2 rounded-xl border border-slate-700">
-                <span className="text-[10px] text-slate-400 block">Trần sản lượng vụ</span>
-                <strong className="text-emerald-400 text-xs font-mono font-bold">
-                  {(
-                    activePlot.max_harvest_quota_kg ||
-                    Math.round(
-                      (Number(activePlot.area || 0) < 100
-                        ? Number(activePlot.area || 0) * 10000
-                        : Number(activePlot.area || 0)) * 5.0 * 1.2
-                    )
-                  ).toLocaleString('vi-VN')}{' '}
-                  kg
-                </strong>
-              </div>
-            </div>
-
-            <div className="space-y-1.5 text-[11px] text-slate-300 bg-slate-800/50 p-2.5 rounded-xl border border-slate-700/60">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-400 flex items-center gap-1">
-                  <User className="w-3 h-3 text-slate-400" /> Xã viên phụ trách:
-                </span>
-                <span className="font-bold text-white">
-                  {activePlot.assignments && activePlot.assignments.length > 0
-                    ? activePlot.assignments[0].member_name
-                    : 'Nguyễn Văn Tiến (XV-001)'}
-                </span>
-              </div>
-
-              {(activePlot.quarantine_until || activePlot.safe_harvest_date) && (
-                <div className="flex items-center justify-between pt-1 border-t border-slate-700/60">
-                  <span className="text-slate-400 flex items-center gap-1">
-                    <Clock className="w-3 h-3 text-rose-400" /> Ngày an toàn thu hoạch:
-                  </span>
-                  <span className="font-mono font-bold text-amber-300">
-                    {activePlot.quarantine_until || activePlot.safe_harvest_date}
-                  </span>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between pt-1 border-t border-slate-700/60">
-                <span className="text-slate-400">Kiểu canh tác:</span>
-                <span className="text-slate-200">
-                  {activePlot.greenhouse_type === 'HIGH_TECH_GREENHOUSE'
-                    ? 'Nhà màng Israel cao cấp'
-                    : 'Nhà màng công nghệ cao'}
-                </span>
-              </div>
-            </div>
-
-            {/* Quick GIS actions for selected plot */}
-            <div className="grid grid-cols-2 gap-1.5 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsDrawingMode(true);
-                  setDrawnPoints([]);
-                }}
-                className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold border border-slate-700 transition cursor-pointer"
-              >
-                <Edit3 className="w-3 h-3 text-emerald-400" /> Vẽ lại ranh
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsVn2000ModalOpen(true)}
-                className="flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold border border-slate-700 transition cursor-pointer"
-              >
-                <FileSpreadsheet className="w-3 h-3 text-teal-400" /> Nhập Sổ đỏ
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onSelectPlot(activePlot)}
-              className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition cursor-pointer shadow-md active:scale-98"
-            >
-              <ExternalLink className="w-3.5 h-3.5" /> Mở Chi Tiết &amp; Nhật Ký Thửa Đất
-            </button>
-          </div>
+          <FarmPlotActiveCard
+            activePlot={activePlot}
+            onClose={() => setActivePlot(null)}
+            isPlotInPhi={isPlotInPhi}
+            onRedraw={() => {
+              setIsDrawingMode(true);
+              setDrawnPoints([]);
+            }}
+            onOpenVn2000={() => setIsVn2000ModalOpen(true)}
+            onSelectPlot={onSelectPlot}
+          />
         )}
       </div>
 
       {/* 4. Quick Plot Mini-Grid (Dải danh sách nhanh bên dưới để người dùng dễ chọn) */}
-      <div className="pt-2">
-        <div className="flex flex-col md:flex-row md:items-center justify-between pb-2 gap-2 text-xs">
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 font-bold text-slate-800">
-              <Layers className="w-4 h-4 text-emerald-700" />
-              <span>
-                Thửa Đất {selectedUnit ? `Vùng [${selectedUnit.unit_code} - ${selectedUnit.name}]` : 'Toàn Bộ HTX'} ({filteredPlots.length})
-              </span>
-            </div>
-
-            {/* Quick Unit Filter Pills */}
-            <div className="flex items-center gap-1 flex-wrap">
-              <button
-                type="button"
-                onClick={() => onSelectUnit(null)}
-                className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold transition cursor-pointer ${
-                  !selectedUnit
-                    ? 'bg-emerald-700 text-white shadow-2xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                }`}
-              >
-                Tất cả
-              </button>
-              {units.map((u) => (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() => onSelectUnit(u)}
-                  className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold transition cursor-pointer font-mono ${
-                    selectedUnit?.id === u.id
-                      ? 'bg-emerald-700 text-white shadow-2xs ring-1 ring-emerald-500'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                  title={`${u.name} (${u.area} ha)`}
-                >
-                  {u.unit_code}
-                </button>
-              ))}
-            </div>
-          </div>
-          <span className="text-[11px] text-slate-500">Bấm vào thửa đất để định vị trực tiếp trên bản đồ vệ tinh</span>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2">
-          {filteredPlots.map((plot) => {
-            const isSelected = activePlot?.id === plot.id;
-            const isPhi = isPlotInPhi(plot);
-            const isFallow = !isPhi && (plot.status === 'FALLOW' || plot.status !== 'ACTIVE');
-            const globalIdx = plots.findIndex((p) => p.id === plot.id);
-            const plotIndex = globalIdx >= 0 ? globalIdx : 0;
-
-            return (
-              <button
-                key={plot.id}
-                type="button"
-                onClick={() => {
-                  setActivePlot(plot);
-                  if (mapRef.current) {
-                    const coords = plot.geometry_geojson?.coordinates?.[0]?.map((pt: any) => [pt[1], pt[0]]);
-                    const targetCenter = (coords && coords.length > 0)
-                      ? calculatePolygonCentroid(coords)
-                      : ([centerLat, centerLng] as [number, number]);
-                    mapRef.current.flyTo(targetCenter, 18, { animate: true, duration: 1.0 });
-                  }
-                }}
-                className={`p-2 rounded-xl border text-left transition cursor-pointer flex flex-col justify-between ${
-                  isSelected
-                    ? 'border-emerald-600 bg-emerald-50 ring-2 ring-emerald-500/40 shadow-xs'
-                    : isPhi
-                    ? 'border-rose-300 bg-rose-50/50 hover:bg-rose-100/60'
-                    : isFallow
-                    ? 'border-slate-300 bg-slate-100/70 hover:bg-slate-200/60'
-                    : 'border-slate-200 bg-white hover:bg-slate-50'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="font-mono text-[11px] font-black text-slate-900 truncate">
-                    #{plotIndex + 1} {plot.plot_code.replace('PLOT-TT-', '')}
-                  </span>
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      isPhi ? 'bg-rose-500 animate-pulse' : isFallow ? 'bg-slate-400' : 'bg-emerald-500'
-                    }`}
-                  />
-                </div>
-                <div className="text-[10px] text-slate-500 mt-1 flex items-center justify-between font-mono">
-                  <span>
-                    <strong className="text-slate-800 text-[11px]">
-                      {Number(plot.area || 0).toLocaleString('vi-VN')} ha
-                    </strong>
-                    <span className="text-slate-400 text-[9px] block">
-                      {(Number(plot.area || 0) < 100 ? Number(plot.area || 0) * 10000 : Number(plot.area || 0)).toLocaleString('vi-VN')} m²
-                    </span>
-                  </span>
-                  <span className={isPhi ? 'text-rose-600 font-bold' : isFallow ? 'text-slate-600 font-semibold' : 'text-emerald-700 font-medium'}>
-                    {isPhi ? 'PHI' : isFallow ? 'Nghỉ vụ' : 'VietGAP'}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <FarmPlotMiniGrid
+        units={units}
+        selectedUnit={selectedUnit}
+        onSelectUnit={onSelectUnit}
+        allPlots={plots}
+        filteredPlots={filteredPlots}
+        activePlot={activePlot}
+        onSelectPlotCard={(plot) => {
+          setActivePlot(plot);
+          if (mapRef.current) {
+            const coords = plot.geometry_geojson?.coordinates?.[0]?.map((pt: any) => [pt[1], pt[0]]);
+            const targetCenter = (coords && coords.length > 0)
+              ? calculatePolygonCentroid(coords)
+              : ([centerLat, centerLng] as [number, number]);
+            mapRef.current.flyTo(targetCenter, 18, { animate: true, duration: 1.0 });
+          }
+        }}
+        isPlotInPhi={isPlotInPhi}
+      />
 
       {/* Modals Trụ Cột 1 & 3: Chuyển Đổi VN-2000 & In/Xuất Mẫu 01-PUC */}
       <Vn2000ConverterModal

@@ -314,23 +314,9 @@ export async function fetchPublicTraceability(lotId: string): Promise<PublicTrac
     return adaptHarvestToPublicTraceability(matchedHarvest, cleanLotId);
   }
 
-  // 4. Fallback for demo seed lots or any standard GS1 prefix of HTX Tan Tien
-  if (VERIFIED_OFFLINE_LOTS.has(cleanLotId) || cleanLotId.toUpperCase().startsWith('LOT-TT-')) {
-    const seedHarvest = initialHarvests[0] || {
-      id: 'harvest-demo',
-      harvest_code: 'TH-2026-DEMO',
-      lot_code: cleanLotId,
-      harvest_date: '2026-10-15',
-      plot_code: 'PLOT-TT-01',
-      plot_name: 'Thửa Đất Nhà Kính CNC 01',
-      crop_season_name: 'Vụ Canh Tác Ớt Chuông Sweet Palermo OCOP',
-      quantity_kg: 1500,
-      brix_level: 8.2,
-      uniformity_rate: 94.0,
-      quality_grade: 'GRADE_A',
-      weighing_slip_code: 'PC-SK-101',
-    } as HarvestItem;
-
+  // 4. Fallback for explicit offline demo lots only (when backend is unreachable)
+  if (VERIFIED_OFFLINE_LOTS.has(cleanLotId) && initialHarvests.length > 0) {
+    const seedHarvest = initialHarvests[0];
     return adaptHarvestToPublicTraceability(
       {
         ...seedHarvest,

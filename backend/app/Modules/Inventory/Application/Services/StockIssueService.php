@@ -202,24 +202,29 @@ class StockIssueService
         $domainEntity->approve($approverId ?: 'SYSTEM');
 
         return DB::transaction(function () use ($issue, $domainEntity, $approverId) {
+            $lockedIssue = StockIssueModel::where('id', $issue->id)->lockForUpdate()->first();
+            if (!$lockedIssue || $lockedIssue->status === 'APPROVED') {
+                return $lockedIssue ?: $issue;
+            }
+
             // Check member credit limit if issued on credit
-            if ($issue->is_credit && $issue->member_id) {
-                $member = MemberModel::find($issue->member_id);
+            if ($lockedIssue->is_credit && $lockedIssue->member_id) {
+                $member = MemberModel::find($lockedIssue->member_id);
                     // Calculate actual current outstanding credit debt from ReceivablePayableModel
-                    $existingCreditDebt = (float) ReceivablePayableModel::where(function ($q) use ($issue) {
-                            $q->where('counterparty_id', $issue->member_id)
-                                ->orWhere('member_id', $issue->member_id);
+                    $existingCreditDebt = (float) ReceivablePayableModel::where(function ($q) use ($lockedIssue) {
+                            $q->where('counterparty_id', $lockedIssue->member_id)
+                                ->orWhere('member_id', $lockedIssue->member_id);
                         })
                         ->where('debt_type', 'RECEIVABLE')
                         ->where('outstanding_amount', '>', 0)
                         ->whereNotIn('status', ['PAID', 'SETTLED', 'CANCELLED'])
                         ->sum('outstanding_amount');
 
-                    $newTotal = $existingCreditDebt + (float) $issue->total_amount;
+                    $newTotal = $existingCreditDebt + (float) $lockedIssue->total_amount;
                     $creditLimit = (float) ($member->credit_limit ?? 0);
                     if ($creditLimit > 0 && $newTotal > $creditLimit) {
                         throw new DomainException(
-                            "Giá trị xuất nợ [{$issue->total_amount}] làm tổng nợ [{$newTotal}] vượt quá trần tín dụng [{$creditLimit}] của xã viên",
+                            "Giá trị xuất nợ [{$lockedIssue->total_amount}] làm tổng nợ [{$newTotal}] vượt quá trần tín dụng [{$creditLimit}] của xã viên",
                             'ERR_MEMBER_CREDIT_LIMIT_EXCEEDED',
                             null,
                             422
@@ -228,7 +233,7 @@ class StockIssueService
             }
 
             // Lock materials for update to prevent concurrent stock depletion
-            foreach ($issue->lines as $line) {
+            foreach ($lockedIssue->lines as $line) {
                 $mat = MaterialModel::where('id', $line->material_id)->lockForUpdate()->first();
 
                 $availableStock = $this->materialService->calculateAvailableStock($line->material_id);
@@ -241,10 +246,10 @@ class StockIssueService
                     );
                 }
 
-                // FEFO Batch stock deduction
+                // FEFO Batch stock deduction with row-level locks
                 $needed = (float) $line->quantity;
                 $batchQuery = MaterialBatchModel::where('material_id', $line->material_id)
-                    ->where('cooperative_id', $issue->cooperative_id)
+                    ->where('cooperative_id', $lockedIssue->cooperative_id)
                     ->where('quantity', '>', 0);
 
                 if (!empty($line->batch_code)) {
@@ -254,7 +259,7 @@ class StockIssueService
                         ->orderBy('created_at', 'asc');
                 }
 
-                $batches = $batchQuery->get();
+                $batches = $batchQuery->lockForUpdate()->get();
 
                 foreach ($batches as $batch) {
                     if ($needed <= 0) {
@@ -276,17 +281,17 @@ class StockIssueService
                 }
 
                 // Auto-create off-balance Account 005 record if issuing durable tools
-                if ($mat->is_durable_tool && $issue->member_id) {
+                if ($mat->is_durable_tool && $lockedIssue->member_id) {
                     MemberToolTrackingModel::create([
                         'id' => (string) Str::uuid(),
-                        'cooperative_id' => $issue->cooperative_id,
-                        'member_id' => $issue->member_id,
+                        'cooperative_id' => $lockedIssue->cooperative_id,
+                        'member_id' => $lockedIssue->member_id,
                         'material_id' => $mat->id,
                         'serial_number' => $line->batch_code ?: ('TOOL-'.strtoupper(Str::random(6))),
                         'quantity' => (int) $line->quantity,
                         'status' => 'IN_USE',
-                        'assigned_date' => $issue->issue_date,
-                        'note' => "Cấp phát theo Phiếu xuất {$issue->issue_number}",
+                        'assigned_date' => $lockedIssue->issue_date,
+                        'note' => "Cấp phát theo Phiếu xuất {$lockedIssue->issue_number}",
                         'created_by' => $approverId,
                     ]);
                 }
@@ -294,7 +299,7 @@ class StockIssueService
 
             // Check if issue contains pesticides to set up packaging return
             $expectedBottles = 0;
-            foreach ($issue->lines as $line) {
+            foreach ($lockedIssue->lines as $line) {
                 if ($line->material && $line->material->category === 'PESTICIDE') {
                     $expectedBottles += (int) ceil((float) $line->quantity);
                 }
@@ -310,45 +315,45 @@ class StockIssueService
                 $updateData['packaging_returned_status'] = 'PENDING_RETURN';
             }
 
-            $issue->update($updateData);
+            $lockedIssue->update($updateData);
 
             // GAP-FIN-01 & BR-LOG-005: Auto-create Receivable Debt when issued on credit
-            if ($issue->is_credit && $issue->member_id && (float) $issue->total_amount > 0) {
-                $member = $issue->member;
+            if ($lockedIssue->is_credit && $lockedIssue->member_id && (float) $lockedIssue->total_amount > 0) {
+                $member = $lockedIssue->member;
                 $memberName = $member?->identity_information['full_name'] ?? $member?->member_code ?? 'Xã viên HTX';
                 $debtCode = strtoupper('CN-THU-'.now()->format('Ymd').'-'.Str::random(4));
 
                 ReceivablePayableModel::create([
                     'id' => (string) Str::uuid(),
-                    'cooperative_id' => $issue->cooperative_id,
+                    'cooperative_id' => $lockedIssue->cooperative_id,
                     'debt_code' => $debtCode,
                     'debt_type' => 'RECEIVABLE',
                     'counterparty_type' => 'MEMBER',
-                    'counterparty_id' => $issue->member_id,
+                    'counterparty_id' => $lockedIssue->member_id,
                     'counterparty_name' => $memberName,
-                    'member_id' => $issue->member_id,
-                    'source_transaction_id' => $issue->id,
-                    'crop_season_id' => $issue->crop_season_id,
-                    'original_amount' => (float) $issue->total_amount,
-                    'outstanding_amount' => (float) $issue->total_amount,
+                    'member_id' => $lockedIssue->member_id,
+                    'source_transaction_id' => $lockedIssue->id,
+                    'crop_season_id' => $lockedIssue->crop_season_id,
+                    'original_amount' => (float) $lockedIssue->total_amount,
+                    'outstanding_amount' => (float) $lockedIssue->total_amount,
                     'due_date' => now()->addDays(90)->toDateString(),
                     'status' => 'OPEN',
-                    'description' => "Nợ vật tư trả chậm theo Phiếu xuất [{$issue->issue_number}]".($issue->cropSeason ? " - Vụ: {$issue->cropSeason->name}" : ''),
+                    'description' => "Nợ vật tư trả chậm theo Phiếu xuất [{$lockedIssue->issue_number}]".($lockedIssue->cropSeason ? " - Vụ: {$lockedIssue->cropSeason->name}" : ''),
                 ]);
-            } elseif (!$issue->is_credit && (float) $issue->total_amount > 0) {
+            } elseif (!$lockedIssue->is_credit && (float) $lockedIssue->total_amount > 0) {
                 // GAP-FIN-02: Auto-record Cash Transaction (Income) when sold for immediate cash
                 $voucherNumber = strtoupper('PT-XK-'.now()->format('Ymd').'-'.Str::random(4));
                 CashTransactionModel::create([
                     'id' => (string) Str::uuid(),
-                    'cooperative_id' => $issue->cooperative_id,
+                    'cooperative_id' => $lockedIssue->cooperative_id,
                     'voucher_number' => $voucherNumber,
                     'transaction_type' => 'INCOME',
-                    'amount' => (float) $issue->total_amount,
-                    'transaction_date' => $issue->issue_date->format('Y-m-d'),
+                    'amount' => (float) $lockedIssue->total_amount,
+                    'transaction_date' => $lockedIssue->issue_date->format('Y-m-d'),
                     'category' => 'BAN_VAT_TU_NONG_NGHIEP',
-                    'description' => "Thu tiền bán vật tư nông nghiệp theo Phiếu xuất kho [{$issue->issue_number}]",
-                    'payer_payee' => $issue->member?->identity_information['full_name'] ?? $issue->member?->member_code ?? 'Xã viên/Khách hàng mua vật tư',
-                    'member_id' => $issue->member_id,
+                    'description' => "Thu tiền bán vật tư nông nghiệp theo Phiếu xuất kho [{$lockedIssue->issue_number}]",
+                    'payer_payee' => $lockedIssue->member?->identity_information['full_name'] ?? $lockedIssue->member?->member_code ?? 'Xã viên/Khách hàng mua vật tư',
+                    'member_id' => $lockedIssue->member_id,
                     'status' => 'POSTED',
                     'created_by' => $approverId,
                 ]);
@@ -357,12 +362,12 @@ class StockIssueService
             $this->auditService->log(
                 action: 'STOCK_ISSUE_APPROVED',
                 entityType: 'StockIssue',
-                entityId: $issue->id,
-                after: $issue->toArray(),
-                cooperativeId: $issue->cooperative_id
+                entityId: $lockedIssue->id,
+                after: $lockedIssue->toArray(),
+                cooperativeId: $lockedIssue->cooperative_id
             );
 
-            return $issue->fresh(['lines.material', 'creator', 'approver', 'member', 'cropSeason']);
+            return $lockedIssue->fresh(['lines.material', 'creator', 'approver', 'member', 'cropSeason']);
         });
     }
 

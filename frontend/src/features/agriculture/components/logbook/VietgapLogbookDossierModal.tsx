@@ -5,13 +5,8 @@ import {
   Download,
   FileSpreadsheet,
   ShieldCheck,
-  CheckCircle2,
-  Calendar,
-  Layers,
-  MapPin,
   Lock,
   Award,
-  Sparkles,
   Loader2,
 } from 'lucide-react';
 import type { FarmingLog, FarmPlot, HarvestItem, SeasonMaterialReconciliation } from '@/types/agriculture';
@@ -20,6 +15,11 @@ import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportToExcel } from '@/utils/exportUtils';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
 import { useToast } from '@/components/ui/ToastNotification';
+import { VietgapPlotsSection } from './dossier/VietgapPlotsSection';
+import { VietgapSoilPrepSection } from './dossier/VietgapSoilPrepSection';
+import { VietgapFertigationSection } from './dossier/VietgapFertigationSection';
+import { VietgapPestSection } from './dossier/VietgapPestSection';
+import { VietgapHarvestSection } from './dossier/VietgapHarvestSection';
 
 interface VietgapLogbookDossierModalProps {
   isOpen: boolean;
@@ -128,7 +128,7 @@ export const VietgapLogbookDossierModal: React.FC<VietgapLogbookDossierModalProp
     }
   };
 
-  // 2. Xuất dữ liệu ra file Excel chuẩn VietGAP
+  // 3. Xuất dữ liệu ra file Excel chuẩn VietGAP
   const handleExportExcel = () => {
     try {
       const rows = logs.map((log, idx) => {
@@ -375,545 +375,32 @@ export const VietgapLogbookDossierModal: React.FC<VietgapLogbookDossierModalProp
             <div className="html2pdf__page-break" style={{ pageBreakBefore: 'always', breakBefore: 'page' }} />
 
             {/* MỤC I: THÔNG TIN CÁC THỬA ĐẤT THAM GIA MÙA VỤ */}
-            <section className="space-y-4 print:break-inside-avoid">
-              <div className="border-b-2 border-emerald-900 pb-2">
-                <h3 className="text-base font-black text-emerald-950 uppercase tracking-tight flex items-center gap-2">
-                  <span>Mục I: Danh Sách Thửa Đất Canh Tác Thuộc Mã Vùng Trồng {pucCode}</span>
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Kiểm soát ranh giới tọa độ VN2000 / WGS-84 theo Nghị định 38/2026/NĐ-CP
-                </p>
-              </div>
-
-              <div className="overflow-x-visible">
-                <table className="w-full table-fixed text-left text-xs border border-slate-300 border-collapse">
-                  <colgroup>
-                    <col className="w-[6%]" />
-                    <col className="w-[17%]" />
-                    <col className="w-[18%]" />
-                    <col className="w-[13%]" />
-                    <col className="w-[18%]" />
-                    <col className="w-[14%]" />
-                    <col className="w-[14%]" />
-                  </colgroup>
-                  <thead className="bg-slate-100 text-[11px] font-bold text-slate-700 uppercase border-b border-slate-300">
-                    <tr>
-                      <th className="p-2 border border-slate-300 text-center">STT</th>
-                      <th className="p-2 border border-slate-300 text-center">Mã Thửa</th>
-                      <th className="p-2 border border-slate-300 text-center">Tờ bản đồ / Số thửa</th>
-                      <th className="p-2 border border-slate-300 text-right">Diện tích</th>
-                      <th className="p-2 border border-slate-300">Loại nhà màng</th>
-                      <th className="p-2 border border-slate-300 text-right">Hạn mức sản lượng (Trần)</th>
-                      <th className="p-2 border border-slate-300 text-center">Tình trạng cách ly</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {plots.map((plot, idx) => (
-                      <tr key={plot.id} className="hover:bg-slate-50">
-                        <td className="p-2 border border-slate-300 text-center font-bold text-slate-400">{idx + 1}</td>
-                        <td className="p-2 border border-slate-300 font-mono font-bold text-slate-900 text-center whitespace-nowrap">
-                          {plot.plot_code}
-                        </td>
-                        <td className="p-2 border border-slate-300 text-center whitespace-nowrap">
-                          Tờ {plot.land_sheet_number || '-'} / Thửa {plot.land_parcel_number || '-'}
-                        </td>
-                        <td className="p-2 border border-slate-300 font-semibold text-right whitespace-nowrap">
-                          {(() => {
-                            const a = Number(plot.area || 0);
-                            const ha = a < 100 ? a : a / 10000;
-                            const m2 = a < 100 ? a * 10000 : a;
-                            return `${ha.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} ha (${m2.toLocaleString('vi-VN')} m²)`;
-                          })()}
-                        </td>
-                        <td className="p-2 border border-slate-300 break-words">
-                          {plot.greenhouse_type || 'Nhà màng công nghệ cao'}
-                        </td>
-                        <td className="p-2 border border-slate-300 font-bold text-slate-800 text-right whitespace-nowrap">
-                          {(() => {
-                            const a = Number(plot.area || 0);
-                            const m2 = a < 100 ? a * 10000 : a;
-                            const quota = plot.max_harvest_quota_kg || Math.round(m2 * 5.0 * 1.2);
-                            return `${quota.toLocaleString('vi-VN')} kg`;
-                          })()}
-                        </td>
-                        <td className="p-2 border border-slate-300 text-center whitespace-nowrap">
-                          {plot.status === 'IN_QUARANTINE' ? (
-                            <span className="font-bold text-rose-700">Đang cách ly</span>
-                          ) : (
-                            <span className="font-semibold text-emerald-700">An toàn thu hoạch</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+            <VietgapPlotsSection pucCode={pucCode} plots={plots} />
 
             {/* MỤC II: SỔ THEO DÕI XỬ LÝ ĐẤT & GIÁ THỂ */}
-            <section className="space-y-4 print:break-inside-avoid">
-              <div className="border-b-2 border-emerald-900 pb-2">
-                <h3 className="text-base font-black text-emerald-950 uppercase tracking-tight">
-                  Mục II: Sổ Theo Dõi Xử Lý Đất, Giá Thể &amp; Bón Lót Ban Đầu
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Xử lý xơ dừa, nấm đối kháng Trichoderma và rửa mặn giá thể trước khi xuống giống
-                </p>
-              </div>
-
-              <div className="overflow-x-visible">
-                <table className="w-full table-fixed text-left text-xs border border-slate-300 border-collapse">
-                  <colgroup>
-                    <col className="w-[6%]" />
-                    <col className="w-[14%]" />
-                    <col className="w-[15%]" />
-                    <col className="w-[33%]" />
-                    <col className="w-[11%]" />
-                    <col className="w-[11%]" />
-                    <col className="w-[10%]" />
-                  </colgroup>
-                  <thead className="bg-slate-100 text-[11px] font-bold text-slate-700 uppercase border-b border-slate-300">
-                    <tr>
-                      <th className="p-2 border border-slate-300 text-center">STT</th>
-                      <th className="p-2 border border-slate-300">Ngày làm</th>
-                      <th className="p-2 border border-slate-300">Thửa đất</th>
-                      <th className="p-2 border border-slate-300">Nội dung công việc &amp; Vật tư</th>
-                      <th className="p-2 border border-slate-300">Liều lượng</th>
-                      <th className="p-2 border border-slate-300">Người thực hiện</th>
-                      <th className="p-2 border border-slate-300 text-center">ICS Duyệt</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {landLogs.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="p-4 text-center text-slate-400 italic">
-                          Chưa có ghi chép xử lý đất / giá thể đầu vụ.
-                        </td>
-                      </tr>
-                    ) : (
-                      landLogs.map((l, idx) => (
-                        <tr key={l.id}>
-                          <td className="p-2 border border-slate-300 text-center font-bold text-slate-400">{idx + 1}</td>
-                          <td className="p-2 border border-slate-300 font-mono font-bold text-center whitespace-nowrap text-[10.5px]">
-                            {formatDateDisplay(l.activity_date)}
-                          </td>
-                          <td className="p-2 border border-slate-300 font-semibold text-center whitespace-nowrap text-[10.5px]">
-                            {l.plot_code}
-                          </td>
-                          <td className="p-2 border border-slate-300 break-words whitespace-normal leading-relaxed text-[11px]">
-                            {l.description || l.material_name || 'Xử lý giá thể khử khuẩn'}
-                          </td>
-                          <td className="p-2 border border-slate-300 text-center whitespace-nowrap font-medium text-[10.5px]">
-                            {l.quantity_applied ? `${l.quantity_applied} ${l.unit || 'kg'}` : '-'}
-                          </td>
-                          <td className="p-2 border border-slate-300 break-words text-[10.5px]">{l.performer_name || 'Xã viên'}</td>
-                          <td className="p-2 border border-slate-300 text-center font-bold text-emerald-800 whitespace-nowrap text-[10.5px]">
-                            {l.status === 'VERIFIED' ? '✓ Đã duyệt' : 'Chờ duyệt'}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+            <VietgapSoilPrepSection landLogs={landLogs} formatDateDisplay={formatDateDisplay} />
 
             {/* Ngắt trang trước Mục III: Sổ Dinh Dưỡng Fertigation */}
             <div className="html2pdf__page-break" style={{ pageBreakBefore: 'always', breakBefore: 'page' }} />
 
             {/* MỤC III: SỔ DINH DƯỠNG & FERTIGATION */}
-            <section className="space-y-4 print:break-inside-avoid">
-              <div className="border-b-2 border-emerald-900 pb-2">
-                <h3 className="text-base font-black text-emerald-950 uppercase tracking-tight">
-                  Mục III: Sổ Nhật Ký Dinh Dưỡng &amp; Tưới Nhỏ Giọt Fertigation Công Nghệ Cao
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Duy trì EC cấp 2.0 - 2.5 mS/cm, pH 5.8 - 6.2, kiểm soát nồng độ rễ và lưu lượng nước
-                </p>
-              </div>
-
-              <div className="overflow-x-visible">
-                <table className="w-full table-fixed text-left text-xs border border-slate-300 border-collapse">
-                  <colgroup>
-                    <col className="w-[4%]" />
-                    <col className="w-[10%]" />
-                    <col className="w-[14%]" />
-                    <col className="w-[8%]" />
-                    <col className="w-[8%]" />
-                    <col className="w-[6%]" />
-                    <col className="w-[8%]" />
-                    <col className="w-[28%]" />
-                    <col className="w-[14%]" />
-                  </colgroup>
-                  <thead className="bg-slate-100 text-[11px] font-bold text-slate-700 uppercase border-b border-slate-300">
-                    <tr>
-                      <th className="p-2 border border-slate-300 text-center">STT</th>
-                      <th className="p-2 border border-slate-300 text-center">Ngày</th>
-                      <th className="p-2 border border-slate-300 text-center">Thửa</th>
-                      <th className="p-2 border border-slate-300 text-center">EC Cấp</th>
-                      <th className="p-2 border border-slate-300 text-center">EC Thoát</th>
-                      <th className="p-2 border border-slate-300 text-center">pH</th>
-                      <th className="p-2 border border-slate-300 text-center">Lượng nước</th>
-                      <th className="p-2 border border-slate-300">Thành phần phân bón</th>
-                      <th className="p-2 border border-slate-300">Người thực hiện</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {fertigationLogs.length === 0 ? (
-                      <tr>
-                        <td colSpan={9} className="p-4 text-center text-slate-400 italic">
-                          Chưa có lượt ghi fertigation nào.
-                        </td>
-                      </tr>
-                    ) : (
-                      fertigationLogs.map((l, idx) => (
-                        <tr key={l.id}>
-                          <td className="p-2 border border-slate-300 text-center font-bold text-slate-400">{idx + 1}</td>
-                          <td className="p-2 border border-slate-300 font-mono font-bold text-center whitespace-nowrap text-[10.5px]">
-                            {formatDateDisplay(l.activity_date)}
-                          </td>
-                          <td className="p-1.5 border border-slate-300 font-mono font-semibold text-center whitespace-nowrap text-[8.5px] tracking-tight">
-                            {l.plot_code}
-                          </td>
-                          <td className="p-2 border border-slate-300 font-mono font-bold text-teal-900 text-center whitespace-nowrap text-[10.5px]">
-                            {l.ec_solution ? `${l.ec_solution} mS/cm` : '-'}
-                          </td>
-                          <td className="p-2 border border-slate-300 font-mono text-center whitespace-nowrap text-[10.5px]">
-                            {l.ec_drain ? `${l.ec_drain} mS/cm` : '-'}
-                          </td>
-                          <td className="p-2 border border-slate-300 font-mono font-bold text-center whitespace-nowrap text-[10.5px]">
-                            {l.ph_solution || '6.0'}
-                          </td>
-                          <td className="p-2 border border-slate-300 font-mono text-center whitespace-nowrap text-[10.5px]">
-                            {l.water_volume_liters ? `${l.water_volume_liters.toLocaleString('vi-VN')} L` : '-'}
-                          </td>
-                          <td className="p-2 border border-slate-300 break-words whitespace-normal leading-relaxed text-[11px]">
-                            {l.tank_composition ? (
-                              <div className="space-y-0.5 text-[10.5px]">
-                                {l.tank_composition.tank_a && (
-                                  <div>
-                                    <strong>A:</strong>{' '}
-                                    {typeof l.tank_composition.tank_a === 'string'
-                                      ? l.tank_composition.tank_a
-                                      : Array.isArray(l.tank_composition.tank_a)
-                                      ? l.tank_composition.tank_a.map((i: any) => `${i.name || ''} (${i.kg || i.amount || ''}kg)`).join(', ')
-                                      : JSON.stringify(l.tank_composition.tank_a)}
-                                  </div>
-                                )}
-                                {l.tank_composition.tank_b && (
-                                  <div>
-                                    <strong>B:</strong>{' '}
-                                    {typeof l.tank_composition.tank_b === 'string'
-                                      ? l.tank_composition.tank_b
-                                      : Array.isArray(l.tank_composition.tank_b)
-                                      ? l.tank_composition.tank_b.map((i: any) => `${i.name || ''} (${i.kg || i.amount || ''}kg)`).join(', ')
-                                      : JSON.stringify(l.tank_composition.tank_b)}
-                                  </div>
-                                )}
-                              </div>
-                            ) : (
-                              l.material_name || l.description || 'Dung dịch dinh dưỡng chuẩn HTX'
-                            )}
-                          </td>
-                          <td className="p-2 border border-slate-300 break-words text-[10.5px]">{l.performer_name || 'Xã viên'}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+            <VietgapFertigationSection fertigationLogs={fertigationLogs} formatDateDisplay={formatDateDisplay} />
 
             {/* Ngắt trang trước Mục IV: Sổ Bảo Vệ Thực Vật & Tank-Mix */}
             <div className="html2pdf__page-break" style={{ pageBreakBefore: 'always', breakBefore: 'page' }} />
 
             {/* MỤC IV: SỔ BẢO VỆ THỰC VẬT & PHỐI TRỘN TANK-MIX (QUAN TRỌNG) */}
-            <section className="space-y-4 print:break-inside-avoid">
-              <div className="border-b-2 border-emerald-900 pb-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-base font-black text-emerald-950 uppercase tracking-tight">
-                    Mục IV: Sổ Nhật Ký Sử Dụng Thuốc BVTV &amp; Tank-Mix (Tuân Thủ TT 75/2025/TT-BNNMT)
-                  </h3>
-                  <span className="px-2 py-0.5 rounded text-[10.5px] font-black bg-emerald-100 text-emerald-900 border border-emerald-300">
-                    100% Không Có Hoạt Chất Cấm
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Kiểm soát tuyệt đối thời gian cách ly PHI, số lô xuất xưởng và luân phiên nhóm hoạt chất IRAC/FRAC
-                </p>
-              </div>
-
-              <div className="overflow-x-visible">
-                <table className="w-full table-fixed text-left text-[10px] border border-slate-300 border-collapse">
-                  <colgroup>
-                    <col className="w-[3.5%]" />
-                    <col className="w-[8.5%]" />
-                    <col className="w-[12.5%]" />
-                    <col className="w-[16%]" />
-                    <col className="w-[12.5%]" />
-                    <col className="w-[7%]" />
-                    <col className="w-[11.5%]" />
-                    <col className="w-[12%]" />
-                    <col className="w-[9%]" />
-                    <col className="w-[7.5%]" />
-                  </colgroup>
-                  <thead className="bg-slate-100 text-[9.5px] font-bold text-slate-700 uppercase border-b border-slate-300">
-                    <tr>
-                      <th className="p-1.5 border border-slate-300 text-center">STT</th>
-                      <th className="p-1.5 border border-slate-300 text-center">Ngày phun</th>
-                      <th className="p-1.5 border border-slate-300 text-center">Thửa</th>
-                      <th className="p-1.5 border border-slate-300">Tên thuốc / Tank-Mix</th>
-                      <th className="p-1.5 border border-slate-300">Hoạt chất &amp; IRAC</th>
-                      <th className="p-1.5 border border-slate-300 text-center">Liều dùng</th>
-                      <th className="p-1.5 border border-slate-300 text-center">Số lô</th>
-                      <th className="p-1.5 border border-slate-300 text-center">Cách ly PHI &amp; Ngày an toàn</th>
-                      <th className="p-1.5 border border-slate-300">Người phun</th>
-                      <th className="p-1.5 border border-slate-300 text-center">ICS Duyệt</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {pestLogs.length === 0 ? (
-                      <tr>
-                        <td colSpan={10} className="p-4 text-center text-slate-400 italic">
-                          Chưa có ghi chép sử dụng thuốc BVTV hoặc biện pháp sinh học nào trong vụ này.
-                        </td>
-                      </tr>
-                    ) : (
-                      pestLogs.map((l, idx) => (
-                        <tr key={l.id}>
-                          <td className="p-1.5 border border-slate-300 text-center font-bold text-slate-400">{idx + 1}</td>
-                          <td className="p-1.5 border border-slate-300 font-mono font-bold text-center whitespace-nowrap text-[9px]">
-                            {formatDateDisplay(l.activity_date)}
-                          </td>
-                          <td className="p-1 border border-slate-300 font-mono font-semibold text-center whitespace-nowrap text-[8.5px] tracking-tight">
-                            {l.plot_code}
-                          </td>
-                          <td className="p-1.5 border border-slate-300 break-words whitespace-normal font-bold text-slate-900 leading-tight">
-                            {l.items && l.items.length > 0 ? (
-                              <div className="space-y-1">
-                                {l.items.length > 1 && (
-                                  <span className="inline-block px-1 py-0.2 rounded text-[8.5px] font-black bg-purple-100 text-purple-800 border border-purple-200">
-                                    Tank-Mix {l.items.length} món
-                                  </span>
-                                )}
-                                {l.items.map((it, i) => (
-                                  <div key={i}>• {it.item_name || it.material_name}</div>
-                                ))}
-                              </div>
-                            ) : (
-                              l.material_name || 'Chế phẩm sinh học'
-                            )}
-                          </td>
-                          <td className="p-1.5 border border-slate-300 break-words whitespace-normal text-slate-700 leading-tight text-[9px]">
-                            {l.items && l.items.length > 0 ? (
-                              <div className="space-y-1">
-                                {l.items.map((it, i) => (
-                                  <div key={i}>
-                                    {it.active_ingredient || 'Sinh học'}{' '}
-                                    {it.resistance_group && <span className="font-mono text-purple-700 text-[8.5px]">[{it.resistance_group}]</span>}
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              l.active_ingredient || 'Sinh học'
-                            )}
-                          </td>
-                          <td className="p-1.5 border border-slate-300 text-center break-words text-[9.5px]">
-                            {l.items && l.items.length > 0 ? (
-                              <div className="space-y-1">
-                                {l.items.map((it, i) => (
-                                  <div key={i}>{it.dosage_per_ha ? `${it.dosage_per_ha}/ha` : `${it.quantity_applied || ''} ${it.unit || ''}`}</div>
-                                ))}
-                              </div>
-                            ) : (
-                              l.quantity_applied ? `${l.quantity_applied} ${l.unit || 'L'}` : '-'
-                            )}
-                          </td>
-                          <td className="p-1 border border-slate-300 font-mono text-[8px] text-center whitespace-nowrap tracking-tight">
-                            {l.material_lot_number || l.material_batch_number || 'LOT-2026-X'}
-                          </td>
-                          <td className="p-1.5 border border-slate-300 text-center leading-tight">
-                            <div className="font-black text-rose-800 text-[10px] whitespace-nowrap">
-                              {l.phi_days ? `${l.phi_days} ngày` : '0 ngày'}
-                            </div>
-                            <div className="text-[9px] font-bold text-emerald-800 whitespace-nowrap mt-0.5">
-                              An toàn: {formatDateDisplay(l.safe_harvest_date || l.activity_date)}
-                            </div>
-                          </td>
-                          <td className="p-1 border border-slate-300 text-slate-800 text-[9px] leading-tight break-words">
-                            {l.performer_name || 'Xã viên'}
-                          </td>
-                          <td className="p-1 border border-slate-300 text-center font-bold text-emerald-800 whitespace-nowrap text-[9px]">
-                            {l.status === 'VERIFIED' ? '✓ Đã duyệt' : 'Chờ duyệt'}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+            <VietgapPestSection pestLogs={pestLogs} formatDateDisplay={formatDateDisplay} />
 
             {/* Ngắt trang trước Mục V: Sổ Thu Hoạch & Đối Soát */}
             <div className="html2pdf__page-break" style={{ pageBreakBefore: 'always', breakBefore: 'page' }} />
 
-            {/* MỤC V: SỔ THEO DÕI THU HOẠCH & TRUY XUẤT LÔ HÀNG */}
-            <section className="space-y-4 print:break-inside-avoid">
-              <div className="border-b-2 border-emerald-900 pb-2">
-                <h3 className="text-base font-black text-emerald-950 uppercase tracking-tight">
-                  Mục V: Sổ Theo Dõi Thu Hoạch &amp; Mã Lô Truy Xuất Nguồn Gốc (TCVN 12850:2019)
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Đối chiếu sản lượng thu hoạch thực tế không vượt trần sinh thái thửa đất
-                </p>
-              </div>
-
-              <div className="overflow-x-visible">
-                <table className="w-full table-fixed text-left text-xs border border-slate-300 border-collapse">
-                  <colgroup>
-                    <col className="w-[5%]" />
-                    <col className="w-[12%]" />
-                    <col className="w-[15%]" />
-                    <col className="w-[12%]" />
-                    <col className="w-[12%]" />
-                    <col className="w-[18%]" />
-                    <col className="w-[12%]" />
-                    <col className="w-[14%]" />
-                  </colgroup>
-                  <thead className="bg-slate-100 text-[11px] font-bold text-slate-700 uppercase border-b border-slate-300">
-                    <tr>
-                      <th className="p-2 border border-slate-300 text-center">STT</th>
-                      <th className="p-2 border border-slate-300 text-center">Ngày thu hoạch</th>
-                      <th className="p-2 border border-slate-300 text-center">Mã Lô (Lot Code)</th>
-                      <th className="p-2 border border-slate-300 text-center">Thửa đất</th>
-                      <th className="p-2 border border-slate-300 text-right">Sản lượng (kg)</th>
-                      <th className="p-2 border border-slate-300 text-center">Phân loại phẩm cấp</th>
-                      <th className="p-2 border border-slate-300 text-center">Khóa an toàn PHI</th>
-                      <th className="p-2 border border-slate-300">Cán bộ thu mua</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {harvests.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="p-4 text-center text-slate-400 italic">
-                          Chưa có đợt thu hoạch nào được ghi nhận.
-                        </td>
-                      </tr>
-                    ) : (
-                      harvests.map((h, idx) => (
-                        <tr key={h.id}>
-                          <td className="p-2 border border-slate-300 text-center font-bold text-slate-400">{idx + 1}</td>
-                          <td className="p-2 border border-slate-300 font-mono font-bold text-center whitespace-nowrap text-[10.5px]">
-                            {formatDateDisplay(h.harvest_date)}
-                          </td>
-                          <td className="p-2 border border-slate-300 font-mono font-black text-emerald-800 text-center whitespace-nowrap text-[10.5px]">
-                            {h.lot_code || `LOT-${h.id.substring(0, 8)}`}
-                          </td>
-                          <td className="p-2 border border-slate-300 font-mono font-semibold text-center whitespace-nowrap text-[9px] tracking-tight">
-                            {h.plot_code || 'Thửa HTX'}
-                          </td>
-                          <td className="p-2 border border-slate-300 font-black text-slate-900 text-right whitespace-nowrap text-[10.5px]">
-                            {Number(h.quantity_kg || 0).toLocaleString('vi-VN')} kg
-                          </td>
-                          <td className="p-2 border border-slate-300 text-center whitespace-nowrap text-[10px]">
-                            {h.quality_grade === 'GRADE_A' ? 'Loại A (Xuất khẩu)' : 'Loại B (Nội địa)'}
-                          </td>
-                          <td className="p-1.5 border border-slate-300 text-center leading-tight">
-                            <div className="font-bold text-emerald-800 text-[9.5px] whitespace-nowrap">
-                              ✓ Đạt chuẩn PHI
-                            </div>
-                            <div className="text-[8px] text-emerald-700 whitespace-nowrap mt-0.5">
-                              (0 rủi ro)
-                            </div>
-                          </td>
-                          <td className="p-2 border border-slate-300 break-words text-[10px] leading-tight">{h.kcs_quick_lab?.tester_name || 'Cán bộ KCS'}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
-
-            {/* MỤC VI: ĐỐI SOÁT XUẤT KHO VẬT TƯ THEO TT 71/2024/TT-BTC */}
-            <section className="space-y-4 print:break-inside-avoid">
-              <div className="border-b-2 border-emerald-900 pb-2">
-                <h3 className="text-base font-black text-emerald-950 uppercase tracking-tight">
-                  Mục VI: Biên Bản Đối Soát Cân Bằng Vật Tư Mùa Vụ (Mẫu 02-VT theo TT 71/2024/TT-BTC)
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Kiểm toán tính trung thực giữa Xuất kho kế toán vs Thực bón ngoài đồng vs Hoàn kho vụ mùa
-                </p>
-              </div>
-
-              <div className="overflow-x-visible">
-                <table className="w-full table-fixed text-left text-xs border border-slate-300 border-collapse">
-                  <colgroup>
-                    <col className="w-[5%]" />
-                    <col className="w-[12%]" />
-                    <col className="w-[28%]" />
-                    <col className="w-[7%]" />
-                    <col className="w-[12%]" />
-                    <col className="w-[12%]" />
-                    <col className="w-[11%]" />
-                    <col className="w-[13%]" />
-                  </colgroup>
-                  <thead className="bg-slate-100 text-[11px] font-bold text-slate-700 uppercase border-b border-slate-300">
-                    <tr>
-                      <th className="p-2 border border-slate-300 text-center">STT</th>
-                      <th className="p-2 border border-slate-300 text-center">Mã SKU</th>
-                      <th className="p-2 border border-slate-300">Tên vật tư nông nghiệp</th>
-                      <th className="p-2 border border-slate-300 text-center">Đơn vị</th>
-                      <th className="p-2 border border-slate-300 text-right">Tổng xuất kho</th>
-                      <th className="p-2 border border-slate-300 text-right">Thực bón ruộng</th>
-                      <th className="p-2 border border-slate-300 text-right">Chênh lệch</th>
-                      <th className="p-2 border border-slate-300 text-center">Đánh giá kế toán</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {reconciliations.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="p-4 text-center text-slate-400 italic">
-                          Chưa có số liệu đối soát vật tư cuối vụ.
-                        </td>
-                      </tr>
-                    ) : (
-                      reconciliations.map((r, idx) => {
-                        const variance = r.variance ?? ((r.received_from_coop || 0) - (r.used_in_logbook || 0));
-                        const isBalanced = Math.abs(variance) < 0.001;
-
-                        return (
-                          <tr key={idx}>
-                            <td className="p-2 border border-slate-300 text-center font-bold text-slate-400">{idx + 1}</td>
-                            <td className="p-2 border border-slate-300 font-mono text-[10.5px] text-center whitespace-nowrap">{r.material_id?.substring(0, 8) || '-'}</td>
-                            <td className="p-2 border border-slate-300 font-bold text-slate-900 break-words whitespace-normal leading-relaxed text-[11px]">
-                              {r.material_name}
-                            </td>
-                            <td className="p-2 border border-slate-300 text-center whitespace-nowrap text-[10.5px]">{r.unit}</td>
-                            <td className="p-2 border border-slate-300 text-right font-mono font-bold whitespace-nowrap text-[10.5px]">
-                              {Number(r.received_from_coop || 0).toLocaleString('vi-VN')}
-                            </td>
-                            <td className="p-2 border border-slate-300 text-right font-mono font-bold text-emerald-800 whitespace-nowrap text-[10.5px]">
-                              {Number(r.used_in_logbook || 0).toLocaleString('vi-VN')}
-                            </td>
-                            <td className="p-2 border border-slate-300 text-right font-mono font-bold whitespace-nowrap text-[10.5px]">
-                              {variance.toLocaleString('vi-VN')}
-                            </td>
-                            <td className="p-2 border border-slate-300 text-center whitespace-nowrap text-[10.5px]">
-                              {isBalanced ? (
-                                <span className="font-bold text-emerald-800">✓ Cân bằng kho</span>
-                              ) : (
-                                <span className="font-bold text-amber-800">Đang đối soát</span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+            {/* MỤC V: SỔ THU HOẠCH & MỤC VI: ĐỐI SOÁT VẬT TƯ */}
+            <VietgapHarvestSection
+              harvests={harvests}
+              reconciliations={reconciliations}
+              formatDateDisplay={formatDateDisplay}
+            />
 
             {/* PHẦN KÝ TÊN VÀ XÁC NHẬN PHÁP LÝ 3 BÊN */}
             <div className="pt-8 border-t-2 border-slate-800 print:break-inside-avoid space-y-8">

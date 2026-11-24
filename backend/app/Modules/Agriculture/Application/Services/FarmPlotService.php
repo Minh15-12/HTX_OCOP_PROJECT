@@ -9,6 +9,7 @@ use Illuminate\Support\Str;
 use Modules\Agriculture\Application\DTOs\AssignMemberPlotDTO;
 use Modules\Agriculture\Application\DTOs\CreateFarmPlotDTO;
 use Modules\Agriculture\Domain\Entities\FarmPlot;
+use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
@@ -249,13 +250,15 @@ class FarmPlotService
     {
         $plot = $this->getPlotById($plotId);
 
-        // Foreign Key Guard: Do not allow hard-delete if farming logs or harvests exist
+        // Foreign Key Guard: Do not allow hard-delete if season plots, active assignments, farming logs or harvests exist
         $hasLogs = FarmingLogModel::where('plot_id', $plot->id)->exists();
         $hasHarvests = HarvestModel::where('plot_id', $plot->id)->exists();
+        $hasSeasonPlots = CropSeasonPlotModel::where('plot_id', $plot->id)->exists();
+        $hasActiveAssignments = MemberPlotAssignmentModel::where('plot_id', $plot->id)->where('status', 'ACTIVE')->exists();
 
-        if ($hasLogs || $hasHarvests) {
+        if ($hasLogs || $hasHarvests || $hasSeasonPlots || $hasActiveAssignments) {
             throw new DomainException(
-                'Không thể xóa thửa đất đã có dữ liệu nhật ký canh tác hoặc sản lượng thu hoạch. Vui lòng chuyển trạng thái sang [NGƯNG CANH TÁC] hoặc [NGHỈ VỤ].',
+                'Không thể xóa thửa đất đang thuộc kế hoạch mùa vụ, có xã viên nhận khoán hoặc đã phát sinh nhật ký/thu hoạch. Vui lòng chuyển trạng thái sang [NGƯNG CANH TÁC] hoặc [NGHỈ VỤ].',
                 'ERR_PLOT_HAS_ACTIVITY_RECORDS',
                 null,
                 422

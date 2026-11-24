@@ -623,6 +623,27 @@ class LotService
             cooperativeId: $lot->harvest?->cropSeason?->productionUnit?->cooperative_id
         );
 
+        // Cascade recall downstream child lots (TCVN 12850:2019 & VietGAP TCVN 11892-1:2017 Mục 4.10)
+        $childLots = LotModel::where('parent_lot_id', $lot->id)->where('status', '!=', 'RECALLED')->get();
+        foreach ($childLots as $child) {
+            $childBefore = $child->toArray();
+            $child->update([
+                'status' => 'RECALLED',
+                'recalled_at' => now(),
+                'recalled_by' => $userId,
+                'recall_reason' => "Thu hồi dây chuyền theo lô gốc [{$lot->lot_code}]: {$reason}",
+            ]);
+
+            $this->auditService->log(
+                action: 'LOT_CASCADE_RECALLED',
+                entityType: 'Lot',
+                entityId: $child->id,
+                before: $childBefore,
+                after: $child->toArray(),
+                cooperativeId: $lot->harvest?->cropSeason?->productionUnit?->cooperative_id
+            );
+        }
+
         return $lot->fresh(['harvest.cropSeason.productionUnit', 'harvest.plot']);
     }
 
