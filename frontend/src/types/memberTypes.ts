@@ -113,6 +113,8 @@ export interface Member {
   status: MemberStatus;
   join_date: string;
   current_debt: number; // Công nợ tồn đọng (vật tư, thủy nông)
+  pending_harvests_count?: number;
+  unreturned_tools_count?: number;
   credit_limit?: number; // Hạn mức nợ vật tư trả chậm cho phép (đ)
   annual_product_output_kg: number;
   notary_document_url?: string;

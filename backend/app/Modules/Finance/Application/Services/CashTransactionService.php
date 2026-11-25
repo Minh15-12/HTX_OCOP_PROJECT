@@ -108,6 +108,13 @@ class CashTransactionService
             throw new DomainException("Số chứng từ [{$voucherNumber}] đã tồn tại trong hệ thống", 'DUPLICATE_VOUCHER_NUMBER', null, 409);
         }
 
+        $mergedEvidenceRef = $dto->evidenceReference ?? [];
+        if ($dto->paymentMethod && empty($mergedEvidenceRef['payment_method'])) {
+            $mergedEvidenceRef['payment_method'] = strtoupper($dto->paymentMethod);
+        } elseif (empty($mergedEvidenceRef['payment_method'])) {
+            $mergedEvidenceRef['payment_method'] = 'CASH';
+        }
+
         $domainEntity = new CashTransaction(
             id: (string) Str::uuid(),
             cooperativeId: $coopId,
@@ -120,7 +127,7 @@ class CashTransactionService
             description: $dto->description,
             payerPayee: $dto->payerPayee,
             memberId: $dto->memberId,
-            evidenceReference: $dto->evidenceReference,
+            evidenceReference: $mergedEvidenceRef,
             createdBy: auth()->check() ? auth()->id() : null
         );
 

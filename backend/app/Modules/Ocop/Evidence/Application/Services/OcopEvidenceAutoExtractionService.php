@@ -80,6 +80,8 @@ class OcopEvidenceAutoExtractionService
         // Normalize aliases
         if ($type === 'LOCAL_LABOR') {
             $type = 'MEMBER_LIST';
+        } elseif (in_array($type, ['VIETGAP_LOG', 'PHI_COMPLIANCE'], true)) {
+            $type = 'PHI_JOURNAL';
         }
 
         if ($type === 'ALL') {

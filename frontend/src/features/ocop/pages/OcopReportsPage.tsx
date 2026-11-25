@@ -102,7 +102,7 @@ export const OcopReportsPage: React.FC = () => {
     showToast('Xuất báo cáo danh mục OCOP thành công!', 'success');
   };
 
-  const coopName = activeCooperative?.legal_name || analytics?.cooperative_name || 'Hợp tác xã Nông nghiệp Tân Tiến';
+  const coopName = activeCooperative?.legal_name || analytics?.cooperative_name || 'Hợp tác xã';
   const metrics = analytics?.summary_metrics;
   const radarData = analytics?.radar_pillars || [];
   const starDist = analytics?.star_distribution || [];
@@ -122,7 +122,7 @@ export const OcopReportsPage: React.FC = () => {
             Trung tâm Báo cáo & Phân tích Sẵn sàng OCOP
           </h1>
           <p className="text-xs text-slate-500 mt-1 font-medium">
-            Đánh giá chuỗi giá trị nông sản ớt chuông Sweet Palermo của <span className="font-bold text-emerald-900">{coopName}</span>.
+            Tổng hợp hồ sơ, điểm tự đánh giá và mức độ sẵn sàng sản phẩm OCOP của <span className="font-bold text-emerald-900">{coopName}</span>.
           </p>
         </div>
 
@@ -184,25 +184,25 @@ export const OcopReportsPage: React.FC = () => {
         {/* Card 1 */}
         <div className="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-xs space-y-1">
           <div className="text-[11px] text-slate-500 font-bold flex items-center justify-between">
-            <span>Tổng số sản phẩm OCOP</span>
+            <span>Tổng số hồ sơ OCOP</span>
             <Award className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-2xl font-black text-slate-900">
             {metrics?.total_products ?? realDossiers.length}
           </div>
-          <div className="text-[10px] text-emerald-700 font-bold">100% Ớt chuông Sweet Palermo</div>
+          <div className="text-[10px] text-emerald-700 font-bold">Tổng sản phẩm đăng ký</div>
         </div>
 
         {/* Card 2 */}
         <div className="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-xs space-y-1">
           <div className="text-[11px] text-slate-500 font-bold flex items-center justify-between">
-            <span>Hồ sơ đã cấp 4 sao</span>
+            <span>Hồ sơ đã được công nhận</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-2xl font-black text-emerald-800">
-            {metrics?.certified_count ?? 1}
+            {metrics?.certified_count ?? 0}
           </div>
-          <div className="text-[10px] text-emerald-600 font-bold">Quyết định UBND Tỉnh Lâm Đồng</div>
+          <div className="text-[10px] text-emerald-600 font-bold">Quyết định UBND có hiệu lực</div>
         </div>
 
         {/* Card 3 */}
@@ -212,7 +212,7 @@ export const OcopReportsPage: React.FC = () => {
             <Clock className="w-4 h-4 text-sky-600" />
           </div>
           <div className="text-2xl font-black text-sky-700">
-            {metrics?.submitted_count ?? 1}
+            {metrics?.submitted_count ?? 0}
           </div>
           <div className="text-[10px] text-sky-600 font-bold">Hội đồng Huyện/Tỉnh chấm điểm</div>
         </div>
@@ -224,7 +224,7 @@ export const OcopReportsPage: React.FC = () => {
             <TrendingUp className="w-4 h-4 text-amber-600" />
           </div>
           <div className="text-2xl font-black text-amber-700">
-            {(metrics?.self_evaluating_count ?? 1) + (metrics?.draft_count ?? 1)}
+            {(metrics?.self_evaluating_count ?? 0) + (metrics?.draft_count ?? 0)}
           </div>
           <div className="text-[10px] text-amber-600 font-bold">Hoàn thiện kho minh chứng số</div>
         </div>
@@ -517,53 +517,46 @@ export const OcopReportsPage: React.FC = () => {
 
         {/* Right Section (1/3): Top Products by Performance & Decision Highlight */}
         <div className="space-y-6">
-          {/* Top 4 OCOP Products by Ranking */}
+          {/* Dynamic OCOP Dossier Score Ranking */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
             <h3 className="font-extrabold text-slate-900 text-xs border-b border-slate-100 pb-2 uppercase tracking-wider">
-              Xếp hạng Chuỗi sản phẩm Sweet Palermo
+              Xếp hạng Điểm Hồ Sơ OCOP Hiện Tại
             </h3>
 
-            <div className="space-y-3.5 text-xs">
-              <div className="space-y-1">
-                <div className="flex justify-between font-bold">
-                  <span className="text-slate-800">1. Sweet Palermo Đỏ Đà Lạt (4 sao)</span>
-                  <span className="font-mono text-emerald-800">86.5/100đ</span>
-                </div>
-                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-emerald-600 rounded-full" style={{ width: '86.5%' }} />
-                </div>
+            {realDossiers.length === 0 ? (
+              <p className="text-xs text-slate-500 py-3">
+                Chưa có hồ sơ OCOP nào được chấm điểm trong hệ thống.
+              </p>
+            ) : (
+              <div className="space-y-3.5 text-xs">
+                {[...realDossiers]
+                  .sort((a, b) => (b.totalScore || 0) - (a.totalScore || 0))
+                  .slice(0, 4)
+                  .map((d, idx) => {
+                    const score = Math.min(100, Math.max(0, Number(d.totalScore || 0)));
+                    return (
+                      <div key={d.id} className="space-y-1">
+                        <div className="flex justify-between font-bold gap-2">
+                          <span className="text-slate-800 break-words">
+                            {idx + 1}. {d.productName} ({d.targetStar} sao)
+                          </span>
+                          <span className="font-mono text-emerald-800 shrink-0">
+                            {score.toFixed(1)}/100đ
+                          </span>
+                        </div>
+                        <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${
+                              score >= 70 ? 'bg-emerald-600' : score >= 50 ? 'bg-amber-500' : 'bg-slate-400'
+                            }`}
+                            style={{ width: `${score}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
               </div>
-
-              <div className="space-y-1">
-                <div className="flex justify-between font-bold">
-                  <span className="text-slate-800">2. Sweet Palermo Vàng Đà Lạt (4 sao)</span>
-                  <span className="font-mono text-emerald-800">78.5/100đ</span>
-                </div>
-                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-emerald-500 rounded-full" style={{ width: '78.5%' }} />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex justify-between font-bold">
-                  <span className="text-slate-800">3. Sweet Palermo Cam Đà Lạt (3-4 sao)</span>
-                  <span className="font-mono text-emerald-800">72.0/100đ</span>
-                </div>
-                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-amber-500 rounded-full" style={{ width: '72%' }} />
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex justify-between font-bold">
-                  <span className="text-slate-800">4. Hộp quà Sweet Palermo Trio (Mới)</span>
-                  <span className="font-mono text-emerald-800">48.0/100đ</span>
-                </div>
-                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-slate-400 rounded-full" style={{ width: '48%' }} />
-                </div>
-              </div>
-            </div>
+            )}
           </div>
 
           {/* Quick Actions Card */}
@@ -575,7 +568,7 @@ export const OcopReportsPage: React.FC = () => {
             <div className="space-y-2 text-xs font-semibold">
               <button
                 type="button"
-                onClick={() => navigate('/ocop/create-dossier')}
+                onClick={() => navigate('/ocop/dossiers/new')}
                 className="w-full p-2.5 bg-emerald-50 text-emerald-900 border border-emerald-200 hover:bg-emerald-100 rounded-xl transition-all cursor-pointer flex items-center justify-between font-bold"
               >
                 <span>Khởi tạo hồ sơ OCOP mới</span>
@@ -586,7 +579,7 @@ export const OcopReportsPage: React.FC = () => {
                 onClick={() => navigate('/ocop/dossiers')}
                 className="w-full p-2.5 bg-slate-50 text-slate-800 border border-slate-200 hover:bg-slate-100 rounded-xl transition-all cursor-pointer flex items-center justify-between"
               >
-                <span>Hồ sơ & Tự đánh giá OCOP</span>
+                <span>Hồ sơ &amp; Tự đánh giá OCOP</span>
                 <ChevronRight className="w-4 h-4 text-slate-400" />
               </button>
               <button
@@ -594,7 +587,7 @@ export const OcopReportsPage: React.FC = () => {
                 onClick={() => navigate('/ocop/evidences')}
                 className="w-full p-2.5 bg-slate-50 text-slate-800 border border-slate-200 hover:bg-slate-100 rounded-xl transition-all cursor-pointer flex items-center justify-between"
               >
-                <span>Kho Minh chứng số (VietGAP & WebGIS)</span>
+                <span>Kho Minh chứng số (VietGAP &amp; WebGIS)</span>
                 <ChevronRight className="w-4 h-4 text-slate-400" />
               </button>
             </div>

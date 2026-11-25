@@ -246,9 +246,33 @@ export const DossierDetailPage: React.FC = () => {
   // Real-time reactive calculation
   const calculation = calculateOcopScores(criteriaScores, evidenceCountMap);
 
-  const handleApplySmartSuggestions = () => {
-    setCriteriaScores(DEFAULT_SUGGESTED_SCORES);
-    setToastMessage(`Đã tự động điền toàn bộ điểm gợi ý từ hệ thống dữ liệu ${dossier?.subjectName || ''}!`);
+  const handleApplySmartSuggestions = async () => {
+    if (!dossier?.id) return;
+    try {
+      const suggestionData = await ocopServiceFull.getScoreSuggestions(dossier.id);
+      const suggestedMap: Record<string, number> = {};
+      if (Array.isArray(suggestionData?.suggestions)) {
+        suggestionData.suggestions.forEach((s: any) => {
+          const code = s.indicator_code || s.criterion_code || s.code;
+          const val = Number(s.suggested_score ?? s.score);
+          if (code && !Number.isNaN(val)) {
+            suggestedMap[code] = val;
+          }
+        });
+      } else if (suggestionData && typeof suggestionData === 'object' && suggestionData.scores) {
+        Object.assign(suggestedMap, suggestionData.scores);
+      }
+
+      if (Object.keys(suggestedMap).length > 0) {
+        setCriteriaScores((prev) => ({ ...prev, ...suggestedMap }));
+        setToastMessage(`Đã áp dụng ${Object.keys(suggestedMap).length} điểm gợi ý tự động từ dữ liệu hệ thống!`);
+      } else {
+        setCriteriaScores(DEFAULT_SUGGESTED_SCORES);
+        setToastMessage(`Đã áp dụng bộ điểm gợi ý chuẩn QĐ 148 cho ${dossier.subjectName || 'HTX'}. Vui lòng rà soát lại trước khi lưu.`);
+      }
+    } catch (err: any) {
+      setToastMessage(`Lỗi khi tải điểm gợi ý: ${err?.response?.data?.message || err?.message || 'Không thể kết nối máy chủ'}`);
+    }
     setTimeout(() => setToastMessage(null), 4000);
   };
 
@@ -485,23 +509,30 @@ export const DossierDetailPage: React.FC = () => {
           }}
           isReadOnly={isReadOnly}
           onSaveDraft={async () => {
-            if (dossier?.id) {
-              const entries = Object.entries(criteriaScores);
-              for (const [code, val] of entries) {
-                try {
-                  await apiClient.post(`/ocop/applications/${dossier.id}/self-assessments`, {
-                    indicator_id: code,
-                    score: val,
-                    explanation: criteriaExplanations[code] || `HTX tự đánh giá theo QĐ 148 cho chỉ tiêu ${code}`,
-                  });
-                } catch {
-                  // Ignored
-                }
+            if (!dossier?.id) return;
+            const entries = Object.entries(criteriaScores);
+            let failedCount = 0;
+            let lastErrorMsg = '';
+            for (const [code, val] of entries) {
+              try {
+                await apiClient.post(`/ocop/applications/${dossier.id}/self-assessments`, {
+                  indicator_id: code,
+                  score: val,
+                  explanation: criteriaExplanations[code] || `HTX tự đánh giá theo QĐ 148 cho chỉ tiêu ${code}`,
+                });
+              } catch (err: any) {
+                failedCount++;
+                lastErrorMsg = err?.response?.data?.message || err?.message || 'Lỗi kết nối';
               }
-              queryClient.invalidateQueries({ queryKey: ['ocop-self-assessments', dossier.id] });
             }
-            setToastMessage('Đã đồng bộ toàn bộ bảng điểm và giải trình tự đánh giá lên cơ sở dữ liệu!');
-            setTimeout(() => setToastMessage(null), 3000);
+            queryClient.invalidateQueries({ queryKey: ['ocop-self-assessments', dossier.id] });
+            queryClient.invalidateQueries({ queryKey: ['ocop-readiness', dossier.id] });
+            if (failedCount > 0) {
+              setToastMessage(`Không thể lưu ${failedCount}/${entries.length} chỉ tiêu (${lastErrorMsg}). Vui lòng kiểm tra lại!`);
+            } else {
+              setToastMessage('Đã đồng bộ toàn bộ bảng điểm và giải trình tự đánh giá lên cơ sở dữ liệu!');
+            }
+            setTimeout(() => setToastMessage(null), 4000);
           }}
         />
       )}

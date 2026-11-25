@@ -10,7 +10,7 @@ export interface OcopDossierItem {
   productCategory: string; // Nhóm sản phẩm (Thực phẩm, Đồ uống, Thảo dược...)
   targetStar: 3 | 4 | 5;
   evalLevel: string; // Cấp đánh giá (4 sao, 3 sao, 5 sao)
-  status: 'DRAFT' | 'SELF_EVALUATING' | 'IN_EVALUATION' | 'READY_FOR_SUBMISSION' | 'SUBMITTED' | 'APPROVED' | 'CERTIFIED' | 'NOT_STARTED';
+  status: 'DRAFT' | 'SELF_ASSESSING' | 'SELF_EVALUATING' | 'READY_FOR_SUBMISSION' | 'IN_EVALUATION' | 'SUBMITTED' | 'NEED_REVISION' | 'APPROVED' | 'CERTIFIED' | 'REJECTED' | 'NOT_STARTED';
   statusLabel: string;
   statusColor: 'blue' | 'green' | 'amber' | 'gray' | 'red';
   year: number;
@@ -87,10 +87,15 @@ export interface TimelineScheduleItem {
 export const mapApiOcopDossierToFrontend = (item: any, index: number = 0): OcopDossierItem => {
   const statusMap: Record<string, { label: string; color: OcopDossierItem['statusColor'] }> = {
     DRAFT: { label: 'Bản nháp', color: 'gray' },
+    SELF_ASSESSING: { label: 'Đang tự đánh giá', color: 'amber' },
     SELF_EVALUATING: { label: 'Đang tự đánh giá', color: 'amber' },
+    READY_FOR_SUBMISSION: { label: 'Sẵn sàng nộp', color: 'blue' },
+    SUBMITTED: { label: 'Đã nộp hội đồng', color: 'blue' },
     IN_EVALUATION: { label: 'Đang thẩm định', color: 'blue' },
+    NEED_REVISION: { label: 'Cần bổ sung', color: 'amber' },
     APPROVED: { label: 'Đã phê duyệt', color: 'green' },
     CERTIFIED: { label: 'Đã công nhận', color: 'green' },
+    REJECTED: { label: 'Bị từ chối', color: 'red' },
     NOT_STARTED: { label: 'Chưa bắt đầu', color: 'gray' },
   };
 
@@ -112,7 +117,20 @@ export const mapApiOcopDossierToFrontend = (item: any, index: number = 0): OcopD
     year: Number(item.year || item.created_at?.slice(0, 4) || new Date().getFullYear()),
     submissionDate: item.submitted_at || item.created_at ? String(item.submitted_at || item.created_at).slice(0, 10) : 'Chưa nộp',
     totalScore: Number(item.total_score || item.total_self_assessment_score || item.self_score || item.totalScore || 0),
-    progressPercent: Number(item.progress?.percentage || item.progress_percent || item.progressPercent || (item.status === 'APPROVED' ? 100 : item.status === 'SUBMITTED' ? 85 : item.status === 'SELF_EVALUATING' ? 65 : 20)),
+    progressPercent: Number(
+      item.progress?.percentage ||
+        item.progress_percent ||
+        item.progressPercent ||
+        (item.status === 'APPROVED' || item.status === 'CERTIFIED'
+          ? 100
+          : item.status === 'SUBMITTED'
+          ? 85
+          : item.status === 'READY_FOR_SUBMISSION'
+          ? 90
+          : item.status === 'SELF_ASSESSING' || item.status === 'SELF_EVALUATING'
+          ? 65
+          : 20)
+    ),
     cooperativeCode: item.cooperative?.cooperative_code || item.cooperative_code || 'HTX',
     address: item.cooperative?.address || item.address || 'Chưa cập nhật',
     representative: item.cooperative?.representative_name || item.representative || 'Chưa cập nhật',
@@ -163,6 +181,11 @@ export const ocopServiceFull = {
     return mapApiOcopDossierToFrontend(res.data?.data || res.data, 0);
   },
 
+  async readyForSubmission(id: string): Promise<OcopDossierItem> {
+    const res = await apiClient.post<any>(`/ocop/applications/${id}/ready-for-submission`);
+    return mapApiOcopDossierToFrontend(res.data?.data || res.data, 0);
+  },
+
   async submitDossier(id: string): Promise<OcopDossierItem> {
     const res = await apiClient.post<any>(`/ocop/applications/${id}/submit`);
     return mapApiOcopDossierToFrontend(res.data?.data || res.data, 0);
@@ -170,6 +193,27 @@ export const ocopServiceFull = {
 
   async deleteDossier(id: string): Promise<void> {
     await apiClient.delete(`/ocop/applications/${id}`);
+  },
+
+  async getReadiness(applicationId: string): Promise<any> {
+    const res = await apiClient.get<any>(`/reports/ocop-readiness/${applicationId}`);
+    return res.data?.data || res.data;
+  },
+
+  async getOcopAuditTrace(applicationId: string): Promise<any[]> {
+    const res = await apiClient.get<any>(`/audit-logs/trace/ocop/${applicationId}`);
+    const data = res.data?.data || res.data;
+    return Array.isArray(data) ? data : (data?.logs || []);
+  },
+
+  async verifyEvidence(evidenceId: string, payload: { status: 'VERIFIED' | 'REJECTED'; verification_note?: string }): Promise<any> {
+    const res = await apiClient.post<any>(`/ocop/evidences/${evidenceId}/verify`, payload);
+    return res.data?.data || res.data;
+  },
+
+  async linkEvidence(evidenceId: string, indicatorId: string): Promise<any> {
+    const res = await apiClient.post<any>(`/ocop/evidences/${evidenceId}/links`, { indicator_id: indicatorId });
+    return res.data?.data || res.data;
   },
 
   async getEvidences(applicationId: string): Promise<EvidenceItem[]> {
@@ -182,10 +226,10 @@ export const ocopServiceFull = {
         const sizeFormatted = item.file_size || (
           rawSize > 1024 * 1024
             ? (rawSize / (1024 * 1024)).toFixed(1) + ' MB'
-            : (rawSize > 0 ? (rawSize / 1024).toFixed(0) + ' KB' : '2.1 MB')
+            : (rawSize > 0 ? (rawSize / 1024).toFixed(0) + ' KB' : '0 KB')
         );
 
-        const checksum = curVer?.checksum || item.checksum || item.file_hash || 'a1b2c3d4e5f67890123456789abcdef0123456789abcdef0123456789abcdef0';
+        const checksum = curVer?.checksum || item.checksum || item.file_hash || '';
         const criterionCode = item.criterion_code || item.indicators?.[0]?.code || 'TC-A.1.1';
         const fileName = curVer?.file_name || item.file_name || `${item.title}.pdf`;
 
@@ -210,7 +254,7 @@ export const ocopServiceFull = {
           category,
           categoryLabel,
           criterionCode,
-          uploadedAt: curVer?.uploaded_at ? String(curVer.uploaded_at).slice(0, 10) : (item.created_at ? String(item.created_at).slice(0, 10) : '2026-01-12'),
+          uploadedAt: curVer?.uploaded_at ? String(curVer.uploaded_at).slice(0, 10) : (item.created_at ? String(item.created_at).slice(0, 10) : ''),
           fileName,
           fileSize: sizeFormatted,
           fileHashSha256: checksum,

@@ -9,6 +9,8 @@ import { EvidencePreviewDrawer } from '../components/evidences/EvidencePreviewDr
 import { EvidenceFeatureCards } from '../components/evidences/EvidenceFeatureCards';
 import { AddEvidenceModal } from '../components/AddEvidenceModal';
 import { useToast } from '@/components/ui/ToastNotification';
+import { ocopServiceFull } from '@/services/ocopService';
+import { ALL_INDICATORS } from '../data/ocopQd148Data';
 
 export const EvidencesPage: React.FC = () => {
   const { showToast } = useToast();
@@ -16,6 +18,9 @@ export const EvidencesPage: React.FC = () => {
   const [activeTabCategory, setActiveTabCategory] = useState<string>('ALL');
   const [selectedFile, setSelectedFile] = useState<EvidenceRecord | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
+  const [linkingTarget, setLinkingTarget] = useState<EvidenceRecord | null>(null);
+  const [linkingIndicatorCode, setLinkingIndicatorCode] = useState<string>('TC-A.1.1');
+  const [isLinking, setIsLinking] = useState<boolean>(false);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(5);
   const [isUploading, setIsUploading] = useState<boolean>(false);
@@ -77,7 +82,7 @@ export const EvidencesPage: React.FC = () => {
           e.checksum ||
           e.file_hash ||
           currentVer?.checksum ||
-          'a1b2c3d4e5f67890123456789abcdef0123456789abcdef0123456789abcdef0';
+          '';
 
         return {
           stt: index + 1,
@@ -85,7 +90,7 @@ export const EvidencesPage: React.FC = () => {
           name: e.title || currentVer?.file_name || `Minh_chứng_${index + 1}.pdf`,
           category,
           criterionCode: e.criterion_code || e.indicators?.[0]?.code || 'TC-A.1.1',
-          dossierCode: e.application?.code || 'OCOP-DOSSIER',
+          dossierCode: e.application?.code || e.application?.application_number || 'OCOP-DOSSIER',
           size: sizeStr,
           format: (currentVer?.mime_type === 'image/jpeg' ? 'JPG' : 'PDF') as
             | 'PDF'
@@ -101,8 +106,8 @@ export const EvidencesPage: React.FC = () => {
           statusLabel: isVerified ? 'Đã thẩm định' : isRejected ? 'Bị từ chối' : 'Chờ duyệt',
           uploadDate: currentVer?.uploaded_at
             ? new Date(currentVer.uploaded_at).toLocaleString('vi-VN')
-            : 'Mới tải lên',
-          uploader: 'Quản Trị Viên HTX',
+            : (e.created_at ? new Date(e.created_at).toLocaleString('vi-VN') : ''),
+          uploader: e.uploaded_by_name || currentVer?.uploaded_by_name || 'Cán bộ HTX',
           sourceType: e.source_type,
           fileName: currentVer?.file_name || e.title,
           downloadUrl: `/api/v1/ocop/evidences/${e.id}/file-stream`,
@@ -241,10 +246,32 @@ export const EvidencesPage: React.FC = () => {
     input.click();
   };
 
-  const handleDelete = (item: EvidenceRecord) => {
-    if (window.confirm(`Bạn có chắc chắn muốn xóa minh chứng "${item.name}" không?`)) {
-      showToast(`Đã đánh dấu xóa minh chứng [${item.name}]`);
+  const handleVerifyEvidence = async (item: EvidenceRecord, status: 'VERIFIED' | 'REJECTED') => {
+    try {
+      await ocopServiceFull.verifyEvidence(item.id, {
+        status,
+        verification_note: status === 'VERIFIED' ? 'Đã thẩm định hợp lệ' : 'Từ chối minh chứng chưa đạt yêu cầu',
+      });
+      showToast(status === 'VERIFIED' ? `Đã duyệt minh chứng [${item.name}]` : `Đã từ chối minh chứng [${item.name}]`);
+      setSelectedFile(null);
       refetch();
+    } catch (err: any) {
+      showToast(`Lỗi thẩm định: ${err?.response?.data?.message || err?.message || 'Không thể cập nhật'}`);
+    }
+  };
+
+  const handleConfirmLinkIndicator = async () => {
+    if (!linkingTarget || !linkingIndicatorCode) return;
+    try {
+      setIsLinking(true);
+      await ocopServiceFull.linkEvidence(linkingTarget.id, linkingIndicatorCode);
+      showToast(`Đã liên kết minh chứng [${linkingTarget.name}] với chỉ tiêu ${linkingIndicatorCode}!`);
+      setLinkingTarget(null);
+      refetch();
+    } catch (err: any) {
+      showToast(`Lỗi liên kết chỉ tiêu: ${err?.response?.data?.message || err?.message || 'Không thể liên kết'}`);
+    } finally {
+      setIsLinking(false);
     }
   };
 
@@ -316,11 +343,58 @@ export const EvidencesPage: React.FC = () => {
         activeRecord={activeRecord}
         onDownload={(item) => handleDownload(item)}
         onLinkIndicator={(item) => {
-          showToast(`Minh chứng [${item.name}] đã được ghi nhận liên kết tiêu chí.`);
+          setLinkingIndicatorCode(item.criterionCode || 'TC-A.1.1');
+          setLinkingTarget(item);
         }}
         onReplaceVersion={(item) => handleReplaceVersion(item)}
-        onDelete={(item) => handleDelete(item)}
+        onVerify={(item, status) => handleVerifyEvidence(item, status)}
       />
+
+      {/* Link Evidence to Indicator Modal */}
+      {linkingTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs text-xs">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xl p-5 space-y-4">
+            <h3 className="text-sm font-black text-slate-900">
+              Liên kết Minh chứng với Chỉ tiêu OCOP
+            </h3>
+            <p className="text-slate-600">
+              Minh chứng: <strong className="text-slate-900">{linkingTarget.name}</strong>
+            </p>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Chọn chỉ tiêu QĐ 148 (*)</label>
+              <select
+                value={linkingIndicatorCode}
+                onChange={(e) => setLinkingIndicatorCode(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs font-bold text-slate-800"
+              >
+                {ALL_INDICATORS.map((ind) => (
+                  <option key={ind.code} value={ind.code}>
+                    {ind.code} - {ind.criterionName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setLinkingTarget(null)}
+                disabled={isLinking}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmLinkIndicator}
+                disabled={isLinking}
+                className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer disabled:opacity-50"
+              >
+                {isLinking ? 'Đang liên kết...' : 'Xác nhận liên kết'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add Evidence Modal with Dual-tab Manual & Auto Cross-Reference */}
       <AddEvidenceModal

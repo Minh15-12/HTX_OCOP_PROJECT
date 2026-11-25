@@ -7,6 +7,7 @@ use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonBomModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
@@ -128,6 +129,7 @@ class StockIssueService
             $issue = StockIssueModel::create([
                 'id' => (string) Str::uuid(),
                 'cooperative_id' => $coopId,
+                'warehouse_id' => $dto->warehouseId,
                 'issue_number' => $issueNumber,
                 'issue_date' => $dto->issueDate,
                 'member_id' => $dto->memberId,
@@ -294,6 +296,17 @@ class StockIssueService
                         'note' => "Cấp phát theo Phiếu xuất {$lockedIssue->issue_number}",
                         'created_by' => $approverId,
                     ]);
+                }
+
+                // Sync CropSeasonBomModel issued_quantity for season supply-demand tracking
+                if (!empty($lockedIssue->crop_season_id)) {
+                    $bom = CropSeasonBomModel::where('crop_season_id', $lockedIssue->crop_season_id)
+                        ->where('material_id', $line->material_id)
+                        ->lockForUpdate()
+                        ->first();
+                    if ($bom) {
+                        $bom->increment('issued_quantity', (float) $line->quantity);
+                    }
                 }
             }
 

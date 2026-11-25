@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import {
-  Search, Download, Plus, ArrowDownLeft, ArrowUpRight, Printer, Wallet, FileSpreadsheet,
+  Search, Plus, ArrowDownLeft, ArrowUpRight, Printer, Wallet, FileSpreadsheet, CheckCircle2, Lock, Clock,
 } from 'lucide-react';
 import { CashTransaction } from '@/services/financeApi';
 import { Pagination } from '@/components/ui/Pagination';
@@ -14,6 +14,9 @@ interface CashbookTabProps {
   onPrintVoucher: (voucher: CashTransaction) => void;
   onSelectRow?: (transaction: CashTransaction) => void;
   selectedId?: string;
+  onApprove?: (id: string) => void;
+  onPost?: (id: string) => void;
+  isBusy?: boolean;
 }
 
 export const CashbookTab: React.FC<CashbookTabProps> = ({
@@ -22,33 +25,41 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
   onPrintVoucher,
   onSelectRow,
   selectedId,
+  onApprove,
+  onPost,
+  isBusy = false,
 }) => {
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState<'ALL' | 'INCOME' | 'EXPENSE'>('ALL');
   const [filterMethod, setFilterMethod] = useState<'ALL' | 'CASH' | 'BANK_TRANSFER'>('ALL');
+  const [filterStatus, setFilterStatus] = useState<'ALL' | 'DRAFT' | 'APPROVED' | 'POSTED'>('ALL');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 10;
 
-  // Tính số dư lũy kế từng dòng theo thứ tự thời gian chứng từ (Mẫu S01-HTX theo TT 24/2017/TT-BTC)
+  // Chỉ tính số dư lũy kế cho các chứng từ ĐÃ GHI SỔ (POSTED) theo Thông tư 24/2017 & 71/2024
   const itemsWithBalance = useMemo(() => {
     const sorted = [...cashList].sort((a, b) => a.transactionDate.localeCompare(b.transactionDate));
     let currentBalance = 0;
-    const balanceMap = new Map<string, number>();
+    const balanceMap = new Map<string, number | null>();
 
     sorted.forEach((item) => {
-      if (item.transactionType === 'INCOME') {
-        currentBalance += (item.amount || 0);
+      if (item.status === 'POSTED') {
+        if (item.transactionType === 'INCOME') {
+          currentBalance += item.amount || 0;
+        } else {
+          currentBalance -= item.amount || 0;
+        }
+        balanceMap.set(item.id, currentBalance);
       } else {
-        currentBalance -= (item.amount || 0);
+        balanceMap.set(item.id, null);
       }
-      balanceMap.set(item.id, currentBalance);
     });
 
     return cashList.map((item) => ({
       ...item,
-      runningBalance: balanceMap.get(item.id) ?? 0,
+      runningBalance: balanceMap.get(item.id) ?? null,
     }));
   }, [cashList]);
 
@@ -64,13 +75,14 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
 
       const matchType = filterType === 'ALL' || item.transactionType === filterType;
       const matchMethod = filterMethod === 'ALL' || item.paymentMethod === filterMethod;
+      const matchStatus = filterStatus === 'ALL' || item.status === filterStatus;
       const matchDate =
         (!startDate || item.transactionDate >= startDate) &&
         (!endDate || item.transactionDate <= endDate);
 
-      return matchText && matchType && matchMethod && matchDate;
+      return matchText && matchType && matchMethod && matchStatus && matchDate;
     });
-  }, [itemsWithBalance, search, filterType, filterMethod, startDate, endDate]);
+  }, [itemsWithBalance, search, filterType, filterMethod, filterStatus, startDate, endDate]);
 
   const totalPages = Math.ceil(filtered.length / pageSize) || 1;
   const pagedList = useMemo(() => {
@@ -119,14 +131,15 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
   };
 
   const exportCSV = () => {
-    const headers = ['Số phiếu', 'Loại phiếu', 'Ngày chứng từ', 'Hạng mục', 'Số tiền (VNĐ)', 'Tồn quỹ lũy kế (VNĐ)', 'Đối tác', 'Hình thức', 'Mô tả'];
+    const headers = ['Số phiếu', 'Loại phiếu', 'Trạng thái', 'Ngày chứng từ', 'Hạng mục', 'Số tiền (VNĐ)', 'Tồn quỹ lũy kế (VNĐ)', 'Đối tác', 'Hình thức', 'Mô tả'];
     const rows = filtered.map((c) => [
       c.voucherNumber,
       c.transactionType === 'INCOME' ? 'Thu tiền' : 'Chi tiền',
+      c.status === 'POSTED' ? 'Đã ghi sổ' : c.status === 'APPROVED' ? 'Đã duyệt' : 'Nháp',
       c.transactionDate,
       `"${c.category.replace(/"/g, '""')}"`,
       c.amount,
-      c.runningBalance,
+      c.runningBalance ?? 0,
       `"${c.personName.replace(/"/g, '""')}"`,
       c.paymentMethod === 'BANK_TRANSFER' ? 'Chuyển khoản' : 'Tiền mặt',
       `"${(c.description || '').replace(/"/g, '""')}"`,
@@ -142,12 +155,14 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  // Chỉ tổng hợp các phiếu đã ghi sổ (POSTED) khớp 100% với số dư DB
   const summary = useMemo(() => {
     let income = 0;
     let expense = 0;
     let incomeCount = 0;
     let expenseCount = 0;
     cashList.forEach((item) => {
+      if (item.status !== 'POSTED') return;
       if (item.transactionType === 'INCOME') {
         income += item.amount || 0;
         incomeCount++;
@@ -170,7 +185,7 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
       {/* Controls Bar */}
       <div className="p-3.5 border-b border-slate-200 bg-slate-50/70 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="relative flex-1 min-w-[240px]">
+          <div className="relative flex-1 min-w-[220px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -208,6 +223,20 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
             <option value="ALL">Mọi hình thức TT</option>
             <option value="CASH">Tiền mặt</option>
             <option value="BANK_TRANSFER">Chuyển khoản</option>
+          </select>
+
+          <select
+            value={filterStatus}
+            onChange={(e) => {
+              setFilterStatus(e.target.value as any);
+              setCurrentPage(1);
+            }}
+            className="bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none cursor-pointer"
+          >
+            <option value="ALL">Mọi trạng thái</option>
+            <option value="DRAFT">Chờ duyệt (Nháp)</option>
+            <option value="APPROVED">Đã duyệt (Chờ ghi sổ)</option>
+            <option value="POSTED">Đã ghi sổ vào quỹ</option>
           </select>
 
           <button
@@ -355,6 +384,7 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
             <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 uppercase text-[11px] tracking-wider">
               <th className="py-3 px-4">Số chứng từ</th>
               <th className="py-3 px-4">Loại phiếu</th>
+              <th className="py-3 px-4">Trạng thái</th>
               <th className="py-3 px-4">Hạng mục</th>
               <th className="py-3 px-4 text-right">Số tiền phát sinh</th>
               <th className="py-3 px-4 text-right">Tồn quỹ lũy kế</th>
@@ -362,16 +392,16 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
               <th className="py-3 px-4">Đối tác / Người nộp-nhận</th>
               <th className="py-3 px-4">Hình thức</th>
               <th className="py-3 px-4">Nội dung / Diễn giải</th>
-              <th className="py-3 px-4 text-center">In phiếu</th>
+              <th className="py-3 px-4 text-center">Thao tác &amp; In</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
             {pagedList.length === 0 ? (
               <tr>
-                <td colSpan={10} className="py-12 text-center text-slate-400">
+                <td colSpan={11} className="py-12 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2">
                       <Wallet className="w-8 h-8 text-slate-300" />
-                      {search || filterType !== 'ALL' ? (
+                      {search || filterType !== 'ALL' || filterStatus !== 'ALL' ? (
                         <>
                           <p className="font-bold text-slate-700">Không tìm thấy chứng từ phù hợp</p>
                           <p className="text-[11.5px] text-slate-400 max-w-sm">
@@ -382,6 +412,7 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
                             onClick={() => {
                               setSearch('');
                               setFilterType('ALL');
+                              setFilterStatus('ALL');
                               setCurrentPage(1);
                             }}
                             className="mt-2 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer transition-colors"
@@ -404,6 +435,8 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
               pagedList.map((item) => {
                 const isIncome = item.transactionType === 'INCOME';
                 const isSelected = selectedId === item.id;
+                const isPosted = item.status === 'POSTED';
+                const isApproved = item.status === 'APPROVED';
                 return (
                   <tr
                     key={item.id}
@@ -434,6 +467,21 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
                         )}
                       </span>
                     </td>
+                    <td className="py-3 px-4">
+                      {isPosted ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+                          <Lock className="w-3 h-3" /> Đã ghi sổ
+                        </span>
+                      ) : isApproved ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-blue-50 text-blue-800 border border-blue-200 whitespace-nowrap">
+                          <CheckCircle2 className="w-3 h-3" /> Đã duyệt (Chờ ghi sổ)
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
+                          <Clock className="w-3 h-3" /> Nháp (Chờ duyệt)
+                        </span>
+                      )}
+                    </td>
                     <td className="py-3 px-4 font-bold text-slate-900">{item.category}</td>
                     <td
                       className={`py-3 px-4 text-right font-mono font-black text-xs ${
@@ -444,15 +492,19 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
                     </td>
                     <td
                       className={`py-3 px-4 text-right font-mono font-bold text-xs ${
-                        item.runningBalance >= 0 ? 'text-slate-900' : 'text-rose-700'
+                        item.runningBalance === null
+                          ? 'text-slate-400 italic font-sans font-normal'
+                          : item.runningBalance >= 0
+                          ? 'text-slate-900'
+                          : 'text-rose-700'
                       }`}
                     >
-                      {money(item.runningBalance)}
+                      {item.runningBalance === null ? 'Chưa ghi sổ' : money(item.runningBalance)}
                     </td>
                     <td className="py-3 px-4 font-mono text-slate-600">{item.transactionDate}</td>
                     <td className="py-3 px-4 font-medium text-slate-800">{item.personName}</td>
                     <td className="py-3 px-4">
-                      <span className="inline-block px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-slate-100 text-slate-700">
+                      <span className="inline-block px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-slate-100 text-slate-700 whitespace-nowrap">
                         {item.paymentMethod === 'BANK_TRANSFER' ? 'Chuyển khoản' : 'Tiền mặt'}
                       </span>
                     </td>
@@ -460,17 +512,47 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
                       {item.description || '—'}
                     </td>
                     <td className="py-3 px-4 text-center">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onPrintVoucher(item);
-                        }}
-                        title="Xem & in phiếu thu/chi theo Thông tư 24/2017/TT-BTC & TT 71/2024/TT-BTC"
-                        className="p-1.5 hover:bg-emerald-50 text-emerald-700 rounded-lg transition-colors cursor-pointer"
-                      >
-                        <Printer className="w-4 h-4" />
-                      </button>
+                      <div className="inline-flex items-center gap-1.5">
+                        {item.status === 'DRAFT' && onApprove && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onApprove(item.id);
+                            }}
+                            title="Bước 1: Phê duyệt phiếu thu/chi"
+                            className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-lg text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          >
+                            Duyệt
+                          </button>
+                        )}
+                        {(item.status === 'DRAFT' || item.status === 'APPROVED') && onPost && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onPost(item.id);
+                            }}
+                            title="Bước 2: Ghi sổ quỹ để cộng/trừ tiền thật vào tồn quỹ"
+                            className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          >
+                            Ghi sổ
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onPrintVoucher(item);
+                          }}
+                          title="Xem & in phiếu thu/chi theo Thông tư 24/2017/TT-BTC & TT 71/2024/TT-BTC"
+                          className="p-1.5 hover:bg-emerald-50 text-emerald-700 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <Printer className="w-4 h-4" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );

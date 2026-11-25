@@ -16,6 +16,7 @@ interface ProductDrawerHeaderProps {
   product: ProductItem;
   onClose: () => void;
   onOpenAttachLot?: (productId: string) => void;
+  onEditProduct?: (product: ProductItem) => void;
 }
 
 const money = (n?: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
@@ -24,6 +25,7 @@ export const ProductDrawerHeader: React.FC<ProductDrawerHeaderProps> = ({
   product,
   onClose,
   onOpenAttachLot,
+  onEditProduct,
 }) => {
   const ocopStatus = product.ocop_status || (product.decision_number || product.quality_information?.ocop_cert_number ? 'CERTIFIED' : 'CANDIDATE');
   const star = product.star_rating || product.quality_information?.star_rating || (ocopStatus === 'CERTIFIED' ? 4 : 0);
@@ -88,6 +90,15 @@ export const ProductDrawerHeader: React.FC<ProductDrawerHeaderProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
+          {onEditProduct && (
+            <button
+              type="button"
+              onClick={() => onEditProduct(product)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition cursor-pointer"
+            >
+              Chỉnh sửa
+            </button>
+          )}
           {onOpenAttachLot && (
             <button
               type="button"
@@ -137,7 +148,7 @@ export const ProductDrawerHeader: React.FC<ProductDrawerHeaderProps> = ({
             Lô GS1 lưu hành
           </div>
           <div className="text-base font-extrabold text-white mt-0.5 font-mono">
-            {product.lots_count || (product.lots ? product.lots.length : 1)} lô
+            {product.lots_count ?? (product.lots ? product.lots.length : 0)} lô
           </div>
         </div>
 

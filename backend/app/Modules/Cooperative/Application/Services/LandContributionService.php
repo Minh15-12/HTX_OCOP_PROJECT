@@ -73,6 +73,48 @@ class LandContributionService
             : round($area * $unitPrice, 2);
 
         return DB::transaction(function () use ($member, $data, $area, $unitPrice, $totalValue) {
+            $existingTotalCoopCapital = (float) CapitalContributionModel::whereHas('member', function ($q) use ($member) {
+                $q->where('cooperative_id', $member->cooperative_id);
+            })->where('status', 'PAID')->sum('amount');
+
+            $newCoopTotalCapital = $existingTotalCoopCapital + $totalValue;
+
+            $existingMemberCapital = (float) CapitalContributionModel::where('member_id', $member->id)
+                ->where('status', 'PAID')
+                ->sum('amount');
+
+            $newMemberCapital = $existingMemberCapital + $totalValue;
+
+            if ($existingTotalCoopCapital > 0 && $newCoopTotalCapital > 0) {
+                $newOwnershipRatio = ($newMemberCapital / $newCoopTotalCapital) * 100;
+                if ($member->member_type === 'OFFICIAL' && $newOwnershipRatio > 30.0) {
+                    throw new DomainException(
+                        'Giao dịch góp vốn quyền sử dụng đất làm tỷ lệ sở hữu của thành viên chính thức vượt trần 30% vốn điều lệ (dự kiến: '.round($newOwnershipRatio, 2).'%). Vi phạm Điều 74 Luật HTX 2023.',
+                        'ERR_CAPITAL_EXCEED_LIMIT',
+                        null,
+                        422
+                    );
+                }
+
+                if (in_array($member->member_type, ['CAPITAL_ASSOCIATE', 'LIEN_KET_GOP_VON'], true)) {
+                    $existingAssociateCapital = (float) CapitalContributionModel::whereHas('member', function ($q) use ($member) {
+                        $q->where('cooperative_id', $member->cooperative_id)
+                            ->whereIn('member_type', ['CAPITAL_ASSOCIATE', 'LIEN_KET_GOP_VON']);
+                    })->where('status', 'PAID')->sum('amount');
+
+                    if ((($existingAssociateCapital + $totalValue) / $newCoopTotalCapital) * 100 > 30.0) {
+                        throw new DomainException(
+                            'Tổng vốn góp của nhóm Thành viên liên kết vượt trần 30% vốn điều lệ HTX. Vi phạm Luật HTX 2023.',
+                            'ERR_ASSOCIATE_GROUP_CAPITAL_EXCEED_LIMIT',
+                            null,
+                            422
+                        );
+                    }
+                }
+            }
+
+            $certificateCode = 'GCN-'.date('Y').'-'.strtoupper(Str::random(6));
+
             // 1. Create a capital contribution header record of type LAND
             $capitalContribution = CapitalContributionModel::create([
                 'id' => (string) Str::uuid(),
@@ -80,8 +122,14 @@ class LandContributionService
                 'contribution_type' => 'LAND',
                 'amount' => $totalValue,
                 'actual_amount' => $totalValue,
+                'committed_amount' => $member->committed_capital ?: $totalValue,
+                'ownership_ratio' => $newCoopTotalCapital > 0 ? round(($newMemberCapital / $newCoopTotalCapital) * 100, 2) : 0,
                 'transaction_date' => now()->format('Y-m-d'),
-                'status' => 'APPROVED',
+                'status' => 'PAID',
+                'certificate_code' => $certificateCode,
+                'certificate_issue_date' => date('Y-m-d'),
+                'issue_count' => 1,
+                'qr_code_url' => 'https://htx.ocop.gov.vn/verify-certificate?code='.$certificateCode,
                 'value_description' => "Góp vốn quyền sử dụng đất: Thửa {$data['plot_number']}, TBĐ {$data['map_sheet_number']}, GCN {$data['land_certificate_no']}",
             ]);
 

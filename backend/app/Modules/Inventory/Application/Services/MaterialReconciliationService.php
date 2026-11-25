@@ -43,8 +43,9 @@ class MaterialReconciliationService
         $issues = StockIssueModel::with(['lines.material', 'member'])
             ->where('cooperative_id', $coopId)
             ->where('status', 'APPROVED')
-            ->where(function ($q) use ($season, $memberIds, $startDate, $endDate) {
-                $q->where('purpose', 'LIKE', "%{$season->name}%")
+            ->where(function ($q) use ($cropSeasonId, $season, $memberIds, $startDate, $endDate) {
+                $q->where('crop_season_id', $cropSeasonId)
+                    ->orWhere('purpose', 'LIKE', "%{$season->name}%")
                     ->orWhere(function ($sq) use ($memberIds, $startDate, $endDate) {
                         $sq->whereIn('member_id', $memberIds)
                             ->whereBetween('issue_date', [$startDate, $endDate]);

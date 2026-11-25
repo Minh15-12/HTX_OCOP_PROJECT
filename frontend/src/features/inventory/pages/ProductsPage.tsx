@@ -85,6 +85,7 @@ export const ProductsPage: React.FC = () => {
     price: 0,
     unit: 'kg',
   });
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [attachModalOpen, setAttachModalOpen] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState<string>('');
   const [selectedLotId, setSelectedLotId] = useState<string>('');
@@ -96,19 +97,34 @@ export const ProductsPage: React.FC = () => {
     onSuccess: (newProd) => {
       queryClient.invalidateQueries({ queryKey: ['products'] });
       setCreateModalOpen(false);
+      setEditingProductId(null);
       showToast(`Đã thêm sản phẩm OCOP "${newProd.product_name}" thành công!`);
     },
-    onError: (err: any) => showToast(err?.message || 'Có lỗi khi tạo sản phẩm', 'danger'),
+    onError: (err: any) => showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi tạo sản phẩm', 'danger'),
+  });
+
+  const updateProductMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<CreateProductPayload> }) =>
+      productApi.updateProduct(id, payload),
+    onSuccess: (updatedProd) => {
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+      setCreateModalOpen(false);
+      setEditingProductId(null);
+      setSelectedProduct(updatedProd);
+      showToast(`Đã cập nhật sản phẩm "${updatedProd.product_name}" thành công!`);
+    },
+    onError: (err: any) => showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi cập nhật sản phẩm', 'danger'),
   });
 
   const attachLotMutation = useMutation({
     mutationFn: ({ productId, payload }: { productId: string; payload: AttachProductLotPayload }) => productApi.attachLotToProduct(productId, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['products'] });
+      queryClient.invalidateQueries({ queryKey: ['productLots'] });
       setAttachModalOpen(false);
       showToast('Đã liên kết Lô thu hoạch GS1 vào sản phẩm OCOP thành công!');
     },
-    onError: (err: any) => showToast(err?.message || 'Có lỗi khi liên kết lô thu hoạch', 'danger'),
+    onError: (err: any) => showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi liên kết lô thu hoạch', 'danger'),
   });
 
   const normalizeSearch = (s: string) =>
@@ -167,8 +183,36 @@ export const ProductsPage: React.FC = () => {
   const handleOpenAttachLot = (productId?: string) => {
     if (productId) setSelectedProductId(productId);
     else if (products.length > 0) setSelectedProductId(products[0].id);
-    if (harvests.length > 0) setSelectedLotId(harvests[0].lot_id || harvests[0].id);
+    const validLotHarvest = harvests.find((h) => Boolean(h.lot_id));
+    setSelectedLotId(validLotHarvest?.lot_id || '');
     setAttachModalOpen(true);
+  };
+
+  const handleOpenEditProduct = (prod: ProductItem) => {
+    setEditingProductId(prod.id);
+    setCreateForm({
+      product_code: prod.product_code,
+      product_name: prod.product_name,
+      category: prod.category,
+      specification: prod.specification || '',
+      brand: prod.brand || activeCooperative?.legal_name || '',
+      puc_code: prod.puc_code || '',
+      farm_plot_id: prod.farm_plot_id || '',
+      gtin_barcode: prod.gtin_barcode || '',
+      standard_applied: prod.standard_applied || '',
+      product_story: prod.product_story || '',
+      ocop_status: prod.ocop_status || 'CANDIDATE',
+      decision_number: prod.decision_number || '',
+      decision_date: prod.decision_date || '',
+      expiry_date: prod.expiry_date || '',
+      dossier_id: prod.dossier_id || '',
+      star_rating: prod.star_rating,
+      price: prod.price || 0,
+      unit: prod.unit || 'kg',
+      image_url: prod.image_url || '',
+    });
+    setSelectedProduct(null);
+    setCreateModalOpen(true);
   };
 
   const handleExportProductsExcel = () => {
@@ -251,6 +295,7 @@ export const ProductsPage: React.FC = () => {
           </button>
           <button
             onClick={() => {
+              setEditingProductId(null);
               setCreateForm({
                 product_code: `PRD-${Date.now().toString().slice(-4)}`,
                 product_name: '',
@@ -432,15 +477,23 @@ export const ProductsPage: React.FC = () => {
       {/* Modals */}
       <CreateProductModal
         isOpen={createModalOpen}
-        onClose={() => setCreateModalOpen(false)}
+        mode={editingProductId ? 'edit' : 'create'}
+        onClose={() => {
+          setCreateModalOpen(false);
+          setEditingProductId(null);
+        }}
         form={createForm}
         setForm={setCreateForm}
         plots={plots}
         onSubmit={(e) => {
           e.preventDefault();
-          createProductMutation.mutate(createForm);
+          if (editingProductId) {
+            updateProductMutation.mutate({ id: editingProductId, payload: createForm });
+          } else {
+            createProductMutation.mutate(createForm);
+          }
         }}
-        isPending={createProductMutation.isPending}
+        isPending={createProductMutation.isPending || updateProductMutation.isPending}
       />
 
       <AttachLotModal
@@ -476,6 +529,7 @@ export const ProductsPage: React.FC = () => {
         product={selectedProduct}
         isOpen={!!selectedProduct}
         onClose={() => setSelectedProduct(null)}
+        onEditProduct={handleOpenEditProduct}
         onOpenAttachLot={(id) => {
           setSelectedProduct(null);
           handleOpenAttachLot(id);

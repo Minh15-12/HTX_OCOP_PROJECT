@@ -88,15 +88,15 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
   const [tankMixItems, setTankMixItems] = useState<FarmingLogItem[]>([
     {
       material_id: '',
-      material_name: 'Thuốc BVTV Sinh học Neem Oil 1000EC',
+      material_name: '',
       item_type: 'PESTICIDE',
-      active_ingredient: 'Azadirachtin 0.3%',
-      resistance_group: 'IRAC UN',
-      quantity_applied: 1.5,
+      active_ingredient: '',
+      resistance_group: '',
+      quantity_applied: 1,
       unit: 'Lít',
-      phi_days: 3,
-      material_lot_number: 'LOT-NEEM-2026-01',
-      material_export_slip_code: 'PXK-2026-03',
+      phi_days: 0,
+      material_lot_number: '',
+      material_export_slip_code: '',
     },
   ]);
 
@@ -118,6 +118,30 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
     queryKey: ['materials', 'for-field-log'],
     queryFn: () => inventoryApi.getMaterials(),
   });
+
+  useEffect(() => {
+    if (warehouseMaterials.length > 0 && tankMixItems.length === 1 && !tankMixItems[0].material_name && !tankMixItems[0].material_id) {
+      const firstPesticide =
+        warehouseMaterials.find((m: any) => String(m.category || '').toUpperCase().includes('PESTICIDE') || String(m.category || '').includes('BVTV')) ||
+        warehouseMaterials[0];
+      if (firstPesticide) {
+        setTankMixItems([
+          {
+            material_id: firstPesticide.id,
+            material_name: firstPesticide.name,
+            item_type: 'PESTICIDE',
+            active_ingredient: (firstPesticide as any).activeIngredient || '',
+            resistance_group: '',
+            quantity_applied: 1,
+            unit: firstPesticide.unit || 'Lít',
+            phi_days: (firstPesticide as any).phiDays || 0,
+            material_lot_number: '',
+            material_export_slip_code: '',
+          },
+        ]);
+      }
+    }
+  }, [warehouseMaterials]);
 
   // Query Banned Pesticides list (Thông tư 75/2025/TT-BNNMT)
   const { data: bannedPesticides = [] } = useQuery({
@@ -257,19 +281,20 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
       showToast('Tối đa phối trộn 4 loại vật tư trong 1 lần phun', 'info');
       return;
     }
+    const fallbackMaterial = warehouseMaterials[0];
     setTankMixItems((prev) => [
       ...prev,
       {
-        material_id: '',
-        material_name: 'Chế phẩm Nấm Đối kháng Trichoderma Bio-VT (1kg)',
-        item_type: 'BIOCONTROL',
-        active_ingredient: 'Trichoderma viride',
-        resistance_group: 'Sinh học',
+        material_id: fallbackMaterial?.id || '',
+        material_name: fallbackMaterial?.name || '',
+        item_type: 'PESTICIDE',
+        active_ingredient: (fallbackMaterial as any)?.activeIngredient || '',
+        resistance_group: '',
         quantity_applied: 1,
-        unit: 'Gói 1kg',
-        phi_days: 0,
-        material_lot_number: 'LOT-TRICHO-2026-05',
-        material_export_slip_code: 'PXK-2026-04',
+        unit: fallbackMaterial?.unit || 'Lít',
+        phi_days: (fallbackMaterial as any)?.phiDays || 0,
+        material_lot_number: '',
+        material_export_slip_code: '',
       },
     ]);
   };
@@ -312,6 +337,11 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
     e.preventDefault();
     setValidationError(null);
 
+    if (!selectedSeasonId) {
+      setValidationError('Vui lòng chọn mùa vụ canh tác trước khi ghi nhật ký!');
+      return;
+    }
+
     if (!selectedPlotId) {
       setValidationError('Vui lòng chọn thửa đất trước khi ghi nhật ký!');
       return;
@@ -330,7 +360,7 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
     }
 
     const payload: FarmingLogPayload = {
-      crop_season_id: selectedSeasonId || 'c05e8db9-6fb6-4fe6-8110-b73cc109fab3',
+      crop_season_id: selectedSeasonId,
       plot_id: selectedPlotId,
       activity_type: activityType,
       activity_date: activityDate,

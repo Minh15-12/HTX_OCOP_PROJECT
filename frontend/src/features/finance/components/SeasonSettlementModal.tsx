@@ -64,24 +64,23 @@ export const SeasonSettlementModal: React.FC<SeasonSettlementModalProps> = ({
       return { totalGradeA: 0, totalGradeB: 0, harvestCount: 0 };
     }
 
-    // Filter harvests for this member by member_code, member_name or plot association
+    // Filter harvests strictly for the selected member (never borrow another member's harvests)
     const filtered = seasonHarvests.filter((h) => {
       const matchMember =
+        (selectedMember.id && (h as any).member_id === selectedMember.id) ||
         (h.member_code && h.member_code === selectedMember.member_code) ||
         (h.member_name && h.member_name.includes(selectedMember.full_name)) ||
         (h.plot_name && h.plot_name.includes(selectedMember.full_name));
       return matchMember && !(h as any).quality_information?.is_settled;
     });
 
-    const listToUse = filtered.length > 0 ? filtered : seasonHarvests.filter(h => !(h as any).quality_information?.is_settled);
-
-    const gradeA = listToUse.reduce((s, h) => s + (h.grade_a_kg || 0), 0);
-    const gradeB = listToUse.reduce((s, h) => s + (h.grade_b_kg || 0), 0);
+    const gradeA = filtered.reduce((s, h) => s + (h.grade_a_kg || 0), 0);
+    const gradeB = filtered.reduce((s, h) => s + (h.grade_b_kg || 0), 0);
 
     return {
       totalGradeA: gradeA,
       totalGradeB: gradeB,
-      harvestCount: listToUse.length,
+      harvestCount: filtered.length,
     };
   }, [seasonHarvests, selectedMember]);
 
@@ -90,7 +89,8 @@ export const SeasonSettlementModal: React.FC<SeasonSettlementModalProps> = ({
     if (!selectedMember) return 0;
     const debtRecords = debts.filter(
       (d) =>
-        (d.debtorName.includes(selectedMember.full_name) ||
+        ((d.counterparty_id && d.counterparty_id === selectedMember.id) ||
+          d.debtorName.includes(selectedMember.full_name) ||
           d.debtorName.includes(selectedMember.member_code)) &&
         d.debtType === 'RECEIVABLE' &&
         d.status !== 'SETTLED'
@@ -236,6 +236,18 @@ export const SeasonSettlementModal: React.FC<SeasonSettlementModalProps> = ({
               />
             </div>
           </div>
+
+          {harvestCount === 0 && (
+            <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-900 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">Xã viên này chưa có đợt thu hoạch nào chưa quyết toán trong mùa vụ đang chọn.</p>
+                <p className="text-[11px] text-amber-800 mt-0.5">
+                  Vui lòng chọn đúng xã viên và mùa vụ đã ghi nhận phiếu thu hoạch KCS trước khi chốt quyết toán.
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* LIVE PREVIEW BOX */}
           <div className="bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-2xl p-4 shadow-sm space-y-3">

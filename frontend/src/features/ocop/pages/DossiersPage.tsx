@@ -52,7 +52,7 @@ export const DossiersPage: React.FC = () => {
 
       let matchesTab = true;
       if (activeTabFilter === 'PROCESSING') {
-        matchesTab = d.status === 'SELF_EVALUATING' || d.status === 'IN_EVALUATION' || d.status === 'DRAFT';
+        matchesTab = ['DRAFT', 'SELF_ASSESSING', 'SELF_EVALUATING', 'READY_FOR_SUBMISSION', 'IN_EVALUATION', 'NEED_REVISION'].includes(d.status);
       } else if (activeTabFilter === 'COMPLETED') {
         matchesTab = d.status === 'APPROVED';
       } else if (activeTabFilter === 'CERTIFIED') {

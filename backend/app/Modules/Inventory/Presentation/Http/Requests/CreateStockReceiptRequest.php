@@ -14,6 +14,7 @@ class CreateStockReceiptRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'warehouse_id' => ['nullable', 'uuid', 'exists:warehouses,id'],
             'receipt_date' => ['required', 'date'],
             'custom_receipt_number' => ['nullable', 'string', 'max:100'],
             'supplier_information' => ['nullable', 'array'],

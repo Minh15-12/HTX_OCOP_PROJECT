@@ -39,6 +39,18 @@ class OcopApplication
         }
     }
 
+    public function assertSubmittable(): void
+    {
+        if (!in_array($this->status, ['DRAFT', 'SELF_ASSESSING', 'NEED_REVISION', 'READY_FOR_SUBMISSION'], true)) {
+            throw new DomainException(
+                'Hồ sơ OCOP đã ở trạng thái khóa (đã nộp/đang xử lý) và không thể nộp lại',
+                'DOSSIER_READ_ONLY_LOCKED',
+                null,
+                400
+            );
+        }
+    }
+
     public function assertCanDelete(): void
     {
         if (!$this->isEditable()) {
@@ -81,7 +93,7 @@ class OcopApplication
 
     public function submit(int $totalIndicatorsCount, int $assessedIndicatorsCount): void
     {
-        $this->assertEditable();
+        $this->assertSubmittable();
         $this->assertCanSubmit($totalIndicatorsCount, $assessedIndicatorsCount);
         $this->status = 'SUBMITTED';
         $this->submittedAt = now()->toIso8601String();

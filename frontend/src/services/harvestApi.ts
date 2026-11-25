@@ -126,53 +126,28 @@ export async function fetchHarvests(params?: {
   plot_id?: string;
   season_id?: string;
 }): Promise<HarvestItem[]> {
-  try {
-    const res: any = await apiClient.get('/harvests', { params });
-    const remoteData = res?.data?.data !== undefined ? res.data.data : (Array.isArray(res?.data) ? res.data : null);
-    if (Array.isArray(remoteData)) {
-      return remoteData.map((h: any) => ({
-        ...h,
-        quantity_kg: Number(h.quantity_kg ?? h.quantity) || 0,
-        grade_a_kg: Number(h.grade_a_kg ?? (h.grade === 'GRADE_A' ? h.quantity : 0)) || 0,
-        grade_b_kg: Number(h.grade_b_kg ?? (h.grade === 'GRADE_B' ? h.quantity : 0)) || 0,
-        reject_kg: Number(h.reject_kg ?? (h.grade === 'REJECT' ? h.quantity : 0)) || 0,
-        rejection_weight_kg: Number(h.rejection_weight_kg) || 0,
-        quality_grade: h.quality_grade || h.grade || 'GRADE_A',
-        stage_number: h.stage_number ?? 1,
-        last_spray_date: h.last_spray_date,
-        last_active_ingredient: h.last_active_ingredient,
-        days_since_last_spray: h.days_since_last_spray,
-        weighing_slip_code: h.weighing_slip_code,
-        harvest_code: h.harvest_code || (h.id ? `TH-${String(h.id).replace(/-/g, '').slice(-6).toUpperCase()}` : 'TH-2026-001'),
-        plot_code: h.plot_code || (h.plot ? h.plot.plot_code : 'PLOT-01'),
-        plot_name: h.plot_name || (h.plot ? h.plot.name : 'Thửa đất'),
-        member_name: h.member_name || (h.plot?.assignments?.[0]?.member?.identity_information?.full_name),
-        member_code: h.member_code || (h.plot?.assignments?.[0]?.member?.member_code),
-        lot_code: h.lot_code || (h.lot ? h.lot.lot_code : 'LOT-GS1-PENDING'),
-      }));
-    }
-  } catch {
-    // Only on network/server error fall back
-  }
-
-  let list = getStoredHarvests();
-
-  if (params?.search) {
-    const term = params.search.toLowerCase().trim();
-    list = list.filter(
-      (h) =>
-        h.harvest_code.toLowerCase().includes(term) ||
-        (h.lot_code && h.lot_code.toLowerCase().includes(term)) ||
-        h.plot_code.toLowerCase().includes(term) ||
-        h.plot_name.toLowerCase().includes(term)
-    );
-  }
-
-  if (params?.plot_id) {
-    list = list.filter((h) => h.plot_id === params.plot_id || h.plot_code === params.plot_id);
-  }
-
-  return list;
+  const res: any = await apiClient.get('/harvests', { params });
+  const remoteData = res?.data?.data !== undefined ? res.data.data : (Array.isArray(res?.data) ? res.data : []);
+  return (Array.isArray(remoteData) ? remoteData : []).map((h: any) => ({
+    ...h,
+    quantity_kg: Number(h.quantity_kg ?? h.quantity) || 0,
+    grade_a_kg: Number(h.grade_a_kg ?? (h.grade === 'GRADE_A' ? h.quantity : 0)) || 0,
+    grade_b_kg: Number(h.grade_b_kg ?? (h.grade === 'GRADE_B' ? h.quantity : 0)) || 0,
+    reject_kg: Number(h.reject_kg ?? (h.grade === 'REJECT' ? h.quantity : 0)) || 0,
+    rejection_weight_kg: Number(h.rejection_weight_kg) || 0,
+    quality_grade: h.quality_grade || h.grade || 'GRADE_A',
+    stage_number: h.stage_number ?? 1,
+    last_spray_date: h.last_spray_date,
+    last_active_ingredient: h.last_active_ingredient,
+    days_since_last_spray: h.days_since_last_spray,
+    weighing_slip_code: h.weighing_slip_code,
+    harvest_code: h.harvest_code || (h.id ? `TH-${String(h.id).replace(/-/g, '').slice(-6).toUpperCase()}` : ''),
+    plot_code: h.plot_code || (h.plot ? h.plot.plot_code : ''),
+    plot_name: h.plot_name || (h.plot ? h.plot.name : 'Thửa đất'),
+    member_name: h.member_name || (h.plot?.assignments?.[0]?.member?.identity_information?.full_name),
+    member_code: h.member_code || (h.plot?.assignments?.[0]?.member?.member_code),
+    lot_code: h.lot_code || (h.lot ? h.lot.lot_code : ''),
+  }));
 }
 
 /**
@@ -221,106 +196,51 @@ export async function createHarvest(payload: HarvestPayload): Promise<HarvestIte
   const plotCode = currentPlot ? currentPlot.plot_code : payload.plot_id;
   const plotName = currentPlot ? (currentPlot.unit_name || `Thửa đất ${currentPlot.plot_code}`) : `Thửa ${payload.plot_id}`;
 
-  const stored = getStoredHarvests();
-  const seq = stored.length + 1;
-  const harvestCode = `TH-2026-${String(seq).padStart(3, '0')}`;
-  const lotCode = generateGs1LotCode(plotCode, payload.harvest_date, seq);
-
-  const newHarvest: HarvestItem = {
-    id: `harvest-${Date.now().toString().slice(-6)}`,
-    harvest_code: harvestCode,
-    lot_code: lotCode,
-    lot_id: `lot-${Date.now().toString().slice(-6)}`,
-    harvest_date: payload.harvest_date,
-    plot_id: payload.plot_id,
-    plot_code: plotCode,
-    plot_name: plotName,
+  const backendPayload: any = {
     crop_season_id: payload.crop_season_id,
-    crop_season_name: 'Vụ Ớt Chuông Sweet Palermo Thu Đông 2026',
-    quantity_kg: Number(payload.quantity_kg),
-    grade_a_kg: payload.grade_a_kg !== undefined ? Number(payload.grade_a_kg) : Number(payload.quantity_kg) * 0.85,
-    grade_b_kg: payload.grade_b_kg !== undefined ? Number(payload.grade_b_kg) : Number(payload.quantity_kg) * 0.15,
-    reject_kg: payload.reject_kg !== undefined ? Number(payload.reject_kg) : 0,
+    plot_id: payload.plot_id,
+    harvest_date: payload.harvest_date,
+    quantity: Number(payload.quantity_kg),
+    unit: 'kg',
+    grade: finalGrade,
     quality_grade: finalGrade,
-    brix_level: payload.brix_level ?? 7.5,
-    uniformity_rate: payload.uniformity_rate ?? 92.0,
-    is_phi_cleared: true,
-    safe_harvest_date: currentPlot?.safe_harvest_date || undefined,
+    brix_level: payload.brix_level,
+    uniformity_rate: payload.uniformity_rate,
+    grade_a_kg: payload.grade_a_kg !== undefined ? Number(payload.grade_a_kg) : undefined,
+    grade_b_kg: payload.grade_b_kg !== undefined ? Number(payload.grade_b_kg) : undefined,
+    reject_kg: payload.reject_kg !== undefined ? Number(payload.reject_kg) : undefined,
+    rejection_weight_kg: payload.rejection_weight_kg !== undefined ? Number(payload.rejection_weight_kg) : Number(payload.reject_kg || 0),
+    weighing_slip_code: payload.weighing_slip_code,
+    stage_number: payload.stage_number,
     kcs_status: finalKcsStatus,
-    kcs_gate_check: payload.kcs_gate_check || {
-      passed: true,
-      phi_checked: true,
-      safe_harvest_date: currentPlot?.safe_harvest_date || payload.harvest_date,
-      harvest_date: payload.harvest_date,
-      note: 'Đối soát cổng hoàn tất: Đạt thời hạn cách ly an toàn',
-    },
-    kcs_quick_lab: payload.kcs_quick_lab || {
-      test_result: 'LAB_PASSED',
-      kit_code: `KIT-${Date.now().toString().slice(-4)}`,
-      residue_ppm: 0.001,
-      active_substances_tested: ['Chlorpyrifos', 'Imidacloprid'],
-      tested_at: new Date().toISOString(),
-      tester_name: 'Bộ phận KCS HTX Tân Tiến',
-      note: 'Đạt kiểm nghiệm dư lượng',
-    },
-    status: 'COMPLETED',
-    created_at: new Date().toISOString(),
+    kcs_gate_check: payload.kcs_gate_check,
+    kcs_quick_lab: payload.kcs_quick_lab,
   };
 
-  // Attempt backend API call
   try {
-    const backendPayload: any = {
-      crop_season_id: payload.crop_season_id,
-      plot_id: payload.plot_id,
-      harvest_date: payload.harvest_date,
-      quantity: Number(payload.quantity_kg),
-      unit: 'kg',
-      grade: finalGrade,
-      quality_grade: finalGrade,
-      brix_level: payload.brix_level,
-      uniformity_rate: payload.uniformity_rate,
-      grade_a_kg: payload.grade_a_kg !== undefined ? Number(payload.grade_a_kg) : undefined,
-      grade_b_kg: payload.grade_b_kg !== undefined ? Number(payload.grade_b_kg) : undefined,
-      reject_kg: payload.reject_kg !== undefined ? Number(payload.reject_kg) : undefined,
-      rejection_weight_kg: payload.rejection_weight_kg !== undefined ? Number(payload.rejection_weight_kg) : Number(payload.reject_kg || 0),
-      weighing_slip_code: payload.weighing_slip_code,
-      stage_number: payload.stage_number,
-      kcs_status: finalKcsStatus,
-      kcs_gate_check: payload.kcs_gate_check,
-      kcs_quick_lab: payload.kcs_quick_lab,
-    };
-
     const res: any = await apiClient.post('/harvests', backendPayload);
     const item = res?.data?.data || res?.data;
-    if (item) {
-      const normalizedItem: HarvestItem = {
-        ...item,
-        quantity_kg: Number(item.quantity_kg ?? item.quantity) || 0,
-        grade_a_kg: Number(item.grade_a_kg ?? (item.grade === 'GRADE_A' ? item.quantity : 0)) || 0,
-        grade_b_kg: Number(item.grade_b_kg ?? (item.grade === 'GRADE_B' ? item.quantity : 0)) || 0,
-        reject_kg: Number(item.reject_kg ?? (item.grade === 'REJECT' ? item.quantity : 0)) || 0,
-        quality_grade: item.quality_grade || item.grade || finalGrade,
-        harvest_code: item.harvest_code || harvestCode,
-        plot_code: item.plot_code || plotCode,
-        plot_name: item.plot_name || plotName,
-        lot_code: item.lot_code || lotCode,
-      };
-      saveHarvestsToStorage([normalizedItem, ...stored]);
-      return normalizedItem;
+    if (!item) {
+      throw new Error('Máy chủ không trả về dữ liệu phiếu thu hoạch.');
     }
+    return {
+      ...item,
+      quantity_kg: Number(item.quantity_kg ?? item.quantity) || 0,
+      grade_a_kg: Number(item.grade_a_kg ?? (item.grade === 'GRADE_A' ? item.quantity : 0)) || 0,
+      grade_b_kg: Number(item.grade_b_kg ?? (item.grade === 'GRADE_B' ? item.quantity : 0)) || 0,
+      reject_kg: Number(item.reject_kg ?? (item.grade === 'REJECT' ? item.quantity : 0)) || 0,
+      quality_grade: item.quality_grade || item.grade || finalGrade,
+      harvest_code: item.harvest_code || '',
+      plot_code: item.plot_code || plotCode,
+      plot_name: item.plot_name || plotName,
+      lot_code: item.lot_code || '',
+    };
   } catch (err: any) {
     if (err?.response?.data?.message) {
       throw new Error(err.response.data.message);
     }
-    if (err?.code === 'ERR_NETWORK') {
-      saveHarvestsToStorage([newHarvest, ...stored]);
-      return newHarvest;
-    }
     throw err;
   }
-
-  saveHarvestsToStorage([newHarvest, ...stored]);
-  return newHarvest;
 }
 
 /**
@@ -420,37 +340,48 @@ export async function deleteHarvest(id: string): Promise<boolean> {
   return true;
 }
 
+export async function auditQuotaHarvest(
+  id: string,
+  payload: { status: 'APPROVED' | 'REJECTED'; note?: string }
+): Promise<HarvestItem> {
+  const res: any = await apiClient.post(`/harvests/${id}/audit-quota`, payload);
+  return res.data?.data || res.data;
+}
+
+export async function kcsGateCheck(id: string, payload: Record<string, any>): Promise<HarvestItem> {
+  const res: any = await apiClient.post(`/harvests/${id}/kcs/gate-check`, payload);
+  return res.data?.data || res.data;
+}
+
+export async function kcsQuickLab(id: string, payload: Record<string, any>): Promise<HarvestItem> {
+  const res: any = await apiClient.post(`/harvests/${id}/kcs/quick-lab`, payload);
+  return res.data?.data || res.data;
+}
+
+export async function kcsGrading(id: string, payload: Record<string, any>): Promise<HarvestItem> {
+  const res: any = await apiClient.post(`/harvests/${id}/kcs/grading`, payload);
+  return res.data?.data || res.data;
+}
+
 export const harvestApi = {
   getHarvests: fetchHarvests,
   fetchHarvests,
   getStoredHarvests,
   deleteHarvest,
   fetchHarvestWindow,
+  auditQuotaHarvest,
+  kcsGateCheck,
+  kcsQuickLab,
+  kcsGrading,
 };
 
 /**
  * Tính toán cửa sổ thu hoạch tối ưu (dựa trên chu kỳ sinh trưởng và cách ly PHI)
  */
 export async function fetchHarvestWindow(plotId: string, seasonId: string) {
-  try {
-    const res: any = await apiClient.get('/harvests/harvest-window', {
-      params: { plot_id: plotId, season_id: seasonId },
-    });
-    return res.data?.data || res.data;
-  } catch (err) {
-    return {
-      plot_id: plotId,
-      plot_code: 'PLOT-01',
-      crop_season_id: seasonId,
-      season_name: 'Vụ Canh Tác OCOP',
-      planting_date: '2026-07-15',
-      optimal_start_date: '2026-10-05',
-      optimal_end_date: '2026-10-17',
-      safe_harvest_date: null,
-      status: 'READY' as const,
-      days_difference: 0,
-      message: 'Thửa đất đang trong cửa sổ thu hoạch tối ưu (độ chín sinh lý & độ ngọt Brix đạt đỉnh)',
-    };
-  }
+  const res: any = await apiClient.get('/harvests/harvest-window', {
+    params: { plot_id: plotId, season_id: seasonId },
+  });
+  return res.data?.data || res.data;
 }
 

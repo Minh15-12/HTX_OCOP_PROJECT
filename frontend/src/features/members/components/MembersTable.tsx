@@ -66,7 +66,17 @@ export const MembersTable: React.FC<MembersTableProps> = ({
       m.member_code.toLowerCase().includes(search.toLowerCase()) ||
       (m.cccd && m.cccd.includes(search));
 
-    const matchesType = typeFilter === 'ALL' || m.member_type === typeFilter;
+    const isPendingMember =
+      m.status === 'PENDING' || m.status === 'DRAFT' || m.status === 'PROSPECTIVE';
+
+    const matchesType =
+      typeFilter === 'ALL'
+        ? true
+        : typeFilter === 'CHINH_THUC'
+        ? m.member_type === 'CHINH_THUC' || m.member_type === 'OFFICIAL'
+        : typeFilter === 'LIEN_KET_GOP_VON'
+        ? m.member_type === 'LIEN_KET_GOP_VON' || m.member_type === 'LIEN_KET' || m.member_type === 'ASSOCIATED'
+        : m.member_type === typeFilter;
     const isOverdue =
       m.capital_status === 'CHUA_DU' &&
       m.join_date &&
@@ -77,6 +87,8 @@ export const MembersTable: React.FC<MembersTableProps> = ({
         ? true
         : statusFilter === 'OVERDUE_CAPITAL'
         ? isOverdue
+        : statusFilter === 'PENDING'
+        ? isPendingMember
         : statusFilter === 'INACTIVE'
         ? m.status === 'INACTIVE' || m.status === 'TERMINATED'
         : m.status === statusFilter;
@@ -202,9 +214,15 @@ export const MembersTable: React.FC<MembersTableProps> = ({
                   <td className="py-3 px-3 text-slate-600">{m.gender}</td>
                   <td className="py-3 px-3 text-slate-600">{formatDate(m.join_date)}</td>
                   <td className="py-3 px-3">
-                    {m.member_type === 'CHINH_THUC' && <span className="pill-badge pill-green">Chính thức</span>}
-                    {m.member_type === 'LIEN_KET_GOP_VON' && <span className="pill-badge pill-blue">LK góp vốn</span>}
-                    {m.member_type === 'LIEN_KET_KHONG_GOP_VON' && <span className="pill-badge pill-purple">LK không góp vốn</span>}
+                    {(m.member_type === 'CHINH_THUC' || m.member_type === 'OFFICIAL') && (
+                      <span className="pill-badge pill-green">Chính thức</span>
+                    )}
+                    {(m.member_type === 'LIEN_KET_GOP_VON' || m.member_type === 'LIEN_KET' || m.member_type === 'ASSOCIATED') && (
+                      <span className="pill-badge pill-blue">LK góp vốn</span>
+                    )}
+                    {m.member_type === 'LIEN_KET_KHONG_GOP_VON' && (
+                      <span className="pill-badge pill-purple">LK không góp vốn</span>
+                    )}
                   </td>
                   <td className="py-3 px-3 text-right font-extrabold text-emerald-700">
                     {m.total_capital_contributed.toLocaleString('vi-VN')} ₫
@@ -213,7 +231,9 @@ export const MembersTable: React.FC<MembersTableProps> = ({
                   <td className="py-3 px-3">
                     <div className="flex flex-col gap-1 items-start">
                       {m.status === 'ACTIVE' && <span className="pill-badge pill-green">Đang hoạt động</span>}
-                      {m.status === 'PENDING' && <span className="pill-badge pill-amber">Chờ duyệt</span>}
+                      {(m.status === 'PENDING' || m.status === 'DRAFT' || m.status === 'PROSPECTIVE') && (
+                        <span className="pill-badge pill-amber">Chờ duyệt</span>
+                      )}
                       {(m.status === 'INACTIVE' || m.status === 'TERMINATED') && (
                         <span className="pill-badge pill-slate bg-slate-100 text-slate-600 border border-slate-200">Đã chấm dứt</span>
                       )}
@@ -244,7 +264,7 @@ export const MembersTable: React.FC<MembersTableProps> = ({
                   </td>
                   <td className="py-3 px-3 text-center">
                     <div className="inline-flex items-center justify-center gap-1.5 flex-wrap">
-                      {m.status === 'PENDING' && (
+                      {(m.status === 'PENDING' || m.status === 'DRAFT' || m.status === 'PROSPECTIVE') && (
                         <>
                           <button
                             onClick={(e) => {

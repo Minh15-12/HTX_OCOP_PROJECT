@@ -22,8 +22,11 @@ export interface ReceivablePayable {
   totalAmount: number;
   remainingAmount: number;
   dueDate: string;
-  status: 'PENDING' | 'PARTIAL' | 'SETTLED';
+  status: 'OPEN' | 'PARTIALLY_SETTLED' | 'SETTLED' | 'PENDING' | 'PARTIAL';
   description: string;
+  crop_season_id?: string | null;
+  crop_season_name?: string | null;
+  counterparty_id?: string | null;
 }
 
 export interface SurplusPlan {
@@ -91,7 +94,7 @@ export const mapApiCashTransactionToFrontend = (item: any): CashTransaction => {
     personName: item.payer_payee || item.member_name || item.person_name || item.personName || item.creator_name || 'Kế toán HTX',
     description: item.description || item.note || '',
     status: item.status || 'POSTED',
-    paymentMethod: item.payment_method || 'BANK_TRANSFER',
+    paymentMethod: item.payment_method || item.evidence_reference?.payment_method || 'CASH',
     cooperativeId: item.cooperative_id,
   };
 };
@@ -124,6 +127,7 @@ export const financeApi = {
       transaction_date: payload.transaction_date || new Date().toISOString().slice(0, 10),
       description: payload.description,
       payer_payee: payload.payer_payee || payload.person_name,
+      payment_method: payload.payment_method || 'CASH',
       member_id: payload.member_id || undefined,
     };
     const res = await apiClient.post<any>('/cash-transactions', backendPayload);
@@ -152,9 +156,17 @@ export const financeApi = {
       totalAmount: Number(item.original_amount ?? item.total_amount ?? item.amount ?? 0),
       remainingAmount: Number(item.outstanding_amount ?? item.remaining_amount ?? item.balance ?? 0),
       dueDate: item.due_date ? String(item.due_date).slice(0, 10) : '',
-      status: item.status || 'PENDING',
+      status: item.status || 'OPEN',
       description: item.description || '',
+      crop_season_id: item.crop_season_id || null,
+      crop_season_name: item.crop_season_name || null,
+      counterparty_id: item.counterparty_id || null,
     }));
+  },
+
+  async getDebtSettlements(debtId: string): Promise<any[]> {
+    const res = await apiClient.get<any>(`/receivable-payables/${debtId}/settlements`);
+    return Array.isArray(res.data) ? res.data : (res.data?.data || []);
   },
 
   async createReceivablePayable(payload: {

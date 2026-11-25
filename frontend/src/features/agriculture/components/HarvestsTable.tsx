@@ -28,6 +28,7 @@ interface HarvestsTableProps {
   onPrintLabel: (harvest: HarvestItem) => void;
   onDelete: (harvest: HarvestItem) => void;
   onOpenAddModal: () => void;
+  onAuditQuota?: (harvest: HarvestItem) => void;
 }
 
 export const HarvestsTable: React.FC<HarvestsTableProps> = ({
@@ -41,6 +42,7 @@ export const HarvestsTable: React.FC<HarvestsTableProps> = ({
   onPrintLabel,
   onDelete,
   onOpenAddModal,
+  onAuditQuota,
 }) => {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
@@ -255,12 +257,26 @@ export const HarvestsTable: React.FC<HarvestsTableProps> = ({
                             <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
                               ⚠️ VƯỢT TRẦN (+{formatNumber(item.quota_excess_kg || 0)} kg)
                             </span>
-                            <div className="text-[9.5px] text-amber-800 font-bold mt-0.5">
-                              {item.quota_audit_status === 'NEEDS_RECONCILIATION'
-                                ? 'Tạm giữ • Chờ BKS đối soát'
-                                : item.quota_audit_status === 'APPROVED'
-                                ? 'Đã duyệt đối soát'
-                                : 'Bị từ chối'}
+                            <div className="text-[9.5px] text-amber-800 font-bold mt-0.5 flex items-center gap-1.5 flex-wrap">
+                              <span>
+                                {item.quota_audit_status === 'NEEDS_RECONCILIATION'
+                                  ? 'Tạm giữ • Chờ BKS đối soát'
+                                  : item.quota_audit_status === 'APPROVED'
+                                  ? 'Đã duyệt đối soát'
+                                  : 'Bị từ chối'}
+                              </span>
+                              {item.quota_audit_status === 'NEEDS_RECONCILIATION' && onAuditQuota && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onAuditQuota(item);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded bg-amber-700 hover:bg-amber-800 text-white font-extrabold text-[9.5px] cursor-pointer transition"
+                                >
+                                  Duyệt BKS
+                                </button>
+                              )}
                             </div>
                           </div>
                         )}

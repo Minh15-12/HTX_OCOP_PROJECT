@@ -13,12 +13,16 @@ interface StockCountsTableProps {
   counts: StockCount[];
   isLoading?: boolean;
   onOpenCreateModal?: () => void;
+  onCompleteCount?: (id: string) => void;
+  onApproveCount?: (id: string) => void;
 }
 
 export const StockCountsTable: React.FC<StockCountsTableProps> = ({
   counts,
   isLoading = false,
   onOpenCreateModal,
+  onCompleteCount,
+  onApproveCount,
 }) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'DRAFT' | 'COMPLETED' | 'APPROVED'>('ALL');
@@ -101,18 +105,19 @@ export const StockCountsTable: React.FC<StockCountsTableProps> = ({
                 <th className="py-3 px-4 text-center">Lệch Tồn Kho</th>
                 <th className="py-3 px-4">Trạng Thái</th>
                 <th className="py-3 px-4">Ghi Chú</th>
+                <th className="py-3 px-4 text-center">Thao Tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
               {isLoading ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={8} className="py-12 text-center text-slate-400">
                     Đang nạp dữ liệu kiểm kê kho...
                   </td>
                 </tr>
               ) : pagedCounts.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
+                  <td colSpan={8} className="py-12 text-center text-slate-400">
                     Chưa có đợt kiểm kê nào được ghi nhận
                   </td>
                 </tr>
@@ -157,6 +162,31 @@ export const StockCountsTable: React.FC<StockCountsTableProps> = ({
                       )}
                     </td>
                     <td className="py-3 px-4 text-slate-500 break-words">{c.note || '—'}</td>
+                    <td className="py-3 px-4 text-center">
+                      <div className="inline-flex items-center justify-center gap-1.5">
+                        {c.status === 'DRAFT' && onCompleteCount && (
+                          <button
+                            type="button"
+                            onClick={() => onCompleteCount(c.id)}
+                            className="px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-md text-[11px] font-bold cursor-pointer"
+                          >
+                            Hoàn tất đếm
+                          </button>
+                        )}
+                        {(c.status === 'DRAFT' || c.status === 'COMPLETED') && onApproveCount && (
+                          <button
+                            type="button"
+                            onClick={() => onApproveCount(c.id)}
+                            className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-[11px] font-bold cursor-pointer"
+                          >
+                            Duyệt tồn kho
+                          </button>
+                        )}
+                        {c.status === 'APPROVED' && (
+                          <span className="text-[11px] text-emerald-700 font-bold">Đã chốt sổ</span>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))
               )}

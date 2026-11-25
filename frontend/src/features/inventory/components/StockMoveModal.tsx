@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   X,
   ArrowDownRight,
@@ -10,11 +11,11 @@ import {
   Wrench,
   Calendar,
   Hash,
-  Scale,
 } from 'lucide-react';
 import { Material } from '../../../types/inventory';
-import { getStoredSeasons } from '@/services/cropSeasonApi';
-import { getAllStoredPlots } from '@/services/farmPlotApi';
+import { fetchCropSeasons } from '@/services/cropSeasonApi';
+import { getMembersFromApi } from '@/services/memberService';
+import { warehouseService } from '@/services/warehouseService';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -30,9 +31,13 @@ interface StockMoveModalProps {
     type: 'IN' | 'OUT';
     paymentMethod?: 'DEBT_ADVANCE' | 'CASH_NOW' | 'SUPPLIER_DEBT' | 'CASH_PAYMENT';
     supplierName?: string;
+    warehouseId?: string;
+    seasonId?: string;
     seasonName?: string;
+    memberId?: string;
     memberName?: string;
-    farmPlotName?: string;
+    batchCode?: string;
+    expiryDate?: string;
     serialNumber?: string;
     nextCalibrationDate?: string;
   }) => void;
@@ -45,61 +50,66 @@ export const StockMoveModal: React.FC<StockMoveModalProps> = ({
   onClose,
   onSubmit,
 }) => {
-  const seasonsList = useMemo(() => {
-    const list = getStoredSeasons();
-    return list.length > 0 ? list : [{ id: 'season-current', name: 'Vụ Ớt Chuông Sweet Palermo Thu Đông 2026' }];
-  }, []);
+  const { data: seasonsList = [] } = useQuery({
+    queryKey: ['cropSeasonsList'],
+    queryFn: () => fetchCropSeasons(),
+  });
 
-  const memberPlotsList = useMemo(() => {
-    const plots = getAllStoredPlots();
-    if (plots.length > 0) {
-      return plots.map((p) => ({
-        member: p.assignments?.[0]?.member_name ? `${p.assignments[0].member_name} (${p.assignments[0].member_code})` : 'Nguyễn Văn Nông (XV-001)',
-        plot: `${p.plot_code} - ${p.unit_name || 'Vùng sản xuất tập trung'}`,
-        creditLimit: 50000000, // 50 triệu đồng trần nợ mặc định
-        currentDebt: 18500000,  // Nợ cũ giả định của hộ
-      }));
-    }
-    return [
-      {
-        member: 'Nguyễn Văn Nông (XV-001)',
-        plot: 'PLOT-TT-01 - Thửa Đất Nhà Kính CNC 01',
-        creditLimit: 50000000,
-        currentDebt: 18500000,
-      },
-      {
-        member: 'Trần Thị Mai (XV-002)',
-        plot: 'PLOT-TT-02 - Thửa Đất Nhà Kính CNC 02',
-        creditLimit: 40000000,
-        currentDebt: 8200000,
-      },
-      {
-        member: 'Lê Văn Bảy (XV-003)',
-        plot: 'PLOT-TT-03 - Thửa Đất Vùng Hòn Bồ P12',
-        creditLimit: 60000000,
-        currentDebt: 32000000,
-      },
-    ];
-  }, []);
+  const { data: membersList = [] } = useQuery({
+    queryKey: ['members'],
+    queryFn: () => getMembersFromApi(),
+  });
+
+  const { data: warehousesList = [] } = useQuery({
+    queryKey: ['warehouses'],
+    queryFn: () => warehouseService.getWarehouses(),
+  });
+
+  const activeMembers = useMemo(
+    () => membersList.filter((m) => m.status === 'ACTIVE' || m.status === 'DRAFT' || m.status === 'PROSPECTIVE'),
+    [membersList]
+  );
 
   const [itemId, setItemId] = useState(defaultItem?.id || items[0]?.id || '');
   const [qty, setQty] = useState('');
   const [note, setNote] = useState('');
-  const [seasonName, setSeasonName] = useState(seasonsList[0]?.name || '');
-  const [selectedMemberIdx, setSelectedMemberIdx] = useState(0);
+  const [warehouseId, setWarehouseId] = useState('');
+  const [seasonId, setSeasonId] = useState('');
+  const [memberId, setMemberId] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'DEBT_ADVANCE' | 'CASH_NOW'>('DEBT_ADVANCE');
   const [supplierName, setSupplierName] = useState('Công ty CP Phân bón Bình Điền');
   const [customSupplier, setCustomSupplier] = useState('');
   const [inPaymentMethod, setInPaymentMethod] = useState<'SUPPLIER_DEBT' | 'CASH_PAYMENT'>('SUPPLIER_DEBT');
+  const [batchCode, setBatchCode] = useState('');
+  const [expiryDate, setExpiryDate] = useState('');
   const [overrideApproval, setOverrideApproval] = useState(false);
 
   // Durable Tool extra fields
   const [serialNumber, setSerialNumber] = useState('');
   const [nextCalibrationDate, setNextCalibrationDate] = useState(
-    new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10) // +6 tháng
+    new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
   );
 
-  const selectedMemberPlot = memberPlotsList[selectedMemberIdx] || memberPlotsList[0];
+  useEffect(() => {
+    if (!warehouseId && warehousesList.length > 0) {
+      setWarehouseId(warehousesList[0].id);
+    }
+  }, [warehousesList, warehouseId]);
+
+  useEffect(() => {
+    if (!seasonId && seasonsList.length > 0) {
+      setSeasonId(seasonsList[0].id);
+    }
+  }, [seasonsList, seasonId]);
+
+  useEffect(() => {
+    if (!memberId && activeMembers.length > 0) {
+      setMemberId(activeMembers[0].id);
+    }
+  }, [activeMembers, memberId]);
+
+  const selectedMember = activeMembers.find((m) => m.id === memberId) || activeMembers[0];
+  const selectedSeason = seasonsList.find((s) => s.id === seasonId);
   const item = items.find((i) => i.id === itemId);
   const isDurable = Boolean(item?.isDurableTool || item?.category === 'Nông cụ');
   const qtyNum = Number(qty) || 0;
@@ -108,22 +118,26 @@ export const StockMoveModal: React.FC<StockMoveModalProps> = ({
   // Stock validation
   const exceedsStock = type === 'OUT' && item && qtyNum > item.stockQty;
 
-  // Credit limit calculation
+  // Credit limit calculation from real Member API values
   const unitPrice = item?.unitPrice || 0;
   const orderAmount = qtyNum * unitPrice;
-  const creditLimit = selectedMemberPlot.creditLimit;
-  const currentDebt = selectedMemberPlot.currentDebt;
+  const creditLimit = Number(selectedMember?.credit_limit ?? 0);
+  const currentDebt = Number(selectedMember?.current_debt ?? 0);
   const projectedTotalDebt = currentDebt + orderAmount;
-  const remainingCredit = creditLimit - projectedTotalDebt;
-  const isCreditExceeded = !isIn && paymentMethod === 'DEBT_ADVANCE' && projectedTotalDebt > creditLimit;
-  const creditUsagePercent = Math.min(100, Math.round((projectedTotalDebt / creditLimit) * 100));
+  const remainingCredit = creditLimit > 0 ? creditLimit - projectedTotalDebt : 0;
+  const isCreditExceeded =
+    !isIn && paymentMethod === 'DEBT_ADVANCE' && creditLimit > 0 && projectedTotalDebt > creditLimit;
+  const creditUsagePercent =
+    creditLimit > 0 ? Math.min(100, Math.round((projectedTotalDebt / creditLimit) * 100)) : 0;
 
   // Form validity
   const valid = Boolean(
     itemId &&
       qtyNum > 0 &&
       !exceedsStock &&
-      (isIn || paymentMethod === 'CASH_NOW' || !isCreditExceeded || overrideApproval)
+      (isIn ||
+        (Boolean(memberId) &&
+          (paymentMethod === 'CASH_NOW' || !isCreditExceeded || overrideApproval)))
   );
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -137,9 +151,13 @@ export const StockMoveModal: React.FC<StockMoveModalProps> = ({
       type,
       paymentMethod: isIn ? inPaymentMethod : paymentMethod,
       supplierName: isIn ? finalSupplier : undefined,
-      seasonName: isIn ? undefined : seasonName,
-      memberName: isIn ? undefined : selectedMemberPlot.member,
-      farmPlotName: isIn ? undefined : selectedMemberPlot.plot,
+      warehouseId: warehouseId || undefined,
+      seasonId: isIn ? undefined : (seasonId || undefined),
+      seasonName: isIn ? undefined : selectedSeason?.name,
+      memberId: isIn ? undefined : (selectedMember?.id || memberId || undefined),
+      memberName: isIn ? undefined : selectedMember ? `${selectedMember.full_name} (${selectedMember.member_code})` : undefined,
+      batchCode: isIn && batchCode.trim() ? batchCode.trim().toUpperCase() : undefined,
+      expiryDate: isIn && expiryDate ? expiryDate : undefined,
       serialNumber: isDurable ? serialNumber || `TOOL-${Date.now().toString().slice(-4)}` : undefined,
       nextCalibrationDate: isDurable ? nextCalibrationDate : undefined,
     });
@@ -235,9 +253,55 @@ export const StockMoveModal: React.FC<StockMoveModalProps> = ({
             </div>
           </div>
 
-          {/* NẾU LÀ NHẬP KHO: CHỌN NHÀ CUNG CẤP & HÌNH THỨC THANH TOÁN (GIAI ĐOẠN 2) */}
+          {/* Kho thực hiện */}
+          {warehousesList.length > 0 && (
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">
+                Kho hàng áp dụng
+              </label>
+              <select
+                value={warehouseId}
+                onChange={(e) => setWarehouseId(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none font-medium"
+              >
+                {warehousesList.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} ({w.warehouse_code})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* NẾU LÀ NHẬP KHO: CHỌN NHÀ CUNG CẤP, SỐ LÔ & HÌNH THỨC THANH TOÁN */}
           {isIn && (
             <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Mã lô sản xuất (FEFO)
+                  </label>
+                  <input
+                    type="text"
+                    value={batchCode}
+                    onChange={(e) => setBatchCode(e.target.value)}
+                    placeholder="VD: LOT-NPK-2026A (tự sinh nếu trống)"
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-slate-900 font-mono text-xs focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Hạn sử dụng lô vật tư
+                  </label>
+                  <input
+                    type="date"
+                    value={expiryDate}
+                    onChange={(e) => setExpiryDate(e.target.value)}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-slate-900 font-mono text-xs focus:outline-none"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
                   Nhà cung cấp / Đối tác giao hàng (*)
@@ -331,12 +395,13 @@ export const StockMoveModal: React.FC<StockMoveModalProps> = ({
                     Mùa vụ canh tác áp dụng
                   </label>
                   <select
-                    value={seasonName}
-                    onChange={(e) => setSeasonName(e.target.value)}
+                    value={seasonId}
+                    onChange={(e) => setSeasonId(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none font-medium"
                   >
+                    <option value="">-- Không gắn mùa vụ --</option>
                     {seasonsList.map((s) => (
-                      <option key={s.id} value={s.name}>
+                      <option key={s.id} value={s.id}>
                         {s.name}
                       </option>
                     ))}
@@ -345,18 +410,22 @@ export const StockMoveModal: React.FC<StockMoveModalProps> = ({
 
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    Xã viên thụ hưởng & Thửa đất
+                    Xã viên nhận vật tư (*)
                   </label>
                   <select
-                    value={selectedMemberIdx}
-                    onChange={(e) => setSelectedMemberIdx(Number(e.target.value))}
+                    value={memberId}
+                    onChange={(e) => setMemberId(e.target.value)}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none font-medium"
                   >
-                    {memberPlotsList.map((mp, idx) => (
-                      <option key={idx} value={idx}>
-                        {mp.member} — {mp.plot}
-                      </option>
-                    ))}
+                    {activeMembers.length === 0 ? (
+                      <option value="">Đang tải danh sách xã viên...</option>
+                    ) : (
+                      activeMembers.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.full_name} ({m.member_code})
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               </div>

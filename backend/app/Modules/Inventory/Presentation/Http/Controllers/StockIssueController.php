@@ -79,7 +79,8 @@ class StockIssueController extends BaseController
             purpose: $request->input('purpose'),
             customIssueNumber: $request->input('custom_issue_number'),
             cooperativeId: $request->input('cooperative_id'),
-            isCredit: (bool) $request->input('is_credit', false)
+            isCredit: (bool) $request->input('is_credit', false),
+            warehouseId: $request->input('warehouse_id')
         );
 
         $issue = $this->issueService->createIssue($dto);

@@ -23,25 +23,11 @@ export const CriteriaPage: React.FC = () => {
     OCOP_26_SUB_PRODUCT_SETS[0];
 
   // Query Criteria Versions
-  const { data: versionsData } = useQuery({
+  const { data: versionsData, isError: versionsError } = useQuery({
     queryKey: ['criteria-versions'],
     queryFn: async () => {
-      try {
-        const res: any = await apiClient.get('/ocop/criteria-versions');
-        return res.data || res;
-      } catch {
-        return {
-          data: [
-            {
-              id: 'ver-2026',
-              version_code: 'OCOP-VER-2026',
-              name: 'Bộ Tiêu Chí Quốc Gia Đánh Giá & Phân Hạng OCOP (QĐ 148 & QĐ 1489/QĐ-TTg)',
-              status: 'PUBLISHED',
-              effective_date: '2025-07-06',
-            },
-          ],
-        };
-      }
+      const res: any = await apiClient.get('/ocop/criteria-versions');
+      return res.data || res;
     },
   });
 
@@ -111,6 +97,11 @@ export const CriteriaPage: React.FC = () => {
 
       {/* Version & Product Category Selector Card */}
       <Card className="p-5">
+        {versionsError && (
+          <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">
+            Không thể tải phiên bản bộ tiêu chí từ máy chủ. Đang hiển thị cấu trúc tham chiếu ngoại tuyến QĐ 148/QĐ-TTg.
+          </div>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-4 mb-4">
           <div>
             <div className="flex items-center gap-2">

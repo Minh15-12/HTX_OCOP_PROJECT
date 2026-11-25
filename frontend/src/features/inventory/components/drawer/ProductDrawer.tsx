@@ -13,6 +13,7 @@ interface ProductDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onOpenAttachLot?: (productId: string) => void;
+  onEditProduct?: (product: ProductItem) => void;
 }
 
 export const ProductDrawer: React.FC<ProductDrawerProps> = ({
@@ -20,6 +21,7 @@ export const ProductDrawer: React.FC<ProductDrawerProps> = ({
   isOpen,
   onClose,
   onOpenAttachLot,
+  onEditProduct,
 }) => {
   const [activeTab, setActiveTab] = useState<ProductDrawerTab>('commercial');
 
@@ -70,6 +72,7 @@ export const ProductDrawer: React.FC<ProductDrawerProps> = ({
             product={product}
             onClose={onClose}
             onOpenAttachLot={onOpenAttachLot}
+            onEditProduct={onEditProduct}
           />
 
           {/* Tab Navigation */}

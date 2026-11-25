@@ -18,6 +18,7 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
   onSave,
 }) => {
   const [formData, setFormData] = useState<Partial<Material>>({
+    code: mode === 'add' ? `VT-${Date.now().toString().slice(-5)}` : '',
     name: '',
     category: 'Phân bón',
     unit: 'kg',
@@ -28,11 +29,13 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
     warehouseName: '',
     expiryDate: '',
     description: '',
+    phiDays: undefined,
+    activeIngredient: '',
     status: 'ACTIVE',
     ...initialData,
   });
 
-  const isValid = Boolean(formData.name?.trim() && formData.unit?.trim());
+  const isValid = Boolean(formData.code?.trim() && formData.name?.trim() && formData.unit?.trim());
 
   return (
     <div
@@ -50,7 +53,7 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
             <p className="text-xs text-slate-500 mt-0.5">
               {mode === 'add'
                 ? 'Khai báo vật tư mới vào danh mục quản lý kho HTX'
-                : `Mã vật tư: ${initialData.id || initialData.code}`}
+                : `Mã vật tư: ${initialData.code || initialData.id}`}
             </p>
           </div>
           <button
@@ -62,17 +65,33 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
         </div>
 
         <div className="px-5 py-4 overflow-y-auto space-y-3.5 text-sm">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Tên vật tư - nông cụ (*)
-            </label>
-            <input
-              type="text"
-              value={formData.name || ''}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              placeholder="VD: Phân bón NPK 16-16-8 Đầu Trâu"
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-medium"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Mã SKU (*)
+              </label>
+              <input
+                type="text"
+                value={formData.code || ''}
+                onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase() })}
+                disabled={mode === 'edit'}
+                placeholder="VD: NPK-16168"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 font-mono focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-bold disabled:opacity-70"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Tên vật tư - nông cụ (*)
+              </label>
+              <input
+                type="text"
+                value={formData.name || ''}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                placeholder="VD: Phân bón NPK 16-16-8 Đầu Trâu"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-medium"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

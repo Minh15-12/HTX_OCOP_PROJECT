@@ -222,7 +222,7 @@ class OcopApplicationService
             applicationType: $app->application_type,
             status: $app->status
         );
-        $domainEntity->assertEditable();
+        $domainEntity->assertSubmittable();
 
         $totalIndicators = $this->countTotalIndicatorsInVersion($app->criteria_version_id);
         $assessedIndicators = $app->selfAssessments()->where('status', 'COMPLETED')->count();

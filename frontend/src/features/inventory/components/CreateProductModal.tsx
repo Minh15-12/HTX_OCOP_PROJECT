@@ -27,6 +27,7 @@ interface CreateProductModalProps {
   onSubmit: (e: React.FormEvent) => void;
   isPending: boolean;
   plots?: FarmPlot[];
+  mode?: 'create' | 'edit';
 }
 
 export const CreateProductModal: React.FC<CreateProductModalProps> = ({
@@ -37,6 +38,7 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
   onSubmit,
   isPending,
   plots = [],
+  mode = 'create',
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   if (!isOpen) return null;
@@ -60,7 +62,9 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
       <div className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-modal border border-slate-100 max-h-[90vh] overflow-y-auto">
         <div className="flex items-center gap-2 text-emerald-800">
           <Package className="w-5 h-5 text-emerald-600" />
-          <h3 className="text-lg font-extrabold text-slate-900">Thêm Sản Phẩm OCOP Mới</h3>
+          <h3 className="text-lg font-extrabold text-slate-900">
+            {mode === 'edit' ? 'Cập Nhật Sản Phẩm OCOP' : 'Thêm Sản Phẩm OCOP Mới'}
+          </h3>
         </div>
         <p className="text-xs text-slate-500">
           Khai báo sản phẩm thương phẩm và chuẩn hóa dữ liệu hồ sơ đánh giá theo Quyết định 148/QĐ-TTg & 1489/QĐ-TTg.
@@ -75,7 +79,8 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
                 type="text"
                 value={form.product_code}
                 onChange={(e) => setForm({ ...form, product_code: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold text-slate-900"
+                disabled={mode === 'edit'}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold text-slate-900 disabled:bg-slate-100 disabled:opacity-75"
                 required
               />
             </div>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   FileText,
   Printer,
@@ -39,6 +39,19 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
     'APPROVED',
     'CERTIFIED'
   ].includes(dossier.status);
+  const isReadyForSubmission = dossier.status === 'READY_FOR_SUBMISSION';
+
+  const { data: readinessData } = useQuery({
+    queryKey: ['ocop-readiness', dossier.id],
+    queryFn: () => ocopServiceFull.getReadiness(dossier.id),
+    enabled: !!dossier.id,
+  });
+
+  const { data: auditTraceLogs = [] } = useQuery<any[]>({
+    queryKey: ['ocop-audit-trace', dossier.id],
+    queryFn: () => ocopServiceFull.getOcopAuditTrace(dossier.id),
+    enabled: !!dossier.id,
+  });
 
   // Authority level according to QĐ 1489/QĐ-TTg
   const targetStar = dossier.targetStar || 4;
@@ -46,8 +59,31 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
     targetStar === 5
       ? 'Hội đồng OCOP Quốc gia (Bộ Nông nghiệp & Phát triển Nông thôn)'
       : targetStar === 4
-      ? 'Hội đồng OCOP Cấp Tỉnh (Ủy ban Nhân dân Tỉnh Lâm Đồng)'
+      ? 'Hội đồng OCOP Cấp Tỉnh (Ủy ban Nhân dân Tỉnh)'
       : 'Hội đồng OCOP Cấp Huyện (Ủy ban Nhân dân Huyện / Thị xã)';
+
+  const readyMutation = useMutation({
+    mutationFn: () => ocopServiceFull.readyForSubmission(dossier.id),
+    onSuccess: () => {
+      setFeedbackToast({
+        message: 'Đã xác nhận hồ sơ hoàn tất tự đánh giá và sẵn sàng nộp lên Hội đồng OCOP!',
+        type: 'success',
+      });
+      queryClient.invalidateQueries({ queryKey: ['ocop-dossier', dossier.id] });
+      queryClient.invalidateQueries({ queryKey: ['ocop-dossiers-list'] });
+      queryClient.invalidateQueries({ queryKey: ['ocop-readiness', dossier.id] });
+      queryClient.invalidateQueries({ queryKey: ['ocop-audit-trace', dossier.id] });
+      onRefreshDossier?.();
+      setTimeout(() => setFeedbackToast(null), 5000);
+    },
+    onError: (err: any) => {
+      setFeedbackToast({
+        message: err?.response?.data?.message || err?.message || 'Chưa thể chốt sẵn sàng nộp. Vui lòng hoàn thành đủ 11 chỉ tiêu.',
+        type: 'error',
+      });
+      setTimeout(() => setFeedbackToast(null), 5000);
+    },
+  });
 
   const submitMutation = useMutation({
     mutationFn: () => ocopServiceFull.submitDossier(dossier.id),
@@ -58,12 +94,14 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
       });
       queryClient.invalidateQueries({ queryKey: ['ocop-dossier', dossier.id] });
       queryClient.invalidateQueries({ queryKey: ['ocop-dossiers-list'] });
+      queryClient.invalidateQueries({ queryKey: ['ocop-readiness', dossier.id] });
+      queryClient.invalidateQueries({ queryKey: ['ocop-audit-trace', dossier.id] });
       onRefreshDossier?.();
       setTimeout(() => setFeedbackToast(null), 5000);
     },
     onError: (err: any) => {
       setFeedbackToast({
-        message: err.message || 'Nộp hồ sơ thất bại. Vui lòng kiểm tra lại điều kiện minh chứng bắt buộc.',
+        message: err?.response?.data?.message || err.message || 'Nộp hồ sơ thất bại. Vui lòng kiểm tra lại điều kiện minh chứng bắt buộc.',
         type: 'error',
       });
       setTimeout(() => setFeedbackToast(null), 5000);
@@ -72,7 +110,10 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
 
   const handleOfficialSubmit = () => {
     if (calculation.totalScore < 50) {
-      alert('Hồ sơ cần đạt tối thiểu 50.0 điểm tự đánh giá để đủ điều kiện nộp lên Hội đồng OCOP.');
+      setFeedbackToast({
+        message: 'Hồ sơ cần đạt tối thiểu 50.0 điểm tự đánh giá để đủ điều kiện nộp lên Hội đồng OCOP.',
+        type: 'error',
+      });
       return;
     }
     if (window.confirm('Xác nhận nộp hồ sơ chính thức lên Hội đồng OCOP? Sau khi nộp, hồ sơ sẽ chuyển sang trạng thái KHÓA CHỈ ĐỌC (Read-only) và không thể tự ý sửa đổi.')) {
@@ -226,15 +267,28 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
           </div>
 
           {!isSubmittedOrBeyond ? (
-            <button
-              type="button"
-              disabled={submitMutation.isPending}
-              onClick={handleOfficialSubmit}
-              className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 text-white font-extrabold text-xs rounded-xl shadow-xs inline-flex items-center gap-2 cursor-pointer active:scale-98 transition-all shrink-0"
-            >
-              <Send className="w-4 h-4" />
-              {submitMutation.isPending ? 'Đang nộp hồ sơ...' : 'Chính thức Nộp Hồ Sơ Lên Hội Đồng'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!isReadyForSubmission && (
+                <button
+                  type="button"
+                  disabled={readyMutation.isPending}
+                  onClick={() => readyMutation.mutate()}
+                  className="px-4 py-2.5 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 font-extrabold text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <ShieldCheck className="w-4 h-4 text-amber-700" />
+                  {readyMutation.isPending ? 'Đang kiểm tra...' : 'Xác nhận Sẵn sàng nộp'}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={submitMutation.isPending}
+                onClick={handleOfficialSubmit}
+                className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 text-white font-extrabold text-xs rounded-xl shadow-xs inline-flex items-center gap-2 cursor-pointer active:scale-98 transition-all shrink-0"
+              >
+                <Send className="w-4 h-4" />
+                {submitMutation.isPending ? 'Đang nộp hồ sơ...' : 'Chính thức Nộp Hồ Sơ Lên Hội Đồng'}
+              </button>
+            </div>
           ) : (
             <div className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-xl text-xs font-bold">
               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
@@ -242,6 +296,34 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
             </div>
           )}
         </div>
+
+        {/* Real Readiness Checklist from /reports/ocop-readiness/{id} */}
+        {readinessData && (
+          <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/80 text-xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-slate-800">
+                Kiểm tra mức độ sẵn sàng hồ sơ (Backend Readiness Check):
+              </span>
+              <span
+                className={`px-2.5 py-0.5 rounded-full font-black text-[11px] ${
+                  readinessData.is_ready_to_submit || readinessData.ready_to_submit
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-amber-100 text-amber-900'
+                }`}
+              >
+                {readinessData.readiness_percentage ?? readinessData.readiness_percent ?? calculation.progressPercent ?? 0}% hoàn thiện
+                {readinessData.is_ready_to_submit || readinessData.ready_to_submit ? ' • Đạt điều kiện nộp' : ' • Còn mục thiếu'}
+              </span>
+            </div>
+            {Array.isArray(readinessData.missing_requirements) && readinessData.missing_requirements.length > 0 && (
+              <ul className="list-disc pl-5 text-[11px] text-amber-900 space-y-0.5">
+                {readinessData.missing_requirements.map((item: any, idx: number) => (
+                  <li key={idx}>{typeof item === 'string' ? item : item?.message || item?.name || JSON.stringify(item)}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         {/* 4 Steps Roadmap */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
@@ -305,13 +387,41 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
             <span className="font-bold text-slate-900">{dossier.statusLabel}</span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-slate-600 font-medium">Bảo toàn chứng từ số:</span>
-            <span className="font-mono text-[11px] text-emerald-800 font-bold">100% SHA-256 Validated</span>
+            <span className="text-slate-600 font-medium">Sự kiện kiểm toán đã ghi nhận:</span>
+            <span className="font-mono text-[11px] text-emerald-800 font-bold">
+              {auditTraceLogs.length} bản ghi chuỗi SHA-256
+            </span>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-slate-600 font-medium">Mã hồ sơ điện tử:</span>
             <span className="font-mono text-[11px] text-slate-700 font-bold">{dossier.code}</span>
           </div>
+
+          {auditTraceLogs.length > 0 ? (
+            <div className="pt-2 mt-2 border-t border-slate-200 space-y-1.5 max-h-48 overflow-y-auto">
+              {auditTraceLogs.slice(0, 8).map((log: any, idx: number) => (
+                <div key={log.id || idx} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px]">
+                  <div className="min-w-0">
+                    <span className="font-bold text-slate-800">{log.action || log.event_type || 'AUDIT_EVENT'}</span>
+                    {log.created_at && (
+                      <span className="text-slate-400 ml-2">
+                        {new Date(log.created_at).toLocaleString('vi-VN')}
+                      </span>
+                    )}
+                  </div>
+                  {(log.current_hash || log.hash) && (
+                    <span className="font-mono text-[10px] text-emerald-700 shrink-0">
+                      #{String(log.current_hash || log.hash).slice(0, 12)}
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="pt-2 text-[11px] text-slate-500 italic">
+              Chưa có sự kiện audit bổ sung cho hồ sơ này.
+            </div>
+          )}
         </div>
       </div>
     </div>

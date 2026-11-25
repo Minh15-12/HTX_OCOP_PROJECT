@@ -23,6 +23,7 @@ class CashTransactionResource extends JsonResource
             'member_id' => $this->member_id,
             'member_name' => $this->member?->identity_information['full_name'] ?? null,
             'status' => $this->status,
+            'payment_method' => $this->evidence_reference['payment_method'] ?? 'CASH',
             'evidence_reference' => $this->evidence_reference,
             'created_by' => $this->created_by,
             'creator_name' => $this->creator?->full_name,

@@ -8,12 +8,15 @@ import { useCropSeasonContextStore } from '@/stores/cropSeasonContextStore';
 import { CommandPaletteModal } from './CommandPaletteModal';
 import { ChangePasswordModal } from '@/features/auth/components/ChangePasswordModal';
 import { useNavigate } from 'react-router-dom';
+import { fetchCropSeasons, CropSeason } from '@/services/cropSeasonApi';
+import { PLAIN_LANGUAGE_GLOSSARY } from '@/utils/plainLanguageGlossary';
 
 export const Header: React.FC = () => {
   const { user, logout } = useAuthStore();
   const navigate = useNavigate();
   const { selectedSeasonId, setSelectedSeasonId } = useCropSeasonContextStore();
   const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
   const {
     tasks,
     pendingTasks,
@@ -27,6 +30,11 @@ export const Header: React.FC = () => {
   const { data: serverNotifs } = useQuery({
     queryKey: ['notifications'],
     queryFn: () => notificationService.getNotifications(20),
+  });
+  const { data: headerSeasons = [] } = useQuery<CropSeason[]>({
+    queryKey: ['cropSeasons'],
+    queryFn: () => fetchCropSeasons().catch(() => []),
+    staleTime: 60000,
   });
 
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -84,13 +92,13 @@ export const Header: React.FC = () => {
       iconBg = 'bg-emerald-50';
       badge = 'Tài chính';
       badgeClass = 'bg-emerald-100 text-emerald-800';
-      link = '/finance/receivables-payables';
+      link = '/finance?tab=debts';
     } else if (typeStr.includes('meeting')) {
       icon = <Calendar className="w-4 h-4 text-blue-600" />;
       iconBg = 'bg-blue-50';
-      badge = 'Lịch họp';
+      badge = 'Thông báo';
       badgeClass = 'bg-blue-100 text-blue-800';
-      link = '/meetings';
+      link = '/dashboard';
     } else if (typeStr.includes('security') || typeStr.includes('audit')) {
       icon = <AlertCircle className="w-4 h-4 text-rose-600" />;
       iconBg = 'bg-rose-50';
@@ -271,12 +279,14 @@ export const Header: React.FC = () => {
           <select
             value={selectedSeasonId}
             onChange={(e) => setSelectedSeasonId(e.target.value)}
-            className="bg-transparent border-none text-[12.5px] font-semibold text-emerald-900 focus:outline-none cursor-pointer p-0"
+            className="bg-transparent border-none text-[12.5px] font-semibold text-emerald-900 focus:outline-none cursor-pointer p-0 max-w-[230px]"
           >
-            <option value="dx2025">Mùa vụ: Đông Xuân 2025–2026 (Đang diễn ra)</option>
-            <option value="ht2025">Mùa vụ: Hè Thu 2025 (Đã kết thúc)</option>
-            <option value="td2025">Mùa vụ: Thu Đông 2025 (Đã kết thúc)</option>
             <option value="all">Tất cả mùa vụ</option>
+            {headerSeasons.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name} ({s.status})
+              </option>
+            ))}
           </select>
         </div>
 
@@ -427,8 +437,10 @@ export const Header: React.FC = () => {
 
         {/* Help Circle */}
         <button
+          type="button"
+          onClick={() => setIsGuideOpen(true)}
           className="w-7 h-7 rounded-full border border-slate-200 text-slate-500 text-[12px] font-bold flex items-center justify-center hover:bg-slate-100 transition-colors cursor-pointer"
-          title="Trợ giúp & Hướng dẫn"
+          title="Trợ giúp & Giải thích thuật ngữ"
         >
           <HelpCircle className="w-4 h-4" />
         </button>
@@ -490,6 +502,46 @@ export const Header: React.FC = () => {
         isOpen={changePasswordOpen}
         onClose={() => setChangePasswordOpen(false)}
       />
+
+      {isGuideOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs text-xs"
+          onClick={() => setIsGuideOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">
+                  Hướng Dẫn Nhanh &amp; Giải Thích Thuật Ngữ HTX-OCOP
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Giải thích dễ hiểu các khái niệm chuyên môn dùng trong quản lý hợp tác xã và nông nghiệp số.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsGuideOpen(false)}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
+              >
+                Đóng
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {Object.values(PLAIN_LANGUAGE_GLOSSARY).map((item) => (
+                <div key={item.term} className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <div className="font-mono font-bold text-emerald-800 text-[11px]">{item.term}</div>
+                  <div className="font-bold text-slate-900">{item.plainTitle}</div>
+                  <p className="text-[11px] text-slate-600 leading-relaxed">{item.explanation}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 };

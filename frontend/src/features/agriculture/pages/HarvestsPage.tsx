@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Wheat, Plus, ChevronRight, Boxes, Banknote } from 'lucide-react';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useToast } from '@/components/ui/ToastNotification';
-import { fetchHarvests, createHarvest, deleteHarvest } from '@/services/harvestApi';
+import { fetchHarvests, createHarvest, deleteHarvest, auditQuotaHarvest } from '@/services/harvestApi';
 import { fetchLots, updateLotStatus } from '@/services/lotApi';
 import { fetchAllPlots, FarmPlot } from '@/services/farmPlotApi';
 import { exportToExcel } from '@/utils/exportUtils';
@@ -34,6 +34,9 @@ export const HarvestsPage: React.FC = () => {
   const [selectedHarvestForDrawer, setSelectedHarvestForDrawer] = useState<HarvestItem | null>(null);
   const [selectedHarvestForEdit, setSelectedHarvestForEdit] = useState<HarvestItem | null>(null);
   const [harvestToDelete, setHarvestToDelete] = useState<HarvestItem | null>(null);
+  const [auditQuotaTarget, setAuditQuotaTarget] = useState<HarvestItem | null>(null);
+  const [auditQuotaDecision, setAuditQuotaDecision] = useState<'APPROVED' | 'REJECTED'>('APPROVED');
+  const [auditQuotaNote, setAuditQuotaNote] = useState('');
 
   const [searchParams, setSearchParams] = useSearchParams();
   const paramSeasonId = searchParams.get('season_id') || searchParams.get('seasonId');
@@ -114,6 +117,27 @@ export const HarvestsPage: React.FC = () => {
     },
     onError: (err: any) => {
       showToast(err.message || 'Cập nhật trạng thái lô thất bại', 'error');
+    },
+  });
+
+  // BKS Audit Over-Quota Harvest Mutation
+  const auditQuotaMutation = useMutation({
+    mutationFn: async ({ id, status, note }: { id: string; status: 'APPROVED' | 'REJECTED'; note?: string }) => {
+      return auditQuotaHarvest(id, { status, note });
+    },
+    onSuccess: (_, vars) => {
+      showToast(
+        vars.status === 'APPROVED'
+          ? 'BKS đã phê duyệt đối soát sản lượng vượt trần!'
+          : 'BKS đã từ chối sản lượng vượt trần!'
+      );
+      setAuditQuotaTarget(null);
+      setAuditQuotaNote('');
+      queryClient.invalidateQueries({ queryKey: ['harvests'] });
+      queryClient.invalidateQueries({ queryKey: ['cropSeasons'] });
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể xử lý duyệt BKS', 'error');
     },
   });
 
@@ -266,6 +290,11 @@ export const HarvestsPage: React.FC = () => {
               onPrintLabel={(h) => setSelectedHarvestForPrint(h)}
               onDelete={(h) => setHarvestToDelete(h)}
               onOpenAddModal={() => setIsAddModalOpen(true)}
+              onAuditQuota={(h) => {
+                setAuditQuotaTarget(h);
+                setAuditQuotaDecision('APPROVED');
+                setAuditQuotaNote('');
+              }}
             />
           </div>
         </div>
@@ -335,6 +364,89 @@ export const HarvestsPage: React.FC = () => {
         }}
         isDeleting={deleteHarvestMutation.isPending}
       />
+
+      {/* BKS Over-Quota Audit Modal */}
+      {auditQuotaTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs text-xs">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-amber-200 shadow-xl p-5 space-y-4">
+            <div className="border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-black text-amber-900">
+                Ban Kiểm Soát Đối Soát Sản Lượng Vượt Trần PUC
+              </h3>
+              <p className="text-slate-600 mt-1">
+                Phiếu thu hoạch <strong className="font-mono">{auditQuotaTarget.harvest_code}</strong> ({auditQuotaTarget.plot_code}) vượt trần{' '}
+                <strong className="text-amber-800">+{Number(auditQuotaTarget.quota_excess_kg || 0).toLocaleString('vi-VN')} kg</strong>.
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1.5">Quyết định của Ban Kiểm Soát (*)</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAuditQuotaDecision('APPROVED')}
+                    className={`py-2 px-3 rounded-xl border font-bold cursor-pointer transition ${
+                      auditQuotaDecision === 'APPROVED'
+                        ? 'bg-emerald-700 text-white border-emerald-700'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    Phê duyệt (Hợp lệ)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAuditQuotaDecision('REJECTED')}
+                    className={`py-2 px-3 rounded-xl border font-bold cursor-pointer transition ${
+                      auditQuotaDecision === 'REJECTED'
+                        ? 'bg-rose-700 text-white border-rose-700'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    Từ chối (Trà trộn/Gian lận)
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Biên bản xác minh thực địa</label>
+                <textarea
+                  rows={3}
+                  value={auditQuotaNote}
+                  onChange={(e) => setAuditQuotaNote(e.target.value)}
+                  placeholder="Ghi rõ lý do vượt năng suất thực tế hoặc quyết định từ chối..."
+                  className="w-full rounded-xl border border-slate-300 p-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setAuditQuotaTarget(null)}
+                disabled={auditQuotaMutation.isPending}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
+              >
+                Đóng
+              </button>
+              <button
+                type="button"
+                disabled={auditQuotaMutation.isPending}
+                onClick={() =>
+                  auditQuotaMutation.mutate({
+                    id: auditQuotaTarget.id,
+                    status: auditQuotaDecision,
+                    note: auditQuotaNote.trim() || undefined,
+                  })
+                }
+                className="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-bold cursor-pointer disabled:opacity-50"
+              >
+                {auditQuotaMutation.isPending ? 'Đang lưu...' : 'Xác nhận quyết định BKS'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

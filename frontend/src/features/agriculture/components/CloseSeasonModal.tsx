@@ -57,14 +57,12 @@ export const CloseSeasonModal: React.FC<CloseSeasonModalProps> = ({
         <div className="p-3.5 bg-amber-50/80 rounded-2xl border border-amber-300 text-xs text-amber-900 leading-relaxed space-y-2">
           <div className="flex items-center gap-2 font-bold text-amber-950">
             <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0" />
-            Lưu ý quan trọng trước khi đóng mùa vụ:
+            Danh sách kiểm tra bắt buộc trước khi đóng mùa vụ:
           </div>
           <ul className="list-disc pl-5 space-y-1 text-[11.5px] text-amber-800">
-            <li>Tất cả đợt thu hoạch KCS và phiếu cân sẽ được chốt số liệu cuối cùng.</li>
-            <li>Hệ thống chuyển trạng thái mùa vụ sang <strong>COMPLETED (Đã kết thúc)</strong>.</li>
-            <li>
-              Dữ liệu sẽ sẵn sàng để Kế toán HTX thực hiện <strong>Quyết toán & Cấn trừ nợ vật tư</strong> cho xã viên.
-            </li>
+            <li>Không còn phiếu đối soát vật tư ở trạng thái <strong>Nháp (DRAFT)</strong> trong Sổ Nhật ký.</li>
+            <li>Mọi đợt thu hoạch <strong>vượt định mức sinh thái</strong> đã được Ban Kiểm Soát (BKS) xử lý xong.</li>
+            <li>Hệ thống chuyển trạng thái mùa vụ sang <strong>COMPLETED (Đã kết thúc)</strong> để Kế toán quyết toán.</li>
           </ul>
         </div>
 

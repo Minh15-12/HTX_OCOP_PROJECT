@@ -62,22 +62,40 @@ export const MaterialReconciliationTab: React.FC = () => {
   const summaryInfo = rawData?.summary || {};
   const rawItems: any[] = rawData?.items || rawData?.materials || [];
 
-  const normalizedItems = rawItems.map((m: any) => ({
-    material_id: m.material_id || m.id,
-    material_name: m.material_name || m.name || 'Vật tư',
-    category: m.category || 'GENERAL',
-    account_code: m.account_code || '1521',
-    unit: m.unit || 'kg',
-    total_issued_qty: Number(m.total_issued_qty ?? m.quantity_issued ?? 0),
-    total_used_qty: Number(m.total_used_qty ?? m.quantity_used ?? 0),
-    variance_qty: Number(m.variance_qty ?? m.variance ?? 0),
-    variance_percent: Number(m.variance_percent ?? 0),
-    unit_price: Number(m.unit_price ?? 0),
-    total_issued_cost: Number(m.total_issued_cost ?? m.issued_cost ?? 0),
-    actual_cost: Number(m.actual_cost ?? m.used_cost ?? 0),
-    status: (m.status === 'BALANCED' ? 'BALANCED' : (m.status === 'OVER_LOGGED' || m.status === 'OVER_USED' ? 'OVER_USED' : 'UNDER_USED')),
-    recommendation: m.recommendation || (m.status === 'BALANCED' ? 'Định mức chuẩn xác' : 'Cần đối soát thêm'),
-  }));
+  const normalizedItems = rawItems.map((m: any) => {
+    const issuedQty = Number(m.total_issued_qty ?? m.issued_qty ?? m.quantity_issued ?? 0);
+    const usedQty = Number(m.total_used_qty ?? m.logged_qty ?? m.quantity_used ?? 0);
+    const varianceQty = Number(m.variance_qty ?? m.discrepancy ?? m.variance ?? (issuedQty - usedQty));
+    const variancePercent =
+      m.variance_percent !== undefined
+        ? Number(m.variance_percent)
+        : issuedQty > 0
+        ? Number(((Math.abs(varianceQty) / issuedQty) * 100).toFixed(1))
+        : 0;
+    const unitPrice = Number(m.unit_price ?? 0);
+    return {
+      material_id: m.material_id || m.id,
+      material_name: m.material_name || m.name || 'Vật tư',
+      category: m.category || 'GENERAL',
+      account_code: m.account_code || '1521',
+      unit: m.unit || 'kg',
+      total_issued_qty: issuedQty,
+      total_used_qty: usedQty,
+      variance_qty: varianceQty,
+      variance_percent: variancePercent,
+      unit_price: unitPrice,
+      total_issued_cost: Number(m.total_issued_cost ?? m.issued_cost ?? issuedQty * unitPrice),
+      actual_cost: Number(m.actual_cost ?? m.used_cost ?? usedQty * unitPrice),
+      status: (m.status === 'BALANCED' ? 'BALANCED' : (m.status === 'OVER_LOGGED' || m.status === 'OVER_USED' ? 'OVER_USED' : 'UNDER_USED')),
+      recommendation:
+        m.recommendation ||
+        (m.status === 'BALANCED'
+          ? 'Định mức chuẩn xác'
+          : m.status === 'OVER_LOGGED'
+          ? 'Ghi vượt lượng xuất kho - Cần kiểm tra nguồn vật tư'
+          : 'Lượng dùng thấp hơn lượng xuất - Cần đối soát tồn tại ruộng'),
+    };
+  });
 
   const expectedBottles = Number(summaryInfo.pesticide_bottles_expected ?? rawData?.pesticide_packaging?.total_expected_bottles ?? 0);
   const returnedBottles = Number(summaryInfo.pesticide_bottles_returned ?? rawData?.pesticide_packaging?.total_returned_bottles ?? 0);

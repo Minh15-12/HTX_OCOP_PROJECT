@@ -86,6 +86,9 @@ export const FarmingLogsPage: React.FC = () => {
   const [rejectionModalLog, setRejectionModalLog] = useState<FarmingLog | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string>('');
   const [isRejecting, setIsRejecting] = useState<boolean>(false);
+  const [unverifyModalLog, setUnverifyModalLog] = useState<FarmingLog | null>(null);
+  const [unverifyReason, setUnverifyReason] = useState<string>('');
+  const [isUnverifying, setIsUnverifying] = useState<boolean>(false);
 
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [isFertModalOpen, setIsFertModalOpen] = useState(false);
@@ -282,13 +285,28 @@ export const FarmingLogsPage: React.FC = () => {
     }
   };
 
-  const handleUnverifyLog = async (log: FarmingLog) => {
+  const handleUnverifyLog = (log: FarmingLog) => {
+    setUnverifyModalLog(log);
+    setUnverifyReason('');
+  };
+
+  const handleConfirmUnverify = async () => {
+    if (!unverifyModalLog) return;
+    if (!unverifyReason.trim()) {
+      showToast('Vui lòng nhập lý do thu hồi thẩm định!', 'warning');
+      return;
+    }
+    setIsUnverifying(true);
     try {
-      await unverifyFarmingLog(log.id, 'Thu hồi thẩm định từ bàn hậu kiểm để giải trình / chỉnh sửa');
-      showToast(`Đã thu hồi thẩm định nhật ký ${log.log_code || log.id}. Bạn có thể chỉnh sửa lại.`, 'info');
+      await unverifyFarmingLog(unverifyModalLog.id, unverifyReason.trim());
+      showToast(`Đã thu hồi thẩm định nhật ký ${unverifyModalLog.log_code || unverifyModalLog.id}. Bạn có thể chỉnh sửa lại.`, 'info');
+      setUnverifyModalLog(null);
+      setUnverifyReason('');
       queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
     } catch (err: any) {
       showToast(err?.message || 'Lỗi khi thu hồi thẩm định!', 'error');
+    } finally {
+      setIsUnverifying(false);
     }
   };
 
@@ -517,8 +535,8 @@ export const FarmingLogsPage: React.FC = () => {
           harvests={seasonHarvests}
           season={currentSeason}
           onAddHarvest={() => navigate('/agriculture/harvests')}
-          onViewDetail={(h) => navigate(`/trace/LOT-${h.id}`)}
-          onPrintSlip={(h) => window.print()}
+          onViewDetail={(h) => navigate(h.lot_code ? `/trace/${encodeURIComponent(h.lot_code)}` : `/trace/${h.id}`)}
+          onPrintSlip={() => setIsDossierModalOpen(true)}
           isReadOnly={isSeasonReadOnly}
         />
       )}
@@ -731,6 +749,64 @@ export const FarmingLogsPage: React.FC = () => {
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold transition disabled:opacity-50 cursor-pointer"
               >
                 {isRejecting ? 'Đang xử lý...' : 'Xác nhận từ chối'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unverify Log Confirmation Modal */}
+      {unverifyModalLog && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs animate-fade-in text-xs">
+          <div className="relative w-full max-w-md bg-white rounded-2xl shadow-xl border border-amber-200 p-5 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h4 className="text-sm font-black text-amber-900 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4 text-amber-600" />
+                Xác Nhận Thu Hồi Thẩm Định Nhật Ký
+              </h4>
+              <button
+                type="button"
+                onClick={() => setUnverifyModalLog(null)}
+                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-slate-600 font-medium leading-relaxed">
+                Bạn đang thu hồi trạng thái thẩm định của nhật ký{' '}
+                <strong className="text-slate-900 font-mono">{unverifyModalLog.log_code || unverifyModalLog.id}</strong> để mở khóa chỉnh sửa lại.
+              </p>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                  Lý do thu hồi thẩm định (*):
+                </label>
+                <textarea
+                  value={unverifyReason}
+                  onChange={(e) => setUnverifyReason(e.target.value)}
+                  placeholder="Ví dụ: Cần cập nhật lại định lượng vật tư thực tế hoặc bổ sung ảnh đối chứng..."
+                  rows={3}
+                  className="w-full p-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setUnverifyModalLog(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 font-bold text-slate-600 cursor-pointer"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmUnverify}
+                disabled={isUnverifying || !unverifyReason.trim()}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold transition disabled:opacity-50 cursor-pointer"
+              >
+                {isUnverifying ? 'Đang xử lý...' : 'Xác nhận thu hồi'}
               </button>
             </div>
           </div>

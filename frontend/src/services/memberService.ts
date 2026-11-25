@@ -100,7 +100,10 @@ export const mapApiMemberToFrontend = (item: any): Member => {
     notes: info.notes || '',
     status: item.status || 'ACTIVE',
     join_date: item.admission_date || '2024-01-01',
-    current_debt: item.current_debt || 0,
+    current_debt: Number(item.current_debt || 0),
+    pending_harvests_count: Number(item.pending_harvests_count ?? 0),
+    unreturned_tools_count: Number(item.unreturned_tools_count ?? 0),
+    credit_limit: item.credit_limit !== undefined ? Number(item.credit_limit) : undefined,
     annual_product_output_kg: item.annual_product_output_kg || 0,
   };
 };

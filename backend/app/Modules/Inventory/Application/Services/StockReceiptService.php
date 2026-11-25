@@ -123,6 +123,7 @@ class StockReceiptService
             $receipt = StockReceiptModel::create([
                 'id' => (string) Str::uuid(),
                 'cooperative_id' => $coopId,
+                'warehouse_id' => $dto->warehouseId,
                 'receipt_number' => $receiptNumber,
                 'supplier_information' => $dto->supplierInformation,
                 'receipt_date' => $dto->receiptDate,

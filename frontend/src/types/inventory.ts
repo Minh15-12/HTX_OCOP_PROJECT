@@ -15,6 +15,8 @@ export interface Material {
   warehouseName?: string;
   expiryDate?: string; // ISO date YYYY-MM-DD (cho phân bón/thuốc BVTV sinh học)
   description?: string;
+  phiDays?: number;
+  activeIngredient?: string;
   status: 'ACTIVE' | 'INACTIVE';
 }
 
@@ -22,6 +24,8 @@ export type StockReceiptType = 'IN' | 'OUT';
 
 export interface StockReceipt {
   id: string;
+  rawId?: string;
+  status?: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'CANCELLED' | string;
   type: StockReceiptType;
   itemId: string;
   itemName: string;

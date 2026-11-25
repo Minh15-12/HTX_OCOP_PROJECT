@@ -103,7 +103,8 @@ export const ProductTabLots: React.FC<ProductTabLotsProps> = ({
             const lotId = lot.id || lot.lot_id || `lot-${idx}`;
             const lotCode = lot.lot_code || lot.harvest_code || lot.code || `LOT-${lotId.slice(-6)}`;
             const quantity = lot.quantity || lot.pivot?.quantity || 0;
-            const traceUrl = `https://trace.ocop.gov.vn/verify/${lotCode}`;
+            const internalTracePath = `/trace/${encodeURIComponent(lotCode)}`;
+            const traceUrl = `${window.location.origin}${internalTracePath}`;
             const isDetaching = detachingLotId === lotId || detachingLotId === lotCode;
 
             return (
@@ -142,7 +143,7 @@ export const ProductTabLots: React.FC<ProductTabLotsProps> = ({
                 <div className="pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-600">
                   <div className="flex items-center gap-3">
                     <a
-                      href={traceUrl}
+                      href={internalTracePath}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-800 hover:underline"

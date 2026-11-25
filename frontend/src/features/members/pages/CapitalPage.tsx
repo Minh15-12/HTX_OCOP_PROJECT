@@ -16,10 +16,8 @@ import {
 } from '@/services/memberService';
 import { Member, CapitalTransaction, CapitalCertificate } from '@/types/memberTypes';
 import { exportCapitalToExcel, CapitalSummaryData } from '@/utils/excelExporter';
-import { downloadServerReportXlsx } from '@/utils/exportUtils';
 import { buildCapitalCertificate } from '../utils/certificateUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
-import { financeApi } from '@/services/financeApi';
 import { CapitalKpiCards } from '../components/CapitalKpiCards';
 import { CapitalMembersTab } from '../components/CapitalMembersTab';
 import { CapitalMemberDrawer } from '../components/CapitalMemberDrawer';
@@ -131,7 +129,9 @@ export const CapitalPage: React.FC = () => {
       : 0);
 
   const associateGroupCapital = members
-    .filter((m) => m.member_type === 'LIEN_KET_GOP_VON')
+    .filter((m) =>
+      ['LIEN_KET_GOP_VON', 'LIEN_KET', 'ASSOCIATED', 'CAPITAL_ASSOCIATE'].includes(m.member_type)
+    )
     .reduce((sum, m) => sum + (m.contributed_capital || 0), 0);
 
   const associateGroupPct =
@@ -149,33 +149,14 @@ export const CapitalPage: React.FC = () => {
     const tx = transactions.find((t) => t.id === txId);
     if (!tx) return;
 
-    // Tự động lập Phiếu thu Sổ quỹ nếu là tiền mặt hoặc chuyển khoản (Giai đoạn 1)
-    const isCashOrBank = tx.payment_method === 'CASH' || tx.payment_method === 'BANK_TRANSFER';
-    if (isCashOrBank) {
-      try {
-        await financeApi.createCashTransaction({
-          transaction_type: 'INCOME',
-          category: 'Thu vốn góp của thành viên HTX (TK 411)',
-          amount: Number(tx.amount || 0),
-          transaction_date: tx.contribution_date || new Date().toISOString().slice(0, 10),
-          description: `Thu tiền vốn góp điều lệ của xã viên [${tx.member_code || ''}] - ${tx.member_name}`,
-          payer_payee: tx.member_name,
-          payment_method: tx.payment_method === 'CASH' ? 'CASH' : 'BANK_TRANSFER',
-          member_id: tx.member_id,
-        });
-        queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
-        queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
-      } catch (cashErr) {
-        console.warn('Auto create cash transaction for capital approve warning:', cashErr);
-      }
-    }
-
     queryClient.invalidateQueries({ queryKey: ['members'] });
     queryClient.invalidateQueries({ queryKey: ['capital-contributions'] });
     queryClient.invalidateQueries({ queryKey: ['capital-summary'] });
+    queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+    queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
 
     triggerToast(
-      `Đã phê duyệt giao dịch & Tự động ghi nhận Sổ quỹ (${tx.amount.toLocaleString('vi-VN')} ₫) cho ${tx.member_name}!`,
+      `Đã đồng bộ giao dịch góp vốn (${tx.amount.toLocaleString('vi-VN')} ₫) cho ${tx.member_name}!`,
       'success'
     );
   };
@@ -201,30 +182,20 @@ export const CapitalPage: React.FC = () => {
               ? (formData.land_area_sqm || 0) * (formData.appraised_unit_price || 0)
               : formData.amount;
 
+          queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+          queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
+
           if (!isPending) {
-            // Tự động lập Phiếu Thu Sổ quỹ cho HTX (Giai đoạn 1)
-            if (formData.contribution_type === 'TIEN_MAT' || formData.contribution_type === 'CHUYEN_KHOAN') {
-              try {
-                await financeApi.createCashTransaction({
-                  transaction_type: 'INCOME',
-                  category: 'Thu vốn góp của thành viên HTX (TK 411)',
-                  amount: effectiveAmount,
-                  transaction_date: formData.contribution_date,
-                  description: formData.content || `Thu tiền vốn góp điều lệ của xã viên [${mem.member_code}] - ${mem.full_name}`,
-                  payer_payee: mem.full_name,
-                  payment_method: formData.contribution_type === 'TIEN_MAT' ? 'CASH' : 'BANK_TRANSFER',
-                  member_id: mem.id,
-                });
-                queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
-                queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
-              } catch (cashErr) {
-                console.warn('Auto create cash receipt for capital contribution warning:', cashErr);
-              }
-            }
-            triggerToast(`Đã ghi nhận góp vốn & Tự động lập Phiếu thu Sổ quỹ cho xã viên ${mem.full_name} (${effectiveAmount.toLocaleString('vi-VN')} ₫)!`);
+            triggerToast(`Đã ghi nhận góp vốn & đồng bộ Sổ quỹ cho xã viên ${mem.full_name} (${effectiveAmount.toLocaleString('vi-VN')} ₫)!`);
           } else {
-            triggerToast(`Đã tạo giao dịch CHỜ DUYỆT cho ${mem.full_name}!`, 'success');
+            triggerToast(`Đã tạo giao dịch cho ${mem.full_name}!`, 'success');
           }
+        },
+        onError: (err: any) => {
+          triggerToast(
+            err?.response?.data?.message || err?.message || 'Không thể ghi nhận góp vốn. Vui lòng kiểm tra lại!',
+            'danger'
+          );
         },
       }
     );
@@ -236,17 +207,9 @@ export const CapitalPage: React.FC = () => {
     setShowCertificateModal(true);
   };
 
-  const handleExportExcel = async () => {
-    try {
-      await downloadServerReportXlsx(
-        '/reports/export/capital',
-        `Bao_Cao_Von_Gop_HTX_${new Date().toISOString().slice(0, 10)}.xlsx`
-      );
-      triggerToast('Đã tải thành công file Excel Báo cáo vốn góp từ Server!');
-    } catch {
-      exportCapitalToExcel(members, transactions);
-      triggerToast('Đã xuất thành công file Excel Báo cáo vốn góp!');
-    }
+  const handleExportExcel = () => {
+    exportCapitalToExcel(members, transactions, summaryData ?? undefined);
+    triggerToast('Đã xuất thành công file Excel Báo cáo vốn góp!');
   };
 
   return (

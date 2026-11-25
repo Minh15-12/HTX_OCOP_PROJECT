@@ -343,7 +343,7 @@ export const DashboardPage: React.FC = () => {
             <DashboardSeasonHarvestProgress
               harvests={harvests}
               isLoading={harvestsLoading}
-              activeSeasonName={activeSeason?.season_name}
+              activeSeasonName={activeSeason?.name || activeSeason?.season_name}
             />
 
             <DashboardFinancialHealth

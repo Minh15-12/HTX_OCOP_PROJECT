@@ -14,6 +14,7 @@ class CreateStockIssueRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'warehouse_id' => ['nullable', 'uuid', 'exists:warehouses,id'],
             'issue_date' => ['required', 'date'],
             'member_id' => ['nullable', 'uuid', 'exists:members,id'],
             'crop_season_id' => ['nullable', 'uuid', 'exists:crop_seasons,id'],

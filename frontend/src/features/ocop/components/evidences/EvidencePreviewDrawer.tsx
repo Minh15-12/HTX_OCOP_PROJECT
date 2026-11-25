@@ -20,6 +20,7 @@ interface EvidencePreviewDrawerProps {
   onDownload?: (item: EvidenceRecord) => void;
   onLinkIndicator?: (item: EvidenceRecord) => void;
   onReplaceVersion?: (item: EvidenceRecord) => void;
+  onVerify?: (item: EvidenceRecord, status: 'VERIFIED' | 'REJECTED') => void;
   onDelete?: (item: EvidenceRecord) => void;
 }
 
@@ -30,6 +31,7 @@ export const EvidencePreviewDrawer: React.FC<EvidencePreviewDrawerProps> = ({
   onDownload,
   onLinkIndicator,
   onReplaceVersion,
+  onVerify,
   onDelete,
 }) => {
   const [activeTab, setActiveTab] = useState<'DOCUMENT' | 'METADATA'>('DOCUMENT');
@@ -169,31 +171,55 @@ export const EvidencePreviewDrawer: React.FC<EvidencePreviewDrawerProps> = ({
       {/* Action Buttons */}
       <div className="space-y-2">
         <button
+          type="button"
           onClick={() => onDownload?.(activeRecord)}
-          className="w-full py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-all"
+          className="w-full py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
         >
           <Download className="w-4 h-4" /> Tải xuống
         </button>
         <div className="grid grid-cols-2 gap-2 text-xs">
           <button
+            type="button"
             onClick={() => onLinkIndicator?.(activeRecord)}
-            className="py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1 transition-all"
+            className="py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1 transition-all cursor-pointer"
           >
             <Link className="w-3.5 h-3.5" /> Liên kết chỉ tiêu
           </button>
           <button
+            type="button"
             onClick={() => onReplaceVersion?.(activeRecord)}
-            className="py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1 transition-all"
+            className="py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1 transition-all cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" /> Thay phiên bản
           </button>
         </div>
-        <button
-          onClick={() => onDelete?.(activeRecord)}
-          className="w-full py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl border border-rose-200 flex items-center justify-center gap-1 transition-all"
-        >
-          <Trash2 className="w-3.5 h-3.5" /> Xóa tệp minh chứng
-        </button>
+        {onVerify && (
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => onVerify(activeRecord, 'VERIFIED')}
+              className="py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold rounded-xl border border-emerald-200 flex items-center justify-center gap-1 transition-all cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" /> Duyệt minh chứng
+            </button>
+            <button
+              type="button"
+              onClick={() => onVerify(activeRecord, 'REJECTED')}
+              className="py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold rounded-xl border border-rose-200 flex items-center justify-center gap-1 transition-all cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Từ chối
+            </button>
+          </div>
+        )}
+        {onDelete && (
+          <button
+            type="button"
+            onClick={() => onDelete(activeRecord)}
+            className="w-full py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs rounded-xl border border-rose-200 flex items-center justify-center gap-1 transition-all cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Xóa tệp minh chứng
+          </button>
+        )}
       </div>
 
       {/* Version History */}

@@ -11,6 +11,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\SeasonMaterialReconcil
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueLineModel;
 
 class SeasonReconciliationService
 {
@@ -100,6 +101,15 @@ class SeasonReconciliationService
             throw new DomainException('Sổ nhật ký vụ mùa đã được khóa trước đó', 'ALREADY_FROZEN', null, 400);
         }
 
+        if ($season->reconciliations()->where('status', 'DRAFT')->exists()) {
+            throw new DomainException(
+                'Còn bảng đối soát vật tư ở trạng thái Nháp (DRAFT). Vui lòng xác nhận đối soát 3 chiều trước khi khóa sổ nhật ký!',
+                'RECONCILIATION_CONFIRMATION_REQUIRED',
+                null,
+                422
+            );
+        }
+
         // Tính toán chuỗi băm Merkle Root SHA-256 từ toàn bộ nhật ký canh tác và thu hoạch
         $logHashes = $season->farmingLogs->map(function ($log) {
             return hash('sha256', $log->id.$log->activity_date.$log->activity_type.($log->quantity_applied ?? '0').($log->active_ingredient ?? ''));
@@ -147,17 +157,35 @@ class SeasonReconciliationService
             ->groupBy('material_id')
             ->get();
 
+        // Tổng hợp vật tư thực xuất từ kho HTX (StockIssue APPROVED gắn với mùa vụ)
+        $issuedByMaterial = StockIssueLineModel::whereHas('stockIssue', function ($q) use ($season, $cooperativeId) {
+                $q->where('cooperative_id', $cooperativeId)
+                    ->where('status', 'APPROVED')
+                    ->where('crop_season_id', $season->id);
+            })
+            ->selectRaw('material_id, SUM(COALESCE(quantity, 0)) as total_issued')
+            ->groupBy('material_id')
+            ->pluck('total_issued', 'material_id');
+
+        $materialIds = $usedMaterials->pluck('material_id')
+            ->merge($issuedByMaterial->keys())
+            ->unique()
+            ->values();
+
+        $usedMap = $usedMaterials->keyBy('material_id');
         $reconciliations = collect();
 
-        foreach ($usedMaterials as $usage) {
-            $material = MaterialModel::find($usage->material_id);
+        foreach ($materialIds as $matId) {
+            $material = MaterialModel::find($matId);
             if (!$material) {
                 continue;
             }
 
-            $totalUsed = (float) $usage->total_used;
-            // Giả định nhập kho bằng tổng lượng dùng + lượng dự trữ an toàn
-            $received = $totalUsed;
+            $usage = $usedMap->get($matId);
+            $totalUsed = (float) ($usage->total_used ?? 0);
+            $received = (float) ($issuedByMaterial->get($matId) ?? 0);
+            $actualClosing = 0.0;
+            $variance = $actualClosing - ($received - $totalUsed);
 
             $item = SeasonMaterialReconciliationModel::create([
                 'id' => (string) Str::uuid(),
@@ -165,15 +193,15 @@ class SeasonReconciliationService
                 'crop_season_id' => $season->id,
                 'material_id' => $material->id,
                 'material_name' => $material->name,
-                'unit' => $usage->unit ?: ($material->unit ?? 'kg'),
+                'unit' => ($usage->unit ?? null) ?: ($material->unit ?? 'kg'),
                 'opening_balance' => 0,
                 'received_from_coop' => $received,
                 'used_in_logbook' => $totalUsed,
-                'actual_closing_balance' => 0,
-                'variance' => 0,
+                'actual_closing_balance' => $actualClosing,
+                'variance' => $variance,
                 'empty_packaging_returned' => ceil($totalUsed / max(1, (float) ($material->package_size ?? 1))),
                 'waste_disposal_slip_code' => 'TH-RTH-'.strtoupper(substr(str_replace('-', '', $season->id), 0, 6)),
-                'reconciliation_notes' => 'Tự động tổng hợp từ nhật ký canh tác',
+                'reconciliation_notes' => 'Tự động tổng hợp từ phiếu xuất kho (Mẫu 02-VT) & nhật ký canh tác',
                 'status' => 'DRAFT',
             ]);
 

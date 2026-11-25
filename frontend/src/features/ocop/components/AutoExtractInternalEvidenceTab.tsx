@@ -33,7 +33,7 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
   isSubmitting = false,
 }) => {
   const [selectedSource, setSelectedSource] = useState<
-    'FARM_PLOT' | 'LOCAL_LABOR' | 'MEMBER_CHAIN' | 'VIETGAP_LOG' | 'KCS_LAB' | 'GS1_LOT'
+    'FARM_PLOT' | 'LOCAL_LABOR' | 'MEMBER_CHAIN' | 'PHI_JOURNAL' | 'CAPITAL_EQUITY' | 'ALL'
   >('FARM_PLOT');
 
   const [targetIndicator, setTargetIndicator] = useState<string>('TC-A.1.1');
@@ -56,7 +56,7 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
     },
   });
 
-  const handleSourceChange = (src: 'FARM_PLOT' | 'LOCAL_LABOR' | 'MEMBER_CHAIN' | 'VIETGAP_LOG' | 'KCS_LAB' | 'GS1_LOT') => {
+  const handleSourceChange = (src: 'FARM_PLOT' | 'LOCAL_LABOR' | 'MEMBER_CHAIN' | 'PHI_JOURNAL' | 'CAPITAL_EQUITY' | 'ALL') => {
     setSelectedSource(src);
     if (src === 'FARM_PLOT') {
       setTargetIndicator('TC-A.1.1');
@@ -81,15 +81,15 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
         }
       }
       setCustomTitle('Danh bạ hộ nông dân liên kết chuỗi giá trị & cam kết bao tiêu sản phẩm');
-    } else if (src === 'VIETGAP_LOG') {
+    } else if (src === 'PHI_JOURNAL') {
       setTargetIndicator('TC-C.2.2');
       setCustomTitle('Sổ nhật ký canh tác điện tử VietGAP & Báo cáo kiểm soát cách ly PHI');
-    } else if (src === 'KCS_LAB') {
-      setTargetIndicator('TC-C.1.1');
-      setCustomTitle('Phiếu kiểm nghiệm KCS & An toàn chất lượng dinh dưỡng độ Brix');
-    } else if (src === 'GS1_LOT') {
-      setTargetIndicator('TC-B.1.2');
-      setCustomTitle('Hồ sơ mã số mã vạch GS1 Traceability & Tem QR truy xuất nguồn gốc');
+    } else if (src === 'CAPITAL_EQUITY') {
+      setTargetIndicator('TC-A.2.2');
+      setCustomTitle('Báo cáo tổng hợp vốn góp cổ phần xã viên & năng lực tài chính HTX');
+    } else if (src === 'ALL') {
+      setTargetIndicator('TC-A.1.1');
+      setCustomTitle('Trích xuất đồng bộ toàn bộ 5 bộ minh chứng nội bộ HTX');
     }
   };
 
@@ -134,7 +134,7 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
             Trích xuất minh chứng tự động (Evidence Cross-Reference)
           </p>
           <p className="text-[11.5px] text-emerald-800 mt-0.5">
-            Dữ liệu canh tác, kiểm nghiệm lab, mã GS1 và sổ xã viên sẵn có trong HTX sẽ được tổng hợp thành tệp minh chứng số hóa có kèm mã băm SHA-256 tamper-evident.
+            Dữ liệu canh tác, vốn góp, chuỗi liên kết và sổ xã viên sẵn có trong HTX sẽ được tổng hợp thành tệp minh chứng số hóa có kèm mã băm SHA-256 tamper-evident.
           </p>
         </div>
       </div>
@@ -155,7 +155,7 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
           >
             <div className="flex items-center gap-2 font-bold text-slate-800">
               <MapPin className="w-4 h-4 text-emerald-700" />
-              <span>Vùng trồng & Thửa đất (Mẫu 01-PUC)</span>
+              <span>Vùng trồng &amp; Thửa đất (Mẫu 01-PUC)</span>
             </div>
             <p className="text-[11px] text-slate-500 mt-1">
               Bản đồ số GIS, tọa độ GPS, số tờ/số thửa và định mức năng suất (TC-A.1.1).
@@ -163,53 +163,53 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
           </div>
 
           <div
-            onClick={() => handleSourceChange('VIETGAP_LOG')}
+            onClick={() => handleSourceChange('PHI_JOURNAL')}
             className={`p-3 rounded-xl border cursor-pointer transition-all ${
-              selectedSource === 'VIETGAP_LOG'
+              selectedSource === 'PHI_JOURNAL'
                 ? 'border-emerald-600 bg-emerald-50/50 ring-2 ring-emerald-500/20'
                 : 'border-slate-200 hover:border-slate-300 bg-white'
             }`}
           >
             <div className="flex items-center gap-2 font-bold text-slate-800">
               <FileCheck className="w-4 h-4 text-emerald-700" />
-              <span>Nhật ký VietGAP (TCVN 11892)</span>
+              <span>Nhật ký VietGAP &amp; PHI (TCVN 11892)</span>
             </div>
             <p className="text-[11px] text-slate-500 mt-1">
-              Nhật ký làm đất, bón phân, tưới tiêu và cách ly PHI.
+              Nhật ký làm đất, bón phân, tưới tiêu và kiểm soát cách ly PHI (TC-C.2.2).
             </p>
           </div>
 
           <div
-            onClick={() => handleSourceChange('KCS_LAB')}
+            onClick={() => handleSourceChange('CAPITAL_EQUITY')}
             className={`p-3 rounded-xl border cursor-pointer transition-all ${
-              selectedSource === 'KCS_LAB'
+              selectedSource === 'CAPITAL_EQUITY'
                 ? 'border-emerald-600 bg-emerald-50/50 ring-2 ring-emerald-500/20'
                 : 'border-slate-200 hover:border-slate-300 bg-white'
             }`}
           >
             <div className="flex items-center gap-2 font-bold text-slate-800">
               <ShieldCheck className="w-4 h-4 text-blue-700" />
-              <span>Nghiệm thu KCS & Test Lab</span>
+              <span>Vốn góp &amp; Cổ phần HTX</span>
             </div>
             <p className="text-[11px] text-slate-500 mt-1">
-              Kit test nhanh dư lượng, độ ngọt Brix, an toàn PHI.
+              Tổng hợp vốn điều lệ thực góp &amp; chứng nhận sở hữu xã viên (TC-A.2.2).
             </p>
           </div>
 
           <div
-            onClick={() => handleSourceChange('GS1_LOT')}
+            onClick={() => handleSourceChange('ALL')}
             className={`p-3 rounded-xl border cursor-pointer transition-all ${
-              selectedSource === 'GS1_LOT'
+              selectedSource === 'ALL'
                 ? 'border-emerald-600 bg-emerald-50/50 ring-2 ring-emerald-500/20'
                 : 'border-slate-200 hover:border-slate-300 bg-white'
             }`}
           >
             <div className="flex items-center gap-2 font-bold text-slate-800">
               <Boxes className="w-4 h-4 text-amber-700" />
-              <span>Lô hàng GS1 Traceability</span>
+              <span>Trích xuất Toàn bộ 5 Nguồn HTX</span>
             </div>
             <p className="text-[11px] text-slate-500 mt-1">
-              Mã truy xuất nguồn gốc quốc gia & tem nhãn QR.
+              Tạo trọn bộ 5 tài liệu minh chứng chuẩn hóa có mã SHA-256 trong 1 lần bấm.
             </p>
           </div>
 

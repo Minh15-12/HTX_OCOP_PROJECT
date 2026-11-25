@@ -157,74 +157,71 @@ export const CreateDossierWizardPage: React.FC = () => {
       // 1. Xác định Product ID
       let targetProductId = incomingProduct?.id;
       if (!targetProductId) {
-        try {
-          const prodRes: any = await apiClient.get('/products');
-          const productList = Array.isArray(prodRes.data?.data) ? prodRes.data.data : Array.isArray(prodRes.data) ? prodRes.data : [];
-          if (productList.length > 0) {
-            targetProductId = productList[0].id;
-          }
-        } catch {
-          // Ignored
+        const prodRes: any = await apiClient.get('/products');
+        const productList = Array.isArray(prodRes.data?.data) ? prodRes.data.data : Array.isArray(prodRes.data) ? prodRes.data : [];
+        if (productList.length > 0) {
+          targetProductId = productList[0].id;
         }
+      }
+      if (!targetProductId) {
+        throw new Error('Chưa có sản phẩm OCOP nào trong danh mục. Vui lòng tạo sản phẩm trước khi lập hồ sơ.');
       }
 
       // 2. Xác định Criteria Version ID
-      let targetCriteriaVersionId = 'ver-2026';
-      try {
-        const verRes: any = await apiClient.get('/ocop/criteria-versions');
-        const verList = Array.isArray(verRes.data?.data) ? verRes.data.data : Array.isArray(verRes.data) ? verRes.data : [];
-        if (verList.length > 0) {
-          targetCriteriaVersionId = verList[0].id;
-        }
-      } catch {
-        // Ignored
+      const verRes: any = await apiClient.get('/ocop/criteria-versions');
+      const verList = Array.isArray(verRes.data?.data) ? verRes.data.data : Array.isArray(verRes.data) ? verRes.data : [];
+      const targetCriteriaVersionId = verList[0]?.id;
+      if (!targetCriteriaVersionId) {
+        throw new Error('Không tìm thấy bộ tiêu chí đánh giá OCOP nào đang hoạt động.');
       }
 
-      // 3. Gọi API tạo hồ sơ mới nếu có productId hợp lệ
-      if (targetProductId) {
-        try {
-          const newDossier = await ocopServiceFull.createDossier({
-            product_id: targetProductId,
-            criteria_version_id: targetCriteriaVersionId,
-            target_star: (Number(formData.targetStar) || (calculation.starRating > 0 ? calculation.starRating : 4)) as any,
+      // 3. Tạo hồ sơ mới trong PostgreSQL
+      const newDossier = await ocopServiceFull.createDossier({
+        product_id: targetProductId,
+        criteria_version_id: targetCriteriaVersionId,
+        target_star: (Number(formData.targetStar) || (calculation.starRating > 0 ? calculation.starRating : 4)) as any,
+      });
+
+      // 4. Trích xuất minh chứng nội bộ HTX nếu người dùng chọn
+      await apiClient.post(`/ocop/applications/${newDossier.id}/extract-evidence`, {
+        extraction_type: 'ALL',
+      });
+
+      // 5. Upload các tệp minh chứng thủ công ở Bước 3 (nếu có)
+      for (const ev of evidences) {
+        if ((ev as any).file instanceof File) {
+          const evForm = new FormData();
+          evForm.append('file', (ev as any).file);
+          evForm.append('title', (ev as any).name || (ev as any).title || 'Minh chứng đính kèm');
+          evForm.append('evidence_type', 'LEGAL_DOCUMENT');
+          evForm.append('application_id', newDossier.id);
+          const evRes: any = await apiClient.post(`/ocop/applications/${newDossier.id}/evidences`, evForm, {
+            headers: { 'Content-Type': 'multipart/form-data' },
           });
-
-          // 4. Trích xuất và lưu trữ vật lý tài liệu minh chứng vào MinIO Storage
-          try {
-            await apiClient.post(`/ocop/applications/${newDossier.id}/extract-evidence`, {
-              extraction_type: 'ALL',
+          const createdEvId = evRes.data?.data?.id || evRes.data?.id;
+          if (createdEvId && ev.criterionCode) {
+            await apiClient.post(`/ocop/evidences/${createdEvId}/links`, {
+              indicator_id: ev.criterionCode,
             });
-          } catch (extractErr) {
-            console.warn('Lỗi trích xuất minh chứng tự động vào MinIO:', extractErr);
           }
-
-          // 5. Lưu từng chỉ tiêu đã chấm vào self-assessments
-          const scoreEntries = Object.entries(scores);
-          for (const [code, val] of scoreEntries) {
-            try {
-              await ocopServiceFull.saveSelfAssessment(newDossier.id, {
-                indicator_id: code,
-                score: val,
-                explanation: `HTX tự chấm điểm theo QĐ 148 cho chỉ tiêu ${code}`,
-              });
-            } catch (err) {
-              console.warn(`Lỗi lưu điểm chỉ tiêu ${code}:`, err);
-            }
-          }
-
-          // 5. Nộp hồ sơ thẩm định chính thức
-          try {
-            await ocopServiceFull.submitDossier(newDossier.id);
-          } catch (submitErr) {
-            console.warn('Lỗi nộp hồ sơ chính thức:', submitErr);
-          }
-
-          if (newDossier.code) {
-            setFormData((prev) => ({ ...prev, dossierCode: newDossier.code }));
-          }
-        } catch (apiErr: any) {
-          console.warn('API create dossier error (fall back to simulated success):', apiErr);
         }
+      }
+
+      // 6. Lưu từng chỉ tiêu đã chấm vào self-assessments
+      const scoreEntries = Object.entries(scores);
+      for (const [code, val] of scoreEntries) {
+        await ocopServiceFull.saveSelfAssessment(newDossier.id, {
+          indicator_id: code,
+          score: val,
+          explanation: `HTX tự chấm điểm theo QĐ 148 cho chỉ tiêu ${code}`,
+        });
+      }
+
+      // 7. Nộp hồ sơ thẩm định chính thức
+      await ocopServiceFull.submitDossier(newDossier.id);
+
+      if (newDossier.code) {
+        setFormData((prev) => ({ ...prev, dossierCode: newDossier.code }));
       }
 
       // Invalidate cache danh sách hồ sơ
@@ -234,7 +231,7 @@ export const CreateDossierWizardPage: React.FC = () => {
       // Chuyển sang Bước 6 (Hoàn tất)
       setCurrentStep(6);
     } catch (err: any) {
-      setSubmitError(err?.message || 'Có lỗi xảy ra khi nộp hồ sơ. Vui lòng thử lại.');
+      setSubmitError(err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi nộp hồ sơ. Vui lòng kiểm tra điểm tự chấm và thử lại.');
     } finally {
       setIsSubmitting(false);
     }

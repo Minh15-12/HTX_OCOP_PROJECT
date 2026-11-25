@@ -72,7 +72,8 @@ class CashTransactionController extends BaseController
             memberId: $request->input('member_id'),
             evidenceReference: $request->input('evidence_reference'),
             customVoucherNumber: $request->input('custom_voucher_number'),
-            cooperativeId: $request->input('cooperative_id')
+            cooperativeId: $request->input('cooperative_id'),
+            paymentMethod: $request->input('payment_method')
         );
 
         $tx = $this->cashService->createTransaction($dto);

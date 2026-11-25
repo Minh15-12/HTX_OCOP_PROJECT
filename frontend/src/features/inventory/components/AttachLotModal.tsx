@@ -72,11 +72,17 @@ export const AttachLotModal: React.FC<AttachLotModalProps> = ({
               className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-emerald-800 font-bold"
               required
             >
-              {harvests.map((h) => (
-                <option key={h.id} value={h.lot_id || h.id}>
-                  {h.lot_code || h.harvest_code} - {h.plot_name} ({h.grade_a_kg} kg Loại A, Brix {h.brix_level})
-                </option>
-              ))}
+              {harvests.filter((h) => Boolean(h.lot_id)).length === 0 ? (
+                <option value="">Chưa có lô thu hoạch nào được cấp mã lô GS1...</option>
+              ) : (
+                harvests
+                  .filter((h) => Boolean(h.lot_id))
+                  .map((h) => (
+                    <option key={h.id} value={h.lot_id!}>
+                      {h.lot_code || h.harvest_code} - {h.plot_name} ({h.grade_a_kg} kg Loại A, Brix {h.brix_level ?? '—'})
+                    </option>
+                  ))
+              )}
             </select>
           </div>
 

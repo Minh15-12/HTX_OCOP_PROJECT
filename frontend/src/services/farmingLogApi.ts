@@ -153,50 +153,15 @@ export async function fetchFarmingLogs(params?: {
   activity_type?: string;
   per_page?: number;
 }): Promise<FarmingLog[]> {
-  try {
-    const queryParams = { per_page: 100, ...params };
-    const res: any = await apiClient.get('/farming-logs', { params: queryParams });
-    const remoteData = res?.data?.data || res?.data || res;
-    if (Array.isArray(remoteData) && remoteData.length > 0) {
-      return remoteData.map((log: any) => ({
-        ...log,
-        plot_name: log.plot_name || (log.plot_code ? `Thửa ${log.plot_code}` : 'Thửa đất nhà kính'),
-        safe_harvest_date: log.safe_harvest_date || calculateSafeHarvestDate(log.activity_date, log.phi_days || 0),
-        performer_name: log.performer_name || 'Cán bộ kỹ thuật HTX Tân Tiến',
-      }));
-    }
-  } catch (err) {
-    console.warn('API fetchFarmingLogs notice, falling back to local cache:', err);
-  }
-
-  let logs = getStoredFarmingLogs();
-
-  if (params?.search) {
-    const term = params.search.toLowerCase().trim();
-    logs = logs.filter(
-      (l) =>
-        l.plot_code.toLowerCase().includes(term) ||
-        (l.plot_name && l.plot_name.toLowerCase().includes(term)) ||
-        (l.description && l.description.toLowerCase().includes(term)) ||
-        (l.material_name && l.material_name.toLowerCase().includes(term)) ||
-        (l.performer_name && l.performer_name.toLowerCase().includes(term)) ||
-        l.activity_type.toLowerCase().includes(term)
-    );
-  }
-
-  if (params?.plot_id) {
-    logs = logs.filter((l) => l.plot_id === params.plot_id || l.plot_code === params.plot_id);
-  }
-
-  if (params?.crop_season_id) {
-    logs = logs.filter((l) => l.crop_season_id === params.crop_season_id);
-  }
-
-  if (params?.activity_type && params.activity_type !== 'ALL') {
-    logs = logs.filter((l) => l.activity_type === params.activity_type);
-  }
-
-  return logs;
+  const queryParams = { per_page: 100, ...params };
+  const res: any = await apiClient.get('/farming-logs', { params: queryParams });
+  const remoteData = res?.data?.data ?? res?.data ?? [];
+  return (Array.isArray(remoteData) ? remoteData : []).map((log: any) => ({
+    ...log,
+    plot_name: log.plot_name || (log.plot_code ? `Thửa ${log.plot_code}` : 'Thửa đất'),
+    safe_harvest_date: log.safe_harvest_date || calculateSafeHarvestDate(log.activity_date, log.phi_days || 0),
+    performer_name: log.performer_name || log.performed_by_name || 'Xã viên / Kỹ thuật viên',
+  }));
 }
 
 /**
@@ -223,50 +188,20 @@ export async function createFarmingLog(payload: FarmingLogPayload): Promise<Farm
   const phiDays = payload.phi_days ? Number(payload.phi_days) : 0;
   const safeDate = calculateSafeHarvestDate(payload.activity_date, phiDays);
 
-  const newLog: FarmingLog = {
-    id: `NK-${Date.now().toString().slice(-6)}`,
-    crop_season_id: payload.crop_season_id,
-    crop_season_name: 'Vụ Ớt Chuông Sweet Palermo Thu Đông 2026',
-    plot_id: payload.plot_id,
-    plot_code: payload.plot_id.toUpperCase().startsWith('PLOT-') ? payload.plot_id : `PLOT-TT-${payload.plot_id}`,
-    plot_name: `Thửa đất ${payload.plot_id}`,
-    activity_type: payload.activity_type,
-    activity_date: payload.activity_date,
-    description: payload.description || '',
-    material_id: payload.material_id,
-    material_name: payload.material_name,
-    material_sku: payload.material_sku,
-    material_batch_number: payload.material_batch_number,
-    quantity_applied: payload.quantity_applied ? Number(payload.quantity_applied) : undefined,
-    unit: payload.unit || 'Lít',
-    phi_days: phiDays,
-    safe_harvest_date: safeDate,
-    gps_latitude: payload.gps_latitude,
-    gps_longitude: payload.gps_longitude,
-    attachment_reference: payload.attachment_reference || [],
-    performed_by: payload.performed_by || 'mem-curr',
-    performer_name: payload.performed_by || 'Cán bộ kỹ thuật HTX Tân Tiến',
-    created_at: new Date().toISOString(),
-  };
+  if (!payload.crop_season_id || !payload.plot_id) {
+    throw new Error('Vui lòng chọn đầy đủ Mùa vụ và Thửa đất trước khi ghi nhật ký canh tác.');
+  }
 
   const isValidUuid = (val?: string): boolean =>
     typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
-
-  const cleanSeasonId = isValidUuid(payload.crop_season_id)
-    ? payload.crop_season_id
-    : 'c05e8db9-6fb6-4fe6-8110-b73cc109fab3';
-
-  const cleanPlotId = isValidUuid(payload.plot_id)
-    ? payload.plot_id
-    : '935f3083-a8c0-44c3-ab40-ed673553c2e9';
 
   const cleanDescription = payload.performed_by && !isValidUuid(payload.performed_by)
     ? `${payload.description || ''} (Người thực hiện: ${payload.performed_by})`.trim()
     : payload.description || '';
 
   const backendPayload = {
-    crop_season_id: cleanSeasonId,
-    plot_id: cleanPlotId,
+    crop_season_id: payload.crop_season_id,
+    plot_id: payload.plot_id,
     activity_type: payload.activity_type,
     activity_date: payload.activity_date,
     description: cleanDescription,
@@ -283,10 +218,6 @@ export async function createFarmingLog(payload: FarmingLogPayload): Promise<Farm
 
   const res: any = await apiClient.post('/farming-logs', backendPayload);
   const created = res?.data?.data || res?.data || res;
-
-  // Sync local storage cache
-  const stored = getStoredFarmingLogs();
-  saveFarmingLogsToStorage([created, ...stored]);
 
   // If spraying with PHI days > 0, automatically isolate plot in farm plots storage (PHI Guard)
   if (phiDays > 0) {

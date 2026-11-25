@@ -119,12 +119,15 @@ class HarvestSettlementService
                 serviceFeeRate: $serviceFeeRate
             );
 
-            // Mark harvests as settled for idempotency
+            // Mark harvests as settled for idempotency & preserve actual settlement valuation
             $settledAt = now()->toIso8601String();
             foreach ($unsettledHarvests as $h) {
                 $qualityInfo = $h->quality_information ?? [];
                 $qualityInfo['is_settled'] = true;
                 $qualityInfo['settled_at'] = $settledAt;
+                $qualityInfo['settled_grade_a_price'] = $gradeAPrice;
+                $qualityInfo['settled_grade_b_price'] = $gradeBPrice;
+                $qualityInfo['settled_gross_value'] = ((float) $h->grade_a_kg * $gradeAPrice) + ((float) $h->grade_b_kg * $gradeBPrice);
                 $h->update(['quality_information' => $qualityInfo]);
             }
 

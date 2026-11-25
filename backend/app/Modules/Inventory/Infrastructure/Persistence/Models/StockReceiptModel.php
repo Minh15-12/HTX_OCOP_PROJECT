@@ -17,6 +17,7 @@ class StockReceiptModel extends Model
 
     protected $fillable = [
         'cooperative_id',
+        'warehouse_id',
         'receipt_number',
         'supplier_information',
         'receipt_date',

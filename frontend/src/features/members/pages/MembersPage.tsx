@@ -1,16 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Plus, FileSpreadsheet, CheckCircle2, AlertCircle, Loader2, Users, MapPin, UserCheck } from 'lucide-react';
 import { MemberDrawer } from '../components/MemberDrawer';
 import { MembersTable } from '../components/MembersTable';
 import { MemberKpiCards } from '../components/MemberKpiCards';
 import { MemberModalsContainer } from '../components/MemberModalsContainer';
 import { LandContributionsTab } from '../components/LandContributionsTab';
+import { LandContributionModal } from '../components/LandContributionModal';
 import { MemberProfileModal } from '../components/MemberProfileModal';
 import { CapitalCertificateModal } from '../components/CapitalCertificateModal';
 import { CapitalVoucherModal } from '../components/CapitalVoucherModal';
 import { buildCapitalCertificate } from '../utils/certificateUtils';
 import { useMembersData } from '../hooks/useMembersData';
+import { createCapitalContributionApi } from '@/services/memberService';
 import { exportMembersToExcel } from '@/utils/excelExporter';
 import { downloadServerReportXlsx } from '@/utils/exportUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
@@ -18,6 +21,7 @@ import { Member, CapitalTransaction, CapitalCertificate } from '@/types/memberTy
 
 export const MembersPage: React.FC = () => {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [searchParams] = useSearchParams();
   const { activeCooperative } = useTenantContextStore();
   const [activeTab, setActiveTab] = useState<'members' | 'land' | 'pending'>('members');
@@ -237,7 +241,7 @@ export const MembersPage: React.FC = () => {
       </div>
 
       {activeTab === 'land' ? (
-        <LandContributionsTab />
+        <LandContributionsTab onOpenAddLandModal={() => setShowLandModal(true)} />
       ) : (
         /* MAIN MEMBER TABLE & DRAWER */
         <div className="w-full">
@@ -294,7 +298,13 @@ export const MembersPage: React.FC = () => {
               tx: tx || transactions.find((t) => t.member_id === m.id || t.member_code === m.member_code),
             })
           }
-          onPreviewFile={() => {}}
+          onPreviewFile={(url) => {
+            if (url) {
+              window.open(url, '_blank', 'noopener,noreferrer');
+            } else {
+              triggerToast('Tài liệu chưa có đường dẫn xem trước trên máy chủ.', 'info');
+            }
+          }}
           onSuspend={handleSuspendMember}
           onRestore={handleReactivateMember}
           onTerminate={handleOpenTerminationCheck}
@@ -330,10 +340,40 @@ export const MembersPage: React.FC = () => {
         setSelectedMember={setSelectedMember}
         onAddMemberAndTx={(newMem, firstTx) => {
           createMemberMutation.mutate(newMem, {
-            onSuccess: () => {
-              if (firstTx) setTransactions((prev) => [...prev, firstTx]);
+            onSuccess: async (createdMember) => {
+              if (firstTx && Number(firstTx.amount || 0) > 0) {
+                try {
+                  const createdTx = await createCapitalContributionApi(createdMember.id, {
+                    form: firstTx.payment_method === 'BANK_TRANSFER' ? 'CHUYEN_KHOAN' : firstTx.payment_method === 'LAND' ? 'LAND' : firstTx.payment_method === 'ASSET' ? 'HIEN_VAT' : 'TIEN_MAT',
+                    amount: Number(firstTx.amount),
+                    date: firstTx.contribution_date,
+                    notes: firstTx.content || `Góp vốn điều lệ ban đầu - ${createdMember.full_name}`,
+                    member_code: createdMember.member_code,
+                    member_name: createdMember.full_name,
+                  });
+                  if (createdTx) {
+                    setTransactions((prev) => [createdTx, ...prev]);
+                  }
+                  queryClient.invalidateQueries({ queryKey: ['members'] });
+                  queryClient.invalidateQueries({ queryKey: ['capital-contributions'] });
+                  queryClient.invalidateQueries({ queryKey: ['capital-summary'] });
+                  queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+                } catch (capErr: any) {
+                  triggerToast(
+                    `Đã tạo xã viên ${createdMember.full_name}, nhưng ghi nhận vốn ban đầu lỗi: ${capErr?.response?.data?.message || capErr?.message}`,
+                    'warning'
+                  );
+                  return;
+                }
+              }
               triggerToast(
                 `Đã thêm thành công xã viên mới ${newMem.full_name} (${newMem.member_code})!`
+              );
+            },
+            onError: (err: any) => {
+              triggerToast(
+                err?.response?.data?.message || err?.message || 'Không thể thêm mới xã viên!',
+                'danger'
               );
             },
           });
@@ -342,6 +382,12 @@ export const MembersPage: React.FC = () => {
           updateMemberMutation.mutate(updatedMem, {
             onSuccess: () => {
               triggerToast(`Đã cập nhật thông tin xã viên ${updatedMem.member_code} thành công!`);
+            },
+            onError: (err: any) => {
+              triggerToast(
+                err?.response?.data?.message || err?.message || 'Không thể cập nhật thông tin xã viên!',
+                'danger'
+              );
             },
           });
         }}
@@ -371,6 +417,21 @@ export const MembersPage: React.FC = () => {
         transaction={voucherModalTx?.tx || null}
         member={voucherModalTx?.member || null}
         onClose={() => setVoucherModalTx(null)}
+      />
+
+      {/* MODAL GÓP VỐN BẰNG QUYỀN SỬ DỤNG ĐẤT */}
+      <LandContributionModal
+        isOpen={showLandModal}
+        onClose={() => setShowLandModal(false)}
+        members={members}
+        defaultMemberId={selectedMember?.id}
+        onSuccess={() => {
+          queryClient.invalidateQueries({ queryKey: ['land-contributions'] });
+          queryClient.invalidateQueries({ queryKey: ['members'] });
+          queryClient.invalidateQueries({ queryKey: ['capital-contributions'] });
+          queryClient.invalidateQueries({ queryKey: ['capital-summary'] });
+          triggerToast('Đã ghi nhận hồ sơ góp vốn quyền sử dụng đất & cập nhật hạn mức tín dụng thành công!');
+        }}
       />
     </div>
   );

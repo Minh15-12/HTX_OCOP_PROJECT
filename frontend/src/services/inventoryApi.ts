@@ -18,10 +18,24 @@ const mapCategory = (cat?: string): MaterialCategory => {
   return (cat as MaterialCategory) || 'Phân bón';
 };
 
+const toBackendCategory = (cat?: string): string => {
+  if (!cat) return 'FERTILIZER';
+  const c = cat.toUpperCase();
+  if (c === 'FERTILIZER' || c === 'PESTICIDE' || c === 'TOOL' || c === 'PACKAGING' || c === 'SEED' || c === 'OTHER') {
+    return c;
+  }
+  if (c.includes('PHÂN')) return 'FERTILIZER';
+  if (c.includes('BVTV') || c.includes('THUỐC')) return 'PESTICIDE';
+  if (c.includes('NÔNG CỤ')) return 'TOOL';
+  if (c.includes('ĐÓNG GÓI') || c.includes('BAO BÌ')) return 'PACKAGING';
+  return 'OTHER';
+};
+
 // Backend DB to Frontend UI Data Mapper for Material
 export const mapApiMaterialToFrontend = (item: any): Material => {
   const category = mapCategory(item.category || item.type);
   const isDurable = Boolean(item.is_durable_tool ?? item.isDurableTool ?? (category === 'Nông cụ' || item.category === 'TOOL'));
+  const safety = item.safety_information || {};
   return {
     id: item.id || item.code,
     code: item.sku || item.code || item.id,
@@ -32,30 +46,55 @@ export const mapApiMaterialToFrontend = (item: any): Material => {
     stockQty: Number(item.available_stock ?? item.current_stock ?? item.stock_qty ?? item.stockQty ?? 0),
     unit: item.unit || 'kg',
     minSafetyStock: Number(item.min_safety_stock ?? item.reorder_threshold ?? item.minSafetyStock ?? 0),
-    unitPrice: Number(item.unit_price ?? item.latest_unit_price ?? item.unitPrice ?? 0),
-    supplierName: item.supplier_name || item.supplierName || 'Nhà cung cấp HTX',
-    warehouseName: item.warehouse_name || item.warehouseName || 'Kho vật tư chính',
-    expiryDate: item.expiry_date || item.expiryDate || '',
-    description: item.description || '',
+    unitPrice: Number(item.unit_price ?? safety.unit_price ?? item.latest_unit_price ?? item.unitPrice ?? 0),
+    supplierName: item.supplier_name || safety.supplier_name || item.supplierName || 'Nhà cung cấp HTX',
+    warehouseName: item.warehouse_name || safety.warehouse_name || item.warehouseName || 'Kho vật tư chính',
+    expiryDate: item.expiry_date || safety.expiry_date || item.expiryDate || '',
+    description: item.description || safety.description || '',
+    phiDays: safety.phi_days !== undefined ? Number(safety.phi_days) : undefined,
+    activeIngredient: safety.active_ingredient || '',
     status: item.status || 'ACTIVE',
   };
 };
 
 // Backend DB to Frontend UI Data Mapper for Stock Receipt
 export const mapApiReceiptToFrontend = (item: any): StockReceipt => {
+  const lines = Array.isArray(item.lines) ? item.lines : [];
+  const firstLine = lines[0];
+  const summedQty = lines.length > 0
+    ? lines.reduce((sum: number, l: any) => sum + Number(l.quantity || 0), 0)
+    : Number(item.quantity ?? item.qty ?? 0);
+  const resolvedName =
+    lines.length > 1
+      ? `${firstLine?.material?.name || 'Vật tư'} (+${lines.length - 1} mục)`
+      : (firstLine?.material?.name || item.material_name || item.itemName || 'Vật tư Nông nghiệp');
+
   return {
     id: item.receipt_number || item.issue_number || item.id,
+    rawId: item.id,
+    status: item.status || 'DRAFT',
     type: item.type || (item.receipt_number ? 'IN' : 'OUT'),
-    itemId: item.material_id || item.itemId || '',
-    itemName: item.material_name || item.itemName || 'Vật tư Nông nghiệp',
-    qty: Number(item.quantity ?? item.qty ?? 0),
-    unit: item.unit || 'kg',
-    unitPrice: Number(item.unit_price ?? item.unitPrice ?? 0),
-    date: item.transaction_date || item.created_at ? String(item.transaction_date || item.created_at).slice(0, 10) : new Date().toISOString().slice(0, 10),
-    note: item.note || item.reason || '',
-    person: item.created_by_name || item.person || 'Thủ kho HTX',
-    seasonName: item.season_name || item.seasonName || '',
-    memberName: item.member_name || item.memberName || '',
+    itemId: firstLine?.material_id || item.material_id || item.itemId || '',
+    itemName: resolvedName,
+    qty: summedQty,
+    unit: firstLine?.material?.unit || item.unit || 'kg',
+    unitPrice: Number(firstLine?.unit_price ?? item.unit_price ?? item.unitPrice ?? 0),
+    date: (item.receipt_date || item.issue_date || item.transaction_date || item.created_at)
+      ? String(item.receipt_date || item.issue_date || item.transaction_date || item.created_at).slice(0, 10)
+      : new Date().toISOString().slice(0, 10),
+    note:
+      item.evidence_reference?.note ||
+      item.purpose ||
+      item.note ||
+      item.reason ||
+      '',
+    person:
+      item.creator?.full_name ||
+      item.created_by_name ||
+      item.person ||
+      'Thủ kho HTX',
+    seasonName: item.crop_season?.name || item.season_name || item.seasonName || '',
+    memberName: item.member?.identity_information?.full_name || item.member_name || item.memberName || '',
     farmPlotName: item.farm_plot_name || item.farmPlotName || '',
   };
 };
@@ -70,29 +109,51 @@ export const inventoryApi = {
 
   async createMaterial(payload: Partial<Material>): Promise<Material> {
     const backendPayload = {
-      sku: payload.code || payload.id,
+      sku: (payload.code || '').trim(),
       name: payload.name,
-      category: payload.category,
+      category: toBackendCategory(payload.category),
       unit: payload.unit,
-      min_safety_stock: payload.minSafetyStock,
-      unit_price: payload.unitPrice,
-      supplier_name: payload.supplierName,
-      description: payload.description,
+      reorder_threshold: Number(payload.minSafetyStock ?? 0),
+      safety_information: {
+        unit_price: Number(payload.unitPrice ?? 0),
+        supplier_name: payload.supplierName || '',
+        warehouse_name: payload.warehouseName || '',
+        expiry_date: payload.expiryDate || null,
+        description: payload.description || '',
+        ...(payload.phiDays !== undefined ? { phi_days: Number(payload.phiDays) } : {}),
+        ...(payload.activeIngredient ? { active_ingredient: payload.activeIngredient } : {}),
+      },
     };
     const res = await apiClient.post<any>('/materials', backendPayload);
     return mapApiMaterialToFrontend(res.data?.data || res.data || res);
   },
 
   async updateMaterial(id: string, payload: Partial<Material>): Promise<Material> {
-    const backendPayload = {
-      name: payload.name,
-      category: payload.category,
-      unit: payload.unit,
-      min_safety_stock: payload.minSafetyStock,
-      unit_price: payload.unitPrice,
-      supplier_name: payload.supplierName,
-      description: payload.description,
-    };
+    const backendPayload: Record<string, any> = {};
+    if (payload.name !== undefined) backendPayload.name = payload.name;
+    if (payload.category !== undefined) backendPayload.category = toBackendCategory(payload.category);
+    if (payload.unit !== undefined) backendPayload.unit = payload.unit;
+    if (payload.minSafetyStock !== undefined) backendPayload.reorder_threshold = Number(payload.minSafetyStock);
+    if (payload.status !== undefined) backendPayload.status = payload.status;
+    if (
+      payload.unitPrice !== undefined ||
+      payload.supplierName !== undefined ||
+      payload.warehouseName !== undefined ||
+      payload.expiryDate !== undefined ||
+      payload.description !== undefined ||
+      payload.phiDays !== undefined ||
+      payload.activeIngredient !== undefined
+    ) {
+      backendPayload.safety_information = {
+        unit_price: Number(payload.unitPrice ?? 0),
+        supplier_name: payload.supplierName || '',
+        warehouse_name: payload.warehouseName || '',
+        expiry_date: payload.expiryDate || null,
+        description: payload.description || '',
+        ...(payload.phiDays !== undefined ? { phi_days: Number(payload.phiDays) } : {}),
+        ...(payload.activeIngredient ? { active_ingredient: payload.activeIngredient } : {}),
+      };
+    }
     const res = await apiClient.patch<any>(`/materials/${id}`, backendPayload);
     return mapApiMaterialToFrontend(res.data?.data || res.data || res);
   },
@@ -100,8 +161,8 @@ export const inventoryApi = {
   // Stock Receipts (IN) API
   async getStockReceipts(): Promise<StockReceipt[]> {
     const [receiptsRes, issuesRes] = await Promise.all([
-      apiClient.get<any>('/stock-receipts').catch(() => ({ data: [] })),
-      apiClient.get<any>('/stock-issues').catch(() => ({ data: [] })),
+      apiClient.get<any>('/stock-receipts', { params: { per_page: 100 } }).catch(() => ({ data: [] })),
+      apiClient.get<any>('/stock-issues', { params: { per_page: 100 } }).catch(() => ({ data: [] })),
     ]);
 
     const receipts = Array.isArray(receiptsRes.data) ? receiptsRes.data : (receiptsRes.data?.data || []);
@@ -114,13 +175,49 @@ export const inventoryApi = {
   },
 
   async createStockReceipt(payload: {
-    material_id: string;
-    quantity: number;
-    unit_price: number;
+    receipt_date?: string;
+    warehouse_id?: string;
+    supplier_information?: Record<string, any>;
+    evidence_reference?: Record<string, any>;
+    lines?: Array<{
+      material_id: string;
+      quantity: number;
+      unit_price?: number;
+      batch_code?: string;
+      expiry_date?: string;
+    }>;
+    material_id?: string;
+    quantity?: number;
+    unit_price?: number;
     note?: string;
   }): Promise<StockReceipt> {
-    const res = await apiClient.post<any>('/stock-receipts', payload);
+    const normalizedPayload = payload.lines?.length
+      ? {
+          receipt_date: payload.receipt_date || new Date().toISOString().slice(0, 10),
+          ...(payload.warehouse_id ? { warehouse_id: payload.warehouse_id } : {}),
+          supplier_information: payload.supplier_information,
+          evidence_reference: payload.evidence_reference || (payload.note ? { note: payload.note } : undefined),
+          lines: payload.lines,
+        }
+      : {
+          receipt_date: payload.receipt_date || new Date().toISOString().slice(0, 10),
+          ...(payload.warehouse_id ? { warehouse_id: payload.warehouse_id } : {}),
+          supplier_information: payload.supplier_information,
+          evidence_reference: payload.note ? { note: payload.note } : undefined,
+          lines: [
+            {
+              material_id: payload.material_id!,
+              quantity: Number(payload.quantity || 0),
+              unit_price: Number(payload.unit_price || 0),
+            },
+          ],
+        };
+    const res = await apiClient.post<any>('/stock-receipts', normalizedPayload);
     return mapApiReceiptToFrontend({ ...(res.data?.data || res.data || res), type: 'IN' });
+  },
+
+  async submitStockReceipt(id: string): Promise<any> {
+    return apiClient.post(`/stock-receipts/${id}/submit`);
   },
 
   async approveStockReceipt(id: string): Promise<any> {
@@ -253,6 +350,14 @@ export const inventoryApi = {
   }): Promise<any> {
     const res = await apiClient.post<any>('/stock-counts', payload);
     return res.data?.data || res.data;
+  },
+
+  async completeStockCount(id: string): Promise<any> {
+    return apiClient.post(`/stock-counts/${id}/complete`);
+  },
+
+  async approveStockCount(id: string): Promise<any> {
+    return apiClient.post(`/stock-counts/${id}/approve`);
   },
 
   // Chứng từ Mẫu 02-VT (Thông tư 71/2024/TT-BTC)

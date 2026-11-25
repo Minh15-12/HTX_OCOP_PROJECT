@@ -10,6 +10,7 @@ use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Inventory\Application\DTOs\CreateStockCountDTO;
 use Modules\Inventory\Domain\Entities\StockCount;
+use Modules\Inventory\Infrastructure\Persistence\Models\MaterialBatchModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockCountLineModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockCountModel;
@@ -191,19 +192,71 @@ class StockCountService
         $approverId = auth()->check() ? auth()->id() : null;
         $domainEntity->approve($approverId ?: 'SYSTEM');
 
-        $count->update([
-            'status' => $domainEntity->status,
-            'approved_by' => $approverId,
-        ]);
+        return DB::transaction(function () use ($count, $domainEntity, $approverId) {
+            $count->loadMissing('lines');
 
-        $this->auditService->log(
-            action: 'STOCK_COUNT_APPROVED',
-            entityType: 'StockCount',
-            entityId: $count->id,
-            after: $count->toArray(),
-            cooperativeId: $count->cooperative_id
-        );
+            foreach ($count->lines as $line) {
+                $delta = (float) $line->actual_quantity - (float) $line->expected_quantity;
+                if (abs($delta) < 0.0001) {
+                    continue;
+                }
 
-        return $count->fresh(['lines.material', 'creator', 'approver']);
+                if ($delta > 0) {
+                    $latestBatch = MaterialBatchModel::where('cooperative_id', $count->cooperative_id)
+                        ->where('material_id', $line->material_id)
+                        ->where('status', 'ACTIVE')
+                        ->orderBy('created_at', 'desc')
+                        ->lockForUpdate()
+                        ->first();
+
+                    if ($latestBatch) {
+                        $latestBatch->increment('quantity', $delta);
+                    } else {
+                        MaterialBatchModel::create([
+                            'id' => (string) Str::uuid(),
+                            'cooperative_id' => $count->cooperative_id,
+                            'material_id' => $line->material_id,
+                            'batch_number' => 'KK-'.$count->count_number.'-'.strtoupper(Str::random(3)),
+                            'quantity' => $delta,
+                            'initial_quantity' => $delta,
+                            'status' => 'ACTIVE',
+                        ]);
+                    }
+                } else {
+                    $toDeduct = abs($delta);
+                    $batches = MaterialBatchModel::where('cooperative_id', $count->cooperative_id)
+                        ->where('material_id', $line->material_id)
+                        ->where('quantity', '>', 0)
+                        ->orderByRaw('expired_at ASC NULLS LAST')
+                        ->orderBy('created_at', 'asc')
+                        ->lockForUpdate()
+                        ->get();
+
+                    foreach ($batches as $batch) {
+                        if ($toDeduct <= 0) {
+                            break;
+                        }
+                        $step = min((float) $batch->quantity, $toDeduct);
+                        $batch->decrement('quantity', $step);
+                        $toDeduct -= $step;
+                    }
+                }
+            }
+
+            $count->update([
+                'status' => $domainEntity->status,
+                'approved_by' => $approverId,
+            ]);
+
+            $this->auditService->log(
+                action: 'STOCK_COUNT_APPROVED',
+                entityType: 'StockCount',
+                entityId: $count->id,
+                after: $count->toArray(),
+                cooperativeId: $count->cooperative_id
+            );
+
+            return $count->fresh(['lines.material', 'creator', 'approver']);
+        });
     }
 }

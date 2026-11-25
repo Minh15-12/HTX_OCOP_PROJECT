@@ -28,6 +28,15 @@ export const DebtSettlementModal: React.FC<DebtSettlementModalProps> = ({
   const [method, setMethod] = useState<'CASH' | 'BANK_TRANSFER'>('BANK_TRANSFER');
   const [note, setNote] = useState('');
 
+  React.useEffect(() => {
+    if (debt) {
+      setAmount(debt.remainingAmount || 0);
+      setDate(new Date().toISOString().slice(0, 10));
+      setMethod('BANK_TRANSFER');
+      setNote('');
+    }
+  }, [debt?.id]);
+
   if (!debt) return null;
 
   const handleSubmit = (e: React.FormEvent) => {

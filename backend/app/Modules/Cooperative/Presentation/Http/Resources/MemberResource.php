@@ -4,8 +4,13 @@ namespace Modules\Cooperative\Presentation\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonPlotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\MemberPlotAssignmentModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CapitalContributionModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
+use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\MemberToolTrackingModel;
 
 class MemberResource extends JsonResource
 {
@@ -32,6 +37,34 @@ class MemberResource extends JsonResource
 
         $ownershipPercentage = $totalCoopCapital > 0 ? round(($contributedCapital / $totalCoopCapital) * 100, 2) : 0;
 
+        $currentDebt = (float) ReceivablePayableModel::where('cooperative_id', $this->cooperative_id)
+            ->where(function ($q) {
+                $q->where('counterparty_id', $this->id)
+                    ->orWhere('member_id', $this->id);
+            })
+            ->where('debt_type', 'RECEIVABLE')
+            ->where('outstanding_amount', '>', 0)
+            ->whereNotIn('status', ['PAID', 'SETTLED', 'CANCELLED'])
+            ->sum('outstanding_amount');
+
+        $assignedPlotIds = MemberPlotAssignmentModel::where('member_id', $this->id)
+            ->pluck('plot_id')
+            ->merge(CropSeasonPlotModel::where('member_id', $this->id)->pluck('plot_id'))
+            ->unique()
+            ->values();
+
+        $pendingHarvestsCount = 0;
+        if ($assignedPlotIds->isNotEmpty()) {
+            $pendingHarvestsCount = HarvestModel::whereIn('plot_id', $assignedPlotIds)
+                ->get()
+                ->reject(fn ($h) => !empty($h->quality_information['is_settled']))
+                ->count();
+        }
+
+        $unreturnedToolsCount = MemberToolTrackingModel::where('member_id', $this->id)
+            ->where('status', 'IN_USE')
+            ->count();
+
         return [
             'id' => $this->id,
             'cooperative_id' => $this->cooperative_id,
@@ -47,6 +80,9 @@ class MemberResource extends JsonResource
             'capital_status' => ($contributedCapital >= $committedCapital && $committedCapital > 0) ? 'DU_VON' : 'CHUA_DU',
             'commitment_deadline' => $this->commitment_deadline?->format('Y-m-d'),
             'credit_limit' => (float) ($this->credit_limit ?? 0),
+            'current_debt' => $currentDebt,
+            'pending_harvests_count' => $pendingHarvestsCount,
+            'unreturned_tools_count' => $unreturnedToolsCount,
             'status' => $this->status,
             'user_id' => $this->user_id,
             'user_email' => $this->user?->email,

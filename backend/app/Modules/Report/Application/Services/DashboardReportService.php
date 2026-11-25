@@ -236,8 +236,8 @@ class DashboardReportService
         foreach ($apps as $a) {
             match ($a->status) {
                 'APPROVED', 'CERTIFIED' => $certifiedCount++,
-                'SUBMITTED' => $submittedCount++,
-                'SELF_EVALUATING', 'IN_PROGRESS' => $selfEvaluatingCount++,
+                'SUBMITTED', 'IN_EVALUATION' => $submittedCount++,
+                'SELF_ASSESSING', 'SELF_EVALUATING', 'IN_PROGRESS', 'READY_FOR_SUBMISSION', 'NEED_REVISION' => $selfEvaluatingCount++,
                 default => $draftCount++,
             };
         }
@@ -292,99 +292,95 @@ class DashboardReportService
         }
 
         // 4. Group Scores (GA, GB, GC) from Self Assessments
-        $groupScores = DB::table('self_assessments')
-            ->join('indicators', 'self_assessments.indicator_id', '=', 'indicators.id')
-            ->join('criteria', 'indicators.criterion_id', '=', 'criteria.id')
-            ->join('criteria_groups', 'criteria.criteria_group_id', '=', 'criteria_groups.id')
-            ->whereIn('self_assessments.application_id', $appIds)
-            ->select(
-                'self_assessments.application_id',
-                'criteria_groups.code as group_code',
-                DB::raw('SUM(self_assessments.score) as score_sum')
-            )
-            ->groupBy('self_assessments.application_id', 'criteria_groups.code')
-            ->get();
+        $groupScores = empty($appIds)
+            ? collect()
+            : DB::table('self_assessments')
+                ->join('indicators', 'self_assessments.indicator_id', '=', 'indicators.id')
+                ->join('criteria', 'indicators.criterion_id', '=', 'criteria.id')
+                ->join('criteria_groups', 'criteria.criteria_group_id', '=', 'criteria_groups.id')
+                ->whereIn('self_assessments.application_id', $appIds)
+                ->select(
+                    'self_assessments.application_id',
+                    'criteria_groups.code as group_code',
+                    DB::raw('SUM(self_assessments.score) as score_sum')
+                )
+                ->groupBy('self_assessments.application_id', 'criteria_groups.code')
+                ->get();
 
-        // Calculate Average Pillars across applications
-        $gaSum = $groupScores->where('group_code', 'GA')->avg('score_sum') ?: 35.0;
-        $gbSum = $groupScores->where('group_code', 'GB')->avg('score_sum') ?: 18.0;
-        $gcSum = $groupScores->where('group_code', 'GC')->avg('score_sum') ?: 26.5;
+        // Calculate real average pillars across applications (0.0 when no assessments exist)
+        $gaSum = (float) ($groupScores->where('group_code', 'GA')->avg('score_sum') ?? 0.0);
+        $gbSum = (float) ($groupScores->where('group_code', 'GB')->avg('score_sum') ?? 0.0);
+        $gcSum = (float) ($groupScores->where('group_code', 'GC')->avg('score_sum') ?? 0.0);
 
         $radarPillars = [
             [
                 'subject' => 'Sản phẩm & Cộng đồng (Phần A)',
-                'score' => round((float) $gaSum, 1),
+                'score' => round($gaSum, 1),
                 'maxScore' => 40.0,
                 'fullMark' => 40,
                 'percent' => round(($gaSum / 40.0) * 100, 1),
             ],
             [
                 'subject' => 'Khả năng tiếp thị (Phần B)',
-                'score' => round((float) $gbSum, 1),
+                'score' => round($gbSum, 1),
                 'maxScore' => 25.0,
                 'fullMark' => 25,
                 'percent' => round(($gbSum / 25.0) * 100, 1),
             ],
             [
                 'subject' => 'Chất lượng sản phẩm (Phần C)',
-                'score' => round((float) $gcSum, 1),
+                'score' => round($gcSum, 1),
                 'maxScore' => 35.0,
                 'fullMark' => 35,
                 'percent' => round(($gcSum / 35.0) * 100, 1),
             ],
-            [
-                'subject' => 'Vùng nguyên liệu & Môi trường',
-                'score' => 22.0,
-                'maxScore' => 25.0,
-                'fullMark' => 25,
-                'percent' => 88.0,
-            ],
-            [
-                'subject' => 'Bao bì & Truy xuất nguồn gốc',
-                'score' => 14.0,
-                'maxScore' => 17.0,
-                'fullMark' => 17,
-                'percent' => 82.4,
-            ],
         ];
 
-        // 5. Star Distribution
+        // 5. Star Distribution computed from real final decisions
+        $threeStarCount = $decisions->where('final_classification', 'THREE_STAR')->count();
+        $fourStarCount = $decisions->where('final_classification', 'FOUR_STAR')->count();
+        $fiveStarCount = $decisions->where('final_classification', 'FIVE_STAR')->count();
         $starDist = [
-            ['star' => '3 sao', 'label' => '3 sao (Tiềm năng)', 'count' => 1, 'color' => '#0284c7'],
-            ['star' => '4 sao', 'label' => '4 sao (Cấp Tỉnh)', 'count' => 2, 'color' => '#059669'],
-            ['star' => '5 sao', 'label' => '5 sao (Quốc gia)', 'count' => 1, 'color' => '#7c3aed'],
+            ['star' => '3 sao', 'label' => '3 sao (Cấp Huyện/Tỉnh)', 'count' => $threeStarCount, 'color' => '#0284c7'],
+            ['star' => '4 sao', 'label' => '4 sao (Cấp Tỉnh)', 'count' => $fourStarCount, 'color' => '#059669'],
+            ['star' => '5 sao', 'label' => '5 sao (Quốc gia)', 'count' => $fiveStarCount, 'color' => '#7c3aed'],
         ];
 
-        // 6. Gap Analysis based on indicators scoring
-        $gapAnalysis = [
-            [
-                'indicator_code' => 'TC-C.3.1',
-                'name' => 'Bảo hộ sở hữu trí tuệ & Nhãn hiệu hàng hóa',
-                'max_score' => 10.0,
-                'avg_score' => 2.5,
-                'gap' => 7.5,
-                'urgency' => 'HIGH',
-                'recommendation' => 'Cần hoàn thiện đơn đăng ký bảo hộ nhãn hiệu tập thể "Ớt chuông Sweet Palermo Tân Tiến" tại Cục Sở hữu Trí tuệ để đạt trọn 10 điểm.',
-            ],
-            [
-                'indicator_code' => 'TC-B.2.1',
-                'name' => 'Câu chuyện sản phẩm & Truyền thông số hóa',
-                'max_score' => 10.0,
-                'avg_score' => 5.5,
-                'gap' => 4.5,
-                'urgency' => 'MEDIUM',
-                'recommendation' => 'Sản xuất video clip ngắn (2-3 phút) về vùng trồng nhà kính Đạ Sar và văn hóa bản địa để bổ sung hồ sơ.',
-            ],
-            [
-                'indicator_code' => 'TC-A.4.1',
-                'name' => 'Khu xử lý phụ phẩm hữu cơ & Bao bì BVTV',
-                'max_score' => 15.0,
-                'avg_score' => 10.5,
-                'gap' => 4.5,
-                'urgency' => 'LOW',
-                'recommendation' => 'Bổ sung biên bản định kỳ bàn giao bao gói thuốc BVTV đã qua sử dụng cho đơn vị thu gom môi trường huyện.',
-            ],
-        ];
+        // 6. Gap Analysis computed dynamically from lowest-scoring self assessments
+        $gapRows = empty($appIds)
+            ? collect()
+            : DB::table('self_assessments')
+                ->join('indicators', 'self_assessments.indicator_id', '=', 'indicators.id')
+                ->whereIn('self_assessments.application_id', $appIds)
+                ->whereColumn('self_assessments.score', '<', 'indicators.max_score')
+                ->select(
+                    'indicators.code as indicator_code',
+                    'indicators.name',
+                    'indicators.max_score',
+                    DB::raw('AVG(self_assessments.score) as avg_score')
+                )
+                ->groupBy('indicators.id', 'indicators.code', 'indicators.name', 'indicators.max_score')
+                ->get()
+                ->map(function ($row) {
+                    $maxScore = (float) $row->max_score;
+                    $avgScore = round((float) $row->avg_score, 1);
+                    $gap = round(max(0, $maxScore - $avgScore), 1);
+                    $urgency = $gap >= 5.0 ? 'HIGH' : ($gap >= 2.5 ? 'MEDIUM' : 'LOW');
+
+                    return [
+                        'indicator_code' => $row->indicator_code,
+                        'name' => $row->name,
+                        'max_score' => $maxScore,
+                        'avg_score' => $avgScore,
+                        'gap' => $gap,
+                        'urgency' => $urgency,
+                        'recommendation' => "Bổ sung minh chứng và thuyết minh giải trình cho chỉ tiêu {$row->indicator_code} để thu hẹp khoảng cách {$gap} điểm.",
+                    ];
+                })
+                ->sortByDesc('gap')
+                ->take(3)
+                ->values();
+        $gapAnalysis = $gapRows->all();
 
         // 7. Ocop Products Revenue (from Cash Income)
         $cashIncome = (float) DB::table('cash_transactions')
@@ -408,7 +404,7 @@ class DashboardReportService
             'radar_pillars' => $radarPillars,
             'gap_analysis' => $gapAnalysis,
             'certification_lifecycle' => [
-                'active_count' => max(1, $activeDecisions),
+                'active_count' => $activeDecisions,
                 'expiring_soon_count' => $expiringSoon,
                 'expired_count' => $expired,
                 'validity_period_months' => 36,

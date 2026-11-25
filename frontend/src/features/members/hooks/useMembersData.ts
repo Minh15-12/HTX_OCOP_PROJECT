@@ -123,10 +123,13 @@ export function useMembersData() {
   }, [search, typeFilter, statusFilter]);
 
   // Calculations for KPI Cards
+  const isPendingStatus = (status?: string) =>
+    status === 'PENDING' || status === 'DRAFT' || status === 'PROSPECTIVE';
+
   const totalMembersCount = members.length;
-  const officialMembersCount = members.filter((m) => m.member_type === 'CHINH_THUC').length;
-  const associatedMembersCount = members.filter((m) => m.member_type !== 'CHINH_THUC').length;
-  const pendingMembersCount = members.filter((m) => m.status === 'PENDING').length;
+  const officialMembersCount = members.filter((m) => m.member_type === 'CHINH_THUC' || m.member_type === 'OFFICIAL').length;
+  const associatedMembersCount = members.filter((m) => m.member_type !== 'CHINH_THUC' && m.member_type !== 'OFFICIAL').length;
+  const pendingMembersCount = members.filter((m) => isPendingStatus(m.status)).length;
   const activeMembersCount = members.filter((m) => m.status === 'ACTIVE').length;
   const totalMemberCapital = members.reduce(
     (sum, m) => sum + (m.total_capital_contributed || m.contributed_capital || 0),
@@ -164,6 +167,9 @@ export function useMembersData() {
         setShowDeleteModal(false);
         setDeletingMember(null);
       },
+      onError: (err: any) => {
+        triggerToast(err?.response?.data?.message || err?.message || 'Không thể xóa xã viên!', 'danger');
+      },
     });
   };
 
@@ -177,6 +183,9 @@ export function useMembersData() {
             'success'
           );
         },
+        onError: (err: any) => {
+          triggerToast(err?.response?.data?.message || err?.message || 'Không thể khôi phục xã viên!', 'danger');
+        },
       }
     );
   };
@@ -188,22 +197,30 @@ export function useMembersData() {
         onSuccess: () => {
           triggerToast(`Đã tạm đình chỉ xã viên ${m.full_name}.`, 'warning');
         },
+        onError: (err: any) => {
+          triggerToast(err?.response?.data?.message || err?.message || 'Không thể tạm đình chỉ xã viên!', 'danger');
+        },
       }
     );
   };
 
   const handleOpenTerminationCheck = (m: Member) => {
     setTerminatingMember(m);
-    const zeroDebt = (m.current_debt || 0) === 0;
+    const debtAmount = Number(m.current_debt || 0);
+    const pendingHarvestCount = Number(m.pending_harvests_count ?? 0);
+    const internalLoanCount = Number(m.unreturned_tools_count ?? 0);
+    const zeroDebt = debtAmount <= 0;
+    const noPendingHarvests = pendingHarvestCount <= 0;
+    const noInternalLoans = internalLoanCount <= 0;
     setTerminationCheckResult({
       zeroDebt,
-      debtAmount: m.current_debt || 0,
-      noPendingHarvests: true,
-      pendingHarvestCount: 0,
-      noInternalLoans: true,
-      internalLoanCount: 0,
+      debtAmount,
+      noPendingHarvests,
+      pendingHarvestCount,
+      noInternalLoans,
+      internalLoanCount,
       capitalRefundPlanned: true,
-      canTerminate: zeroDebt,
+      canTerminate: zeroDebt && noPendingHarvests && noInternalLoans,
     });
     setShowTerminationCheckModal(true);
   };

@@ -106,26 +106,44 @@ export const MaterialsPage: React.FC = () => {
     type: 'IN' | 'OUT';
     paymentMethod?: 'DEBT_ADVANCE' | 'CASH_NOW' | 'SUPPLIER_DEBT' | 'CASH_PAYMENT';
     supplierName?: string;
+    warehouseId?: string;
+    seasonId?: string;
     seasonName?: string;
+    memberId?: string;
     memberName?: string;
-    farmPlotName?: string;
+    batchCode?: string;
+    expiryDate?: string;
     serialNumber?: string;
     nextCalibrationDate?: string;
   }) => {
     try {
       const selectedMat = items.find((i) => i.id === payload.itemId);
-      const orderAmount = payload.qty * (selectedMat?.unitPrice || 0);
+      const today = new Date().toISOString().slice(0, 10);
+      const unitPrice = selectedMat?.unitPrice || 0;
+      const orderAmount = payload.qty * unitPrice;
 
       if (payload.type === 'IN') {
-        await inventoryApi.createStockReceipt({
-          material_id: payload.itemId,
-          quantity: payload.qty,
-          unit_price: selectedMat?.unitPrice || 0,
-          note: payload.note,
+        const supplier = payload.supplierName || 'Nhà cung cấp HTX';
+        const createdReceipt = await inventoryApi.createStockReceipt({
+          receipt_date: today,
+          warehouse_id: payload.warehouseId,
+          supplier_information: { name: supplier, payment_method: payload.paymentMethod || 'SUPPLIER_DEBT' },
+          evidence_reference: { note: payload.note || '' },
+          lines: [
+            {
+              material_id: payload.itemId,
+              quantity: payload.qty,
+              unit_price: unitPrice,
+              batch_code: payload.batchCode,
+              expiry_date: payload.expiryDate,
+            },
+          ],
         });
 
-        // TỰ ĐỘNG ĐỒNG BỘ PHÂN HỆ TÀI CHÍNH KHI NHẬP KHO (GIAI ĐOẠN 2)
-        const supplier = payload.supplierName || 'Công ty CP Phân bón Bình Điền';
+        // Auto-approve stock receipt so batches enter FEFO immediately when confirmed
+        if (createdReceipt?.rawId) {
+          await inventoryApi.approveStockReceipt(createdReceipt.rawId);
+        }
 
         if (orderAmount > 0) {
           if (payload.paymentMethod === 'CASH_PAYMENT') {
@@ -134,6 +152,7 @@ export const MaterialsPage: React.FC = () => {
                 transaction_type: 'EXPENSE',
                 category: 'Chi mua vật tư nông nghiệp đầu vào',
                 amount: orderAmount,
+                transaction_date: today,
                 description: payload.note || `Chi tiền mua vật tư: ${selectedMat?.name || 'Vật tư'} (${payload.qty} ${selectedMat?.unit || ''}) từ ${supplier}`,
                 payer_payee: supplier,
                 payment_method: 'CASH',
@@ -141,12 +160,10 @@ export const MaterialsPage: React.FC = () => {
               queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
               queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
               showToast(`Đã nhập kho +${payload.qty} ${selectedMat?.unit || ''} & Lập Phiếu Chi Sổ quỹ: ${money(orderAmount)}`);
-            } catch (cashErr) {
-              console.warn('Auto create cash transaction warning:', cashErr);
-              showToast(`Đã ghi nhận nhập kho +${payload.qty} ${selectedMat?.unit || ''}`);
+            } catch {
+              showToast(`Đã nhập kho +${payload.qty} ${selectedMat?.unit || ''}`);
             }
           } else {
-            // Mặc định: Mua nợ trả chậm gối đầu NCC (SUPPLIER_DEBT)
             try {
               await financeApi.createReceivablePayable({
                 debt_type: 'PAYABLE',
@@ -159,103 +176,108 @@ export const MaterialsPage: React.FC = () => {
               queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
               queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
               showToast(`Đã nhập kho +${payload.qty} ${selectedMat?.unit || ''} & Ghi nợ phải trả NCC: ${money(orderAmount)}`);
-            } catch (debtErr) {
-              console.warn('Auto create supplier payable warning:', debtErr);
-              showToast(`Đã ghi nhận nhập kho +${payload.qty} ${selectedMat?.unit || ''}`);
+            } catch {
+              showToast(`Đã nhập kho +${payload.qty} ${selectedMat?.unit || ''}`);
             }
           }
         } else {
-          showToast(`Đã ghi nhận nhập kho +${payload.qty} ${selectedMat?.unit || ''}`);
+          showToast(`Đã nhập kho +${payload.qty} ${selectedMat?.unit || ''} vào lô FEFO!`);
         }
       } else {
+        const isCredit = payload.paymentMethod !== 'CASH_NOW';
         await inventoryApi.createStockIssue({
-          material_id: payload.itemId,
-          quantity: payload.qty,
-          season_name: payload.seasonName,
-          member_name: payload.memberName,
-          note: payload.note,
+          issue_date: today,
+          warehouse_id: payload.warehouseId,
+          member_id: payload.memberId,
+          crop_season_id: payload.seasonId,
+          is_credit: isCredit,
+          purpose:
+            payload.note ||
+            `${isCredit ? 'Cấp nợ vật tư đầu vụ' : 'Xuất bán thu tiền'}${payload.seasonName ? ` - ${payload.seasonName}` : ''}`,
+          lines: [
+            {
+              material_id: payload.itemId,
+              quantity: payload.qty,
+              unit_price: unitPrice,
+              batch_code: payload.serialNumber,
+            },
+          ],
         });
 
-        // Nếu là Nông cụ lâu bền, tự động đồng bộ sang TK 005
-        if (selectedMat?.isDurableTool || selectedMat?.category === 'Nông cụ') {
-          try {
-            await inventoryApi.assignTool({
-              material_id: payload.itemId,
-              member_id: payload.memberName?.match(/\(([^)]+)\)/)?.[1] || 'XV-001',
-              serial_number: payload.serialNumber || `TOOL-${Date.now().toString().slice(-4)}`,
-              quantity: payload.qty,
-              note: `Cấp nợ đầu vụ: ${payload.note || ''}`,
-            });
-            queryClient.invalidateQueries({ queryKey: ['toolTrackings'] });
-          } catch (toolErr) {
-            console.warn('Auto assign tool warning:', toolErr);
-          }
-        }
-
-        // TỰ ĐỘNG ĐỒNG BỘ SANG PHÂN HỆ TÀI CHÍNH (GIAI ĐOẠN 3):
-        const orderAmount = payload.qty * (selectedMat?.unitPrice || 0);
-        const memberIdMatch = payload.memberName?.match(/\(([^)]+)\)/)?.[1];
-        const memberCleanName = payload.memberName?.replace(/\s*\([^)]+\)/, '').trim() || payload.memberName || 'Xã viên HTX';
-
-        if (orderAmount > 0) {
-          if (payload.paymentMethod === 'CASH_NOW') {
-            try {
-              await financeApi.createCashTransaction({
-                transaction_type: 'INCOME',
-                category: 'Thu tiền bán vật tư nông nghiệp',
-                amount: orderAmount,
-                description: `Thu tiền mặt bán vật tư: ${selectedMat?.name || 'Vật tư'} (${payload.qty} ${selectedMat?.unit || ''}) cho ${payload.memberName || 'Xã viên'}`,
-                payer_payee: payload.memberName || 'Xã viên',
-                payment_method: 'CASH',
-                member_id: memberIdMatch,
-              });
-              queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
-              queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
-              showToast(`Đã xuất kho -${payload.qty} ${selectedMat?.unit || ''} & Lập Phiếu Thu Sổ Quỹ: ${money(orderAmount)}`);
-            } catch (cashErr) {
-              console.warn('Auto create cash transaction warning:', cashErr);
-              showToast(`Đã ghi nhận xuất kho -${payload.qty} ${selectedMat?.unit || ''}`);
-            }
-          } else {
-            // Mặc định: Ghi nhận nợ ứng trước đầu vụ (DEBT_ADVANCE)
-            try {
-              await financeApi.createReceivablePayable({
-                debt_type: 'RECEIVABLE',
-                counterparty_type: 'MEMBER',
-                counterparty_name: memberCleanName,
-                counterparty_id: memberIdMatch,
-                original_amount: orderAmount,
-                due_date: new Date(Date.now() + 120 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
-                description: `Nợ ứng trước vật tư đầu vụ: ${selectedMat?.name || 'Vật tư'} (${payload.qty} ${selectedMat?.unit || ''}) - Vụ: ${payload.seasonName || 'Vụ mùa'}`,
-              });
-              queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
-              queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
-              showToast(`Đã xuất kho -${payload.qty} ${selectedMat?.unit || ''} & Tự động ghi nợ ứng trước: ${money(orderAmount)} cho ${memberCleanName}`);
-            } catch (debtErr) {
-              console.warn('Auto create receivable debt warning:', debtErr);
-              showToast(`Đã ghi nhận xuất kho cấp nợ -${payload.qty} ${selectedMat?.unit || ''}`);
-            }
-          }
-        } else {
-          showToast(`Đã ghi nhận xuất kho cấp nợ -${payload.qty} ${selectedMat?.unit || ''}`);
-        }
+        showToast(
+          `Đã lập phiếu xuất nháp (${isCredit ? 'Cấp nợ trả chậm' : 'Tiền mặt'}) -${payload.qty} ${selectedMat?.unit || ''}. Bấm nút Phê duyệt trong tab Phiếu Xuất Kho để trừ tồn FEFO & ghi công nợ!`
+        );
       }
+
       queryClient.invalidateQueries({ queryKey: ['materials'] });
+      queryClient.invalidateQueries({ queryKey: ['materialBatches'] });
       queryClient.invalidateQueries({ queryKey: ['stockReceipts'] });
       queryClient.invalidateQueries({ queryKey: ['stockIssues'] });
       setStockModal(null);
-    } catch {
-      showToast('Ghi nhận phiếu kho thất bại!');
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || err?.message || 'Ghi nhận phiếu kho thất bại!');
+    }
+  };
+
+  const handleSubmitReceipt = async (rawId: string) => {
+    try {
+      await inventoryApi.submitStockReceipt(rawId);
+      showToast('Đã gửi duyệt phiếu nhập kho!');
+      queryClient.invalidateQueries({ queryKey: ['stockReceipts'] });
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Không thể gửi duyệt phiếu nhập kho');
+    }
+  };
+
+  const handleApproveReceipt = async (rawId: string) => {
+    try {
+      await inventoryApi.approveStockReceipt(rawId);
+      showToast('Đã phê duyệt phiếu nhập kho & tạo lô FEFO thành công!');
+      queryClient.invalidateQueries({ queryKey: ['materials'] });
+      queryClient.invalidateQueries({ queryKey: ['materialBatches'] });
+      queryClient.invalidateQueries({ queryKey: ['stockReceipts'] });
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Không thể phê duyệt phiếu nhập kho');
+    }
+  };
+
+  const handleCompleteStockCount = async (id: string) => {
+    try {
+      await inventoryApi.completeStockCount(id);
+      showToast('Đã hoàn thành kiểm đếm thực tế! Sẵn sàng phê duyệt chốt sổ.');
+      queryClient.invalidateQueries({ queryKey: ['stockCounts'] });
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Không thể hoàn tất phiếu kiểm kê');
+    }
+  };
+
+  const handleApproveStockCount = async (id: string) => {
+    try {
+      await inventoryApi.approveStockCount(id);
+      showToast('Đã phê duyệt phiếu kiểm kê & cập nhật tồn kho thực tế!');
+      queryClient.invalidateQueries({ queryKey: ['materials'] });
+      queryClient.invalidateQueries({ queryKey: ['materialBatches'] });
+      queryClient.invalidateQueries({ queryKey: ['stockCounts'] });
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Không thể phê duyệt phiếu kiểm kê');
     }
   };
 
   const handleApproveIssue = async (id: string) => {
     try {
       await inventoryApi.approveStockIssue(id);
-      showToast('Đã phê duyệt phiếu xuất kho thành công');
+      showToast('Đã phê duyệt phiếu xuất kho, trừ tồn FEFO & đồng bộ Công nợ/Sổ quỹ/BOM thành công!');
+      queryClient.invalidateQueries({ queryKey: ['materials'] });
+      queryClient.invalidateQueries({ queryKey: ['materialBatches'] });
       queryClient.invalidateQueries({ queryKey: ['stockIssues'] });
-    } catch {
-      showToast('Không thể phê duyệt phiếu xuất kho lúc này');
+      queryClient.invalidateQueries({ queryKey: ['stockReceipts'] });
+      queryClient.invalidateQueries({ queryKey: ['toolTrackings'] });
+      queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
+      queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
+      queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+      queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || 'Không thể phê duyệt phiếu xuất kho lúc này');
     }
   };
 
@@ -519,6 +541,8 @@ export const MaterialsPage: React.FC = () => {
               history={history}
               onSelectRow={(r) => setSelectedReceipt(r)}
               selectedId={selectedReceipt?.id}
+              onSubmitReceipt={handleSubmitReceipt}
+              onApproveReceipt={handleApproveReceipt}
             />
           )}
 
@@ -545,6 +569,8 @@ export const MaterialsPage: React.FC = () => {
               counts={counts}
               isLoading={loadingCounts}
               onOpenCreateModal={() => setIsStockCountModalOpen(true)}
+              onCompleteCount={handleCompleteStockCount}
+              onApproveCount={handleApproveStockCount}
             />
           )}
 
@@ -568,11 +594,15 @@ export const MaterialsPage: React.FC = () => {
         onSubmitStockMove={handleStockMove}
         deleteTarget={deleteTarget}
         onCloseDeleteTarget={() => setDeleteTarget(null)}
-        onConfirmDeleteTarget={() => {
-          if (deleteTarget) {
-            showToast(`Đã xóa vật tư "${deleteTarget.name}"`);
+        onConfirmDeleteTarget={async () => {
+          if (!deleteTarget) return;
+          try {
+            await inventoryApi.updateMaterial(deleteTarget.id, { status: 'INACTIVE' });
+            showToast(`Đã ngừng sử dụng vật tư "${deleteTarget.name}"`);
             setDeleteTarget(null);
             queryClient.invalidateQueries({ queryKey: ['materials'] });
+          } catch (err: any) {
+            showToast(err?.response?.data?.message || 'Không thể ngừng sử dụng vật tư này!');
           }
         }}
         selectedMaterial={selectedMaterial}

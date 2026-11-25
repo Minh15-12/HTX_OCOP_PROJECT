@@ -19,7 +19,7 @@ export const DebtsTab: React.FC<DebtsTabProps> = ({ debtsList, onSettleDebt }) =
   const [search, setSearch] = useState('');
   const [selectedDebt, setSelectedDebt] = useState<ReceivablePayable | null>(null);
   const [typeFilter, setTypeFilter] = useState<'ALL' | 'RECEIVABLE' | 'PAYABLE'>('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'PARTIAL' | 'SETTLED'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'OPEN_ALL' | 'OPEN' | 'PARTIALLY_SETTLED' | 'SETTLED'>('ALL');
   const [seasonFilter, setSeasonFilter] = useState<string>('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [isExporting, setIsExporting] = useState(false);
@@ -37,11 +37,17 @@ export const DebtsTab: React.FC<DebtsTabProps> = ({ debtsList, onSettleDebt }) =
         !q ||
         d.debtorName.toLowerCase().includes(q) ||
         d.id.toLowerCase().includes(q) ||
+        (d.debtCode && d.debtCode.toLowerCase().includes(q)) ||
         (d.description && d.description.toLowerCase().includes(q)) ||
         ((d as any).crop_season_name && (d as any).crop_season_name.toLowerCase().includes(q));
 
       const matchType = typeFilter === 'ALL' || d.debtType === typeFilter;
-      const matchStatus = statusFilter === 'ALL' || d.status === statusFilter;
+      const matchStatus =
+        statusFilter === 'ALL' ||
+        (statusFilter === 'OPEN_ALL' && d.status !== 'SETTLED') ||
+        (statusFilter === 'OPEN' && (d.status === 'OPEN' || d.status === 'PENDING')) ||
+        (statusFilter === 'PARTIALLY_SETTLED' && (d.status === 'PARTIALLY_SETTLED' || d.status === 'PARTIAL')) ||
+        d.status === statusFilter;
       const matchSeason = seasonFilter === 'ALL' || (d as any).crop_season_id === seasonFilter;
       return matchText && matchType && matchStatus && matchSeason;
     });
@@ -168,11 +174,11 @@ export const DebtsTab: React.FC<DebtsTabProps> = ({ debtsList, onSettleDebt }) =
             <button
               type="button"
               onClick={() => {
-                setStatusFilter('PENDING');
+                setStatusFilter('OPEN_ALL');
                 setCurrentPage(1);
               }}
               className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                statusFilter === 'PENDING'
+                statusFilter === 'OPEN_ALL'
                   ? 'bg-white text-rose-800 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
@@ -252,8 +258,8 @@ export const DebtsTab: React.FC<DebtsTabProps> = ({ debtsList, onSettleDebt }) =
               className="bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none"
             >
               <option value="ALL">Trạng thái: Tất cả</option>
-              <option value="PENDING">Chưa thanh toán</option>
-              <option value="PARTIAL">Thanh toán một phần</option>
+              <option value="OPEN">Chưa thanh toán</option>
+              <option value="PARTIALLY_SETTLED">Thanh toán một phần</option>
               <option value="SETTLED">Đã thanh toán đủ</option>
             </select>
           </div>

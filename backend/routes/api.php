@@ -160,6 +160,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
 
     // Crop Master Data APIs
     Route::post('/crops', [CropController::class, 'store'])->name('api.crops.store');
+    Route::patch('/crops/{id}', [CropController::class, 'update'])->name('api.crops.update');
+    Route::delete('/crops/{id}', [CropController::class, 'destroy'])->name('api.crops.destroy');
 
     // Crop Season APIs (Section 15 of 12_API_SPECIFICATION.md)
     Route::get('/crop-seasons', [CropSeasonController::class, 'index'])->name('api.crop-seasons.index');
@@ -228,6 +230,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::patch('/products/{id}', [ProductController::class, 'update'])->name('api.products.update');
     Route::get('/products/{product_id}/lots', [ProductController::class, 'listLots'])->name('api.products.lots.index');
     Route::post('/products/{product_id}/lots', [ProductController::class, 'attachLot'])->name('api.products.lots.attach');
+    Route::delete('/products/{product_id}/lots/{lot_id}', [ProductController::class, 'detachLot'])->name('api.products.lots.detach');
 
     // Warehouse Management APIs (Multi-warehouse support)
     Route::get('/warehouses', [WarehouseController::class, 'index'])->name('api.warehouses.index');

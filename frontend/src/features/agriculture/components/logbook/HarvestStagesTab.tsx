@@ -63,7 +63,7 @@ export const HarvestStagesTab: React.FC<HarvestStagesTabProps> = ({
               <Scale className="w-5 h-5 text-emerald-600" />
               <h4 className="font-bold text-slate-800 text-base">Hạn Mức Sản Lượng Vùng Trồng (PUC Quota)</h4>
               <span className="text-xs bg-emerald-100 text-emerald-800 font-semibold px-2 py-0.5 rounded-full">
-                Mã: VN-LDO-PUC-0128
+                Mã: {season?.unit_code || season?.production_unit_id || 'Chưa gắn vùng'}
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -178,12 +178,21 @@ export const HarvestStagesTab: React.FC<HarvestStagesTabProps> = ({
                     </td>
                     <td className="py-3.5 px-4">
                       <div className="text-xs space-y-0.5">
-                        <div className="flex items-center gap-1.5 text-emerald-700 font-semibold">
+                        <div className={`flex items-center gap-1.5 font-semibold ${h.is_phi_cleared !== false ? 'text-emerald-700' : 'text-rose-700'}`}>
                           <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Đã cách ly 12 ngày (Yêu cầu: 3 ngày)</span>
+                          <span>
+                            {h.is_phi_cleared !== false ? 'Đạt an toàn PHI' : 'Chưa đạt thời hạn PHI'}
+                            {h.days_since_last_spray !== undefined && h.days_since_last_spray !== null
+                              ? ` (${h.days_since_last_spray} ngày sau phun)`
+                              : ''}
+                          </span>
                         </div>
                         <p className="text-slate-400 text-[11px]">
-                          Hoạt chất gần nhất: Spinetoram
+                          {h.last_active_ingredient
+                            ? `Hoạt chất gần nhất: ${h.last_active_ingredient}`
+                            : h.last_spray_date
+                            ? `Lần phun gần nhất: ${h.last_spray_date}`
+                            : 'Không ghi nhận phun BVTV gần ngày thu'}
                         </p>
                       </div>
                     </td>
@@ -201,10 +210,10 @@ export const HarvestStagesTab: React.FC<HarvestStagesTabProps> = ({
                     <td className="py-3.5 px-4">
                       <div className="text-xs space-y-0.5">
                         <p className="font-mono font-semibold text-indigo-700 truncate max-w-[180px]">
-                          {h.lot_code || `VN-LDO-${h.plot_code}-2603`}
+                          {h.lot_code || 'Chưa cấp mã lô'}
                         </p>
                         <p className="text-slate-400 text-[11px]">
-                          Phiếu cân: PC-SK-{idx + 101}
+                          Phiếu cân: {h.weighing_slip_code || h.harvest_code || 'Chưa có'}
                         </p>
                       </div>
                     </td>

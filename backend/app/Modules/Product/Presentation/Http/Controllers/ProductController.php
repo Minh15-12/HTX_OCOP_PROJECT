@@ -105,11 +105,26 @@ class ProductController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền cập nhật thông tin sản phẩm', status: 403);
         }
 
+        $spec = $request->input('specification');
+        if (is_string($spec)) {
+            $spec = ['package' => $spec, 'packaging' => $spec];
+        }
+
         $dto = new UpdateProductDTO(
             productName: $request->input('product_name'),
             category: $request->input('category'),
-            specification: $request->input('specification'),
+            specification: $spec,
             brand: $request->input('brand'),
+            pucCode: $request->input('puc_code'),
+            farmPlotId: $request->input('farm_plot_id'),
+            gtinBarcode: $request->input('gtin_barcode'),
+            standardApplied: $request->input('standard_applied'),
+            productStory: $request->input('product_story'),
+            ocopStatus: $request->input('ocop_status'),
+            decisionNumber: $request->input('decision_number'),
+            decisionDate: $request->input('decision_date'),
+            expiryDate: $request->input('expiry_date'),
+            dossierId: $request->input('dossier_id'),
             qualityInformation: $request->input('quality_information'),
             status: $request->input('status')
         );
@@ -140,6 +155,20 @@ class ProductController extends BaseController
             data: null,
             message: 'Liên kết lô sản phẩm vào sản phẩm Master thành công',
             status: 201
+        );
+    }
+
+    public function detachLot(string $productId, string $lotId): JsonResponse
+    {
+        if (!Gate::allows('PRODUCT.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền gỡ liên kết lô sản phẩm', status: 403);
+        }
+
+        $this->productService->detachLot($productId, $lotId);
+
+        return ApiResponse::success(
+            data: null,
+            message: 'Đã gỡ liên kết lô hàng khỏi sản phẩm thành công'
         );
     }
 

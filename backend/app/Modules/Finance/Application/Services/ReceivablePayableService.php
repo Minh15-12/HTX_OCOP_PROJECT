@@ -208,10 +208,11 @@ class ReceivablePayableService
 
             $cashTxId = null;
 
-            // Automatically create & post Cash Transaction if CASH method used
-            if (strtoupper($dto->paymentMethod) === 'CASH') {
+            // Automatically create & post Cash/Bank Transaction for CASH or BANK_TRANSFER
+            $methodUpper = strtoupper($dto->paymentMethod);
+            if (in_array($methodUpper, ['CASH', 'BANK_TRANSFER'], true)) {
                 $txType = $debtModel->debt_type === 'RECEIVABLE' ? 'INCOME' : 'EXPENSE';
-                $prefix = $txType === 'INCOME' ? 'PT-CT' : 'PC-CT';
+                $prefix = $txType === 'INCOME' ? ($methodUpper === 'BANK_TRANSFER' ? 'PT-CK' : 'PT-CT') : ($methodUpper === 'BANK_TRANSFER' ? 'PC-CK' : 'PC-CT');
                 $voucherNumber = strtoupper("{$prefix}-".now()->format('Ymd').'-'.Str::random(4));
 
                 $cashTx = CashTransactionModel::create([
@@ -225,7 +226,8 @@ class ReceivablePayableService
                     'description' => "Thanh toán cho công nợ [{$debtModel->debt_code}] - Đối tác: {$debtModel->counterparty_name}",
                     'payer_payee' => $debtModel->counterparty_name,
                     'member_id' => $debtModel->counterparty_type === 'MEMBER' ? $debtModel->counterparty_id : null,
-                    'status' => 'POSTED', // Instantly posted for immediate cash balance update
+                    'status' => 'POSTED', // Instantly posted for immediate balance update
+                    'evidence_reference' => ['payment_method' => $methodUpper, 'debt_id' => $debtModel->id],
                     'created_by' => auth()->check() ? auth()->id() : null,
                 ]);
 
@@ -239,13 +241,16 @@ class ReceivablePayableService
 
             $settlement = DebtSettlementModel::create([
                 'id' => (string) Str::uuid(),
+                'cooperative_id' => $debtModel->cooperative_id,
                 'debt_id' => $debtModel->id,
+                'settlement_type' => 'MANUAL',
                 'settlement_date' => $dto->settlementDate,
                 'amount' => $dto->amount,
-                'payment_method' => strtoupper($dto->paymentMethod),
+                'payment_method' => $methodUpper,
                 'cash_transaction_id' => $cashTxId,
                 'reference_number' => $dto->referenceNumber,
                 'note' => $dto->note,
+                'status' => 'POSTED',
                 'created_by' => auth()->check() ? auth()->id() : null,
                 'created_at' => now(),
             ]);
@@ -280,8 +285,9 @@ class ReceivablePayableService
 
         $coopId = $this->tenantContext->getCooperativeId();
 
-        // Fetch open RECEIVABLE debts for this member
+        // Fetch open RECEIVABLE debts for this member within active cooperative
         $openDebts = ReceivablePayableModel::where('counterparty_id', $memberId)
+            ->when($coopId, fn ($q) => $q->where('cooperative_id', $coopId))
             ->where('debt_type', 'RECEIVABLE')
             ->whereIn('status', ['OPEN', 'PARTIALLY_SETTLED'])
             ->orderBy('due_date', 'asc')
@@ -389,7 +395,9 @@ class ReceivablePayableService
             $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
         }
 
-        $allDebts = $query->where('status', '!=', 'PAID')->get();
+        $allDebts = $query->whereNotIn('status', ['PAID', 'SETTLED', 'CANCELLED', 'WRITTEN_OFF'])
+            ->where('outstanding_amount', '>', 0)
+            ->get();
 
         $today = now()->startOfDay();
 

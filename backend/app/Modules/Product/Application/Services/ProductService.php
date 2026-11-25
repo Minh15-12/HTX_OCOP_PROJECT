@@ -172,6 +172,36 @@ class ProductService
         if ($dto->brand !== null) {
             $updates['brand'] = $dto->brand;
         }
+        if ($dto->pucCode !== null) {
+            $updates['puc_code'] = $dto->pucCode;
+        }
+        if ($dto->farmPlotId !== null) {
+            $updates['farm_plot_id'] = $dto->farmPlotId;
+        }
+        if ($dto->gtinBarcode !== null) {
+            $updates['gtin_barcode'] = $dto->gtinBarcode;
+        }
+        if ($dto->standardApplied !== null) {
+            $updates['standard_applied'] = $dto->standardApplied;
+        }
+        if ($dto->productStory !== null) {
+            $updates['product_story'] = $dto->productStory;
+        }
+        if ($dto->ocopStatus !== null) {
+            $updates['ocop_status'] = $dto->ocopStatus;
+        }
+        if ($dto->decisionNumber !== null) {
+            $updates['decision_number'] = $dto->decisionNumber;
+        }
+        if ($dto->decisionDate !== null) {
+            $updates['decision_date'] = $dto->decisionDate;
+        }
+        if ($dto->expiryDate !== null) {
+            $updates['expiry_date'] = $dto->expiryDate;
+        }
+        if ($dto->dossierId !== null) {
+            $updates['dossier_id'] = $dto->dossierId;
+        }
         if ($dto->qualityInformation !== null) {
             $updates['quality_information'] = $dto->qualityInformation;
         }
@@ -192,7 +222,7 @@ class ProductService
             );
         }
 
-        return $product->fresh(['cooperative', 'lots']);
+        return $product->fresh(['cooperative', 'plot', 'dossier', 'lots']);
     }
 
     public function attachLot(AttachProductLotDTO $dto): void
@@ -221,6 +251,27 @@ class ProductService
             entityType: 'Product',
             entityId: $product->id,
             after: ['product_id' => $product->id, 'lot_id' => $lot->id, 'quantity' => $dto->quantity],
+            cooperativeId: $product->cooperative_id
+        );
+    }
+
+    public function detachLot(string $productId, string $lotId): void
+    {
+        $product = $this->getProductById($productId);
+
+        $deleted = ProductLotModel::where('product_id', $product->id)
+            ->where('lot_id', $lotId)
+            ->delete();
+
+        if (!$deleted) {
+            throw new DomainException('Liên kết giữa sản phẩm và lô hàng không tồn tại', 'PRODUCT_LOT_NOT_FOUND', null, 404);
+        }
+
+        $this->auditService->log(
+            action: 'PRODUCT_LOT_DETACHED',
+            entityType: 'Product',
+            entityId: $product->id,
+            before: ['product_id' => $product->id, 'lot_id' => $lotId],
             cooperativeId: $product->cooperative_id
         );
     }

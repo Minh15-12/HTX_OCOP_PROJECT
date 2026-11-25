@@ -106,6 +106,28 @@ export const FinancePage: React.FC = () => {
     },
   });
 
+  const approveCashMutation = useMutation({
+    mutationFn: (id: string) => financeApi.approveCashTransaction(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+      showToast('Đã duyệt phiếu Thu / Chi thành công! Bước tiếp theo: Bấm "Ghi sổ quỹ" để cập nhật số dư.');
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi duyệt phiếu', 'danger');
+    },
+  });
+
+  const postCashMutation = useMutation({
+    mutationFn: (id: string) => financeApi.postCashTransaction(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+      showToast('Đã ghi sổ quỹ (POSTED) và cập nhật số dư thực tế thành công!');
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể ghi sổ phiếu thu/chi', 'danger');
+    },
+  });
+
   const settleDebtMutation = useMutation({
     mutationFn: (payload: {
       debtId: string;
@@ -120,11 +142,12 @@ export const FinancePage: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
       queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+      queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
       setSettleDebtTarget(null);
       showToast('Đã thu hồi / cấn trừ công nợ thành công!');
     },
     onError: (err: any) => {
-      showToast(err?.message || 'Có lỗi khi thu hồi công nợ', 'danger');
+      showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi thu hồi công nợ', 'danger');
     },
   });
 
@@ -134,20 +157,24 @@ export const FinancePage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['harvestSettlements'] });
       queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
       queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
+      queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
       setSettlementModalOpen(false);
       showToast(`Chốt quyết toán thành công! Thực nhận: ${money(res?.net_payout || 0)}`);
     },
     onError: (err: any) => {
-      showToast(err?.message || 'Có lỗi khi chốt quyết toán mùa vụ', 'danger');
+      showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi chốt quyết toán mùa vụ', 'danger');
     },
   });
 
-  // KPI Calculations
-  const totalIncome = cashList
+  // KPI Calculations (Chỉ tính các phiếu ĐÃ GHI SỔ POSTED theo TT 24/2017 & TT 71/2024)
+  const postedCashList = cashList.filter((c) => c.status === 'POSTED');
+  const pendingCashCount = cashList.filter((c) => c.status !== 'POSTED').length;
+
+  const totalIncome = postedCashList
     .filter((c) => c.transactionType === 'INCOME')
     .reduce((sum, c) => sum + (c.amount || 0), 0);
 
-  const totalExpense = cashList
+  const totalExpense = postedCashList
     .filter((c) => c.transactionType === 'EXPENSE')
     .reduce((sum, c) => sum + (c.amount || 0), 0);
 
@@ -236,6 +263,11 @@ export const FinancePage: React.FC = () => {
         >
           <Receipt className="w-4 h-4 text-emerald-600" />
           Sổ quỹ Thu - Chi ({cashList.length})
+          {pendingCashCount > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
+              {pendingCashCount} chờ ghi sổ
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -259,7 +291,7 @@ export const FinancePage: React.FC = () => {
           }`}
         >
           <Wheat className="w-4 h-4 text-blue-600" />
-          Quyết toán & Cấn trừ Thu mua ({settlements.length})
+          Quyết toán &amp; Cấn trừ Thu mua ({settlements.length})
         </button>
       </div>
 
@@ -271,6 +303,9 @@ export const FinancePage: React.FC = () => {
           onPrintVoucher={(voucher) => setSelectedVoucherForPrint(voucher)}
           onSelectRow={(item) => setSelectedTransaction(item)}
           selectedId={selectedTransaction?.id}
+          onApprove={(id) => approveCashMutation.mutate(id)}
+          onPost={(id) => postCashMutation.mutate(id)}
+          isBusy={approveCashMutation.isPending || postCashMutation.isPending}
         />
       )}
 

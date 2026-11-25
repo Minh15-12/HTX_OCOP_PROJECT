@@ -500,6 +500,19 @@ class FinanceManagementTest extends TestCase
             'status' => 'PAID',
         ]);
 
+        // Record opening cash balance from the 100M paid capital contributions
+        CashTransactionModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop->id,
+            'voucher_number' => 'PT-OPENING-CAP-100M',
+            'transaction_type' => 'INCOME',
+            'amount' => 100000000.0,
+            'transaction_date' => '2025-01-02',
+            'category' => 'CAPITAL_CONTRIBUTION',
+            'status' => 'POSTED',
+            'description' => 'Thu tiền mặt góp vốn điều lệ đầu kỳ của xã viên A & B',
+        ]);
+
         // Create Plan: 100M total surplus, 80M distributable (80% <= 95%), 50/50 capital/service
         $createResp = $this->actingAs($user, 'sanctum')->postJson('/api/v1/surplus-distribution-plans', [
             'financial_year' => 2026,

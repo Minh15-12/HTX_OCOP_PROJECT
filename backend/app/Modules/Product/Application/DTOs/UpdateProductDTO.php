@@ -11,6 +11,16 @@ class UpdateProductDTO extends BaseDTO
         public readonly ?string $category = null,
         public readonly ?array $specification = null,
         public readonly ?string $brand = null,
+        public readonly ?string $pucCode = null,
+        public readonly ?string $farmPlotId = null,
+        public readonly ?string $gtinBarcode = null,
+        public readonly ?string $standardApplied = null,
+        public readonly ?string $productStory = null,
+        public readonly ?string $ocopStatus = null,
+        public readonly ?string $decisionNumber = null,
+        public readonly ?string $decisionDate = null,
+        public readonly ?string $expiryDate = null,
+        public readonly ?string $dossierId = null,
         public readonly ?array $qualityInformation = null,
         public readonly ?string $status = null
     ) {}

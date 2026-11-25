@@ -16,6 +16,7 @@ class CreateCashTransactionDTO extends BaseDTO
         public readonly ?string $memberId = null,
         public readonly ?array $evidenceReference = null,
         public readonly ?string $customVoucherNumber = null,
-        public readonly ?string $cooperativeId = null
+        public readonly ?string $cooperativeId = null,
+        public readonly ?string $paymentMethod = null
     ) {}
 }

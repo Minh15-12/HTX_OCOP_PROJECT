@@ -68,6 +68,12 @@ export const SystemSettingsPage: React.FC = () => {
   // User modal
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
   const [userToEdit, setUserToEdit] = useState<UserItem | null>(null);
+  // Role modal
+  const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
+  const [newRoleCode, setNewRoleCode] = useState('');
+  const [newRoleName, setNewRoleName] = useState('');
+  const [newRoleDesc, setNewRoleDesc] = useState('');
+  const [isCreatingRole, setIsCreatingRole] = useState(false);
 
   useEffect(() => {
     fetchInitialData();
@@ -262,7 +268,7 @@ export const SystemSettingsPage: React.FC = () => {
         {activeTab === 'roles' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-fade-in">
             <div className="lg:col-span-5">
-              <RoleManagementCard roles={roles} selectedRoleId={selectedRoleId} onSelectRole={(id) => setSelectedRoleId(id)} onAddRole={() => {}} />
+              <RoleManagementCard roles={roles} selectedRoleId={selectedRoleId} onSelectRole={(id) => setSelectedRoleId(id)} onAddRole={() => setIsRoleModalOpen(true)} />
             </div>
             <div className="lg:col-span-7">
               <RolePermissionMatrixCard role={selectedRole} permissionGroups={permissionsGrouped} onSavePermissions={handleSaveRolePermissions} isSaving={isSaving} />
@@ -312,6 +318,82 @@ export const SystemSettingsPage: React.FC = () => {
         userToEdit={userToEdit}
         isLoading={isSaving}
       />
+
+      {/* Create Role Modal */}
+      {isRoleModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs text-xs">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xl p-5 space-y-4">
+            <h3 className="text-sm font-black text-slate-900">Thêm Vai Trò Mới</h3>
+            <div className="space-y-3">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Mã vai trò (*)</label>
+                <input
+                  type="text"
+                  value={newRoleCode}
+                  onChange={(e) => setNewRoleCode(e.target.value.toUpperCase())}
+                  placeholder="VD: QC_OFFICER"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Tên hiển thị (*)</label>
+                <input
+                  type="text"
+                  value={newRoleName}
+                  onChange={(e) => setNewRoleName(e.target.value)}
+                  placeholder="VD: Cán bộ kiểm định KCS"
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Mô tả</label>
+                <textarea
+                  rows={2}
+                  value={newRoleDesc}
+                  onChange={(e) => setNewRoleDesc(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setIsRoleModalOpen(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={isCreatingRole || !newRoleCode.trim() || !newRoleName.trim()}
+                onClick={async () => {
+                  try {
+                    setIsCreatingRole(true);
+                    const created = await systemService.createRole({
+                      code: newRoleCode.trim(),
+                      name: newRoleName.trim(),
+                      description: newRoleDesc.trim() || undefined,
+                    });
+                    setRoles((prev) => [...prev, created]);
+                    setIsRoleModalOpen(false);
+                    setNewRoleCode('');
+                    setNewRoleName('');
+                    setNewRoleDesc('');
+                    showToast('Đã tạo vai trò mới thành công!', 'success');
+                  } catch (err: any) {
+                    showToast(err?.response?.data?.message || err?.message || 'Lỗi tạo vai trò', 'error');
+                  } finally {
+                    setIsCreatingRole(false);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer disabled:opacity-50"
+              >
+                {isCreatingRole ? 'Đang tạo...' : 'Tạo vai trò'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

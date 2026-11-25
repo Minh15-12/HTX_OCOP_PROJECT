@@ -167,7 +167,7 @@ export const CoopProfilePage: React.FC = () => {
   // Real statistics derived from database
   const totalCharterCapital = Number(capitalSummary?.total_committed_capital || legalInfo.charter_capital || 0);
   const totalPaidCapital = Number(capitalSummary?.total_paid_capital || 0);
-  const totalMembersCount = membersMeta?.meta?.total ?? membersMeta?.total ?? 31;
+  const totalMembersCount = Number(membersMeta?.meta?.total ?? membersMeta?.total ?? 0);
 
   return (
     <div className="space-y-4 pb-12 animate-fade-in text-[13px] text-slate-700">
@@ -312,25 +312,21 @@ export const CoopProfilePage: React.FC = () => {
               <span className="pill-badge pill-green text-[10px]">Đại diện pháp luật</span>
             </div>
 
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-              <div>
-                <div className="font-bold text-slate-900">Trần Thị Mai</div>
-                <div className="text-[11px] text-blue-700 font-semibold mt-0.5">
-                  Phó Giám đốc Kỹ thuật Nông nghiệp
+            {Array.isArray(legalInfo.board_members) && legalInfo.board_members.length > 0 ? (
+              legalInfo.board_members.map((bm: { name?: string; title?: string; badge?: string }, idx: number) => (
+                <div key={idx} className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                  <div>
+                    <div className="font-bold text-slate-900">{bm.name || 'Chưa cập nhật'}</div>
+                    <div className="text-[11px] text-blue-700 font-semibold mt-0.5">{bm.title || 'Thành viên Ban Quản trị'}</div>
+                  </div>
+                  <span className="pill-badge pill-blue text-[10px]">{bm.badge || 'Quản trị HTX'}</span>
                 </div>
+              ))
+            ) : (
+              <div className="p-3 bg-slate-50/70 rounded-xl border border-dashed border-slate-200 text-[11.5px] text-slate-500">
+                Thông tin Phó Giám đốc, Ban Kiểm soát và kế toán trưởng được lấy từ danh sách thành viên Ban Quản trị trong hồ sơ pháp lý HTX.
               </div>
-              <span className="pill-badge pill-blue text-[10px]">Quản trị vùng</span>
-            </div>
-
-            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-              <div>
-                <div className="font-bold text-slate-900">Lê Văn Hùng</div>
-                <div className="text-[11px] text-purple-700 font-semibold mt-0.5">
-                  Trưởng Ban Kiểm Soát HTX
-                </div>
-              </div>
-              <span className="pill-badge pill-purple text-[10px]">Kiểm soát độc lập</span>
-            </div>
+            )}
           </div>
 
           {legalInfo.established_date && (

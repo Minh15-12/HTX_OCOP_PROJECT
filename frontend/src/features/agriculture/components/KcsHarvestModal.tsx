@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   Scale,
   ShieldCheck,
@@ -20,6 +21,7 @@ import {
 } from '@/types/agriculture';
 import { useAuthStore } from '@/stores/authStore';
 import { fetchHarvestWindow } from '@/services/harvestApi';
+import { fetchCropSeasons, CropSeason } from '@/services/cropSeasonApi';
 import { KcsGateCheckStep } from './kcs/KcsGateCheckStep';
 import { KcsQuickLabStep } from './kcs/KcsQuickLabStep';
 import { KcsGradingStep } from './kcs/KcsGradingStep';
@@ -44,7 +46,14 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
 }) => {
   const { user } = useAuthStore();
 
+  const { data: cropSeasons = [] } = useQuery<CropSeason[]>({
+    queryKey: ['cropSeasons'],
+    queryFn: () => fetchCropSeasons(),
+    enabled: isOpen,
+  });
+
   const [plotId, setPlotId] = useState(initialPlotId || (plots[0]?.id ?? ''));
+  const [cropSeasonId, setCropSeasonId] = useState('');
   const [harvestDate, setHarvestDate] = useState(new Date().toISOString().split('T')[0]);
   const [weighingSlipCode, setWeighingSlipCode] = useState('');
   const [quantityKg, setQuantityKg] = useState('');
@@ -79,11 +88,14 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
   const brixFileInputRef = useRef<HTMLInputElement>(null);
   const scaleSlipFileInputRef = useRef<HTMLInputElement>(null);
 
-  // Sync initial plot
+  // Sync initial plot & season
   useEffect(() => {
     if (isOpen) {
-      const targetPlot = initialPlotId || plots[0]?.id || '';
-      setPlotId(targetPlot);
+      const targetPlotId = initialPlotId || plots[0]?.id || '';
+      setPlotId(targetPlotId);
+      const targetPlot = plots.find((p) => p.id === targetPlotId || p.plot_code === targetPlotId);
+      const plotSeasonId = (targetPlot as any)?.active_season_id || (targetPlot as any)?.crop_season_id || '';
+      setCropSeasonId(plotSeasonId || cropSeasons[0]?.id || '');
       setHarvestDate(new Date().toISOString().split('T')[0]);
       setWeighingSlipCode('');
       setQuantityKg('');
@@ -112,6 +124,12 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
     }
   }, [isOpen, initialPlotId, plots, user]);
 
+  useEffect(() => {
+    if (isOpen && !cropSeasonId && cropSeasons.length > 0) {
+      setCropSeasonId(cropSeasons[0].id);
+    }
+  }, [isOpen, cropSeasonId, cropSeasons]);
+
   // Current Plot Resolution
   const selectedPlot = useMemo(() => {
     return plots.find((p) => p.id === plotId || p.plot_code === plotId) || plots[0];
@@ -119,23 +137,26 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
 
   // Fetch Harvest Window Advisory
   useEffect(() => {
-    if (!isOpen || !plotId) return;
+    if (!isOpen || !plotId || !cropSeasonId) {
+      setHarvestWindow(null);
+      return;
+    }
     let isMounted = true;
     const loadWindow = async () => {
       try {
         setIsLoadingWindow(true);
-        const seasonId = (selectedPlot as any)?.active_season_id || (selectedPlot as any)?.crop_season_id || 'season-palermo-01';
-        const res = await fetchHarvestWindow(selectedPlot?.id || plotId, seasonId);
+        const res = await fetchHarvestWindow(selectedPlot?.id || plotId, cropSeasonId);
         if (isMounted) setHarvestWindow(res);
       } catch (err) {
         console.error('Lỗi tính cửa sổ thu hoạch:', err);
+        if (isMounted) setHarvestWindow(null);
       } finally {
         if (isMounted) setIsLoadingWindow(false);
       }
     };
     loadWindow();
     return () => { isMounted = false; };
-  }, [isOpen, plotId, selectedPlot]);
+  }, [isOpen, plotId, cropSeasonId, selectedPlot]);
 
   const assignedMemberName = useMemo(() => {
     const rawAssignments = selectedPlot?.assignments;
@@ -226,13 +247,13 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
   // Submit Handler
   const handleSubmit = async () => {
     if (totalWeight <= 0) return;
+    const resolvedSeasonId =
+      cropSeasonId || (selectedPlot as any)?.active_season_id || (selectedPlot as any)?.crop_season_id || '';
+    if (!resolvedSeasonId) return;
 
     await onSubmit({
       plot_id: selectedPlot?.id || plotId,
-      crop_season_id:
-        (selectedPlot as any)?.active_season_id ||
-        (selectedPlot as any)?.crop_season_id ||
-        'season-palermo-01',
+      crop_season_id: resolvedSeasonId,
       harvest_date: harvestDate,
       weighing_slip_code: weighingSlipCode.trim() || undefined,
       scale_slip_photo_url: scaleSlipPhotoUrl.trim() || undefined,
@@ -489,27 +510,49 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
 
         {/* SECTION 1: CỔNG NÔNG TRƯỜNG & THỬA ĐẤT */}
         {(viewMode === 'ALL_IN_ONE' || currentStep === 1) && (
-          <KcsGateCheckStep
-            plots={plots}
-            plotId={plotId}
-            setPlotId={setPlotId}
-            selectedPlot={selectedPlot}
-            harvestDate={harvestDate}
-            setHarvestDate={setHarvestDate}
-            assignedMemberName={assignedMemberName}
-            assignedMemberCode={assignedMemberCode}
-            effectiveSafeDate={effectiveSafeDate}
-            isPhiViolated={isPhiViolated}
-            harvestWindow={harvestWindow}
-            weighingSlipCode={weighingSlipCode}
-            setWeighingSlipCode={setWeighingSlipCode}
-            testerName={testerName}
-            setTesterName={setTesterName}
-            scaleSlipPhotoUrl={scaleSlipPhotoUrl}
-            setScaleSlipPhotoUrl={setScaleSlipPhotoUrl}
-            scaleSlipFileInputRef={scaleSlipFileInputRef}
-            handleScaleSlipUpload={handleScaleSlipUpload}
-          />
+          <>
+            <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3">
+              <label className="block text-xs font-bold text-emerald-950 mb-1">
+                Mùa Vụ Canh Tác <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={cropSeasonId}
+                onChange={(e) => setCropSeasonId(e.target.value)}
+                className="w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 outline-none shadow-2xs"
+              >
+                {cropSeasons.length === 0 ? (
+                  <option value="">Đang tải danh sách mùa vụ...</option>
+                ) : (
+                  cropSeasons.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.crop}) — {s.status}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+            <KcsGateCheckStep
+              plots={plots}
+              plotId={plotId}
+              setPlotId={setPlotId}
+              selectedPlot={selectedPlot}
+              harvestDate={harvestDate}
+              setHarvestDate={setHarvestDate}
+              assignedMemberName={assignedMemberName}
+              assignedMemberCode={assignedMemberCode}
+              effectiveSafeDate={effectiveSafeDate}
+              isPhiViolated={isPhiViolated}
+              harvestWindow={harvestWindow}
+              weighingSlipCode={weighingSlipCode}
+              setWeighingSlipCode={setWeighingSlipCode}
+              testerName={testerName}
+              setTesterName={setTesterName}
+              scaleSlipPhotoUrl={scaleSlipPhotoUrl}
+              setScaleSlipPhotoUrl={setScaleSlipPhotoUrl}
+              scaleSlipFileInputRef={scaleSlipFileInputRef}
+              handleScaleSlipUpload={handleScaleSlipUpload}
+            />
+          </>
         )}
 
         {/* SECTION 2: CẤP 2 - QUICK LAB */}

@@ -12,6 +12,7 @@ use Modules\Inventory\Application\DTOs\CreateMaterialDTO;
 use Modules\Inventory\Application\DTOs\UpdateMaterialDTO;
 use Modules\Inventory\Domain\Entities\Material;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\StockCountLineModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueLineModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockReceiptLineModel;
 
@@ -92,7 +93,13 @@ class MaterialService
             })
             ->sum('quantity');
 
-        return max(0.0, $receiptQty - $issueQty);
+        $countAdjustment = (float) StockCountLineModel::where('material_id', $materialId)
+            ->whereHas('stockCount', function ($q) {
+                $q->where('status', 'APPROVED');
+            })
+            ->sum('difference');
+
+        return max(0.0, $receiptQty - $issueQty + $countAdjustment);
     }
 
     public function createMaterial(CreateMaterialDTO $dto): MaterialModel

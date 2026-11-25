@@ -17,6 +17,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\SeasonMaterialReconciliationModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
@@ -208,6 +209,24 @@ class CropSeasonService
     public function closeSeason(string $id, ?string $actualEndDate = null): CropSeasonModel
     {
         $seasonModel = $this->getSeasonById($id);
+
+        if (SeasonMaterialReconciliationModel::where('crop_season_id', $id)->where('status', 'DRAFT')->exists()) {
+            throw new DomainException(
+                'Không thể đóng mùa vụ khi còn bảng đối soát vật tư ở trạng thái Nháp (DRAFT). Vui lòng xác nhận đối soát trước!',
+                'SEASON_RECONCILIATION_PENDING',
+                null,
+                422
+            );
+        }
+
+        if (HarvestModel::where('crop_season_id', $id)->where('quota_audit_status', 'NEEDS_RECONCILIATION')->exists()) {
+            throw new DomainException(
+                'Còn đợt thu hoạch vượt định mức sinh thái chưa được Ban Kiểm Soát giải trình/phê duyệt!',
+                'OVER_QUOTA_AUDIT_PENDING',
+                null,
+                422
+            );
+        }
 
         $domainEntity = new CropSeason(
             id: $seasonModel->id,

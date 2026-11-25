@@ -19,6 +19,7 @@ class StockIssueModel extends Model
 
     protected $fillable = [
         'cooperative_id',
+        'warehouse_id',
         'issue_number',
         'issue_date',
         'member_id',

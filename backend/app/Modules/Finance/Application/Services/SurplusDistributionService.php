@@ -164,12 +164,15 @@ class SurplusDistributionService
             $totalCoopService = 0.0;
 
             foreach ($activeMembers as $m) {
-                $cap = (float) CapitalContributionModel::where('member_id', $m->id)->sum('amount');
+                $cap = (float) CapitalContributionModel::where('member_id', $m->id)
+                    ->where('status', 'PAID')
+                    ->sum('amount');
 
-                // 1. Dịch vụ cung ứng vật tư đầu vào
+                // 1. Dịch vụ cung ứng vật tư đầu vào trong năm tài chính
                 $materialSvc = (float) StockIssueModel::where('cooperative_id', $coopId)
                     ->where('member_id', $m->id)
                     ->where('status', 'APPROVED')
+                    ->whereYear('issue_date', $domainEntity->financialYear)
                     ->sum('total_amount');
 
                 // 2. Dịch vụ tiêu thụ nông sản đầu ra (Điều 74 Luật HTX 2023)
@@ -179,11 +182,15 @@ class SurplusDistributionService
                 $produceSvc = 0.0;
                 if ($plotIds->isNotEmpty()) {
                     $harvests = \Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel::whereIn('plot_id', $plotIds)
-                        ->whereYear('harvest_date', $dto->financialYear)
+                        ->whereYear('harvest_date', $domainEntity->financialYear)
                         ->get();
 
                     foreach ($harvests as $h) {
-                        $produceSvc += ((float) $h->grade_a_kg * 65000.0) + ((float) $h->grade_b_kg * 45000.0);
+                        if (!empty($h->quality_information['settled_gross_value'])) {
+                            $produceSvc += (float) $h->quality_information['settled_gross_value'];
+                        } else {
+                            $produceSvc += ((float) $h->grade_a_kg * 65000.0) + ((float) $h->grade_b_kg * 45000.0);
+                        }
                     }
                 }
 
@@ -322,7 +329,52 @@ class SurplusDistributionService
         }
 
         return DB::transaction(function () use ($plan, $options) {
-            $allocations = $plan->allocations;
+            $lockedPlan = SurplusDistributionPlanModel::where('id', $plan->id)->lockForUpdate()->first();
+            if ($lockedPlan->status === 'EXECUTED') {
+                return $lockedPlan->fresh(['allocations.member', 'creator', 'approver']);
+            }
+
+            $allocations = $lockedPlan->allocations;
+
+            // Pre-calculate total cash payout required to prevent negative cash balance (TT 71/2024/TT-BTC)
+            $totalCashPayout = 0.0;
+            foreach ($allocations as $alloc) {
+                if (!$alloc->member || (float) $alloc->total_allocated_amount <= 0) {
+                    continue;
+                }
+                $reinvest = false;
+                if (isset($options['reinvest_member_ids']) && is_array($options['reinvest_member_ids'])) {
+                    $reinvest = in_array($alloc->member_id, $options['reinvest_member_ids']);
+                } elseif (isset($options['reinvest_as_capital'])) {
+                    $reinvest = (bool) $options['reinvest_as_capital'];
+                } else {
+                    $reinvest = (bool) $alloc->reinvest_as_capital;
+                }
+                if (!$reinvest) {
+                    $totalCashPayout += (float) $alloc->total_allocated_amount;
+                }
+            }
+
+            if ($totalCashPayout > 0) {
+                $income = (float) CashTransactionModel::where('cooperative_id', $lockedPlan->cooperative_id)
+                    ->where('status', 'POSTED')
+                    ->where('transaction_type', 'INCOME')
+                    ->sum('amount');
+                $expense = (float) CashTransactionModel::where('cooperative_id', $lockedPlan->cooperative_id)
+                    ->where('status', 'POSTED')
+                    ->where('transaction_type', 'EXPENSE')
+                    ->sum('amount');
+                $currentCashBalance = $income - $expense;
+
+                if ($currentCashBalance < $totalCashPayout) {
+                    throw new DomainException(
+                        "Số dư quỹ hiện tại (".number_format($currentCashBalance, 0, ',', '.')." đ) không đủ để chi trả thặng dư tiền mặt (".number_format($totalCashPayout, 0, ',', '.')." đ). Vui lòng nạp quỹ hoặc chuyển xã viên sang tái đầu tư vốn!",
+                        'INSUFFICIENT_CASH_BALANCE',
+                        null,
+                        422
+                    );
+                }
+            }
 
             foreach ($allocations as $alloc) {
                 $member = $alloc->member;

@@ -15,6 +15,7 @@ class CreateStockReceiptDTO extends BaseDTO
         public readonly ?string $customReceiptNumber = null,
         public readonly ?array $supplierInformation = null,
         public readonly ?array $evidenceReference = null,
-        public readonly ?string $cooperativeId = null
+        public readonly ?string $cooperativeId = null,
+        public readonly ?string $warehouseId = null
     ) {}
 }

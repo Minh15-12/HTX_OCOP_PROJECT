@@ -29,8 +29,9 @@ class Member
     public function transitionTo(string $targetStatus): void
     {
         $allowedTransitions = [
-            'DRAFT' => ['ACTIVE', 'PROSPECTIVE', 'TERMINATED'],
-            'PROSPECTIVE' => ['ACTIVE', 'TERMINATED'],
+            'DRAFT' => ['ACTIVE', 'PROSPECTIVE', 'REJECTED', 'TERMINATED'],
+            'PROSPECTIVE' => ['ACTIVE', 'REJECTED', 'TERMINATED'],
+            'REJECTED' => ['DRAFT', 'PROSPECTIVE'],
             'ACTIVE' => ['SUSPENDED', 'LEAVING', 'PENDING_TERMINATION', 'TERMINATED'],
             'SUSPENDED' => ['ACTIVE', 'TERMINATED'],
             'LEAVING' => ['TERMINATED', 'ACTIVE'],

@@ -23,6 +23,7 @@ class CreateCashTransactionRequest extends FormRequest
             'member_id' => ['nullable', 'uuid', 'exists:members,id'],
             'evidence_reference' => ['nullable', 'array'],
             'custom_voucher_number' => ['nullable', 'string', 'max:100'],
+            'payment_method' => ['nullable', 'string', 'in:CASH,BANK_TRANSFER'],
         ];
     }
 
