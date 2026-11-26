@@ -6,8 +6,10 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
+use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 
 class ProductModel extends Model
 {
@@ -50,12 +52,12 @@ class ProductModel extends Model
 
     public function plot(): BelongsTo
     {
-        return $this->belongsTo(\Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel::class, 'farm_plot_id');
+        return $this->belongsTo(FarmPlotModel::class, 'farm_plot_id');
     }
 
     public function dossier(): BelongsTo
     {
-        return $this->belongsTo(\Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel::class, 'dossier_id');
+        return $this->belongsTo(OcopApplicationModel::class, 'dossier_id');
     }
 
     public function lots(): BelongsToMany

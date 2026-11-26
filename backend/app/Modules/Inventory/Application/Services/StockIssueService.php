@@ -212,26 +212,26 @@ class StockIssueService
             // Check member credit limit if issued on credit
             if ($lockedIssue->is_credit && $lockedIssue->member_id) {
                 $member = MemberModel::find($lockedIssue->member_id);
-                    // Calculate actual current outstanding credit debt from ReceivablePayableModel
-                    $existingCreditDebt = (float) ReceivablePayableModel::where(function ($q) use ($lockedIssue) {
-                            $q->where('counterparty_id', $lockedIssue->member_id)
-                                ->orWhere('member_id', $lockedIssue->member_id);
-                        })
-                        ->where('debt_type', 'RECEIVABLE')
-                        ->where('outstanding_amount', '>', 0)
-                        ->whereNotIn('status', ['PAID', 'SETTLED', 'CANCELLED'])
-                        ->sum('outstanding_amount');
+                // Calculate actual current outstanding credit debt from ReceivablePayableModel
+                $existingCreditDebt = (float) ReceivablePayableModel::where(function ($q) use ($lockedIssue) {
+                    $q->where('counterparty_id', $lockedIssue->member_id)
+                        ->orWhere('member_id', $lockedIssue->member_id);
+                })
+                    ->where('debt_type', 'RECEIVABLE')
+                    ->where('outstanding_amount', '>', 0)
+                    ->whereNotIn('status', ['PAID', 'SETTLED', 'CANCELLED'])
+                    ->sum('outstanding_amount');
 
-                    $newTotal = $existingCreditDebt + (float) $lockedIssue->total_amount;
-                    $creditLimit = (float) ($member->credit_limit ?? 0);
-                    if ($creditLimit > 0 && $newTotal > $creditLimit) {
-                        throw new DomainException(
-                            "Giá trị xuất nợ [{$lockedIssue->total_amount}] làm tổng nợ [{$newTotal}] vượt quá trần tín dụng [{$creditLimit}] của xã viên",
-                            'ERR_MEMBER_CREDIT_LIMIT_EXCEEDED',
-                            null,
-                            422
-                        );
-                    }
+                $newTotal = $existingCreditDebt + (float) $lockedIssue->total_amount;
+                $creditLimit = (float) ($member->credit_limit ?? 0);
+                if ($creditLimit > 0 && $newTotal > $creditLimit) {
+                    throw new DomainException(
+                        "Giá trị xuất nợ [{$lockedIssue->total_amount}] làm tổng nợ [{$newTotal}] vượt quá trần tín dụng [{$creditLimit}] của xã viên",
+                        'ERR_MEMBER_CREDIT_LIMIT_EXCEEDED',
+                        null,
+                        422
+                    );
+                }
             }
 
             // Lock materials for update to prevent concurrent stock depletion

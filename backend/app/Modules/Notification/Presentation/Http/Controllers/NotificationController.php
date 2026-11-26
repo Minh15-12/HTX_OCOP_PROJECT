@@ -6,6 +6,7 @@ use App\Shared\Application\Responses\ApiResponse;
 use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Notification\Application\Services\SystemNotificationGeneratorService;
 use Modules\Notification\Presentation\Http\Resources\NotificationResource;
 
 class NotificationController extends BaseController
@@ -75,7 +76,7 @@ class NotificationController extends BaseController
      */
     public function syncSystemNotifications(
         Request $request,
-        \Modules\Notification\Application\Services\SystemNotificationGeneratorService $generatorService
+        SystemNotificationGeneratorService $generatorService
     ): JsonResponse {
         $user = auth()->user();
         $cooperativeId = $user?->cooperative_id;
@@ -88,4 +89,3 @@ class NotificationController extends BaseController
         );
     }
 }
-

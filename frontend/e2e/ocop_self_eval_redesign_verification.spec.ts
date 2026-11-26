@@ -1,16 +1,16 @@
 import { test, expect } from '@playwright/test';
 
 test('Verify OCOP Self-Evaluation Redesign: 3-Tab Streamline, Inline Evidence, Explanation & 36-Month Lifecycle', async ({ page }) => {
-  const port = '3001';
-
   // 1. Login
-  await page.goto(`http://localhost:${port}/login`);
+  await page.goto('/auth/login');
   await page.waitForLoadState('networkidle');
+  await page.locator('input[placeholder*="admin_htx"], input').first().fill('admin_htx');
+  await page.locator('input[type="password"]').fill('password123');
   await page.click('button[type="submit"]');
-  await page.waitForURL(`**/dashboard`, { timeout: 10000 }).catch(() => {});
+  await page.waitForURL(/\/(dashboard|ocop)/, { timeout: 15000 });
 
   // 2. Go to /ocop/dossiers
-  await page.goto(`http://localhost:${port}/ocop/dossiers`);
+  await page.goto('/ocop/dossiers');
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(1000);
 
@@ -21,8 +21,8 @@ test('Verify OCOP Self-Evaluation Redesign: 3-Tab Streamline, Inline Evidence, E
   // Capture clean DossiersPage screenshot showing OcopCertificationLifecycleCard
   await page.screenshot({ path: 'e2e/screenshots/redesign_01_dossiers_page_cleaned.png', fullPage: false });
 
-  // 3. Navigate directly to Target Dossier Workspace (Ớt chuông Sweet Palermo)
-  await page.goto(`http://localhost:${port}/ocop/dossiers/2c972717-5706-4739-9957-63cd6b16483d`);
+  // 3. Navigate to Target Dossier Workspace (first dossier in table)
+  await page.locator('tbody tr button[title="Xem chi tiết"]').first().click();
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(1500);
 

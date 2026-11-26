@@ -159,10 +159,10 @@ class SeasonReconciliationService
 
         // Tổng hợp vật tư thực xuất từ kho HTX (StockIssue APPROVED gắn với mùa vụ)
         $issuedByMaterial = StockIssueLineModel::whereHas('stockIssue', function ($q) use ($season, $cooperativeId) {
-                $q->where('cooperative_id', $cooperativeId)
-                    ->where('status', 'APPROVED')
-                    ->where('crop_season_id', $season->id);
-            })
+            $q->where('cooperative_id', $cooperativeId)
+                ->where('status', 'APPROVED')
+                ->where('crop_season_id', $season->id);
+        })
             ->selectRaw('material_id, SUM(COALESCE(quantity, 0)) as total_issued')
             ->groupBy('material_id')
             ->pluck('total_issued', 'material_id');

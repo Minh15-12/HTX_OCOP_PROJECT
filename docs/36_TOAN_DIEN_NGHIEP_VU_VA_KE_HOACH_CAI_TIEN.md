@@ -4,7 +4,7 @@
 > **Dự án:** Hệ thống Quản trị Hợp tác xã Nông nghiệp & Số hóa Hồ sơ Đánh giá Phân hạng OCOP  
 > **Mô hình nghiên cứu thực tế:** Hợp tác xã Nông nghiệp Tân Tiến, Đà Lạt, Lâm Đồng  
 > **Sản phẩm chủ lực OCOP:** Ớt chuông Sweet Palermo Đỏ Đà Lạt (Mục tiêu 4–5 sao theo QĐ 148/QĐ-TTg)  
-> **Tài liệu tham chiếu:** Bộ tài liệu `docs/00–35`, Luật Hợp tác xã 2023, Quyết định 148/QĐ-TTg, Thông tư 02/2024/TT-BNNPTNT  
+> **Tài liệu tham chiếu:** Bộ tài liệu `docs/00–35`, Luật Hợp tác xã 2023, Quyết định 148/QĐ-TTg & 1489/QĐ-TTg, TCVN 12850:2019, Thông tư 17/2021/TT-BNNPTNT, VietGAP TCVN 11892-1:2017  
 > **Kỹ năng áp dụng:** `spec-driven-planning`, `domain-driven-ui-spec`, `modern-ui-design`
 
 ---

@@ -6,6 +6,8 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\MemberPlotAssignmentModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CapitalContributionModel;
@@ -176,12 +178,12 @@ class SurplusDistributionService
                     ->sum('total_amount');
 
                 // 2. Dịch vụ tiêu thụ nông sản đầu ra (Điều 74 Luật HTX 2023)
-                $plotIds = \Modules\Agriculture\Infrastructure\Persistence\Models\MemberPlotAssignmentModel::where('member_id', $m->id)
+                $plotIds = MemberPlotAssignmentModel::where('member_id', $m->id)
                     ->pluck('plot_id');
 
                 $produceSvc = 0.0;
                 if ($plotIds->isNotEmpty()) {
-                    $harvests = \Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel::whereIn('plot_id', $plotIds)
+                    $harvests = HarvestModel::whereIn('plot_id', $plotIds)
                         ->whereYear('harvest_date', $domainEntity->financialYear)
                         ->get();
 
@@ -368,7 +370,7 @@ class SurplusDistributionService
 
                 if ($currentCashBalance < $totalCashPayout) {
                     throw new DomainException(
-                        "Số dư quỹ hiện tại (".number_format($currentCashBalance, 0, ',', '.')." đ) không đủ để chi trả thặng dư tiền mặt (".number_format($totalCashPayout, 0, ',', '.')." đ). Vui lòng nạp quỹ hoặc chuyển xã viên sang tái đầu tư vốn!",
+                        'Số dư quỹ hiện tại ('.number_format($currentCashBalance, 0, ',', '.').' đ) không đủ để chi trả thặng dư tiền mặt ('.number_format($totalCashPayout, 0, ',', '.').' đ). Vui lòng nạp quỹ hoặc chuyển xã viên sang tái đầu tư vốn!',
                         'INSUFFICIENT_CASH_BALANCE',
                         null,
                         422

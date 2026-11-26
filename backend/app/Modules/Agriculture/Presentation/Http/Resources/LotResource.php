@@ -10,7 +10,7 @@ class LotResource extends JsonResource
     public function toArray(Request $request): array
     {
         $coop = $this->harvest?->cropSeason?->productionUnit?->cooperative;
-        $defaultGtin = $coop?->gs1_prefix ? substr($coop->gs1_prefix . '1001', 0, 13) : '8938500000018';
+        $defaultGtin = $coop?->gs1_prefix ? substr($coop->gs1_prefix.'1001', 0, 13) : '8938500000018';
 
         return [
             'id' => $this->id,

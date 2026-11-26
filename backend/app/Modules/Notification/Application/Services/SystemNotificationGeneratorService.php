@@ -66,7 +66,7 @@ class SystemNotificationGeneratorService
                 }
             }
         } catch (\Throwable $e) {
-            Log::warning('Lỗi quét thông báo cách ly VietGAP PHI: ' . $e->getMessage());
+            Log::warning('Lỗi quét thông báo cách ly VietGAP PHI: '.$e->getMessage());
         }
 
         // 3. PHÂN HỆ KHO VẬT TƯ: Tồn kho dưới ngưỡng an toàn
@@ -92,7 +92,7 @@ class SystemNotificationGeneratorService
                 }
             }
         } catch (\Throwable $e) {
-            Log::warning('Lỗi quét thông báo tồn kho: ' . $e->getMessage());
+            Log::warning('Lỗi quét thông báo tồn kho: '.$e->getMessage());
         }
 
         // 4. PHÂN HỆ TÀI CHÍNH: Công nợ phải thu quá hạn
@@ -119,7 +119,7 @@ class SystemNotificationGeneratorService
                 }
             }
         } catch (\Throwable $e) {
-            Log::warning('Lỗi quét thông báo công nợ quá hạn: ' . $e->getMessage());
+            Log::warning('Lỗi quét thông báo công nợ quá hạn: '.$e->getMessage());
         }
 
         // 5. PHÂN HỆ ĐIỀU HÀNH / HỌP: Cuộc họp sắp diễn ra trong 7 ngày tới
@@ -145,7 +145,7 @@ class SystemNotificationGeneratorService
                 }
             }
         } catch (\Throwable $e) {
-            Log::warning('Lỗi quét thông báo cuộc họp: ' . $e->getMessage());
+            Log::warning('Lỗi quét thông báo cuộc họp: '.$e->getMessage());
         }
 
         // 6. PHÂN HỆ OCOP: Hồ sơ OCOP cần theo dõi hạn 36 tháng
@@ -166,7 +166,7 @@ class SystemNotificationGeneratorService
                 }
             }
         } catch (\Throwable $e) {
-            Log::warning('Lỗi quét thông báo OCOP 36 tháng: ' . $e->getMessage());
+            Log::warning('Lỗi quét thông báo OCOP 36 tháng: '.$e->getMessage());
         }
 
         return [
@@ -201,7 +201,7 @@ class SystemNotificationGeneratorService
     {
         return $user->unreadNotifications()
             ->where('created_at', '>=', Carbon::now()->subHours(24))
-            ->where('data', 'like', '%' . $keyValue . '%')
+            ->where('data', 'like', '%'.$keyValue.'%')
             ->exists();
     }
 }

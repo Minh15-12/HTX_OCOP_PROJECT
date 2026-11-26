@@ -49,6 +49,7 @@ services:
     volumes:
       - ./backend:/var/www/html
       - /var/www/html/vendor
+      - /var/www/html/bootstrap/cache
       - ./backend/.env.production:/var/www/html/.env
     networks:
       - htx-network
@@ -89,6 +90,7 @@ services:
     volumes:
       - ./backend:/var/www/html
       - /var/www/html/vendor
+      - /var/www/html/bootstrap/cache
       - ./backend/.env.production:/var/www/html/.env
     networks:
       - htx-network

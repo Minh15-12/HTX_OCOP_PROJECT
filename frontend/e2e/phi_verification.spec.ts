@@ -1,15 +1,16 @@
 import { test, expect } from '@playwright/test';
 
 test('Capture full scrolled screenshots of PHI and Table tabs', async ({ page }) => {
-  const port = '3001';
-  await page.goto(`http://localhost:${port}/login`);
+  await page.goto('/login');
   await page.waitForLoadState('networkidle');
 
+  await page.locator('input[placeholder*="admin_htx"], input').first().fill('admin_htx');
+  await page.locator('input[type="password"]').fill('password123');
   await page.click('button[type="submit"]');
-  await page.waitForURL(`**/dashboard`, { timeout: 10000 }).catch(() => {});
+  await page.waitForURL('**/dashboard', { timeout: 10000 }).catch(() => {});
 
   // Go to farming logs
-  await page.goto(`http://localhost:${port}/agriculture/logs`);
+  await page.goto('/agriculture/logs');
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(1500);
 

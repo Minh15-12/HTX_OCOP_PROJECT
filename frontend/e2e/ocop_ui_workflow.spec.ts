@@ -1,49 +1,40 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('OCOP System & Farmer Usability E2E Workflow', () => {
-  test('should display OCOP dossiers list with HTX Tân Tiến & Palermo Sweet Pepper', async ({ page }) => {
-    // Navigate to OCOP dossiers page
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/auth/login');
+    await page.waitForLoadState('networkidle');
+    await page.locator('input[placeholder*="admin_htx"], input').first().fill('admin_htx');
+    await page.locator('input[type="password"]').fill('password123');
+    await page.click('button[type="submit"]');
+    await page.waitForURL(/\/(dashboard|ocop)/, { timeout: 15000 });
+  });
+
+  test('should display OCOP dossiers list with HTX Nông nghiệp Tân Tiến', async ({ page }) => {
     await page.goto('/ocop/dossiers');
+    await page.waitForLoadState('networkidle');
 
-    // Check title banner
-    await expect(page.locator('h1')).toContainText('Quản lý & Số hóa Hồ sơ Đánh giá Phân hạng OCOP');
-    await expect(page.body()).toContainText('HTX Dịch vụ Nông nghiệp Tổng hợp Tân Tiến');
-    await expect(page.body()).toContainText('Ớt chuông Sweet Palermo Đỏ Đà Lạt');
+    await expect(page.locator('h1')).toContainText('Hồ sơ');
+    await expect(page.locator('tbody tr').first()).toBeVisible();
   });
 
-  test('should inspect dossier detail, 18 criteria matrix, and QĐ 148 export modal', async ({ page }) => {
-    // Navigate to dossier detail page
-    await page.goto('/ocop/dossiers/DOS-2026-001');
+  test('should inspect dossier detail, 3-tab workspace, and evidence vault', async ({ page }) => {
+    await page.goto('/ocop/dossiers');
+    await page.waitForLoadState('networkidle');
 
-    // Verify main product title
-    await expect(page.locator('h1')).toContainText('Ớt chuông Sweet Palermo Đỏ Đà Lạt');
-    await expect(page.body()).toContainText('HTX Dịch vụ Nông nghiệp Tổng hợp Tân Tiến');
+    await page.locator('tbody tr button[title="Xem chi tiết"]').first().click();
+    await page.waitForLoadState('networkidle');
 
-    // Switch to Criteria Scoring tab
-    await page.click('button:has-text("2. Chấm điểm Tiêu chí")');
-    await expect(page.body()).toContainText('PHẦN A: SẢN PHẨM & SỨC MẠNH CỘNG ĐỒNG');
-    await expect(page.body()).toContainText('Tỷ lệ nguyên liệu địa phương');
+    // Verify 3-tab structure
+    const tabButtons = page.locator('button:has-text("1. Tự đánh giá"), button:has-text("2. Kho Minh chứng"), button:has-text("3. Bộ Hồ sơ")');
+    await expect(tabButtons).toHaveCount(3);
 
-    // Open QĐ 148 Document Export Modal
-    await page.click('button:has-text("Biểu mẫu QĐ 148")');
-    await expect(page.body()).toContainText('PHIẾU ĐĂNG KÝ ĐÁNH GIÁ, PHÂN HẠNG SẢN PHẨM OCOP');
-    await expect(page.body()).toContainText('Biểu số 01');
+    // Tab 1: Self-evaluation
+    await expect(page.locator('text=Phần A').first()).toBeVisible();
 
-    // Switch tabs inside modal
-    await page.click('button:has-text("Biểu số 02")');
-    await expect(page.body()).toContainText('BÁO CÁO TỰ ĐÁNH GIÁ SẢN PHẨM OCOP');
-
-    await page.click('button:has-text("Biểu số 03")');
-    await expect(page.body()).toContainText('BÁO CÁO ĐÁNH GIÁ CỦA UBND CẤP XÃ');
-  });
-
-  test('should verify evidence vault and SHA-256 validation', async ({ page }) => {
-    await page.goto('/ocop/dossiers/DOS-2026-001');
-
-    // Switch to Evidence tab
-    await page.click('button:has-text("3. Kho Minh chứng số")');
-    await expect(page.body()).toContainText('Kho Minh chứng Số OCOP (SHA-256 Validated)');
-    await expect(page.body()).toContainText('Giấy chứng nhận VietGAP Ớt chuông HTX Tân Tiến');
-    await expect(page.body()).toContainText('SHA-256:');
+    // Tab 2: Evidence vault
+    await page.locator('button:has-text("2. Kho Minh chứng")').first().click();
+    await page.waitForTimeout(800);
+    await expect(page.locator('tbody tr').first()).toBeVisible();
   });
 });

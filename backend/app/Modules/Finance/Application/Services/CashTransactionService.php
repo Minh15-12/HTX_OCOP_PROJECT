@@ -228,7 +228,7 @@ class CashTransactionService
                 $currentBalance = $this->calculateCashBalance($lockedTx->cooperative_id);
                 if ($currentBalance < (float) $lockedTx->amount) {
                     throw new DomainException(
-                        "Số dư quỹ tiền mặt hiện tại (".number_format($currentBalance, 0, ',', '.')." đ) không đủ để chi (".number_format((float) $lockedTx->amount, 0, ',', '.')." đ). Quỹ tiền mặt không được phép âm theo Luật Kế toán & Thông tư 71/2024/TT-BTC!",
+                        'Số dư quỹ tiền mặt hiện tại ('.number_format($currentBalance, 0, ',', '.').' đ) không đủ để chi ('.number_format((float) $lockedTx->amount, 0, ',', '.').' đ). Quỹ tiền mặt không được phép âm theo Luật Kế toán & Thông tư 71/2024/TT-BTC!',
                         'INSUFFICIENT_CASH_BALANCE',
                         null,
                         422

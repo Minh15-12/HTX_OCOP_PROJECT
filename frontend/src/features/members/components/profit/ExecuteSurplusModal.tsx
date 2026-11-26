@@ -68,7 +68,6 @@ export const ExecuteSurplusModal: React.FC<ExecuteSurplusModalProps> = ({
       setSearchQuery('');
       setStatusFilter('ALL');
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   const totalMembers = allocations.length;

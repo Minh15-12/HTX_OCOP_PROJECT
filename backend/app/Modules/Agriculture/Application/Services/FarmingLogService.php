@@ -294,7 +294,7 @@ class FarmingLogService
                 'verified_by' => $status === 'VERIFIED' ? (auth()->id() ?: null) : null,
                 'verified_at' => $status === 'VERIFIED' ? now() : null,
                 'activity_date' => $actDate->format('Y-m-d'),
-                'description' => $harvestConflictWarning ? ($harvestConflictWarning . ($dto->description ? "\n" . $dto->description : '')) : $dto->description,
+                'description' => $harvestConflictWarning ? ($harvestConflictWarning.($dto->description ? "\n".$dto->description : '')) : $dto->description,
                 'voice_raw_text' => $dto->voiceRawText,
                 'performed_by' => $dto->performedBy ?: (auth()->check() ? auth()->id() : null),
                 'attachment_reference' => $dto->attachmentReference,

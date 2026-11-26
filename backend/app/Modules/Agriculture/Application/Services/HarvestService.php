@@ -208,7 +208,7 @@ class HarvestService
 
         // Generate GTIN-13 with standard Modulo 10 check digit
         $coopGs1 = $coop->gs1_prefix ?? '8938500000000';
-        $prefix12 = substr(preg_replace('/[^0-9]/', '', $coopGs1 . '1001'), 0, 12);
+        $prefix12 = substr(preg_replace('/[^0-9]/', '', $coopGs1.'1001'), 0, 12);
         if (strlen($prefix12) < 12) {
             $prefix12 = str_pad($prefix12, 12, '0', STR_PAD_RIGHT);
         }
@@ -218,7 +218,7 @@ class HarvestService
             $gtinSum += ($i % 2 === 0) ? $digit : ($digit * 3);
         }
         $checkDigit = (10 - ($gtinSum % 10)) % 10;
-        $gtin = $prefix12 . $checkDigit;
+        $gtin = $prefix12.$checkDigit;
 
         $expiryDate = Carbon::parse($domainEntity->harvestDate)->addDays(21)->format('Y-m-d');
 

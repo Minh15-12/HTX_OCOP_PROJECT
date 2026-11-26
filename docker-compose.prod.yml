@@ -43,7 +43,7 @@ services:
       - DB_PORT=5432
       - DB_DATABASE=htx_ocop
       - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
+      - DB_PASSWORD=${DB_PASSWORD:?Set DB_PASSWORD in .env}
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - QUEUE_CONNECTION=redis
@@ -81,7 +81,7 @@ services:
       - DB_PORT=5432
       - DB_DATABASE=htx_ocop
       - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
+      - DB_PASSWORD=${DB_PASSWORD:?Set DB_PASSWORD in .env}
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - QUEUE_CONNECTION=redis
@@ -113,7 +113,7 @@ services:
       - DB_PORT=5432
       - DB_DATABASE=htx_ocop
       - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
+      - DB_PASSWORD=${DB_PASSWORD:?Set DB_PASSWORD in .env}
       - REDIS_HOST=redis
       - REDIS_PORT=6379
     depends_on:
@@ -148,7 +148,7 @@ services:
     environment:
       - POSTGRES_DB=htx_ocop
       - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_PASSWORD=${DB_PASSWORD:?Set DB_PASSWORD in .env}
       - PGDATA=/var/lib/postgresql/data/pgdata
     command:
       - "postgres"

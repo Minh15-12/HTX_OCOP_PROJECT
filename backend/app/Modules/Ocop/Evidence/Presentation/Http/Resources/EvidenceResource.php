@@ -18,8 +18,8 @@ class EvidenceResource extends JsonResource
 
         $fileSizeBytes = (int) ($currentVer?->file_size ?? 0);
         $fileSizeFormatted = $fileSizeBytes > 1024 * 1024
-            ? number_format($fileSizeBytes / (1024 * 1024), 1) . ' MB'
-            : ($fileSizeBytes > 0 ? number_format($fileSizeBytes / 1024, 0) . ' KB' : '2.1 MB');
+            ? number_format($fileSizeBytes / (1024 * 1024), 1).' MB'
+            : ($fileSizeBytes > 0 ? number_format($fileSizeBytes / 1024, 0).' KB' : '2.1 MB');
 
         $indicatorCode = $primaryIndicator?->code;
         if (!$indicatorCode) {
@@ -71,7 +71,7 @@ class EvidenceResource extends JsonResource
             'criterion_code' => $indicatorCode,
             'category' => $category,
             'category_label' => $categoryLabel,
-            'file_name' => $currentVer?->file_name ?? ($this->title . '.pdf'),
+            'file_name' => $currentVer?->file_name ?? ($this->title.'.pdf'),
             'file_size' => $fileSizeFormatted,
             'file_size_bytes' => $fileSizeBytes,
             'file_hash' => $currentVer?->checksum ?? '',

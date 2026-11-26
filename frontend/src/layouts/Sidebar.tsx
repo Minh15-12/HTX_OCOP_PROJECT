@@ -188,23 +188,25 @@ export const Sidebar: React.FC = () => {
           </div>
         ))}
 
-        {/* Footer Quick Settings Link */}
-        <div className="mt-auto pt-3 border-t border-emerald-800/60">
-          <NavLink
-            to="/system/settings"
-            className={({ isActive }) =>
-              cn(
-                'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[12.5px] font-extrabold transition-all duration-150 border',
-                isActive
-                  ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm'
-                  : 'bg-emerald-950/60 text-emerald-200 border-emerald-800/50 hover:bg-emerald-900 hover:text-white'
-              )
-            }
-          >
-            <Settings className="w-4.5 h-4.5 shrink-0 text-emerald-300" />
-            <span className="truncate flex-1">Cài đặt hệ thống</span>
-          </NavLink>
-        </div>
+        {/* Footer Quick Settings Link (Admin / HTX Owner only) */}
+        {isAdmin && (
+          <div className="mt-auto pt-3 border-t border-emerald-800/60">
+            <NavLink
+              to="/system/settings"
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[12.5px] font-extrabold transition-all duration-150 border',
+                  isActive
+                    ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm'
+                    : 'bg-emerald-950/60 text-emerald-200 border-emerald-800/50 hover:bg-emerald-900 hover:text-white'
+                )
+              }
+            >
+              <Settings className="w-4.5 h-4.5 shrink-0 text-emerald-300" />
+              <span className="truncate flex-1">Cài đặt hệ thống</span>
+            </NavLink>
+          </div>
+        )}
       </div>
     </aside>
   );

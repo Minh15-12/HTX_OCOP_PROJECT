@@ -2,6 +2,7 @@
 
 namespace Modules\Audit\Application\Services;
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Modules\Audit\Domain\Events\AuditEventCreated;
@@ -33,7 +34,7 @@ class AuditService
                 }
 
                 // Lock for update if inside transaction to prevent hash-chaining forks
-                if (\Illuminate\Support\Facades\DB::transactionLevel() > 0) {
+                if (DB::transactionLevel() > 0) {
                     $lastEvent = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')->lockForUpdate()->first();
                 } else {
                     $lastEvent = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')->first();
@@ -83,7 +84,7 @@ class AuditService
         } catch (\Throwable $e) {
             Log::error('AUDIT LOG ERROR: '.$e->getMessage(), ['exception' => $e]);
             // If in active transaction for critical financial or approval actions, rethrow to prevent un-audited state mutation
-            if (\Illuminate\Support\Facades\DB::transactionLevel() > 0 && in_array($action, [
+            if (DB::transactionLevel() > 0 && in_array($action, [
                 'STOCK_ISSUE_APPROVED',
                 'SEASON_HARVEST_SETTLEMENT_COMPLETED',
                 'SURPLUS_DISTRIBUTION_EXECUTED',

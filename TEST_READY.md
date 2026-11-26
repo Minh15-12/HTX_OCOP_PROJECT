@@ -2,7 +2,7 @@
 
 **Suite Status:** READY FOR VERIFICATION & CI/CD ENFORCEMENT  
 **Date:** 2026-10-13  
-**Target Milestone:** Agriculture Track 2 (Production Hierarchy, Farming Logs TT02, PHI Guard, 3-Tier KCS, GS1 Lot & QR Traceability)  
+**Target Milestone:** Agriculture Track 2 (Production Hierarchy, Farming Logs TCVN 12850:2019 & VietGAP, PHI Guard, 3-Tier KCS, GS1 Lot & QR Traceability)  
 **Author:** E2E Test Writer (`e2e_testing_track_2`)  
 
 ---

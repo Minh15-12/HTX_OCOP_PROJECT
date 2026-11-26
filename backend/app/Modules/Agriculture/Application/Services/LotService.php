@@ -572,7 +572,7 @@ class LotService
         return [
             'lot_code' => $lot->lot_code,
             'lot_id' => $lot->id,
-            'gtin' => $lot->gtin ?? ($coop?->gs1_prefix ? substr($coop->gs1_prefix . '1001', 0, 13) : '8938500000018'),
+            'gtin' => $lot->gtin ?? ($coop?->gs1_prefix ? substr($coop->gs1_prefix.'1001', 0, 13) : '8938500000018'),
             'expiry_date' => $lot->expiry_date ? $lot->expiry_date->format('Y-m-d') : ($productData['expiry_date'] ?? null),
             'quantity' => (float) $lot->quantity,
             'unit' => $lot->unit,
@@ -666,7 +666,7 @@ class LotService
             throw new DomainException("Tổng sản lượng chia tách ({$totalAllocated} kg) + hao hụt ({$tareLossKg} kg) = {$totalProjected} kg phải khớp chính xác với khối lượng lô cha ({$parentQty} kg)", 'MASS_BALANCE_MISMATCH', null, 400);
         }
 
-        return DB::transaction(function () use ($parentLot, $splitItems, $tareLossKg, $userId) {
+        return DB::transaction(function () use ($parentLot, $splitItems, $tareLossKg) {
             $childLots = [];
 
             foreach ($splitItems as $idx => $item) {

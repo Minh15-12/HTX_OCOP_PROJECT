@@ -22,33 +22,8 @@ import {
   ChevronDown,
 } from 'lucide-react';
 import { calculatePolygonAreaM2, calculatePolygonCentroid } from '../utils/geoUtils';
-
-// Danh sách các vùng nông nghiệp trọng điểm & vùng xa phổ biến (Giúp cán bộ/xã viên nhảy nhanh 1-click)
-const AGRICULTURAL_PRESETS = [
-  { name: 'Đà Lạt (Trung tâm)', lat: 11.9404, lng: 108.4583, desc: 'Vùng chuyên canh rau hoa công nghệ cao' },
-  { name: 'Lạc Dương (Đạ Sar / Đạ Nhim)', lat: 12.0234, lng: 108.5123, desc: 'Cà phê Arabica / Cây ăn trái ôn đới vùng cao' },
-  { name: 'Đơn Dương (Ka Đô / Tu Tra / D\'Ran)', lat: 11.8312, lng: 108.5678, desc: 'Vùng rau củ VietGAP / Nhà kính thâm canh' },
-  { name: 'Đức Trọng (Liên Nghĩa / Phú Hội)', lat: 11.7245, lng: 108.3756, desc: 'Vùng lúa chất lượng cao & nấm dược liệu OCOP' },
-  { name: 'Lâm Hà (Nam Ban / Mê Linh)', lat: 11.8542, lng: 108.2314, desc: 'Vùng chè OCOP & dâu tằm tơ / Mắc ca' },
-  { name: 'Bảo Lộc / Di Linh', lat: 11.5432, lng: 107.8091, desc: 'Thủ phủ trà Ô Long & cà phê Robusta' },
-  { name: 'Đắk Lắk (Buôn Ma Thuột / Krông Pắk)', lat: 12.6667, lng: 108.0383, desc: 'Vùng sầu riêng OCOP & cà phê Tây Nguyên' },
-  { name: 'Gia Lai (Pleiku / Chư Sê)', lat: 13.9833, lng: 108.0000, desc: 'Vùng hồ tiêu & chuối xuất khẩu' },
-];
-
-// Hàm bóc tách tọa độ GPS tự động khi người dùng dán text
-const parseCoordinates = (input: string): { lat: number; lng: number } | null => {
-  if (!input) return null;
-  const trimmed = input.trim().replace(/[;]/g, ',');
-  const match = trimmed.match(/^([-+]?\d{1,3}(?:\.\d+)?)[,\s]+([-+]?\d{1,3}(?:\.\d+)?)$/);
-  if (match) {
-    const lat = parseFloat(match[1]);
-    const lng = parseFloat(match[2]);
-    if (!isNaN(lat) && !isNaN(lng) && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
-      return { lat, lng };
-    }
-  }
-  return null;
-};
+import { AGRICULTURAL_PRESETS, parseCoordinates } from '../utils/gisPickerHelpers';
+import { GisPickerFooter } from './gis/GisPickerFooter';
 
 export interface GisPickerResult {
   lat?: number;
@@ -908,59 +883,14 @@ export const GisLocationPickerModal: React.FC<GisLocationPickerModalProps> = ({
           </div>
         </div>
 
-        {/* Footer: Hiển thị số liệu đo đạc & Nút xác nhận */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 bg-slate-900 border-t border-slate-800 text-white shrink-0">
-          <div className="flex items-center gap-3 flex-wrap text-xs">
-            {/* Tọa độ tâm */}
-            <div className="flex items-center gap-1.5 bg-slate-800/80 px-3 py-1.5 rounded-xl border border-slate-700">
-              <MapPin className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-              <span className="text-slate-400">Tọa độ tâm:</span>
-              {centerPin ? (
-                <strong className="text-white font-mono">
-                  {centerPin.lat.toFixed(6)}, {centerPin.lng.toFixed(6)}
-                </strong>
-              ) : (
-                <span className="text-slate-400 italic">Chưa chọn</span>
-              )}
-            </div>
-
-            {/* Số đỉnh ranh giới & Diện tích */}
-            <div className="flex items-center gap-1.5 bg-slate-800/80 px-3 py-1.5 rounded-xl border border-slate-700">
-              <Compass className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="text-slate-400">Ranh giới:</span>
-              {polygonPoints.length >= 3 ? (
-                <span className="text-emerald-400 font-bold">
-                  {polygonPoints.length} đỉnh &bull;{' '}
-                  <strong className="text-white font-mono">
-                    {liveAreaM2.toLocaleString('vi-VN')} m² ({liveAreaHa} ha)
-                  </strong>
-                </span>
-              ) : (
-                <span className="text-slate-400 italic">
-                  {polygonPoints.length === 0 ? 'Chưa vẽ' : `Đang chấm ${polygonPoints.length} đỉnh (cần ≥ 3)`}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-slate-700 text-xs font-bold text-slate-300 hover:text-white hover:bg-slate-800 transition cursor-pointer"
-            >
-              Hủy bỏ
-            </button>
-            <button
-              type="button"
-              onClick={handleConfirm}
-              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-black text-white shadow-lg transition flex items-center gap-1.5 cursor-pointer active:scale-98"
-            >
-              <CheckCircle2 className="w-4 h-4 text-emerald-200" />
-              <span>Áp Dụng Vào Biểu Mẫu</span>
-            </button>
-          </div>
-        </div>
+        <GisPickerFooter
+          centerPin={centerPin}
+          polygonCount={polygonPoints.length}
+          liveAreaM2={liveAreaM2}
+          liveAreaHa={liveAreaHa}
+          onClose={onClose}
+          onConfirm={handleConfirm}
+        />
       </div>
     </div>
   );

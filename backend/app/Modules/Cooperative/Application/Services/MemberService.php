@@ -185,9 +185,9 @@ class MemberService
     {
         // 1. Kiểm tra dư nợ vật tư hoặc công nợ tài chính
         $outstandingDebt = (float) ReceivablePayableModel::where(function ($q) use ($member) {
-                $q->where('counterparty_id', $member->id)
-                    ->orWhere('member_id', $member->id);
-            })
+            $q->where('counterparty_id', $member->id)
+                ->orWhere('member_id', $member->id);
+        })
             ->where('debt_type', 'RECEIVABLE')
             ->where('outstanding_amount', '>', 0)
             ->whereNotIn('status', ['PAID', 'SETTLED', 'CANCELLED'])

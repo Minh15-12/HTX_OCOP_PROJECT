@@ -24,7 +24,7 @@ class OverdueReceivableNotification extends Notification
     {
         $partner = $this->receivable->counterparty_name ?? 'Đối tác';
         $amount = (float) ($this->receivable->outstanding_amount ?? $this->receivable->original_amount ?? 0);
-        $amountStr = number_format($amount, 0, ',', '.') . ' ₫';
+        $amountStr = number_format($amount, 0, ',', '.').' ₫';
 
         return [
             'type' => 'OVERDUE_RECEIVABLE',

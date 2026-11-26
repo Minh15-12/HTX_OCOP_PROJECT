@@ -118,7 +118,7 @@ class ProductService
         $decisionDate = $dto->decisionDate;
         $expiryDate = $dto->expiryDate;
         if ($decisionDate && empty($expiryDate)) {
-            $expiryDate = date('Y-m-d', strtotime($decisionDate . ' + 3 years'));
+            $expiryDate = date('Y-m-d', strtotime($decisionDate.' + 3 years'));
         }
 
         $product = ProductModel::create([

@@ -23,7 +23,7 @@ class QuarantinePlotNotification extends Notification
 
     public function toDatabase($notifiable): array
     {
-        $areaStr = $this->plot->area ? number_format((float) $this->plot->area, 0, ',', '.') . ' m²' : '';
+        $areaStr = $this->plot->area ? number_format((float) $this->plot->area, 0, ',', '.').' m²' : '';
 
         return [
             'type' => 'VIETGAP_PHI_QUARANTINE',
