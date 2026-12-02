@@ -44,6 +44,10 @@ export const EvidencesTable: React.FC<EvidencesTableProps> = ({
   const categoryPills = [
     { id: 'ALL', label: `Tất cả (${allEvidences.length})` },
     {
+      id: 'VAULT',
+      label: `Kho dùng chung (${allEvidences.filter((e) => e.isSharedVault).length})`,
+    },
+    {
       id: 'Pháp lý',
       label: `Pháp lý (${allEvidences.filter((e) => e.category.includes('Pháp lý')).length})`,
     },
@@ -57,6 +61,14 @@ export const EvidencesTable: React.FC<EvidencesTableProps> = ({
       id: 'Chứng nhận',
       label: `Chứng nhận (${
         allEvidences.filter((e) => e.category.includes('Chứng nhận')).length
+      })`,
+    },
+    {
+      id: 'EXPIRING',
+      label: `Cần gia hạn (${
+        allEvidences.filter(
+          (e) => e.expiryStatus === 'EXPIRING_SOON' || e.expiryStatus === 'EXPIRED'
+        ).length
       })`,
     },
     {
@@ -157,31 +169,50 @@ export const EvidencesTable: React.FC<EvidencesTableProps> = ({
                 >
                   <td className="py-2.5 px-3 font-mono text-slate-400">{item.stt}</td>
                   <td className="py-2.5 px-3 font-extrabold text-slate-900">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <FileText className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       <span className="break-words">{item.name}</span>
+                      {(item.versionsCount || 1) > 1 && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[9.5px] font-bold">
+                          v{item.versionsCount}
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td className="py-2.5 px-3 text-slate-600">{item.category}</td>
-                  <td className="py-2.5 px-3 font-mono text-emerald-700 font-bold">
-                    {item.dossierCode}
+                  <td className="py-2.5 px-3 font-mono font-bold">
+                    {item.isSharedVault ? (
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                        Kho dùng chung
+                      </span>
+                    ) : (
+                      <span className="text-emerald-700">{item.dossierCode}</span>
+                    )}
                   </td>
                   <td className="py-2.5 px-3 text-slate-500 font-mono">{item.size}</td>
                   <td className="py-2.5 px-3 font-mono text-[10px] text-slate-400 truncate max-w-[100px]">
                     {item.checksum.substring(0, 12)}...
                   </td>
                   <td className="py-2.5 px-3">
-                    <span
-                      className={`pill-badge text-[10px] ${
-                        item.status === 'VALID'
-                          ? 'pill-green'
-                          : item.status === 'PENDING'
-                          ? 'pill-amber'
-                          : 'pill-red'
-                      }`}
-                    >
-                      {item.statusLabel}
-                    </span>
+                    <div className="flex flex-col gap-1 items-start">
+                      <span
+                        className={`pill-badge text-[10px] ${
+                          item.status === 'VALID'
+                            ? 'pill-green'
+                            : item.status === 'PENDING'
+                            ? 'pill-amber'
+                            : 'pill-red'
+                        }`}
+                      >
+                        {item.statusLabel}
+                      </span>
+                      {item.expiryStatus === 'EXPIRED' && (
+                        <span className="text-[9.5px] font-bold text-rose-600">Đã hết hạn</span>
+                      )}
+                      {item.expiryStatus === 'EXPIRING_SOON' && (
+                        <span className="text-[9.5px] font-bold text-amber-600">Sắp hết hạn</span>
+                      )}
+                    </div>
                   </td>
                   <td
                     className="py-2.5 px-3 text-right space-x-1"

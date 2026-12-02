@@ -9,12 +9,38 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Modules\Finance\Application\DTOs\CreateSurplusDistributionPlanDTO;
 use Modules\Finance\Application\Services\SurplusDistributionService;
+use Modules\Finance\Application\Services\SurplusReconciliationService;
 use Modules\Finance\Presentation\Http\Requests\CreateSurplusDistributionPlanRequest;
 use Modules\Finance\Presentation\Http\Resources\SurplusDistributionPlanResource;
 
 class SurplusDistributionController extends BaseController
 {
-    public function __construct(private readonly SurplusDistributionService $surplusService) {}
+    public function __construct(
+        private readonly SurplusDistributionService $surplusService,
+        private readonly SurplusReconciliationService $reconciliationService
+    ) {}
+
+    public function preview(Request $request): JsonResponse
+    {
+        if (!Gate::allows('FINANCE.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem đối chiếu thặng dư', status: 403);
+        }
+
+        $financialYear = (int) $request->input('financial_year', date('Y'));
+        if ($financialYear < 2000 || $financialYear > 2100) {
+            return ApiResponse::error('VALIDATION_FAILED', 'Niên độ kế toán không hợp lệ', status: 422);
+        }
+
+        $preview = $this->reconciliationService->buildPreview(
+            financialYear: $financialYear,
+            cooperativeId: $request->input('cooperative_id')
+        );
+
+        return ApiResponse::success(
+            data: $preview,
+            message: 'Tổng hợp và đối chiếu thặng dư niên độ thành công'
+        );
+    }
 
     public function index(Request $request): JsonResponse
     {
@@ -67,7 +93,10 @@ class SurplusDistributionController extends BaseController
             capitalWeight: (float) $request->input('capital_weight', 50.0),
             serviceUsageWeight: (float) $request->input('service_usage_weight', 50.0),
             customPlanCode: $request->input('custom_plan_code'),
-            cooperativeId: $request->input('cooperative_id')
+            cooperativeId: $request->input('cooperative_id'),
+            isManualOverride: (bool) $request->boolean('is_manual_override', false),
+            adjustmentReason: $request->input('adjustment_reason'),
+            reserveFundRate: $request->has('reserve_fund_rate') ? (float) $request->input('reserve_fund_rate') : null
         );
 
         $plan = $this->surplusService->createPlan($dto);

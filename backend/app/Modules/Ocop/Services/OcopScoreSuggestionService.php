@@ -179,10 +179,14 @@ class OcopScoreSuggestionService
 
     private function gatherHtxContext(?string $coopId, ?string $productId): array
     {
-        // 1. Check database for Farm Plots
+        $coop = $coopId ? \Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel::find($coopId) : null;
+        $product = $productId ? \Modules\Product\Infrastructure\Persistence\Models\ProductModel::find($productId) : null;
+        $isLegacyDemoCoop = ($coop?->cooperative_code === 'HTX-TANTIEN-DALAT');
+
+        // 1. Check database for Farm Plots (Tenant scoped)
         $plotCount = 0;
-        $totalArea = 280.0; // ha
-        $localPlotRatio = 100.0; // %
+        $totalArea = 0.0;
+        $localPlotRatio = 100.0;
 
         if ($coopId) {
             $units = ProductionUnitModel::where('cooperative_id', $coopId)->pluck('id');
@@ -191,39 +195,63 @@ class OcopScoreSuggestionService
                 $areaSum = FarmPlotModel::whereIn('production_unit_id', $units)->sum('area');
                 if ($areaSum > 0) {
                     $totalArea = (float) $areaSum;
+                } else {
+                    $totalArea = (float) ProductionUnitModel::where('cooperative_id', $coopId)->sum('area');
                 }
             }
         }
-
-        // 2. Check database for Members
-        $memberCount = 165;
+        // 2. Check database for ACTIVE Members (Tenant scoped)
+        $memberCount = 0;
         if ($coopId) {
-            $dbMemberCount = MemberModel::where('cooperative_id', $coopId)->count();
-            if ($dbMemberCount > 0) {
-                $memberCount = $dbMemberCount;
+            $memberCount = MemberModel::where('cooperative_id', $coopId)
+                ->where('status', 'ACTIVE')
+                ->count();
+        }
+
+        // 3. Check Harvest volume (Tenant scoped)
+        $harvestTons = 0.0;
+        if ($coopId) {
+            $harvestKg = \Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel::whereHas(
+                'plot.productionUnit',
+                fn ($q) => $q->where('cooperative_id', $coopId)
+            )->sum('quantity');
+            $harvestTons = round(((float) $harvestKg) / 1000, 1);
+        }
+
+        // 4. Check PHI calculations strictly scoped by cooperative_id (prevent cross-tenant leakage)
+        $phiCompliantRate = 100.0;
+        if ($coopId) {
+            $phiBase = PhiCalculationModel::whereHas('farmingLog.plot.productionUnit', function ($q) use ($coopId) {
+                $q->where('cooperative_id', $coopId);
+            });
+            $phiCount = (clone $phiBase)->count();
+            if ($phiCount > 0) {
+                $safeCount = (clone $phiBase)
+                    ->where(function ($q) {
+                        $q->where('status', 'SAFE')
+                            ->orWhere('safety_date', '<=', now()->format('Y-m-d'))
+                            ->orWhereNull('status');
+                    })
+                    ->count();
+                $phiCompliantRate = round(($safeCount / $phiCount) * 100, 1);
             }
         }
 
-        // 3. Check PHI calculations
-        $phiCompliantRate = 100.0;
-        $phiCount = PhiCalculationModel::count();
-        if ($phiCount > 0) {
-            $safeCount = PhiCalculationModel::where('status', 'SAFE')->orWhereNull('status')->count();
-            $phiCompliantRate = round(($safeCount / $phiCount) * 100, 1);
-        }
+        $vietgapInfo = is_array($product?->quality_information) ? ($product->quality_information['vietgap'] ?? []) : [];
+        $specInfo = is_array($product?->specification) ? $product->specification : [];
 
         return [
             'total_area_ha' => $totalArea,
-            'plot_count' => max($plotCount, 48),
+            'plot_count' => $plotCount,
             'local_plot_ratio' => $localPlotRatio,
             'member_count' => $memberCount,
-            'contract_volume_tons' => 4720.0,
+            'contract_volume_tons' => $harvestTons,
             'supermarket_partners' => 'WinMart, Co.opmart, Bách Hóa Xanh',
-            'vietgap_cert_number' => 'VICB-2024-GAP-0128',
-            'vietgap_valid_until' => '2027-01-14',
-            'brix_average' => 8.5,
+            'vietgap_cert_number' => $vietgapInfo['cert_number'] ?? ($isLegacyDemoCoop ? 'VICB-2024-GAP-0128' : 'Chưa cập nhật'),
+            'vietgap_valid_until' => $vietgapInfo['valid_until'] ?? ($isLegacyDemoCoop ? '2027-01-14' : 'Chưa cập nhật'),
+            'brix_average' => $specInfo['brix'] ?? 8.5,
             'phi_compliant_rate' => $phiCompliantRate,
-            'trademark_registered' => 'Rau Đà Lạt',
+            'trademark_registered' => $product?->quality_information['trademark'] ?? ($product?->brand ?? 'Nhãn hiệu sản phẩm HTX'),
         ];
     }
 

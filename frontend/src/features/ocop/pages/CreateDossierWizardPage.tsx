@@ -65,27 +65,28 @@ export const CreateDossierWizardPage: React.FC = () => {
     createdDate: new Date().toLocaleDateString('vi-VN'),
     status: 'Lưu nháp',
     evalLevel: 'Cấp tỉnh',
-    creatorName: user?.full_name || 'Quản Trị Viên HTX',
+    creatorName: user?.full_name || '',
     creatorRole: (user?.roles?.[0]?.display_name || user?.roles?.[0]?.name || (typeof user?.roles?.[0] === 'string' ? user?.roles?.[0] : '')) || 'Cán bộ phụ trách OCOP',
-    creatorPhone: (user as any)?.phone || '0987.654.321',
+    creatorPhone: (user as any)?.phone_number || (user as any)?.phone || '',
 
-    subjectName: activeCooperative?.legal_name || 'Hợp tác xã Nông nghiệp Tân Tiến',
-    subjectCode: activeCooperative?.cooperative_code || activeCooperative?.tax_code || 'HTX-TT-5801234567',
+    subjectName: activeCooperative?.legal_name || '',
+    subjectCode: activeCooperative?.cooperative_code || (activeCooperative as any)?.tax_code || '',
     subjectType: 'Hợp tác xã',
-    address: activeCooperative?.address || 'Thôn 1, Xã Đạ Sar, Huyện Lạc Dương, Tỉnh Lâm Đồng',
-    phone: activeCooperative?.phone_number || activeCooperative?.phone || activeCooperative?.contact_phone || '02633.845.678',
-    email: activeCooperative?.email || 'contact@htxtantien.vn',
+    address: activeCooperative?.address || '',
+    phone: activeCooperative?.phone_number || activeCooperative?.phone || activeCooperative?.contact_phone || '',
+    email: activeCooperative?.email || '',
 
-    repName: (activeCooperative as any)?.representative_name || (activeCooperative as any)?.director_name || user?.full_name || 'Nguyễn Văn Phú',
-    repRole: 'Chủ tịch HĐQT kiêm Giám đốc',
-    repPhone: activeCooperative?.phone_number || activeCooperative?.phone || '0912.345.678',
-    repEmail: activeCooperative?.email || 'nguyenvanphu@htxtantien.vn',
+    repName: (activeCooperative as any)?.representative_name || (activeCooperative as any)?.director_name || '',
+    repRole: (activeCooperative as any)?.representative_title || 'Chủ tịch HĐQT kiêm Giám đốc',
+    repPhone: activeCooperative?.phone_number || activeCooperative?.phone || '',
+    repEmail: activeCooperative?.email || '',
 
-    memberCount: '165',
-    laborCount: '31',
-    establishedDate: (activeCooperative as any)?.established_date || '2020-03-15',
-    notes: incomingProduct?.product_story ? `Câu chuyện sản phẩm: ${incomingProduct.product_story}` : 'Hợp tác xã sản xuất và tiêu thụ nông sản công nghệ cao theo chuỗi liên kết VietGAP.',
+    memberCount: (activeCooperative as any)?.total_members_count != null ? String((activeCooperative as any).total_members_count) : '',
+    laborCount: (activeCooperative as any)?.labor_count != null ? String((activeCooperative as any).labor_count) : '',
+    establishedDate: (activeCooperative as any)?.established_date || '',
+    notes: incomingProduct?.product_story ? `Câu chuyện sản phẩm: ${incomingProduct.product_story}` : '',
 
+    selectedProductId: incomingProduct?.id || '',
     productName: incomingProduct?.product_name || '',
     productCode: incomingProduct?.product_code || '',
     category: incomingProduct?.category || 'Thực phẩm (Rau củ quả, lương thực, thịt trứng, thủy sản, đồ ăn nhanh)',
@@ -154,38 +155,57 @@ export const CreateDossierWizardPage: React.FC = () => {
       setIsSubmitting(true);
       setSubmitError(null);
 
-      // 1. Xác định Product ID
-      let targetProductId = incomingProduct?.id;
+      // 1. Xác định Product ID bắt buộc (từ Sản phẩm đã chọn hoặc vừa tạo mới ở Bước 2)
+      const targetProductId = (formData as any).selectedProductId || incomingProduct?.id;
       if (!targetProductId) {
-        const prodRes: any = await apiClient.get('/products');
-        const productList = Array.isArray(prodRes.data?.data) ? prodRes.data.data : Array.isArray(prodRes.data) ? prodRes.data : [];
-        if (productList.length > 0) {
-          targetProductId = productList[0].id;
-        }
-      }
-      if (!targetProductId) {
-        throw new Error('Chưa có sản phẩm OCOP nào trong danh mục. Vui lòng tạo sản phẩm trước khi lập hồ sơ.');
+        throw new Error('Vui lòng chọn một Sản phẩm OCOP có sẵn hoặc tạo mới sản phẩm ở Bước 2 trước khi lập hồ sơ.');
       }
 
       // 2. Xác định Criteria Version ID
       const verRes: any = await apiClient.get('/ocop/criteria-versions');
       const verList = Array.isArray(verRes.data?.data) ? verRes.data.data : Array.isArray(verRes.data) ? verRes.data : [];
-      const targetCriteriaVersionId = verList[0]?.id;
+      const activeVersion = verList.find((v: any) => v.status === 'PUBLISHED' || v.status === 'ACTIVE') || verList[0];
+      const targetCriteriaVersionId = activeVersion?.id;
       if (!targetCriteriaVersionId) {
         throw new Error('Không tìm thấy bộ tiêu chí đánh giá OCOP nào đang hoạt động.');
       }
+
+      const targetStarNum = Number((formData as any).targetStar) || (calculation.starRating >= 3 ? calculation.starRating : 4);
+      const evalLevelCode = targetStarNum >= 5 ? 'NATIONAL' : 'PROVINCE';
 
       // 3. Tạo hồ sơ mới trong PostgreSQL
       const newDossier = await ocopServiceFull.createDossier({
         product_id: targetProductId,
         criteria_version_id: targetCriteriaVersionId,
-        target_star: (Number(formData.targetStar) || (calculation.starRating > 0 ? calculation.starRating : 4)) as any,
-      });
+        target_star: targetStarNum as any,
+        eval_year: Number(formData.evalYear) || currentYear,
+        eval_batch: formData.evalBatch,
+        eval_level: evalLevelCode,
+      } as any);
 
-      // 4. Trích xuất minh chứng nội bộ HTX nếu người dùng chọn
-      await apiClient.post(`/ocop/applications/${newDossier.id}/extract-evidence`, {
-        extraction_type: 'ALL',
-      });
+      // 4. Trích xuất minh chứng nội bộ HTX nếu người dùng đã chọn ở Bước 3
+      const autoExtractedTypes = Array.from(
+        new Set(
+          evidences
+            .filter((e) => e.sourceType === 'AUTO_EXTRACTED' && e.extractedType)
+            .map((e) => e.extractedType!)
+        )
+      );
+      if (autoExtractedTypes.length > 0) {
+        const plotIds = Array.isArray(formData.selectedPlots)
+          ? formData.selectedPlots.map((p: any) => p.id).filter(Boolean)
+          : (formData.selectedPlotIds || []).filter(Boolean);
+        const yearTrim = (formData.evalYear || '').trim();
+        const hasValidYear = /^\d{4}$/.test(yearTrim);
+
+        await apiClient.post(`/ocop/applications/${newDossier.id}/extract-evidence`, {
+          extraction_types: autoExtractedTypes,
+          plot_ids: plotIds.length > 0 ? plotIds : undefined,
+          crop_season_id: formData.extractCropSeasonId || undefined,
+          date_from: formData.extractDateFrom || (hasValidYear ? `${yearTrim}-01-01` : undefined),
+          date_to: formData.extractDateTo || (hasValidYear ? `${yearTrim}-12-31` : undefined),
+        });
+      }
 
       // 5. Upload các tệp minh chứng thủ công ở Bước 3 (nếu có)
       for (const ev of evidences) {
@@ -217,8 +237,10 @@ export const CreateDossierWizardPage: React.FC = () => {
         });
       }
 
-      // 7. Nộp hồ sơ thẩm định chính thức
-      await ocopServiceFull.submitDossier(newDossier.id);
+      // 7. Chỉ nộp chính thức nếu người dùng chọn "Lưu & Nộp thẩm định"; mặc định giữ DRAFT để hoàn thiện dần
+      if ((formData as any).submitImmediately === true) {
+        await ocopServiceFull.submitDossier(newDossier.id);
+      }
 
       if (newDossier.code) {
         setFormData((prev) => ({ ...prev, dossierCode: newDossier.code }));
@@ -231,7 +253,7 @@ export const CreateDossierWizardPage: React.FC = () => {
       // Chuyển sang Bước 6 (Hoàn tất)
       setCurrentStep(6);
     } catch (err: any) {
-      setSubmitError(err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi nộp hồ sơ. Vui lòng kiểm tra điểm tự chấm và thử lại.');
+      setSubmitError(err?.message || err?.response?.data?.message || 'Có lỗi xảy ra khi nộp hồ sơ. Vui lòng kiểm tra điểm tự chấm và thử lại.');
     } finally {
       setIsSubmitting(false);
     }

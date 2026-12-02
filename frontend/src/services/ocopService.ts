@@ -9,7 +9,12 @@ export interface OcopDossierItem {
   subjectName: string; // Chủ thể (HTX Tân Tiến / HTX Nông nghiệp Xanh Phú Thịnh)
   productCategory: string; // Nhóm sản phẩm (Thực phẩm, Đồ uống, Thảo dược...)
   targetStar: 3 | 4 | 5;
-  evalLevel: string; // Cấp đánh giá (4 sao, 3 sao, 5 sao)
+  evalLevel: string;
+  evalLevelCode?: string;
+  progress?: any;
+  readiness?: any;
+  alerts?: any[];
+  isSnapshotStale?: boolean; // Cấp đánh giá (4 sao, 3 sao, 5 sao)
   status: 'DRAFT' | 'SELF_ASSESSING' | 'SELF_EVALUATING' | 'READY_FOR_SUBMISSION' | 'IN_EVALUATION' | 'SUBMITTED' | 'NEED_REVISION' | 'APPROVED' | 'CERTIFIED' | 'REJECTED' | 'NOT_STARTED';
   statusLabel: string;
   statusColor: 'blue' | 'green' | 'amber' | 'gray' | 'red';
@@ -73,6 +78,8 @@ export interface EvidenceItem {
   format?: 'PDF' | 'JPG' | 'PNG' | 'DOCX';
   downloadUrl?: string;
   previewUrl?: string;
+  versionNumber?: number;
+  extractedSnapshot?: any;
   rawModel?: any;
 }
 
@@ -111,33 +118,31 @@ export const mapApiOcopDossierToFrontend = (item: any, index: number = 0): OcopD
     productCategory: item.product_category || item.productCategory || item.product?.category || 'Chưa phân loại',
     targetStar: (Number(item.target_star || item.targetStar || (item.star_rating > 0 ? item.star_rating : 4)) as any) || 4,
     evalLevel: `${item.star_rating > 0 ? item.star_rating : (item.target_star || item.targetStar || 4)} sao`,
+    evalLevelCode: item.eval_level || 'PROVINCE',
     status: item.status || 'DRAFT',
     statusLabel: st.label,
     statusColor: st.color,
-    year: Number(item.year || item.created_at?.slice(0, 4) || new Date().getFullYear()),
+    year: Number(item.eval_year || item.year || item.created_at?.slice(0, 4) || new Date().getFullYear()),
     submissionDate: item.submitted_at || item.created_at ? String(item.submitted_at || item.created_at).slice(0, 10) : 'Chưa nộp',
     totalScore: Number(item.total_score || item.total_self_assessment_score || item.self_score || item.totalScore || 0),
     progressPercent: Number(
-      item.progress?.percentage ||
-        item.progress_percent ||
-        item.progressPercent ||
-        (item.status === 'APPROVED' || item.status === 'CERTIFIED'
-          ? 100
-          : item.status === 'SUBMITTED'
-          ? 85
-          : item.status === 'READY_FOR_SUBMISSION'
-          ? 90
-          : item.status === 'SELF_ASSESSING' || item.status === 'SELF_EVALUATING'
-          ? 65
-          : 20)
+      item.progress?.overall_percentage ??
+        item.progress?.percentage ??
+        item.progress_percent ??
+        item.progressPercent ??
+        0
     ),
-    cooperativeCode: item.cooperative?.cooperative_code || item.cooperative_code || 'HTX',
+    progress: item.progress || null,
+    readiness: item.readiness || null,
+    alerts: Array.isArray(item.alerts) ? item.alerts : [],
+    isSnapshotStale: Boolean(item.is_snapshot_stale),
+    cooperativeCode: item.cooperative?.cooperative_code || item.cooperative_code || '',
     address: item.cooperative?.address || item.address || 'Chưa cập nhật',
     representative: item.cooperative?.representative_name || item.representative || 'Chưa cập nhật',
     phone: item.cooperative?.phone_number || item.cooperative?.phone || item.phone || 'Chưa cập nhật',
     email: item.cooperative?.email || item.email || 'Chưa cập nhật',
-    memberCount: Number(item.cooperative?.total_members || item.member_count || 0),
-    laborCount: Number(item.cooperative?.total_labor || item.labor_count || 0),
+    memberCount: Number(item.cooperative?.total_members_count ?? item.cooperative?.total_members ?? item.member_count ?? 0),
+    laborCount: Number(item.cooperative?.total_labor ?? item.labor_count ?? 0),
     establishedDate: item.cooperative?.established_date || item.established_date || 'Chưa cập nhật',
     submittedBy: item.submitted_by_name || item.submittedBy,
     selfScore: Number(item.total_self_assessment_score || item.self_score || item.selfScore || 0),
@@ -206,14 +211,43 @@ export const ocopServiceFull = {
     return Array.isArray(data) ? data : (data?.logs || []);
   },
 
-  async verifyEvidence(evidenceId: string, payload: { status: 'VERIFIED' | 'REJECTED'; verification_note?: string }): Promise<any> {
-    const res = await apiClient.post<any>(`/ocop/evidences/${evidenceId}/verify`, payload);
+  async verifyEvidence(
+    evidenceId: string,
+    payload: { status: 'VERIFIED' | 'REJECTED'; reason?: string; verification_note?: string }
+  ): Promise<any> {
+    const body = {
+      status: payload.status,
+      reason: payload.reason ?? payload.verification_note,
+    };
+    const res = await apiClient.post<any>(`/ocop/evidences/${evidenceId}/verify`, body);
+    return res.data?.data || res.data;
+  },
+
+  async attachVaultEvidence(
+    applicationId: string,
+    payload: { source_evidence_id: string; indicator_id?: string }
+  ): Promise<any> {
+    const res = await apiClient.post<any>(`/ocop/applications/${applicationId}/evidences/attach`, payload);
+    return res.data?.data || res.data;
+  },
+
+  async updateEvidenceMetadata(
+    evidenceId: string,
+    payload: { title?: string; evidence_type?: string; valid_from?: string | null; valid_to?: string | null }
+  ): Promise<any> {
+    const res = await apiClient.patch<any>(`/ocop/evidences/${evidenceId}`, payload);
     return res.data?.data || res.data;
   },
 
   async linkEvidence(evidenceId: string, indicatorId: string): Promise<any> {
     const res = await apiClient.post<any>(`/ocop/evidences/${evidenceId}/links`, { indicator_id: indicatorId });
     return res.data?.data || res.data;
+  },
+
+  async getEvidenceDownloadUrl(evidenceId: string): Promise<string> {
+    const res = await apiClient.get<any>(`/ocop/evidences/${evidenceId}/download`);
+    const payload = res.data?.data || res.data;
+    return payload?.signed_url || `/api/v1/ocop/evidences/${evidenceId}/file-stream`;
   },
 
   async getEvidences(applicationId: string): Promise<EvidenceItem[]> {
@@ -262,7 +296,9 @@ export const ocopServiceFull = {
           evidenceType: item.evidence_type,
           sourceType: item.source_type,
           format: (curVer?.mime_type === 'image/jpeg' ? 'JPG' : 'PDF') as 'PDF' | 'JPG' | 'PNG' | 'DOCX',
-          downloadUrl: `/api/v1/ocop/evidences/${item.id}/file-stream`,
+          downloadUrl: `/api/v1/ocop/evidences/${item.id}/download`,
+          versionNumber: curVer?.version_number ? Number(curVer.version_number) : undefined,
+          extractedSnapshot: curVer?.extracted_snapshot || null,
           rawModel: item,
         };
       });
@@ -295,6 +331,45 @@ export const ocopServiceFull = {
   async saveSelfAssessment(applicationId: string, payload: { indicator_id: string; score: number; explanation?: string }): Promise<any> {
     const res = await apiClient.post<any>(`/ocop/applications/${applicationId}/self-assessments`, payload);
     return res.data?.data || res.data;
+  },
+
+  async updateDossier(applicationId: string, payload: Record<string, any>): Promise<any> {
+    const res = await apiClient.patch<any>(`/ocop/applications/${applicationId}`, payload);
+    return res.data?.data || res.data;
+  },
+
+  async syncDossierSnapshots(applicationId: string): Promise<any> {
+    const res = await apiClient.post<any>(`/ocop/applications/${applicationId}/sync-snapshots`);
+    return res.data?.data || res.data;
+  },
+
+  async updateDossierChecklist(
+    applicationId: string,
+    items: Record<string, { status: 'PENDING' | 'COMPLETED' | 'NOT_APPLICABLE'; linked_evidence_id?: string | null }>
+  ): Promise<any> {
+    const res = await apiClient.patch<any>(`/ocop/applications/${applicationId}/checklist`, { items });
+    return res.data?.data || res.data;
+  },
+
+  async exportDossierDocument(
+    applicationId: string,
+    type: 'FORM_01' | 'FORM_02' | 'FORM_03' | 'SELF_ASSESSMENT' | 'FULL_BUNDLE',
+    format: 'pdf' | 'docx' | 'zip'
+  ): Promise<void> {
+    const res = await apiClient.get<Blob>(`/ocop/applications/${applicationId}/documents/export`, {
+      params: { type, format },
+      responseType: 'blob' as any,
+    });
+    const blob = res.data instanceof Blob ? res.data : new Blob([res.data as any]);
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const ext = type === 'FULL_BUNDLE' ? 'zip' : format;
+    a.download = `OCOP_${type}_${applicationId.slice(0, 8)}.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
   },
 };
 

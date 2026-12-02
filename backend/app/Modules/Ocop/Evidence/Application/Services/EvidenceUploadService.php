@@ -2,14 +2,18 @@
 
 namespace Modules\Ocop\Evidence\Application\Services;
 
+use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
 use Modules\Ocop\Dossier\Application\Services\OcopApplicationService;
+use Modules\Ocop\Dossier\Domain\Entities\OcopApplication;
 use Modules\Ocop\Evidence\Application\DTOs\UploadEvidenceDTO;
 use Modules\Ocop\Evidence\Domain\Entities\Evidence;
 use Modules\Ocop\Evidence\Domain\Entities\EvidenceVersion;
+use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceLinkModel;
 use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceModel;
 use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceVersionModel;
 
@@ -23,14 +27,34 @@ class EvidenceUploadService
 
     public function uploadEvidence(UploadEvidenceDTO $dto): EvidenceModel
     {
-        $app = $this->applicationService->getApplicationById($dto->applicationId);
+        $app = null;
+        if ($dto->applicationId) {
+            $app = $this->applicationService->getApplicationById($dto->applicationId);
+            $domainApp = new OcopApplication(
+                id: $app->id,
+                cooperativeId: $app->cooperative_id,
+                productId: $app->product_id,
+                criteriaVersionId: $app->criteria_version_id,
+                applicationNumber: $app->application_number,
+                applicationType: $app->application_type,
+                status: $app->status
+            );
+            $domainApp->assertEditable();
+            $cooperativeId = $app->cooperative_id;
+        } else {
+            $cooperativeId = $this->tenantContext->getCooperativeId();
+            if (empty($cooperativeId)) {
+                throw new DomainException('Cần xác định Hợp tác xã trước khi tải lên Kho minh chứng', 'TENANT_REQUIRED', null, 400);
+            }
+        }
 
         $file = $dto->file;
         $mimeType = $file->getClientMimeType() ?: $file->getMimeType();
         $fileSize = $file->getSize();
+        $uploaderId = auth()->check() ? auth()->id() : null;
 
         // Validate MIME type & file size invariants via Domain Entity construct check
-        $dummyVersion = new EvidenceVersion(
+        new EvidenceVersion(
             id: (string) Str::uuid(),
             evidenceId: (string) Str::uuid(),
             versionNumber: 1,
@@ -39,34 +63,42 @@ class EvidenceUploadService
             checksum: 'temp',
             mimeType: $mimeType,
             fileSize: $fileSize,
-            uploadedBy: auth()->check() ? auth()->id() : 'SYSTEM'
+            uploadedBy: $uploaderId ?: 'SYSTEM'
         );
 
         $domainEvidence = new Evidence(
             id: (string) Str::uuid(),
-            applicationId: $app->id,
+            applicationId: $app?->id,
             title: $dto->title,
             evidenceType: $dto->evidenceType,
             sourceType: 'UPLOAD',
-            status: 'ACTIVE'
+            status: 'ACTIVE',
+            cooperativeId: $cooperativeId,
+            validFrom: $dto->validFrom,
+            validTo: $dto->validTo
         );
 
         // Calculate SHA-256 checksum
         $checksum = hash_file('sha256', $file->getRealPath());
 
-        // Store file in private storage disk (under evidences/{application_id}/)
+        // Store file in private storage disk
         $extension = $file->getClientOriginalExtension() ?: 'bin';
-        $storagePath = "evidences/{$app->id}/".(string) Str::uuid().".{$extension}";
+        $folder = $app ? "evidences/{$app->id}" : "evidences/vault/{$cooperativeId}";
+        $storagePath = "{$folder}/".(string) Str::uuid().".{$extension}";
         $disk = config('filesystems.evidence_disk', 'local');
         Storage::disk($disk)->put($storagePath, file_get_contents($file->getRealPath()));
 
         $evidenceModel = EvidenceModel::create([
             'id' => $domainEvidence->id,
+            'cooperative_id' => $cooperativeId,
             'application_id' => $domainEvidence->applicationId,
             'title' => $domainEvidence->title,
             'evidence_type' => $domainEvidence->evidenceType,
             'source_type' => $domainEvidence->sourceType,
             'status' => $domainEvidence->status,
+            'valid_from' => $domainEvidence->validFrom,
+            'valid_to' => $domainEvidence->validTo,
+            'uploaded_by' => $uploaderId,
         ]);
 
         $versionModel = EvidenceVersionModel::create([
@@ -78,20 +110,117 @@ class EvidenceUploadService
             'checksum' => $checksum,
             'mime_type' => $mimeType,
             'file_size' => $fileSize,
-            'uploaded_by' => auth()->check() ? auth()->id() : 'SYSTEM',
+            'uploaded_by' => $uploaderId ?: 'SYSTEM',
             'uploaded_at' => now(),
+            'status' => 'ACTIVE',
         ]);
 
         $evidenceModel->update(['current_version_id' => $versionModel->id]);
+
+        if ($dto->indicatorId) {
+            $indicator = (Str::isUuid($dto->indicatorId) ? IndicatorModel::find($dto->indicatorId) : null)
+                ?? IndicatorModel::where('code', $dto->indicatorId)->first();
+            if ($indicator) {
+                EvidenceLinkModel::firstOrCreate(
+                    ['evidence_id' => $evidenceModel->id, 'indicator_id' => $indicator->id],
+                    ['relevance' => 'HIGH', 'created_by' => $uploaderId ?: 'SYSTEM', 'created_at' => now()]
+                );
+            }
+        }
 
         $this->auditService->log(
             action: 'EVIDENCE_UPLOADED',
             entityType: 'Evidence',
             entityId: $evidenceModel->id,
             after: $evidenceModel->toArray(),
+            cooperativeId: $cooperativeId
+        );
+
+        return $evidenceModel->load(['currentVersion', 'versions', 'indicators', 'application']);
+    }
+
+    public function attachFromVault(string $applicationId, string $sourceEvidenceId, ?string $indicatorId = null, ?string $note = null): EvidenceModel
+    {
+        $app = $this->applicationService->getApplicationById($applicationId);
+        $domainApp = new OcopApplication(
+            id: $app->id,
+            cooperativeId: $app->cooperative_id,
+            productId: $app->product_id,
+            criteriaVersionId: $app->criteria_version_id,
+            applicationNumber: $app->application_number,
+            applicationType: $app->application_type,
+            status: $app->status
+        );
+        $domainApp->assertEditable();
+
+        $source = EvidenceModel::with(['currentVersion', 'indicators'])->find($sourceEvidenceId);
+        if (!$source) {
+            throw new DomainException('Tài liệu nguồn trong Kho minh chứng không tồn tại', 'EVIDENCE_NOT_FOUND', null, 404);
+        }
+
+        $sourceCoopId = $source->cooperative_id ?: $source->application?->cooperative_id;
+        if ($sourceCoopId && $sourceCoopId !== $app->cooperative_id) {
+            throw new DomainException('Bạn không có quyền sử dụng minh chứng của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+        }
+
+        $sourceVer = $source->currentVersion;
+        if (!$sourceVer) {
+            throw new DomainException('Tài liệu nguồn chưa có phiên bản file vật lý', 'EVIDENCE_FILE_MISSING', null, 400);
+        }
+
+        $actorId = auth()->check() ? auth()->id() : null;
+
+        $attached = EvidenceModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $app->cooperative_id,
+            'application_id' => $app->id,
+            'source_evidence_id' => $source->id,
+            'title' => $source->title,
+            'evidence_type' => $source->evidence_type,
+            'source_type' => 'VAULT_ATTACH',
+            'status' => 'ACTIVE',
+            'valid_from' => $source->valid_from,
+            'valid_to' => $source->valid_to,
+            'uploaded_by' => $actorId,
+        ]);
+
+        $versionModel = EvidenceVersionModel::create([
+            'id' => (string) Str::uuid(),
+            'evidence_id' => $attached->id,
+            'version_number' => 1,
+            'file_reference' => $sourceVer->file_reference,
+            'file_name' => $sourceVer->file_name,
+            'checksum' => $sourceVer->checksum,
+            'mime_type' => $sourceVer->mime_type,
+            'file_size' => $sourceVer->file_size,
+            'uploaded_by' => $actorId ?: $sourceVer->uploaded_by,
+            'uploaded_at' => now(),
+            'status' => 'ACTIVE',
+            'extracted_snapshot' => $sourceVer->extracted_snapshot,
+        ]);
+
+        $attached->update(['current_version_id' => $versionModel->id]);
+
+        $targetIndicatorCodeOrId = $indicatorId ?: $source->indicators->first()?->id;
+        if ($targetIndicatorCodeOrId) {
+            $indicator = (Str::isUuid($targetIndicatorCodeOrId) ? IndicatorModel::find($targetIndicatorCodeOrId) : null)
+                ?? IndicatorModel::where('code', $targetIndicatorCodeOrId)->first();
+            if ($indicator) {
+                EvidenceLinkModel::firstOrCreate(
+                    ['evidence_id' => $attached->id, 'indicator_id' => $indicator->id],
+                    ['relevance' => 'HIGH', 'note' => $note, 'created_by' => $actorId ?: 'SYSTEM', 'created_at' => now()]
+                );
+            }
+        }
+
+        $this->auditService->log(
+            action: 'EVIDENCE_ATTACHED_FROM_VAULT',
+            entityType: 'Evidence',
+            entityId: $attached->id,
+            after: $attached->toArray(),
             cooperativeId: $app->cooperative_id
         );
 
-        return $evidenceModel->load(['currentVersion', 'versions']);
+        return $attached->load(['currentVersion', 'versions', 'indicators', 'application']);
     }
 }

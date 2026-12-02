@@ -280,5 +280,167 @@ class OcopRealDossierAnalyticsSeeder extends Seeder
                 }
             }
         }
+
+        // 5. Đồng bộ 1-1 Products <-> OcopApplications & Tiến độ thực tế cho 001..004
+        $appsByNum = DB::table('ocop_applications')
+            ->where('cooperative_id', $coopId)
+            ->get()
+            ->keyBy('application_number');
+
+        $productSyncMap = [
+            'PRD-PALERMO-RED' => ['app' => 'OCOP-2026-DALAT-001', 'ocop_status' => 'CERTIFIED', 'puc' => 'VN-LDO-PUC-001', 'gtin' => '8938531234011', 'dec' => 'QĐ-412/QĐ-UBND', 'dec_date' => '2026-01-15', 'exp_date' => '2029-01-15'],
+            'PRD-PALERMO-YEL' => ['app' => 'OCOP-2026-DALAT-002', 'ocop_status' => 'IN_EVALUATION', 'puc' => 'VN-LDO-PUC-002', 'gtin' => '8938531234028', 'dec' => null, 'dec_date' => null, 'exp_date' => null],
+            'PRD-PALERMO-ORG' => ['app' => 'OCOP-2026-DALAT-003', 'ocop_status' => 'IN_EVALUATION', 'puc' => 'VN-LDO-PUC-003', 'gtin' => '8938531234035', 'dec' => null, 'dec_date' => null, 'exp_date' => null],
+            'PRD-PALERMO-TRIO' => ['app' => 'OCOP-2026-DALAT-004', 'ocop_status' => 'CANDIDATE', 'puc' => null, 'gtin' => null, 'dec' => null, 'dec_date' => null, 'exp_date' => null],
+        ];
+
+        $defaultChecklist = \Modules\Ocop\Dossier\Application\Services\OcopReadinessService::defaultChecklistState();
+        $allChecklistCodes = array_keys($defaultChecklist);
+
+        $buildChecklist = function (int $completedCount) use ($defaultChecklist, $allChecklistCodes, $now) {
+            $state = $defaultChecklist;
+            foreach (array_slice($allChecklistCodes, 0, $completedCount) as $code) {
+                $state[$code]['status'] = 'COMPLETED';
+                $state[$code]['updated_at'] = $now->toIso8601String();
+            }
+            return json_encode($state);
+        };
+
+        foreach ($productSyncMap as $pCode => $cfg) {
+            $appRow = $appsByNum->get($cfg['app']);
+            if (!$appRow) {
+                continue;
+            }
+            DB::table('products')
+                ->where('cooperative_id', $coopId)
+                ->where('product_code', $pCode)
+                ->update([
+                    'dossier_id' => $appRow->id,
+                    'ocop_status' => $cfg['ocop_status'],
+                    'puc_code' => $cfg['puc'],
+                    'gtin_barcode' => $cfg['gtin'],
+                    'standard_applied' => 'VietGAP TCVN 11892-1:2017',
+                    'decision_number' => $cfg['dec'],
+                    'decision_date' => $cfg['dec_date'],
+                    'expiry_date' => $cfg['exp_date'],
+                    'updated_at' => $now,
+                ]);
+        }
+
+        // Cập nhật checklist + metadata cho 001..004
+        foreach ([
+            'OCOP-2026-DALAT-001' => ['done' => 14, 'commune' => 'CONFIRMED', 'deadline' => null],
+            'OCOP-2026-DALAT-002' => ['done' => 14, 'commune' => 'CONFIRMED', 'deadline' => null],
+            'OCOP-2026-DALAT-003' => ['done' => 9, 'commune' => 'PENDING', 'deadline' => now()->addDays(5)->toDateString()],
+            'OCOP-2026-DALAT-004' => ['done' => 4, 'commune' => 'NOT_REQUESTED', 'deadline' => now()->addDays(20)->toDateString()],
+        ] as $appNum => $meta) {
+            if ($appRow = $appsByNum->get($appNum)) {
+                DB::table('ocop_applications')->where('id', $appRow->id)->update([
+                    'target_star' => 4,
+                    'eval_year' => 2026,
+                    'eval_batch' => 'Đợt 1 (2026)',
+                    'eval_level' => 'PROVINCE',
+                    'commune_confirmation_status' => $meta['commune'],
+                    'submission_deadline' => $meta['deadline'],
+                    'checklist_state' => $buildChecklist($meta['done']),
+                    'updated_at' => $now,
+                ]);
+            }
+        }
+
+        // Giữ đúng số lượng self_assessments thực tế cho 003 (7/11) và 004 (3/11)
+        foreach (['OCOP-2026-DALAT-003' => 7, 'OCOP-2026-DALAT-004' => 3] as $appNum => $keepCount) {
+            if ($appRow = $appsByNum->get($appNum)) {
+                $keepIds = DB::table('self_assessments')
+                    ->where('application_id', $appRow->id)
+                    ->orderBy('created_at')
+                    ->limit($keepCount)
+                    ->pluck('id')
+                    ->toArray();
+                if (!empty($keepIds)) {
+                    DB::table('self_assessments')
+                        ->where('application_id', $appRow->id)
+                        ->whereNotIn('id', $keepIds)
+                        ->delete();
+                }
+            }
+        }
+
+        // Sao chép minh chứng thật từ 001 sang 002 (11/11), 003 (6 cái + 1 EXPIRING_SOON), 004 (2 cái + 1 REJECTED)
+        $sourceEvidences = DB::table('evidences')
+            ->where('application_id', $appsByNum->get('OCOP-2026-DALAT-001')?->id)
+            ->get();
+
+        if ($sourceEvidences->isNotEmpty()) {
+            $cloneTargets = [
+                'OCOP-2026-DALAT-002' => 11,
+                'OCOP-2026-DALAT-003' => 6,
+                'OCOP-2026-DALAT-004' => 2,
+            ];
+            foreach ($cloneTargets as $appNum => $limit) {
+                $targetApp = $appsByNum->get($appNum);
+                if (!$targetApp) {
+                    continue;
+                }
+                $existingCount = DB::table('evidences')->where('application_id', $targetApp->id)->count();
+                if ($existingCount > 0) {
+                    continue;
+                }
+                foreach ($sourceEvidences->take($limit)->values() as $idx => $srcEv) {
+                    $newEvId = (string) Str::uuid();
+                    $srcVer = DB::table('evidence_versions')->where('id', $srcEv->current_version_id)->first();
+                    $status = ($appNum === 'OCOP-2026-DALAT-004' && $idx === 1) ? 'REJECTED' : 'VERIFIED';
+                    $validTo = ($appNum === 'OCOP-2026-DALAT-003' && $idx === 0)
+                        ? now()->addDays(15)->toDateString()
+                        : $srcEv->valid_to;
+
+                    DB::table('evidences')->insert([
+                        'id' => $newEvId,
+                        'cooperative_id' => $coopId,
+                        'application_id' => $targetApp->id,
+                        'source_evidence_id' => $srcEv->id,
+                        'title' => $srcEv->title,
+                        'evidence_type' => $srcEv->evidence_type,
+                        'source_type' => 'VAULT_PICK',
+                        'status' => $status,
+                        'rejection_reason' => $status === 'REJECTED' ? 'Bản scan bị mờ con dấu, đề nghị tải lại bản rõ nét.' : null,
+                        'valid_from' => $srcEv->valid_from,
+                        'valid_to' => $validTo,
+                        'uploaded_by' => $srcEv->uploaded_by,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+
+                    if ($srcVer) {
+                        $newVerId = (string) Str::uuid();
+                        DB::table('evidence_versions')->insert([
+                            'id' => $newVerId,
+                            'evidence_id' => $newEvId,
+                            'version_number' => 1,
+                            'file_reference' => $srcVer->file_reference,
+                            'file_name' => $srcVer->file_name,
+                            'checksum' => $srcVer->checksum,
+                            'mime_type' => $srcVer->mime_type,
+                            'file_size' => $srcVer->file_size,
+                            'uploaded_by' => $srcVer->uploaded_by,
+                            'uploaded_at' => $now,
+                        ]);
+                        DB::table('evidences')->where('id', $newEvId)->update(['current_version_id' => $newVerId]);
+                    }
+
+                    $srcLinks = DB::table('evidence_links')->where('evidence_id', $srcEv->id)->get();
+                    foreach ($srcLinks as $lnk) {
+                        DB::table('evidence_links')->insert([
+                            'evidence_id' => $newEvId,
+                            'indicator_id' => $lnk->indicator_id,
+                            'relevance' => $lnk->relevance,
+                            'note' => $lnk->note,
+                            'created_by' => $lnk->created_by,
+                            'created_at' => $now,
+                        ]);
+                    }
+                }
+            }
+        }
     }
 }

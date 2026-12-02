@@ -10,6 +10,7 @@ import { FarmPlotDrawer } from './drawer/FarmPlotDrawer';
 
 interface FarmPlotModalsProps {
   units: ProductionUnit[];
+  existingPlots?: FarmPlot[];
   selectedUnit: ProductionUnit | null;
   unitModalOpen: boolean;
   editingUnit: ProductionUnit | null;
@@ -62,6 +63,7 @@ interface FarmPlotModalsProps {
 
 export const FarmPlotModals: React.FC<FarmPlotModalsProps> = ({
   units,
+  existingPlots = [],
   selectedUnit,
   unitModalOpen,
   editingUnit,
@@ -120,6 +122,7 @@ export const FarmPlotModals: React.FC<FarmPlotModalsProps> = ({
       <AddFarmPlotModal
         isOpen={addPlotModalOpen}
         units={units}
+        existingPlots={existingPlots}
         selectedUnit={selectedUnit}
         onClose={onCloseAddPlotModal}
         onSubmit={onAddPlot}

@@ -168,7 +168,7 @@ export function useMembersData() {
         setDeletingMember(null);
       },
       onError: (err: any) => {
-        triggerToast(err?.response?.data?.message || err?.message || 'Không thể xóa xã viên!', 'danger');
+        triggerToast(err?.message || err?.response?.data?.message || 'Không thể xóa xã viên!', 'danger');
       },
     });
   };
@@ -184,7 +184,7 @@ export function useMembersData() {
           );
         },
         onError: (err: any) => {
-          triggerToast(err?.response?.data?.message || err?.message || 'Không thể khôi phục xã viên!', 'danger');
+          triggerToast(err?.message || err?.response?.data?.message || 'Không thể khôi phục xã viên!', 'danger');
         },
       }
     );
@@ -198,7 +198,7 @@ export function useMembersData() {
           triggerToast(`Đã tạm đình chỉ xã viên ${m.full_name}.`, 'warning');
         },
         onError: (err: any) => {
-          triggerToast(err?.response?.data?.message || err?.message || 'Không thể tạm đình chỉ xã viên!', 'danger');
+          triggerToast(err?.message || err?.response?.data?.message || 'Không thể tạm đình chỉ xã viên!', 'danger');
         },
       }
     );

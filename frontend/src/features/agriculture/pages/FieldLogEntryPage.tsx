@@ -185,17 +185,29 @@ export const FieldLogEntryPage: React.FC = () => {
     }
   }, [plots, selectedPlot]);
 
-  useEffect(() => {
-    if (seasons.length > 0 && !selectedSeasonId) {
-      const activeSeason = seasons.find((s) => s.status === 'ACTIVE') || seasons[0];
-      setSelectedSeasonId(activeSeason.id);
-    }
-  }, [seasons, selectedSeasonId]);
-
   // Active selected raw plot
   const activeRawPlot = useMemo(() => {
     return rawPlots.find((p) => p.id === selectedPlot?.id) || null;
   }, [rawPlots, selectedPlot]);
+
+  // Lọc các mùa vụ phù hợp với vùng sản xuất của thửa đất đang chọn
+  const availableSeasons = useMemo(() => {
+    const nonClosed = seasons.filter((s) => s.status !== 'COMPLETED' && s.status !== 'CANCELLED');
+    const pool = nonClosed.length > 0 ? nonClosed : seasons;
+    if (!activeRawPlot?.production_unit_id) return pool;
+    const matched = pool.filter((s) => s.production_unit_id === activeRawPlot.production_unit_id);
+    return matched.length > 0 ? matched : pool;
+  }, [seasons, activeRawPlot]);
+
+  useEffect(() => {
+    if (availableSeasons.length > 0) {
+      const stillValid = availableSeasons.some((s) => s.id === selectedSeasonId);
+      if (!stillValid) {
+        const activeSeasonInUnit = availableSeasons.find((s) => s.status === 'ACTIVE') || availableSeasons[0];
+        setSelectedSeasonId(activeSeasonInUnit.id);
+      }
+    }
+  }, [availableSeasons, selectedSeasonId]);
 
   // Active selected crop season
   const activeSeason = useMemo(() => {
@@ -252,6 +264,14 @@ export const FieldLogEntryPage: React.FC = () => {
     const filtered = allLogs.filter((l) => l.plot_id === selectedPlot.id || l.plot_code === selectedPlot.plot_code);
     return filtered.length > 0 ? filtered.slice(0, 5) : allLogs.slice(0, 5);
   }, [allLogs, selectedPlot]);
+
+  // Các nhật ký bị từ chối thẩm định ICS cần giải trình/sửa lại
+  const rejectedLogs = useMemo(() => {
+    const plotIds = new Set(plots.map((p) => p.id));
+    return allLogs.filter(
+      (l) => l.status === 'REJECTED' && (selectedPlot ? l.plot_id === selectedPlot.id : plotIds.has(l.plot_id))
+    );
+  }, [allLogs, plots, selectedPlot]);
 
   const handleFormSubmit = async (payload: FarmingLogPayload) => {
     setIsSubmitting(true);
@@ -393,6 +413,42 @@ export const FieldLogEntryPage: React.FC = () => {
         )}
       </section>
 
+      {/* 2.5. Cảnh báo Nhật ký bị từ chối thẩm định ICS */}
+      {rejectedLogs.length > 0 && (
+        <div className="rounded-2xl border-2 border-rose-300 bg-rose-50 p-4 space-y-2 text-xs text-rose-950 shadow-xs">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2 font-black text-rose-800">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>
+                Có {rejectedLogs.length} nhật ký bị từ chối thẩm định ICS — cần kiểm tra &amp; ghi lại/giải trình:
+              </span>
+            </div>
+            {isManagerOrOfficer && (
+              <button
+                type="button"
+                onClick={() => navigate('/agriculture/logs')}
+                className="px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold text-[11px] transition cursor-pointer"
+              >
+                Mở Sổ Hậu Kiểm để sửa
+              </button>
+            )}
+          </div>
+          <div className="space-y-1.5">
+            {rejectedLogs.slice(0, 3).map((rl) => (
+              <div key={rl.id} className="p-2 rounded-xl bg-white/80 border border-rose-200 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono font-bold text-rose-900">{rl.plot_code}</span>
+                  <span className="text-slate-500 mx-1.5">&bull; {rl.activity_date}</span>
+                  <span className="font-semibold text-rose-800">
+                    Lý do: {rl.rejection_reason || 'Cần bổ sung thông tin giải trình'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* 3. Form Ghi nhật ký nhanh (Form tác nghiệp) */}
       <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-4">
         <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
@@ -409,9 +465,25 @@ export const FieldLogEntryPage: React.FC = () => {
               Hệ thống tự động kích hoạt chốt chặn an toàn PHI Guard khi phun thuốc BVTV
             </p>
           </div>
-          <div className="hidden sm:flex items-center gap-1.5 text-xs font-bold text-slate-500 bg-slate-50 px-2.5 py-1 rounded-xl border border-slate-200">
-            <Clock className="w-3.5 h-3.5" />
-            <span>{new Date().toLocaleDateString('vi-VN')}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            {availableSeasons.length > 0 && (
+              <select
+                value={selectedSeasonId}
+                onChange={(e) => setSelectedSeasonId(e.target.value)}
+                className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 max-w-[260px]"
+                title="Chọn mùa vụ áp dụng cho thửa đất này"
+              >
+                {availableSeasons.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="hidden sm:flex items-center gap-1.5 text-xs font-bold text-slate-500 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
+              <Clock className="w-3.5 h-3.5" />
+              <span>{new Date().toLocaleDateString('vi-VN')}</span>
+            </div>
           </div>
         </div>
 
@@ -462,7 +534,11 @@ export const FieldLogEntryPage: React.FC = () => {
               return (
                 <div
                   key={log.id}
-                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border border-slate-100 bg-slate-50/60 hover:bg-slate-50 transition"
+                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl border transition ${
+                    log.status === 'REJECTED'
+                      ? 'border-rose-200 bg-rose-50/50'
+                      : 'border-slate-100 bg-slate-50/60 hover:bg-slate-50'
+                  }`}
                 >
                   <div className="flex items-start gap-3">
                     <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0 text-lg shadow-2xs">
@@ -480,10 +556,28 @@ export const FieldLogEntryPage: React.FC = () => {
                         <span className="font-mono text-xs font-bold text-slate-800">
                           {log.plot_code}
                         </span>
+                        {log.status === 'VERIFIED' ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                            ✓ Đã thẩm định ICS
+                          </span>
+                        ) : log.status === 'REJECTED' ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
+                            ✕ Bị từ chối ICS
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                            ⏳ Chờ thẩm định
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-slate-600 font-medium mt-1 line-clamp-1">
                         {log.description || log.material_name || 'Không có ghi chú thêm'}
                       </p>
+                      {log.status === 'REJECTED' && log.rejection_reason && (
+                        <p className="text-[11px] font-bold text-rose-700 mt-0.5">
+                          Lý do từ chối: {log.rejection_reason}
+                        </p>
+                      )}
                       <div className="mt-1 flex items-center gap-3 text-[11px] text-slate-400 font-medium">
                         <span className="inline-flex items-center gap-1">
                           <Calendar className="w-3 h-3" />

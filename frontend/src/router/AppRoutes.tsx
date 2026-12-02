@@ -7,6 +7,8 @@ import { AppLayout } from '@/layouts/AppLayout';
 
 // Lazy loading pages for optimized bundle size & code splitting
 const LoginPage = lazy(() => import('@/features/auth/pages/LoginPage').then(m => ({ default: m.LoginPage })));
+const ForgotPasswordPage = lazy(() => import('@/features/auth/pages/ForgotPasswordPage').then(m => ({ default: m.ForgotPasswordPage })));
+const ResetPasswordPage = lazy(() => import('@/features/auth/pages/ResetPasswordPage').then(m => ({ default: m.ResetPasswordPage })));
 const DashboardPage = lazy(() => import('@/features/dashboard/pages/DashboardPage').then(m => ({ default: m.DashboardPage })));
 const MembersPage = lazy(() => import('@/features/members/pages/MembersPage').then(m => ({ default: m.MembersPage })));
 const CapitalPage = lazy(() => import('@/features/members/pages/CapitalPage').then(m => ({ default: m.CapitalPage })));
@@ -53,6 +55,8 @@ export const AppRoutes: React.FC = () => {
         <Route element={<GuestRoute />}>
           <Route element={<AuthLayout />}>
             <Route path="/auth/login" element={<LoginPage />} />
+            <Route path="/auth/forgot-password" element={<ForgotPasswordPage />} />
+            <Route path="/auth/reset-password" element={<ResetPasswordPage />} />
           </Route>
         </Route>
 

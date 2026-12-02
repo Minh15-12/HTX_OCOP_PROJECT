@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { Search, Download, Plus, Sprout, Edit, Trash2, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { Search, Download, Plus, Sprout, Edit, Trash2, CheckCircle2, ShieldCheck, Eye, Ban } from 'lucide-react';
 import type { CropItem } from '@/types/agriculture';
 import { Pagination } from '@/components/ui/Pagination';
 import { useToast } from '@/components/ui/ToastNotification';
@@ -7,6 +7,7 @@ import { useToast } from '@/components/ui/ToastNotification';
 interface CropsTabProps {
   crops: CropItem[];
   isLoading: boolean;
+  onViewCrop?: (crop: CropItem) => void;
   onEditCrop: (crop: CropItem) => void;
   onDeleteCrop: (id: string) => void;
   onOpenCreateModal: () => void;
@@ -15,6 +16,7 @@ interface CropsTabProps {
 export const CropsTab: React.FC<CropsTabProps> = ({
   crops,
   isLoading,
+  onViewCrop,
   onEditCrop,
   onDeleteCrop,
   onOpenCreateModal,
@@ -175,13 +177,29 @@ export const CropsTab: React.FC<CropsTabProps> = ({
               </tr>
             ) : (
               pagedCrops.map((c) => (
-                <tr key={c.id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="py-3 px-4 font-mono font-bold text-emerald-800">{c.crop_code}</td>
+                <tr
+                  key={c.id}
+                  onClick={() => onViewCrop?.(c)}
+                  className="hover:bg-slate-50/80 transition-colors cursor-pointer"
+                >
+                  <td className="py-3 px-4 font-mono font-bold text-emerald-800 whitespace-nowrap">
+                    {c.crop_code}
+                    {typeof c.seasons_count === 'number' && c.seasons_count > 0 && (
+                      <div className="text-[10px] font-sans font-semibold text-slate-500 mt-0.5">
+                        Đang dùng: {c.seasons_count} vụ
+                      </div>
+                    )}
+                  </td>
                   <td className="py-3 px-4">
                     <div className="font-bold text-slate-900">{c.name}</div>
                     {c.scientific_name && (
                       <div className="text-[11px] font-serif italic text-slate-500">
                         {c.scientific_name}
+                      </div>
+                    )}
+                    {c.quality_standard && (
+                      <div className="text-[10.5px] text-amber-700 font-semibold mt-0.5">
+                        {c.quality_standard}
                       </div>
                     )}
                   </td>
@@ -191,26 +209,49 @@ export const CropsTab: React.FC<CropsTabProps> = ({
                       <div className="text-[11px] text-slate-500 mt-0.5">{c.origin}</div>
                     )}
                   </td>
-                  <td className="py-3 px-4 text-center font-mono font-bold text-slate-800">
-                    {c.growth_duration_days || 120} ngày
+                  <td className="py-3 px-4 text-center font-mono font-bold text-slate-800 whitespace-nowrap">
+                    <div>{c.growth_duration_days ?? 120} ngày</div>
+                    <div className="text-[10px] font-sans font-normal text-slate-500">
+                      Thu bói: {c.days_to_first_harvest ?? 75}d
+                    </div>
                   </td>
-                  <td className="py-3 px-4 text-right font-mono font-bold text-slate-800">
-                    {c.standard_yield_ton_ha || 75} tấn/ha
+                  <td className="py-3 px-4 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
+                    {c.standard_yield_ton_ha ?? 70} tấn/ha
                   </td>
-                  <td className="py-3 px-4 text-center">
+                  <td className="py-3 px-4 text-center whitespace-nowrap">
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
                       <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                      {c.default_phi_days || 7} ngày
+                      {c.default_phi_days ?? 7} ngày
                     </span>
                   </td>
-                  <td className="py-3 px-4 text-center">
-                    <span className="inline-flex items-center gap-1 text-emerald-700 font-bold text-[11px] bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      {c.status === 'ACTIVE' ? 'Đang canh tác' : 'Ngưng'}
-                    </span>
+                  <td className="py-3 px-4 text-center whitespace-nowrap">
+                    {c.status === 'ACTIVE' ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-700 font-bold text-[11px] bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        Đang canh tác
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-slate-600 font-bold text-[11px] bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200">
+                        <Ban className="w-3.5 h-3.5" />
+                        Ngưng
+                      </span>
+                    )}
                   </td>
                   <td className="py-3 px-4 text-center">
-                    <div className="flex items-center justify-center gap-1.5">
+                    <div
+                      className="flex items-center justify-center gap-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {onViewCrop && (
+                        <button
+                          type="button"
+                          onClick={() => onViewCrop(c)}
+                          title="Xem chi tiết giống cây"
+                          className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded-lg cursor-pointer transition-colors"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onEditCrop(c)}

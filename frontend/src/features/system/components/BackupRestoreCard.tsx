@@ -80,8 +80,8 @@ export const BackupRestoreCard: React.FC = () => {
 
       setBackupHistory(prev => [newItem, ...prev]);
       showToast('Đã tạo bản sao lưu dữ liệu thành công!', 'success');
-    } catch (err) {
-      showToast('Lỗi khi tạo bản sao lưu dữ liệu!', 'error');
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi khi tạo bản sao lưu dữ liệu!', 'error');
     } finally {
       setIsBackingUp(false);
     }

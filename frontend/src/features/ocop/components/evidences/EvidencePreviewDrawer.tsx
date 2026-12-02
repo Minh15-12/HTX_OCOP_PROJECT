@@ -22,6 +22,8 @@ interface EvidencePreviewDrawerProps {
   onReplaceVersion?: (item: EvidenceRecord) => void;
   onVerify?: (item: EvidenceRecord, status: 'VERIFIED' | 'REJECTED') => void;
   onDelete?: (item: EvidenceRecord) => void;
+  canVerify?: boolean;
+  canEdit?: boolean;
 }
 
 export const EvidencePreviewDrawer: React.FC<EvidencePreviewDrawerProps> = ({
@@ -33,6 +35,8 @@ export const EvidencePreviewDrawer: React.FC<EvidencePreviewDrawerProps> = ({
   onReplaceVersion,
   onVerify,
   onDelete,
+  canVerify = true,
+  canEdit = true,
 }) => {
   const [activeTab, setActiveTab] = useState<'DOCUMENT' | 'METADATA'>('DOCUMENT');
 
@@ -135,6 +139,8 @@ export const EvidencePreviewDrawer: React.FC<EvidencePreviewDrawerProps> = ({
                 uploadedAt: activeRecord.uploadDate,
                 downloadUrl: activeRecord.downloadUrl,
                 sourceType: activeRecord.sourceType,
+                extractedSnapshot: activeRecord.extractedSnapshot,
+                rawModel: activeRecord.rawModel,
                 dossierCode: activeRecord.dossierCode,
                 uploader: activeRecord.uploader,
               }}
@@ -150,8 +156,24 @@ export const EvidencePreviewDrawer: React.FC<EvidencePreviewDrawerProps> = ({
                 </div>
                 <div className="text-[11px] text-slate-500 flex justify-between">
                   <span>Liên kết hồ sơ:</span>
-                  <span className="font-mono font-bold text-emerald-700">{activeRecord.dossierCode}</span>
+                  <span className="font-mono font-bold text-emerald-700">
+                    {activeRecord.isSharedVault ? 'Kho dùng chung HTX' : activeRecord.dossierCode}
+                  </span>
                 </div>
+                {(activeRecord.validFrom || activeRecord.validTo) && (
+                  <div className="text-[11px] text-slate-500 flex justify-between">
+                    <span>Hiệu lực tài liệu:</span>
+                    <span className="font-semibold text-slate-800">
+                      {activeRecord.validFrom || '...'} &rarr; {activeRecord.validTo || 'Không thời hạn'}
+                    </span>
+                  </div>
+                )}
+                {activeRecord.status === 'REJECTED' && activeRecord.rejectionReason && (
+                  <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-[11px] text-rose-800">
+                    <span className="font-bold">Lý do từ chối: </span>
+                    <span>{activeRecord.rejectionReason}</span>
+                  </div>
+                )}
                 <div className="text-[11px] text-slate-500 flex justify-between">
                   <span>Kích thước / Định dạng:</span>
                   <span className="font-semibold text-slate-800">
@@ -177,23 +199,25 @@ export const EvidencePreviewDrawer: React.FC<EvidencePreviewDrawerProps> = ({
         >
           <Download className="w-4 h-4" /> Tải xuống
         </button>
-        <div className="grid grid-cols-2 gap-2 text-xs">
-          <button
-            type="button"
-            onClick={() => onLinkIndicator?.(activeRecord)}
-            className="py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1 transition-all cursor-pointer"
-          >
-            <Link className="w-3.5 h-3.5" /> Liên kết chỉ tiêu
-          </button>
-          <button
-            type="button"
-            onClick={() => onReplaceVersion?.(activeRecord)}
-            className="py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1 transition-all cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" /> Thay phiên bản
-          </button>
-        </div>
-        {onVerify && (
+        {canEdit && (!activeRecord.applicationStatus || ['DRAFT', 'RETURNED'].includes(activeRecord.applicationStatus)) && (
+          <div className="grid grid-cols-2 gap-2 text-xs">
+            <button
+              type="button"
+              onClick={() => onLinkIndicator?.(activeRecord)}
+              className="py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1 transition-all cursor-pointer"
+            >
+              <Link className="w-3.5 h-3.5" /> Liên kết chỉ tiêu
+            </button>
+            <button
+              type="button"
+              onClick={() => onReplaceVersion?.(activeRecord)}
+              className="py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl flex items-center justify-center gap-1 transition-all cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" /> Thay phiên bản
+            </button>
+          </div>
+        )}
+        {onVerify && canVerify && (
           <div className="grid grid-cols-2 gap-2 text-xs">
             <button
               type="button"
@@ -211,7 +235,7 @@ export const EvidencePreviewDrawer: React.FC<EvidencePreviewDrawerProps> = ({
             </button>
           </div>
         )}
-        {onDelete && (
+        {onDelete && canEdit && (
           <button
             type="button"
             onClick={() => onDelete(activeRecord)}
@@ -224,15 +248,48 @@ export const EvidencePreviewDrawer: React.FC<EvidencePreviewDrawerProps> = ({
 
       {/* Version History */}
       <div className="space-y-2 pt-2 border-t text-xs">
-        <h4 className="font-extrabold text-slate-900 text-[11.5px]">Lịch sử phiên bản</h4>
+        <h4 className="font-extrabold text-slate-900 text-[11.5px]">
+          Lịch sử phiên bản ({activeRecord.versions?.length || 1})
+        </h4>
         <div className="space-y-1.5 text-[10.5px]">
-          <div className="p-2 bg-slate-50 rounded-lg flex items-center justify-between border">
-            <div>
-              <span className="font-bold text-slate-900">v1.0</span> &bull;{' '}
-              <span className="text-slate-500">{activeRecord.uploadDate}</span>
+          {activeRecord.versions && activeRecord.versions.length > 0 ? (
+            activeRecord.versions.map((v) => (
+              <div key={v.id} className="p-2 bg-slate-50 rounded-lg border space-y-0.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="font-bold text-slate-900">v{v.version_number}.0</span> &bull;{' '}
+                    <span className="text-slate-500">
+                      {v.uploaded_at ? new Date(v.uploaded_at).toLocaleDateString('vi-VN') : activeRecord.uploadDate}
+                    </span>
+                  </div>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold ${
+                      v.status === 'VERIFIED'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : v.status === 'REJECTED'
+                        ? 'bg-rose-100 text-rose-700'
+                        : v.status === 'SUPERSEDED'
+                        ? 'bg-slate-200 text-slate-600'
+                        : 'bg-amber-100 text-amber-700'
+                    }`}
+                  >
+                    {v.status || 'ACTIVE'}
+                  </span>
+                </div>
+                {v.replacement_reason && (
+                  <div className="text-[10px] text-slate-500 italic">{v.replacement_reason}</div>
+                )}
+              </div>
+            ))
+          ) : (
+            <div className="p-2 bg-slate-50 rounded-lg flex items-center justify-between border">
+              <div>
+                <span className="font-bold text-slate-900">v1.0</span> &bull;{' '}
+                <span className="text-slate-500">{activeRecord.uploadDate}</span>
+              </div>
+              <span className="text-slate-500">Tài liệu gốc</span>
             </div>
-            <span className="text-slate-500">Tài liệu gốc</span>
-          </div>
+          )}
         </div>
       </div>
     </div>

@@ -75,6 +75,8 @@ Route::get('/ocop/evidences/{id}/file-stream', [EvidenceController::class, 'file
 // Authentication Routes (Public / Protected)
 Route::prefix('auth')->group(function () {
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('api.auth.login');
+    Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:password-reset')->name('api.auth.forgot-password');
+    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:password-reset')->name('api.auth.reset-password');
 
     Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
         Route::get('/me', [AuthController::class, 'me'])->name('api.auth.me');
@@ -88,6 +90,9 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     // Identity & User Management
     Route::get('/users', [UserController::class, 'index'])->name('api.users.index');
     Route::post('/users', [UserController::class, 'store'])->name('api.users.store');
+    Route::get('/users/password-reset-requests', [UserController::class, 'passwordResetRequests'])->name('api.users.password-reset-requests.index');
+    Route::patch('/users/password-reset-requests/{requestId}/dismiss', [UserController::class, 'dismissPasswordResetRequest'])->name('api.users.password-reset-requests.dismiss');
+    Route::post('/users/{id}/reset-password', [UserController::class, 'resetPassword'])->name('api.users.reset-password');
     Route::put('/users/{id}', [UserController::class, 'update'])->name('api.users.update');
     Route::patch('/users/{id}/status', [UserController::class, 'toggleStatus'])->name('api.users.status');
 
@@ -159,6 +164,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::post('/farm-plots/{plot_id}/member-assignments', [FarmPlotController::class, 'assignMember'])->name('api.farm-plots.assignments.store');
 
     // Crop Master Data APIs
+    Route::get('/crops/{id}', [CropController::class, 'show'])->name('api.crops.show');
     Route::post('/crops', [CropController::class, 'store'])->name('api.crops.store');
     Route::patch('/crops/{id}', [CropController::class, 'update'])->name('api.crops.update');
     Route::delete('/crops/{id}', [CropController::class, 'destroy'])->name('api.crops.destroy');
@@ -294,6 +300,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::post('/receivable-payables/harvest-settlements', [ReceivablePayableController::class, 'processHarvestSettlement'])->name('api.receivable-payables.harvest-settlement');
 
     // Surplus Distribution Plan APIs (Section 28 of 12_API_SPECIFICATION.md)
+    Route::get('/surplus-distribution-plans/preview', [SurplusDistributionController::class, 'preview'])->name('api.surplus.plans.preview');
     Route::get('/surplus-distribution-plans', [SurplusDistributionController::class, 'index'])->name('api.surplus.plans.index');
     Route::post('/surplus-distribution-plans', [SurplusDistributionController::class, 'store'])->name('api.surplus.plans.store');
     Route::get('/surplus-distribution-plans/{id}', [SurplusDistributionController::class, 'show'])->name('api.surplus.plans.show');
@@ -326,6 +333,9 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::post('/ocop/applications/{id}/self-assessments', [SelfAssessmentController::class, 'store'])->name('api.ocop.applications.self-assessments.store');
     Route::post('/ocop/applications/{id}/ready-for-submission', [OcopApplicationController::class, 'readyForSubmission'])->name('api.ocop.applications.ready-for-submission');
     Route::post('/ocop/applications/{id}/submit', [OcopApplicationController::class, 'submit'])->name('api.ocop.applications.submit');
+    Route::post('/ocop/applications/{id}/sync-snapshots', [OcopApplicationController::class, 'syncSnapshots'])->name('api.ocop.applications.sync-snapshots');
+    Route::patch('/ocop/applications/{id}/checklist', [OcopApplicationController::class, 'updateChecklist'])->name('api.ocop.applications.checklist');
+    Route::get('/ocop/applications/{applicationId}/documents/export', [\Modules\Report\Presentation\Http\Controllers\DocumentController::class, 'exportDocument'])->name('api.ocop.documents.export');
     Route::delete('/ocop/applications/{id}', [OcopApplicationController::class, 'destroy'])->name('api.ocop.applications.destroy');
 
     // OCOP Evidence Management APIs (Section 31 of 12_API_SPECIFICATION.md)
@@ -333,8 +343,10 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::post('/ocop/evidences', [EvidenceController::class, 'store'])->name('api.ocop.evidences.store');
     Route::get('/ocop/applications/{applicationId}/evidences', [EvidenceController::class, 'indexByApplication'])->name('api.ocop.applications.evidences.index');
     Route::post('/ocop/applications/{applicationId}/evidences', [EvidenceController::class, 'storeInApplication'])->name('api.ocop.applications.evidences.store');
+    Route::post('/ocop/applications/{applicationId}/evidences/attach', [EvidenceController::class, 'attachFromVault'])->name('api.ocop.applications.evidences.attach');
     Route::post('/ocop/applications/{applicationId}/extract-evidence', [EvidenceController::class, 'extractInternal'])->name('api.ocop.applications.evidences.extract');
     Route::get('/ocop/evidences/{id}', [EvidenceController::class, 'show'])->name('api.ocop.evidences.show');
+    Route::patch('/ocop/evidences/{id}', [EvidenceController::class, 'updateMetadata'])->name('api.ocop.evidences.update');
     Route::get('/ocop/evidences/{id}/download', [EvidenceController::class, 'downloadUrl'])->name('api.ocop.evidences.download');
     Route::post('/ocop/evidences/{id}/versions', [EvidenceVersionController::class, 'replaceVersion'])->name('api.ocop.evidences.versions.store');
     Route::post('/ocop/evidences/{id}/links', [EvidenceLinkController::class, 'linkToIndicator'])->name('api.ocop.evidences.links.store');

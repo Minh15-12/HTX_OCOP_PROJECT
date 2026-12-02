@@ -458,6 +458,60 @@ export const fetchSurplusPlanByIdApi = async (id: string) => {
   }
 };
 
+export interface SurplusCategoryBreakdown {
+  category: string;
+  label: string;
+  count: number;
+  total: number;
+  vouchers: {
+    id: string;
+    voucher_number: string;
+    transaction_date?: string;
+    transaction_type: string;
+    category: string;
+    amount: number;
+    description?: string;
+    status: string;
+  }[];
+}
+
+export interface SurplusReconciliationPreview {
+  financial_year: number;
+  cooperative_id?: string | null;
+  operating_income_total: number;
+  operating_expense_total: number;
+  net_operating_surplus: number;
+  debt_collection_total: number;
+  debt_payment_total: number;
+  net_debt_cashflow: number;
+  raw_computed_surplus: number;
+  system_computed_surplus: number;
+  recommended_reserve_rate: number;
+  recommended_reserve_amount: number;
+  recommended_distributable_surplus: number;
+  current_cash_balance: number;
+  excluded_capital_total: number;
+  excluded_surplus_payout_total: number;
+  open_receivables_year: number;
+  open_payables_year: number;
+  unposted_count: number;
+  unposted_income_total: number;
+  unposted_expense_total: number;
+  operating_income_breakdown: SurplusCategoryBreakdown[];
+  operating_expense_breakdown: SurplusCategoryBreakdown[];
+  debt_items: any[];
+  excluded_items: any[];
+  unposted_vouchers: any[];
+  generated_at: string;
+}
+
+export const fetchSurplusPreviewApi = async (financialYear: number): Promise<SurplusReconciliationPreview> => {
+  const response: any = await apiClient.get('/surplus-distribution-plans/preview', {
+    params: { financial_year: financialYear },
+  });
+  return response?.data || response;
+};
+
 export const createSurplusPlanApi = async (payload: {
   financial_year: number;
   total_surplus: number;
@@ -465,6 +519,9 @@ export const createSurplusPlanApi = async (payload: {
   capital_weight?: number;
   service_usage_weight?: number;
   custom_plan_code?: string;
+  is_manual_override?: boolean;
+  adjustment_reason?: string;
+  reserve_fund_rate?: number;
 }) => {
   const response = await apiClient.post('/surplus-distribution-plans', payload);
   return response.data;

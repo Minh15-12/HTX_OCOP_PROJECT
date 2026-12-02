@@ -349,6 +349,7 @@ export const FarmPlotsPage: React.FC = () => {
       {/* Farm Plot Modals & Drawer */}
       <FarmPlotModals
         units={units}
+        existingPlots={plots}
         selectedUnit={selectedUnit}
         unitModalOpen={unitModalOpen}
         editingUnit={editingUnit}

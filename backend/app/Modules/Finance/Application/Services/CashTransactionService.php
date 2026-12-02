@@ -81,12 +81,12 @@ class CashTransactionService
 
         $income = (float) CashTransactionModel::where('status', 'POSTED')
             ->when($tenantCoopId, fn ($q) => $q->where('cooperative_id', $tenantCoopId))
-            ->where('transaction_type', 'INCOME')
+            ->whereIn('transaction_type', ['INCOME', 'RECEIPT'])
             ->sum('amount');
 
         $expense = (float) CashTransactionModel::where('status', 'POSTED')
             ->when($tenantCoopId, fn ($q) => $q->where('cooperative_id', $tenantCoopId))
-            ->where('transaction_type', 'EXPENSE')
+            ->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])
             ->sum('amount');
 
         return $income - $expense;

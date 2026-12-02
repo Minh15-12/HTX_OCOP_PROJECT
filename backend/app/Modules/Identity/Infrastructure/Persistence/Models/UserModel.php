@@ -26,6 +26,7 @@ class UserModel extends Authenticatable
         'phone_number',
         'cooperative_id',
         'status',
+        'must_change_password',
         'last_login_at',
     ];
 
@@ -37,6 +38,7 @@ class UserModel extends Authenticatable
     protected $casts = [
         'email_verified_at' => 'datetime',
         'last_login_at' => 'datetime',
+        'must_change_password' => 'boolean',
         'password' => 'hashed',
     ];
 

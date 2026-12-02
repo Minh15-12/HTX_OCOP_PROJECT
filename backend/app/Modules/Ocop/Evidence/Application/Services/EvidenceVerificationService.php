@@ -31,7 +31,32 @@ class EvidenceVerificationService
             verifiedAt: $evidence->verified_at?->toIso8601String()
         );
 
-        $verifierId = auth()->check() ? auth()->id() : 'SYSTEM';
+        $user = auth()->user();
+        $verifierId = $user?->id ?: 'SYSTEM';
+
+        if ($user) {
+            $allowedVerifyRoles = [
+                'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR',
+                'RECEIVING_REVIEWER', 'EVIDENCE_REVIEWER',
+                'COUNCIL_MEMBER', 'COUNCIL_SECRETARY',
+                'COOP_ADMIN', 'SYSTEM_ADMIN',
+            ];
+            $hasVerifyRole = false;
+            foreach ($allowedVerifyRoles as $role) {
+                if ($user->hasRole($role)) {
+                    $hasVerifyRole = true;
+                    break;
+                }
+            }
+            if (!$hasVerifyRole) {
+                throw new \App\Shared\Domain\Exceptions\DomainException(
+                    'Vai trò của bạn không có thẩm quyền xác minh hoặc từ chối minh chứng',
+                    'FORBIDDEN_ROLE',
+                    null,
+                    403
+                );
+            }
+        }
 
         if ($dto->status === 'VERIFIED') {
             $domainEntity->verify($verifierId);
@@ -45,7 +70,14 @@ class EvidenceVerificationService
             'status' => $domainEntity->status,
             'verified_by' => $domainEntity->verifiedBy,
             'verified_at' => $domainEntity->verifiedAt,
+            'rejection_reason' => $domainEntity->rejectionReason,
         ]);
+
+        if ($evidence->currentVersion) {
+            $evidence->currentVersion->update(['status' => $domainEntity->status]);
+        }
+
+        $coopId = $evidence->cooperative_id ?: $evidence->application?->cooperative_id;
 
         $this->auditService->log(
             action: $action,
@@ -53,9 +85,9 @@ class EvidenceVerificationService
             entityId: $evidence->id,
             before: $before,
             after: array_merge($evidence->toArray(), ['reason' => $dto->reason]),
-            cooperativeId: $evidence->application->cooperative_id
+            cooperativeId: $coopId
         );
 
-        return $evidence->fresh(['currentVersion', 'verifiedUser', 'indicators']);
+        return $evidence->fresh(['currentVersion', 'versions.uploader', 'verifiedUser', 'indicators', 'application']);
     }
 }

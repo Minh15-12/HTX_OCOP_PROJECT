@@ -90,6 +90,7 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
 
     setFormData((prev) => ({
       ...prev,
+      selectedProductId: product.id,
       productName: product.product_name,
       productCode: product.product_code,
       category: product.category,
@@ -550,9 +551,13 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
         <button
           type="button"
           onClick={onNext}
-          className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer active:scale-98 transition-all"
+          disabled={!formData.selectedProductId}
+          title={!formData.selectedProductId ? 'Vui lòng chọn một Sản phẩm OCOP từ danh mục trước khi tiếp tục' : undefined}
+          className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-black text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer active:scale-98 transition-all"
         >
-          Tiếp tục Bước 3: Hồ sơ minh chứng <ChevronRight className="w-4 h-4" />
+          {formData.selectedProductId
+            ? <>Tiếp tục Bước 3: Hồ sơ minh chứng <ChevronRight className="w-4 h-4" /></>
+            : <span>Chọn sản phẩm trước khi tiếp tục</span>}
         </button>
       </div>
 

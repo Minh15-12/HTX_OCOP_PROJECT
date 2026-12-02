@@ -24,6 +24,7 @@ import { ProfitParamConfigCard, ProfitPlanFormState } from '../components/profit
 import { ProfitAllocationTable } from '../components/profit/ProfitAllocationTable';
 import { ProfitCharts } from '../components/profit/ProfitCharts';
 import { CreateSurplusPlanModal } from '../components/profit/CreateSurplusPlanModal';
+import { SurplusReconciliationCard } from '../components/profit/SurplusReconciliationCard';
 import { SurplusVoucherPrintModal } from '../components/profit/SurplusVoucherPrintModal';
 import { ExecuteSurplusModal } from '../components/profit/ExecuteSurplusModal';
 
@@ -83,7 +84,7 @@ export const ProfitPage: React.FC = () => {
     },
     onError: (err: any) => {
       triggerToast(
-        err?.response?.data?.message || err?.message || 'Khởi tạo đợt phân chia thất bại',
+        err?.message || err?.response?.data?.message || 'Khởi tạo đợt phân chia thất bại',
         'danger'
       );
     },
@@ -97,7 +98,7 @@ export const ProfitPage: React.FC = () => {
       triggerToast('Đã gửi trình duyệt phương án phân chia thặng dư cho Giám đốc!');
     },
     onError: (err: any) => {
-      triggerToast(err?.response?.data?.message || 'Gửi duyệt phương án thất bại', 'danger');
+      triggerToast(err?.message || err?.response?.data?.message || 'Gửi duyệt phương án thất bại', 'danger');
     },
   });
 
@@ -109,7 +110,7 @@ export const ProfitPage: React.FC = () => {
       triggerToast('Giám đốc đã phê duyệt phương án phân chia thặng dư!');
     },
     onError: (err: any) => {
-      triggerToast(err?.response?.data?.message || 'Phê duyệt phương án thất bại', 'danger');
+      triggerToast(err?.message || err?.response?.data?.message || 'Phê duyệt phương án thất bại', 'danger');
     },
   });
 
@@ -127,7 +128,7 @@ export const ProfitPage: React.FC = () => {
       triggerToast(res?.message || 'Đã thực thi phân chia thặng dư thành công! Hệ thống đã tự động hạch toán sổ sách.');
     },
     onError: (err: any) => {
-      triggerToast(err?.response?.data?.message || err?.message || 'Thực thi phương án thất bại', 'danger');
+      triggerToast(err?.message || err?.response?.data?.message || 'Thực thi phương án thất bại', 'danger');
     },
   });
 
@@ -390,6 +391,8 @@ export const ProfitPage: React.FC = () => {
         setSelectedPlanId={setSelectedPlanId}
         apiPlans={apiPlans}
       />
+
+      <SurplusReconciliationCard planData={planData} />
 
       {/* MAIN ALLOCATION TABLE */}
       {isLoadingDetail ? (

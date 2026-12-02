@@ -3,6 +3,7 @@
 namespace Modules\Identity\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Identity\Application\DTOs\LoginData;
@@ -16,7 +17,7 @@ class AuthenticationService
     {
         $user = UserModel::with(['roles.permissions', 'cooperative', 'member'])
             ->where('username', $dto->username)
-            ->orWhere('email', $dto->username)
+            ->orWhereRaw('LOWER(email) = ?', [strtolower($dto->username)])
             ->first();
 
         if (!$user || !Hash::check($dto->password, $user->password)) {
@@ -49,6 +50,9 @@ class AuthenticationService
 
         $roles = $user->roles->pluck('code')->toArray();
         $permissions = $user->roles->flatMap->permissions->pluck('code')->unique()->values()->toArray();
+        $coopData = $user->cooperative
+            ? (new \Modules\Cooperative\Presentation\Http\Resources\CooperativeResource($user->cooperative))->resolve()
+            : null;
 
         return [
             'token' => $token,
@@ -60,9 +64,12 @@ class AuthenticationService
                 'full_name' => $user->full_name,
                 'cooperative_id' => $user->cooperative_id,
                 'cooperative_name' => $user->cooperative?->legal_name,
+                'cooperative_code' => $user->cooperative?->cooperative_code,
+                'cooperative' => $coopData,
                 'member_id' => $user->member?->id,
                 'member_code' => $user->member?->member_code,
                 'status' => $user->status,
+                'must_change_password' => (bool) $user->must_change_password,
                 'roles' => $roles,
                 'permissions' => $permissions,
             ],
@@ -88,6 +95,10 @@ class AuthenticationService
         $roles = $user->roles->pluck('code')->toArray();
         $permissions = $user->roles->flatMap->permissions->pluck('code')->unique()->values()->toArray();
 
+        $coopData = $user->cooperative
+            ? (new \Modules\Cooperative\Presentation\Http\Resources\CooperativeResource($user->cooperative))->resolve()
+            : null;
+
         return [
             'id' => $user->id,
             'username' => $user->username,
@@ -95,9 +106,12 @@ class AuthenticationService
             'full_name' => $user->full_name,
             'cooperative_id' => $user->cooperative_id,
             'cooperative_name' => $user->cooperative?->legal_name,
+            'cooperative_code' => $user->cooperative?->cooperative_code,
+            'cooperative' => $coopData,
             'member_id' => $user->member?->id,
             'member_code' => $user->member?->member_code,
             'status' => $user->status,
+            'must_change_password' => (bool) $user->must_change_password,
             'roles' => $roles,
             'permissions' => $permissions,
         ];
@@ -109,22 +123,25 @@ class AuthenticationService
             throw new DomainException('Mật khẩu hiện tại không chính xác', 'INVALID_CURRENT_PASSWORD', null, 422);
         }
 
-        $user->update([
-            'password' => Hash::make($newPassword),
-        ]);
+        DB::transaction(function () use ($user, $newPassword): void {
+            $user->update([
+                'password' => Hash::make($newPassword),
+                'must_change_password' => false,
+            ]);
 
-        // Revoke all other tokens except current one
-        $currentToken = $user->currentAccessToken();
-        if ($currentToken) {
-            $user->tokens()->where('id', '!=', $currentToken->id)->delete();
-        }
+            // Revoke all other tokens except current one
+            $currentToken = $user->currentAccessToken();
+            if ($currentToken) {
+                $user->tokens()->where('id', '!=', $currentToken->id)->delete();
+            }
 
-        $this->auditService->log(
-            action: 'AUTH_PASSWORD_CHANGED',
-            entityType: 'User',
-            entityId: $user->id,
-            actorId: $user->id,
-            cooperativeId: $user->cooperative_id
-        );
+            $this->auditService->log(
+                action: 'AUTH_PASSWORD_CHANGED',
+                entityType: 'User',
+                entityId: $user->id,
+                actorId: $user->id,
+                cooperativeId: $user->cooperative_id
+            );
+        });
     }
 }

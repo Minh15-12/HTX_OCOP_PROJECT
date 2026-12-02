@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Identity\Application\Services\PasswordRecoveryService;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Identity\Presentation\Http\Resources\UserResource;
@@ -19,7 +20,8 @@ class UserController extends BaseController
 {
     public function __construct(
         private readonly TenantContext $tenantContext,
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly PasswordRecoveryService $passwordRecoveryService
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -153,6 +155,68 @@ class UserController extends BaseController
         return ApiResponse::success(
             data: new UserResource($user->load(['roles', 'cooperative'])),
             message: $newStatus === 'ACTIVE' ? 'Đã kích hoạt tài khoản' : 'Đã khóa tài khoản'
+        );
+    }
+
+    public function resetPassword(Request $request, string $id): JsonResponse
+    {
+        if (!Gate::allows('USER.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền đặt lại mật khẩu người dùng', status: 403);
+        }
+
+        $result = $this->passwordRecoveryService->adminResetPassword(
+            actor: $request->user(),
+            targetUserId: $id
+        );
+
+        return ApiResponse::success(
+            data: [
+                'user' => new UserResource($result['user']),
+                'temporary_password' => $result['temporary_password'],
+                'must_change_password' => true,
+            ],
+            message: 'Đặt lại mật khẩu thành công. Vui lòng bàn giao mật khẩu tạm cho người dùng.'
+        );
+    }
+
+    public function passwordResetRequests(Request $request): JsonResponse
+    {
+        if (!Gate::allows('USER.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem yêu cầu đặt lại mật khẩu', status: 403);
+        }
+
+        $requests = $this->passwordRecoveryService->listPendingResetRequests($request->user());
+
+        $data = $requests->map(fn ($item) => [
+            'id' => $item->id,
+            'user_id' => $item->user_id,
+            'username' => $item->user?->username,
+            'full_name' => $item->user?->full_name,
+            'email' => $item->user?->email,
+            'cooperative_id' => $item->cooperative_id,
+            'identifier_input' => $item->identifier_input,
+            'status' => $item->status,
+            'requested_ip' => $item->requested_ip,
+            'created_at' => $item->created_at?->toIso8601String(),
+        ])->values();
+
+        return ApiResponse::success(
+            data: $data,
+            message: 'Lấy danh sách yêu cầu đặt lại mật khẩu thành công'
+        );
+    }
+
+    public function dismissPasswordResetRequest(Request $request, string $requestId): JsonResponse
+    {
+        if (!Gate::allows('USER.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xử lý yêu cầu đặt lại mật khẩu', status: 403);
+        }
+
+        $this->passwordRecoveryService->dismissResetRequest($request->user(), $requestId);
+
+        return ApiResponse::success(
+            data: null,
+            message: 'Đã đóng yêu cầu đặt lại mật khẩu'
         );
     }
 }

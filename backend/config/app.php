@@ -5,6 +5,7 @@ return [
     'env' => env('APP_ENV', 'production'),
     'debug' => (bool) env('APP_DEBUG', false),
     'url' => env('APP_URL', 'http://localhost:8000'),
+    'frontend_url' => env('FRONTEND_URL', 'http://localhost:3001'),
     'timezone' => env('APP_TIMEZONE', 'UTC'),
     'locale' => env('APP_LOCALE', 'vi'),
     'fallback_locale' => env('APP_FALLBACK_LOCALE', 'en'),

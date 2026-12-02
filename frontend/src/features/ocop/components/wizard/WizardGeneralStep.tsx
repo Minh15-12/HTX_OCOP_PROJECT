@@ -85,14 +85,13 @@ export const WizardGeneralStep: React.FC<WizardGeneralStepProps> = ({
                 setFormData({
                   ...formData,
                   evalLevel: e.target.value,
-                  targetStar: e.target.value === 'Cấp huyện' ? '3' : e.target.value === 'Trung ương' ? '5' : '4',
+                  targetStar: e.target.value === 'Trung ương' ? '5' : (formData.targetStar === '5' ? '4' : formData.targetStar || '4'),
                 })
               }
               className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-emerald-900 font-bold focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
             >
-              <option value="Cấp huyện">Cấp huyện (Đánh giá &amp; Công nhận 3 sao)</option>
-              <option value="Cấp tỉnh">Cấp tỉnh (Đánh giá &amp; Công nhận 4 sao)</option>
-              <option value="Trung ương">Trung ương (Bộ NN&amp;PTNT — Công nhận 5 sao)</option>
+              <option value="Cấp tỉnh">Cấp tỉnh (Đánh giá &amp; Công nhận 3–4 sao | QĐ 1489/QĐ-TTg)</option>
+              <option value="Trung ương">Trung ương (Bộ NN&amp;MT — Công nhận 5 sao Quốc gia)</option>
             </select>
           </div>
         </div>

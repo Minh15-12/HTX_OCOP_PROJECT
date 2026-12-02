@@ -112,7 +112,7 @@ export const CoopProfilePage: React.FC = () => {
       setIsEditModalOpen(false);
     },
     onError: (err: any) => {
-      const msg = err?.response?.data?.message || 'Không thể cập nhật thông tin HTX. Vui lòng thử lại!';
+      const msg = err?.message || err?.response?.data?.message || 'Không thể cập nhật thông tin HTX. Vui lòng thử lại!';
       showToast(msg, 'error');
     },
   });

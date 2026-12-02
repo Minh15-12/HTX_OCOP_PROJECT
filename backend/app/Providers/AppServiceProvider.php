@@ -63,5 +63,35 @@ class AppServiceProvider extends ServiceProvider
                 }),
             ];
         });
+
+        RateLimiter::for('password-reset', function (Request $request) {
+            $identifier = (string) ($request->input('identifier') ?? $request->input('email') ?? '');
+            $throttleKey = Str::transliterate(Str::lower($identifier).'|'.$request->ip());
+
+            return [
+                Limit::perMinute(5)->by($throttleKey)->response(function () {
+                    return response()->json([
+                        'success' => false,
+                        'error' => [
+                            'code' => 'TOO_MANY_REQUESTS',
+                            'message' => 'Bạn đã gửi quá nhiều yêu cầu khôi phục mật khẩu. Vui lòng thử lại sau 1 phút.',
+                        ],
+                        'message' => 'Bạn đã gửi quá nhiều yêu cầu khôi phục mật khẩu. Vui lòng thử lại sau 1 phút.',
+                        'data' => null,
+                    ], 429);
+                }),
+                Limit::perMinute(15)->by($request->ip())->response(function () {
+                    return response()->json([
+                        'success' => false,
+                        'error' => [
+                            'code' => 'TOO_MANY_REQUESTS',
+                            'message' => 'Địa chỉ IP của bạn đã gửi quá nhiều yêu cầu khôi phục mật khẩu. Vui lòng thử lại sau.',
+                        ],
+                        'message' => 'Địa chỉ IP của bạn đã gửi quá nhiều yêu cầu khôi phục mật khẩu. Vui lòng thử lại sau.',
+                        'data' => null,
+                    ], 429);
+                }),
+            ];
+        });
     }
 }

@@ -360,7 +360,7 @@ export const MembersPage: React.FC = () => {
                   queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
                 } catch (capErr: any) {
                   triggerToast(
-                    `Đã tạo xã viên ${createdMember.full_name}, nhưng ghi nhận vốn ban đầu lỗi: ${capErr?.response?.data?.message || capErr?.message}`,
+                    `Đã tạo xã viên ${createdMember.full_name}, nhưng ghi nhận vốn ban đầu lỗi: ${capErr?.message || capErr?.response?.data?.message}`,
                     'warning'
                   );
                   return;
@@ -372,7 +372,7 @@ export const MembersPage: React.FC = () => {
             },
             onError: (err: any) => {
               triggerToast(
-                err?.response?.data?.message || err?.message || 'Không thể thêm mới xã viên!',
+                err?.message || err?.response?.data?.message || 'Không thể thêm mới xã viên!',
                 'danger'
               );
             },
@@ -385,7 +385,7 @@ export const MembersPage: React.FC = () => {
             },
             onError: (err: any) => {
               triggerToast(
-                err?.response?.data?.message || err?.message || 'Không thể cập nhật thông tin xã viên!',
+                err?.message || err?.response?.data?.message || 'Không thể cập nhật thông tin xã viên!',
                 'danger'
               );
             },

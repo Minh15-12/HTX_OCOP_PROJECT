@@ -78,7 +78,7 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
     },
     onError: (err: any) => {
       setFeedbackToast({
-        message: err?.response?.data?.message || err?.message || 'Chưa thể chốt sẵn sàng nộp. Vui lòng hoàn thành đủ 11 chỉ tiêu.',
+        message: err?.message || err?.response?.data?.message || 'Chưa thể chốt sẵn sàng nộp. Vui lòng hoàn thành đủ 11 chỉ tiêu.',
         type: 'error',
       });
       setTimeout(() => setFeedbackToast(null), 5000);
@@ -101,7 +101,7 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
     },
     onError: (err: any) => {
       setFeedbackToast({
-        message: err?.response?.data?.message || err.message || 'Nộp hồ sơ thất bại. Vui lòng kiểm tra lại điều kiện minh chứng bắt buộc.',
+        message: err?.message || err?.response?.data?.message || 'Nộp hồ sơ thất bại. Vui lòng kiểm tra lại điều kiện minh chứng bắt buộc.',
         type: 'error',
       });
       setTimeout(() => setFeedbackToast(null), 5000);
@@ -194,13 +194,36 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
               Hệ thống tự động biên soạn và điền dữ liệu vào các biểu mẫu quy định sẵn sàng in hoặc kết xuất PDF/Excel.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onOpenPrintModal}
-            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
-          >
-            <Printer className="w-4 h-4" /> Xem trước &amp; Xuất Bộ hồ sơ
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={onOpenPrintModal}
+              className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" /> Xem trước &amp; In
+            </button>
+            <button
+              type="button"
+              onClick={() => dossier?.id && ocopServiceFull.exportDossierDocument(dossier.id, 'FORM_01', 'pdf')}
+              className="px-3 py-2 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 font-bold text-xs rounded-xl cursor-pointer"
+            >
+              Tải PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => dossier?.id && ocopServiceFull.exportDossierDocument(dossier.id, 'FORM_01', 'docx')}
+              className="px-3 py-2 bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 font-bold text-xs rounded-xl cursor-pointer"
+            >
+              Tải Word (.docx)
+            </button>
+            <button
+              type="button"
+              onClick={() => dossier?.id && ocopServiceFull.exportDossierDocument(dossier.id, 'FULL_BUNDLE', 'zip')}
+              className="px-3 py-2 bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 font-bold text-xs rounded-xl cursor-pointer"
+            >
+              Tải Gói (.zip)
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

@@ -51,8 +51,8 @@ class DashboardReportService
             ->toArray();
 
         // Finance metrics
-        $totalIncome = (float) (clone $cashQuery)->where('transaction_type', 'INCOME')->whereIn('status', ['APPROVED', 'COMPLETED', 'POSTED'])->sum('amount');
-        $totalExpense = (float) (clone $cashQuery)->where('transaction_type', 'EXPENSE')->whereIn('status', ['APPROVED', 'COMPLETED', 'POSTED'])->sum('amount');
+        $totalIncome = (float) (clone $cashQuery)->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->whereIn('status', ['APPROVED', 'COMPLETED', 'POSTED'])->sum('amount');
+        $totalExpense = (float) (clone $cashQuery)->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->whereIn('status', ['APPROVED', 'COMPLETED', 'POSTED'])->sum('amount');
         $cashBalance = $totalIncome - $totalExpense;
         $totalReceivables = (float) (clone $debtsQuery)->where('debt_type', 'RECEIVABLE')->where('status', '!=', 'SETTLED')->sum('outstanding_amount');
         $totalPayables = (float) (clone $debtsQuery)->where('debt_type', 'PAYABLE')->where('status', '!=', 'SETTLED')->sum('outstanding_amount');
@@ -159,42 +159,58 @@ class DashboardReportService
             ->where('application_id', $applicationId)
             ->count();
 
-        // Get evidence linked indicators count
+        // Get evidence linked indicators count (exclude REJECTED evidences)
         $evidenceLinkedCount = DB::table('evidence_links')
             ->join('evidences', 'evidence_links.evidence_id', '=', 'evidences.id')
             ->where('evidences.application_id', $applicationId)
+            ->where('evidences.status', '!=', 'REJECTED')
             ->distinct('evidence_links.indicator_id')
             ->count('evidence_links.indicator_id');
 
-        $selfAssessmentPercent = $totalIndicators > 0
-            ? round(($selfAssessedCount / $totalIndicators) * 100, 2)
-            : 0.0;
+        $rejectedEvidencesCount = DB::table('evidences')
+            ->where('application_id', $applicationId)
+            ->where('status', 'REJECTED')
+            ->count();
 
-        $evidencePercent = $totalIndicators > 0
-            ? round(($evidenceLinkedCount / $totalIndicators) * 100, 2)
-            : 0.0;
+        $expiredEvidencesCount = DB::table('evidences')
+            ->where('application_id', $applicationId)
+            ->whereNotNull('valid_to')
+            ->where('valid_to', '<', now()->toDateString())
+            ->count();
 
-        $overallReadinessScore = round(($selfAssessmentPercent * 0.5) + ($evidencePercent * 0.5), 2);
-        $isReadyForSubmission = ($selfAssessmentPercent >= 80.0 && $evidencePercent >= 50.0);
+        $appModel = \Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel::find($applicationId);
+        $readiness = app(\Modules\Ocop\Dossier\Application\Services\OcopReadinessService::class)->evaluate($appModel);
 
         return [
             'application_id' => $applicationId,
             'application_number' => $app->application_number ?? null,
             'status' => $app->status,
             'metrics' => [
-                'total_indicators' => $totalIndicators,
-                'self_assessed_indicators' => $selfAssessedCount,
-                'evidence_linked_indicators' => $evidenceLinkedCount,
-                'self_assessment_completion_rate' => $selfAssessmentPercent,
-                'evidence_linkage_completion_rate' => $evidencePercent,
-                'overall_readiness_score' => $overallReadinessScore,
+                'total_indicators' => $readiness['self_assessment']['total_indicators'],
+                'self_assessed_indicators' => $readiness['self_assessment']['assessed_indicators'],
+                'evidence_linked_indicators' => $readiness['evidences']['valid_evidenced_indicators'],
+                'rejected_evidences_count' => $readiness['evidences']['rejected_count'],
+                'expired_evidences_count' => $readiness['evidences']['expired_count'],
+                'expiring_soon_evidences_count' => $readiness['evidences']['expiring_soon_count'],
+                'self_assessment_completion_rate' => $readiness['self_assessment']['criteria_percent'],
+                'evidence_linkage_completion_rate' => $readiness['evidences']['evidence_percent'],
+                'checklist_completion_rate' => $readiness['checklist']['checklist_percent'],
+                'overall_readiness_score' => $readiness['overall_percentage'],
             ],
             'checklist' => [
-                'dossier_info_completed' => true,
-                'self_assessment_min_threshold_met' => ($selfAssessmentPercent >= 80.0),
-                'evidence_attached_min_threshold_met' => ($evidencePercent >= 50.0),
-                'is_ready_for_submission' => $isReadyForSubmission,
+                'dossier_info_completed' => !$readiness['is_snapshot_stale'],
+                'self_assessment_min_threshold_met' => ($readiness['self_assessment']['criteria_percent'] >= 100.0),
+                'evidence_attached_min_threshold_met' => ($readiness['evidences']['expired_count'] === 0 && $readiness['evidences']['rejected_count'] === 0),
+                'is_ready_for_submission' => $readiness['is_ready_for_submission'],
             ],
+            'progress' => [
+                'evidence_linked_indicators' => $readiness['evidences']['valid_evidenced_indicators'],
+                'rejected_evidences_count' => $readiness['evidences']['rejected_count'],
+                'expired_evidences_count' => $readiness['evidences']['expired_count'],
+                'overall_percentage' => $readiness['overall_percentage'],
+            ],
+            'alerts' => $readiness['alerts'],
+            'submission_blockers' => $readiness['submission_blockers'],
             'generated_at' => now()->toIso8601String(),
         ];
     }

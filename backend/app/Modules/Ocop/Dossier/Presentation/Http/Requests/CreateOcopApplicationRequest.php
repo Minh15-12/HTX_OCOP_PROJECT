@@ -18,6 +18,11 @@ class CreateOcopApplicationRequest extends FormRequest
             'criteria_version_id' => ['required', 'uuid'],
             'application_type' => ['nullable', 'string', 'in:NEW,RE_EVALUATION,UPGRADE'],
             'application_number' => ['nullable', 'string', 'max:100'],
+            'target_star' => ['nullable', 'integer', 'in:3,4,5'],
+            'eval_year' => ['nullable', 'integer', 'min:2020', 'max:2100'],
+            'eval_batch' => ['nullable', 'string', 'max:50'],
+            'eval_level' => ['nullable', 'string', 'in:PROVINCE,NATIONAL'],
+            'submission_deadline' => ['nullable', 'date'],
         ];
     }
 }

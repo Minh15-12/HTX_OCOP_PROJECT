@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { Plus, Link as LinkIcon, Download, Eye, FileText, X, Sparkles, Loader2 } from 'lucide-react';
-import { EvidenceItem } from '@/services/ocopService';
+import { Plus, Link as LinkIcon, Download, Eye, FileText, X, Sparkles, Loader2, Lock } from 'lucide-react';
+import { EvidenceItem, ocopServiceFull } from '@/services/ocopService';
 import { LiveEvidenceDocumentViewer } from './evidences/LiveEvidenceDocumentViewer';
 
 interface DossierEvidencesTabProps {
@@ -9,6 +9,7 @@ interface DossierEvidencesTabProps {
   onScrollToCriterion: (code: string) => void;
   onAutoExtractAll?: () => Promise<void> | void;
   isExtracting?: boolean;
+  isReadOnly?: boolean;
 }
 
 export const DossierEvidencesTab: React.FC<DossierEvidencesTabProps> = ({
@@ -17,6 +18,7 @@ export const DossierEvidencesTab: React.FC<DossierEvidencesTabProps> = ({
   onScrollToCriterion,
   onAutoExtractAll,
   isExtracting = false,
+  isReadOnly = false,
 }) => {
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [selectedEvidence, setSelectedEvidence] = useState<EvidenceItem | null>(null);
@@ -26,9 +28,13 @@ export const DossierEvidencesTab: React.FC<DossierEvidencesTabProps> = ({
     return ev.category === categoryFilter;
   });
 
-  const handleDownload = (ev: EvidenceItem) => {
-    const url = ev.downloadUrl || `/api/v1/ocop/evidences/${ev.id}/file-stream`;
-    window.open(url, '_blank');
+  const handleDownload = async (ev: EvidenceItem) => {
+    const signedUrl = await ocopServiceFull.getEvidenceDownloadUrl(ev.id);
+    if (signedUrl) {
+      window.open(signedUrl, '_blank');
+    } else if (ev.downloadUrl) {
+      window.open(ev.downloadUrl, '_blank');
+    }
   };
 
   return (
@@ -42,34 +48,43 @@ export const DossierEvidencesTab: React.FC<DossierEvidencesTabProps> = ({
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          {onAutoExtractAll && (
-            <button
-              type="button"
-              onClick={onAutoExtractAll}
-              disabled={isExtracting}
-              className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-extrabold text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-98 transition-all"
-              title="Tự động trích xuất Mẫu 01-PUC, Sổ VietGAP, Chuỗi thu mua, Lao động địa phương từ CSDL HTX"
-            >
-              {isExtracting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
-                  Đang trích xuất CSDL...
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4 text-emerald-700" />
-                  ⚡ Trích xuất tự động từ HTX
-                </>
+          {isReadOnly ? (
+            <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 font-bold text-xs">
+              <Lock className="w-3.5 h-3.5 text-slate-500" />
+              Hồ sơ đã nộp — Khóa chỉnh sửa minh chứng
+            </span>
+          ) : (
+            <>
+              {onAutoExtractAll && (
+                <button
+                  type="button"
+                  onClick={onAutoExtractAll}
+                  disabled={isExtracting}
+                  className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-extrabold text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-98 transition-all"
+                  title="Tự động trích xuất Mẫu 01-PUC, Sổ VietGAP, Chuỗi thu mua, Lao động địa phương từ CSDL HTX"
+                >
+                  {isExtracting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
+                      Đang trích xuất CSDL...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4 text-emerald-700" />
+                      ⚡ Trích xuất tự động từ HTX
+                    </>
+                  )}
+                </button>
               )}
-            </button>
+              <button
+                type="button"
+                onClick={onOpenAddModal}
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer active:scale-98 transition-all"
+              >
+                <Plus className="w-4 h-4" /> Thêm minh chứng
+              </button>
+            </>
           )}
-          <button
-            type="button"
-            onClick={onOpenAddModal}
-            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer active:scale-98 transition-all"
-          >
-            <Plus className="w-4 h-4" /> Thêm minh chứng
-          </button>
         </div>
       </div>
 
@@ -153,7 +168,7 @@ export const DossierEvidencesTab: React.FC<DossierEvidencesTabProps> = ({
 
                 const displaySha = ev.fileHashSha256 && ev.fileHashSha256.length >= 16
                   ? `${ev.fileHashSha256.slice(0, 16)}...`
-                  : 'a1b2c3d4e5f67890...';
+                  : (ev.fileHashSha256 || 'Chưa tạo mã băm');
 
                 return (
                   <tr
@@ -275,6 +290,7 @@ export const DossierEvidencesTab: React.FC<DossierEvidencesTabProps> = ({
                   uploadedAt: selectedEvidence.uploadedAt,
                   downloadUrl: selectedEvidence.downloadUrl,
                   sourceType: selectedEvidence.sourceType,
+                  extractedSnapshot: selectedEvidence.extractedSnapshot,
                   uploader: 'Quản trị viên HTX',
                 }}
                 onClose={() => setSelectedEvidence(null)}

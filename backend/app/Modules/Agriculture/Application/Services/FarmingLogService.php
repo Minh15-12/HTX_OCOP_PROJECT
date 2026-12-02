@@ -177,10 +177,13 @@ class FarmingLogService
         // 2. Kiểm tra GPS Geofencing (Tầng 1: Đa giác, Tầng 2: Vùng đệm 50m từ mép thửa đất)
         $geoCheck = $this->calculateGpsDistanceToPlot($plot, $dto->gpsLatitude, $dto->gpsLongitude);
 
-        // BR-FARM-003: Phun thuốc bắt buộc phải có tọa độ GPS
+        // BR-FARM-003: Phun thuốc bắt buộc phải có tọa độ GPS và ảnh hiện trường
         if (in_array(strtoupper($dto->activityType), ['SPRAYING', 'PHUN_THUOC'], true)) {
             if ($dto->gpsLatitude === null || $dto->gpsLongitude === null) {
                 throw new DomainException('Nhật ký phun thuốc bảo vệ thực vật bắt buộc phải cung cấp tọa độ GPS thực địa', 'ERR_GPS_LOCATION_REQUIRED', null, 422);
+            }
+            if (empty($dto->attachmentReference) || !is_array($dto->attachmentReference) || count($dto->attachmentReference) === 0) {
+                throw new DomainException('Nhật ký phun thuốc bảo vệ thực vật bắt buộc phải đính kèm ít nhất 1 ảnh chụp hiện trường (BR-FARM-003)', 'ERR_EVIDENCE_PHOTO_REQUIRED', null, 422);
             }
         }
 
@@ -334,11 +337,20 @@ class FarmingLogService
             // Xử lý cách ly PHI nếu có dùng hóa chất/thuốc
             if ($effectivePhi > 0) {
                 $safetyDate = $actDate->copy()->addDays($effectivePhi)->format('Y-m-d');
+                $phiMaterialId = $dto->materialId;
+                if (!$phiMaterialId && !empty($dto->items) && is_array($dto->items)) {
+                    foreach ($dto->items as $it) {
+                        if (!empty($it['material_id'])) {
+                            $phiMaterialId = $it['material_id'];
+                            break;
+                        }
+                    }
+                }
 
                 PhiCalculationModel::create([
                     'id' => (string) Str::uuid(),
                     'farming_log_id' => $log->id,
-                    'material_id' => $dto->materialId,
+                    'material_id' => $phiMaterialId,
                     'application_date' => $dto->activityDate,
                     'configured_phi_days' => $effectivePhi,
                     'safety_date' => $safetyDate,
@@ -424,23 +436,34 @@ class FarmingLogService
         }
 
         if (!empty($updates)) {
+            $wasRejected = $log->status === 'REJECTED';
+            if ($wasRejected) {
+                $updates['status'] = 'SUBMITTED';
+                $updates['verified_by'] = null;
+                $updates['verified_at'] = null;
+                $updates['rejection_reason'] = null;
+            }
+
             $log->update($updates);
 
-            // Đồng bộ bản ghi tính toán PHI và trạng thái cách ly thửa đất nếu có thay đổi ngày hoặc PHI
-            if (isset($updates['phi_days']) || isset($updates['activity_date'])) {
+            // Đồng bộ bản ghi tính toán PHI và trạng thái cách ly thửa đất nếu có thay đổi ngày/PHI hoặc gửi lại từ REJECTED
+            if ($wasRejected || isset($updates['phi_days']) || isset($updates['activity_date'])) {
                 $effPhi = (int) ($updates['phi_days'] ?? $log->phi_days ?? 0);
-                $effDate = $updates['activity_date'] ?? $log->activity_date;
+                $effDate = $updates['activity_date'] ?? ($log->activity_date instanceof \DateTimeInterface ? $log->activity_date->format('Y-m-d') : $log->activity_date);
                 if ($effPhi > 0 && $effDate) {
                     $safetyDate = Carbon::parse($effDate)->addDays($effPhi)->format('Y-m-d');
                     PhiCalculationModel::where('farming_log_id', $log->id)->update([
                         'application_date' => $effDate,
                         'configured_phi_days' => $effPhi,
                         'safety_date' => $safetyDate,
+                        'status' => 'ACTIVE',
                     ]);
-                    FarmPlotModel::where('id', $log->plot_id)->update([
-                        'status' => 'IN_QUARANTINE',
-                        'quarantine_until' => $safetyDate,
-                    ]);
+                    if ($safetyDate >= now()->format('Y-m-d')) {
+                        FarmPlotModel::where('id', $log->plot_id)->update([
+                            'status' => 'IN_QUARANTINE',
+                            'quarantine_until' => $safetyDate,
+                        ]);
+                    }
                 }
             }
 
@@ -513,6 +536,14 @@ class FarmingLogService
             'verified_at' => now(),
             'rejection_reason' => null,
         ]);
+
+        // Khôi phục trạng thái cách ly PHI nếu nhật ký này từng bị từ chối trước đó
+        if (($log->phi_days ?? 0) > 0) {
+            PhiCalculationModel::where('farming_log_id', $id)
+                ->where('status', 'CANCELLED')
+                ->update(['status' => 'ACTIVE']);
+            $this->recheckPlotQuarantineStatus($log->plot_id);
+        }
 
         $this->auditService->log(
             action: 'FARMING_LOG_VERIFIED',
@@ -836,14 +867,19 @@ class FarmingLogService
 
     private function recheckPlotQuarantineStatus(string $plotId): void
     {
-        $hasActivePhi = PhiCalculationModel::whereHas('farmingLog', function ($q) use ($plotId) {
+        $maxSafetyDate = PhiCalculationModel::whereHas('farmingLog', function ($q) use ($plotId) {
             $q->where('plot_id', $plotId);
         })
             ->whereIn('status', ['ISOLATED', 'ACTIVE'])
             ->where('safety_date', '>=', now()->format('Y-m-d'))
-            ->exists();
+            ->max('safety_date');
 
-        if (!$hasActivePhi) {
+        if ($maxSafetyDate) {
+            FarmPlotModel::where('id', $plotId)->update([
+                'status' => 'IN_QUARANTINE',
+                'quarantine_until' => $maxSafetyDate,
+            ]);
+        } else {
             FarmPlotModel::where('id', $plotId)->update([
                 'status' => 'ACTIVE',
                 'quarantine_until' => null,

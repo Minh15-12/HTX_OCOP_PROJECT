@@ -99,6 +99,12 @@ export const Header: React.FC = () => {
       badge = 'Thông báo';
       badgeClass = 'bg-blue-100 text-blue-800';
       link = '/dashboard';
+    } else if (typeStr.includes('passwordreset') || typeStr.includes('password_reset')) {
+      icon = <KeyRound className="w-4 h-4 text-amber-600" />;
+      iconBg = 'bg-amber-50';
+      badge = 'Khôi phục MK';
+      badgeClass = 'bg-amber-100 text-amber-800';
+      link = '/system?tab=users';
     } else if (typeStr.includes('security') || typeStr.includes('audit')) {
       icon = <AlertCircle className="w-4 h-4 text-rose-600" />;
       iconBg = 'bg-rose-50';

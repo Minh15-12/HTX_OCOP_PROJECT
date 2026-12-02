@@ -99,12 +99,14 @@ export const PhiSafetyMonitorTab: React.FC<PhiSafetyMonitorTabProps> = ({
 
       if (!searchTerm) return true;
       const term = searchTerm.toLowerCase();
+      const performer = (item.performer_name || item.performed_by || '').toLowerCase();
       return (
         item.plot_code?.toLowerCase().includes(term) ||
         item.crop_name?.toLowerCase().includes(term) ||
-        item.performed_by?.toLowerCase().includes(term) ||
+        performer.includes(term) ||
         item.active_ingredient?.toLowerCase().includes(term) ||
-        item.notes?.toLowerCase().includes(term)
+        item.notes?.toLowerCase().includes(term) ||
+        item.description?.toLowerCase().includes(term)
       );
     });
   }, [computedList, safetyFilter, searchTerm]);
@@ -115,12 +117,12 @@ export const PhiSafetyMonitorTab: React.FC<PhiSafetyMonitorTabProps> = ({
       'Mã Thửa Đất': item.plot_code || '---',
       'Cây Trồng': item.crop_name || '---',
       'Ngày Phun/Bón': item.activity_date,
-      'Hoạt Chất / Chế Phẩm': item.active_ingredient || item.notes || '---',
+      'Hoạt Chất / Chế Phẩm': item.active_ingredient || item.notes || item.description || '---',
       'Thời Gian Cách Ly (Ngày)': item.computedPhiDays,
       'Ngày An Toàn Thu Hoạch': item.safeHarvestDateStr,
       'Trạng Thái Cách Ly': item.isInQuarantine ? `Đang cách ly (Còn ${item.remainingDays} ngày)` : 'Đã an toàn',
       'Tiến Độ Cách Ly (%)': `${item.progressPercent}%`,
-      'Người Thực Hiện': item.performed_by || '---',
+      'Người Thực Hiện': item.performer_name || item.performed_by || '---',
     }));
     exportToExcel(rows, `giam_sat_cach_ly_phi_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
@@ -325,7 +327,7 @@ export const PhiSafetyMonitorTab: React.FC<PhiSafetyMonitorTabProps> = ({
                         )}
                       </div>
                       <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-2">
-                        <span>Thực hiện: <strong>{item.performed_by || 'Xã viên HTX'}</strong></span>
+                        <span>Thực hiện: <strong>{item.performer_name || item.performed_by || 'Xã viên HTX'}</strong></span>
                         <span>&bull;</span>
                         <span>Hoạt động: {item.activity_type === 'SPRAYING' ? 'Phun phòng trừ BVTV' : 'Bón phân bổ sung'}</span>
                       </p>
@@ -492,8 +494,8 @@ export const PhiSafetyMonitorTab: React.FC<PhiSafetyMonitorTabProps> = ({
                         <div className="font-semibold text-slate-800">
                           {item.active_ingredient || 'Thảo mộc sinh học'}
                         </div>
-                        <div className="text-[11px] text-slate-500 truncate mt-0.5" title={item.notes || ''}>
-                          {item.notes || 'Thực hiện theo khuyến cáo VietGAP'}
+                        <div className="text-[11px] text-slate-500 truncate mt-0.5" title={item.notes || item.description || ''}>
+                          {item.notes || item.description || 'Thực hiện theo khuyến cáo VietGAP'}
                         </div>
                       </td>
 

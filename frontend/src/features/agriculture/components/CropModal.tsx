@@ -22,8 +22,11 @@ export const CropModal: React.FC<CropModalProps> = ({
   const [scientificName, setScientificName] = useState('');
   const [category, setCategory] = useState('Rau củ quả OCOP');
   const [growthDuration, setGrowthDuration] = useState<number>(120);
-  const [yieldTonHa, setYieldTonHa] = useState<number>(75);
+  const [daysToFirstHarvest, setDaysToFirstHarvest] = useState<number>(75);
+  const [yieldTonHa, setYieldTonHa] = useState<number>(70);
+  const [plantingDensity, setPlantingDensity] = useState<string>('');
   const [defaultPhi, setDefaultPhi] = useState<number>(7);
+  const [qualityStandard, setQualityStandard] = useState('');
   const [origin, setOrigin] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
@@ -34,9 +37,16 @@ export const CropModal: React.FC<CropModalProps> = ({
       setName(cropToEdit.name);
       setScientificName(cropToEdit.scientific_name || '');
       setCategory(cropToEdit.category || 'Rau củ quả OCOP');
-      setGrowthDuration(cropToEdit.growth_duration_days || 120);
-      setYieldTonHa(cropToEdit.standard_yield_ton_ha || 75);
-      setDefaultPhi(cropToEdit.default_phi_days || 7);
+      setGrowthDuration(cropToEdit.growth_duration_days ?? 120);
+      setDaysToFirstHarvest(cropToEdit.days_to_first_harvest ?? 75);
+      setYieldTonHa(cropToEdit.standard_yield_ton_ha ?? 70);
+      setPlantingDensity(
+        cropToEdit.planting_density_per_sqm !== null && cropToEdit.planting_density_per_sqm !== undefined
+          ? String(cropToEdit.planting_density_per_sqm)
+          : ''
+      );
+      setDefaultPhi(cropToEdit.default_phi_days ?? 7);
+      setQualityStandard(cropToEdit.quality_standard || '');
       setOrigin(cropToEdit.origin || '');
       setDescription(cropToEdit.description || '');
       setStatus(cropToEdit.status || 'ACTIVE');
@@ -46,8 +56,11 @@ export const CropModal: React.FC<CropModalProps> = ({
       setScientificName('');
       setCategory('Rau củ quả OCOP');
       setGrowthDuration(120);
-      setYieldTonHa(75);
+      setDaysToFirstHarvest(75);
+      setYieldTonHa(70);
+      setPlantingDensity('');
       setDefaultPhi(7);
+      setQualityStandard('');
       setOrigin('Hạt giống F1 nhập khẩu');
       setDescription('');
       setStatus('ACTIVE');
@@ -69,8 +82,11 @@ export const CropModal: React.FC<CropModalProps> = ({
         scientific_name: scientificName.trim(),
         category,
         growth_duration_days: Number(growthDuration) || 120,
-        standard_yield_ton_ha: Number(yieldTonHa) || 75,
-        default_phi_days: Number(defaultPhi) || 7,
+        days_to_first_harvest: Number(daysToFirstHarvest) || 75,
+        standard_yield_ton_ha: Number(yieldTonHa) || 70,
+        planting_density_per_sqm: plantingDensity ? Number(plantingDensity) : null,
+        default_phi_days: Number(defaultPhi) ?? 7,
+        quality_standard: qualityStandard.trim(),
         origin: origin.trim(),
         description: description.trim(),
         status,
@@ -175,28 +191,28 @@ export const CropModal: React.FC<CropModalProps> = ({
           </div>
 
           <div className="grid grid-cols-3 gap-3">
-            <div>
-              <label className="block text-slate-700 font-bold mb-1">Chu kỳ sinh trưởng (ngày)</label>
+            <div className="flex flex-col justify-between">
+              <label className="block text-slate-700 font-bold mb-1 whitespace-nowrap">Chu kỳ (ngày)</label>
               <input
                 type="number"
-                min={30}
+                min={1}
                 value={growthDuration}
                 onChange={(e) => setGrowthDuration(Number(e.target.value))}
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-800"
               />
             </div>
-            <div>
-              <label className="block text-slate-700 font-bold mb-1">Năng suất chuẩn (tấn/ha)</label>
+            <div className="flex flex-col justify-between">
+              <label className="block text-slate-700 font-bold mb-1 whitespace-nowrap">Thu bói (ngày)</label>
               <input
                 type="number"
                 min={1}
-                value={yieldTonHa}
-                onChange={(e) => setYieldTonHa(Number(e.target.value))}
+                value={daysToFirstHarvest}
+                onChange={(e) => setDaysToFirstHarvest(Number(e.target.value))}
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-800"
               />
             </div>
-            <div>
-              <label className="block text-slate-700 font-bold mb-1">Cách ly PHI chuẩn (ngày)</label>
+            <div className="flex flex-col justify-between">
+              <label className="block text-slate-700 font-bold mb-1 whitespace-nowrap">Cách ly PHI (ngày)</label>
               <input
                 type="number"
                 min={0}
@@ -207,13 +223,94 @@ export const CropModal: React.FC<CropModalProps> = ({
             </div>
           </div>
 
+          {/* Preview 4 giai đoạn sinh trưởng tự động theo chu kỳ */}
+          {(() => {
+            const total = Math.max(10, Number(growthDuration) || 120);
+            const harvestDay = Math.max(5, Math.min(total - 1, Number(daysToFirstHarvest) || 75));
+            const d1 = Math.max(3, Math.round(harvestDay * 0.3));
+            const d2 = Math.max(d1 + 3, Math.round(harvestDay * 0.7));
+            return (
+              <div className="p-2.5 rounded-xl bg-emerald-50/60 border border-emerald-200/80 text-[11px] text-emerald-900">
+                <div className="font-bold mb-1 text-emerald-800">
+                  Phác đồ 4 giai đoạn tự động ({total} ngày):
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10.5px]">
+                  <div className="bg-white/80 px-2 py-1 rounded-lg border border-emerald-100">
+                    <span className="font-bold text-emerald-700 block">1. Ươm &amp; Bén rễ</span>
+                    <span className="font-mono text-slate-600">Ngày 1 – {d1}</span>
+                  </div>
+                  <div className="bg-white/80 px-2 py-1 rounded-lg border border-teal-100">
+                    <span className="font-bold text-teal-700 block">2. Thân lá &amp; Tán</span>
+                    <span className="font-mono text-slate-600">Ngày {d1 + 1} – {d2}</span>
+                  </div>
+                  <div className="bg-white/80 px-2 py-1 rounded-lg border border-amber-100">
+                    <span className="font-bold text-amber-700 block">3. Hoa &amp; Đậu quả</span>
+                    <span className="font-mono text-slate-600">Ngày {d2 + 1} – {harvestDay}</span>
+                  </div>
+                  <div className="bg-white/80 px-2 py-1 rounded-lg border border-blue-100">
+                    <span className="font-bold text-blue-700 block">4. Thu hoạch &amp; PHI</span>
+                    <span className="font-mono text-slate-600">Ngày {harvestDay + 1} – {total}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          <div className="grid grid-cols-3 gap-3">
+            <div className="flex flex-col justify-between">
+              <label className="block text-slate-700 font-bold mb-1 whitespace-nowrap">Năng suất (tấn/ha)</label>
+              <input
+                type="number"
+                min={0}
+                step="0.5"
+                value={yieldTonHa}
+                onChange={(e) => setYieldTonHa(Number(e.target.value))}
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-800"
+              />
+            </div>
+            <div className="flex flex-col justify-between">
+              <label className="block text-slate-700 font-bold mb-1 whitespace-nowrap">Mật độ (cây/m²)</label>
+              <input
+                type="number"
+                min={0}
+                step="0.1"
+                value={plantingDensity}
+                onChange={(e) => setPlantingDensity(e.target.value)}
+                placeholder="VD: 2.5"
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-800"
+              />
+            </div>
+            <div className="flex flex-col justify-between">
+              <label className="block text-slate-700 font-bold mb-1 whitespace-nowrap">Trạng thái</label>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as 'ACTIVE' | 'INACTIVE')}
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800"
+              >
+                <option value="ACTIVE">Đang canh tác</option>
+                <option value="INACTIVE">Ngưng sử dụng</option>
+              </select>
+            </div>
+          </div>
+
           <div>
-            <label className="block text-slate-700 font-bold mb-1">Mô tả đặc tính & Quy cách</label>
+            <label className="block text-slate-700 font-bold mb-1">Quy cách chất lượng / Ngưỡng KCS &amp; OCOP</label>
+            <input
+              type="text"
+              value={qualityStandard}
+              onChange={(e) => setQualityStandard(e.target.value)}
+              placeholder="VD: Độ ngọt Brix ≥ 9.5°, quả dài 16–20cm, chuẩn VietGAP"
+              className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800"
+            />
+          </div>
+
+          <div>
+            <label className="block text-slate-700 font-bold mb-1">Mô tả đặc tính &amp; Lưu ý canh tác</label>
             <textarea
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={2}
-              placeholder="Độ ngọt Brix cam kết, khả năng chống chịu sâu bệnh..."
+              placeholder="Khả năng chống chịu sâu bệnh, yêu cầu giá thể, tưới EC..."
               className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800"
             />
           </div>

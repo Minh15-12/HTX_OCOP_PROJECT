@@ -14,8 +14,16 @@ interface AddEvidenceModalProps {
     sourceType?: string;
     sourceRef?: string;
     productionUnitId?: string;
+    cropSeasonId?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    targetApplicationId?: string | null;
+    validFrom?: string;
+    validTo?: string;
   }) => Promise<void> | void;
   isSubmitting?: boolean;
+  enableTargetSelector?: boolean;
+  dossiers?: Array<{ id: string; dossier_code?: string; product_name?: string; status?: string }>;
 }
 
 export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
@@ -23,6 +31,8 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
   onClose,
   onSubmit,
   isSubmitting = false,
+  enableTargetSelector = false,
+  dossiers = [],
 }) => {
   const [activeTab, setActiveTab] = useState<'UPLOAD' | 'AUTO_EXTRACT'>('UPLOAD');
   const [indicatorCode, setIndicatorCode] = useState(ALL_INDICATORS[0]?.code || 'TC-A.1.1');
@@ -30,6 +40,9 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
   const [evidenceType, setEvidenceType] = useState<
     'CERTIFICATE' | 'LAB_REPORT' | 'PROCESS_PHOTO' | 'LEGAL_DOCUMENT'
   >('CERTIFICATE');
+  const [targetApplicationId, setTargetApplicationId] = useState<string>('');
+  const [validFrom, setValidFrom] = useState<string>('');
+  const [validTo, setValidTo] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -46,12 +59,19 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
       alert('Vui lòng đính kèm tệp tài liệu minh chứng (PDF, JPG, PNG)');
       return;
     }
+    if (validFrom && validTo && validTo < validFrom) {
+      alert('Ngày hết hiệu lực phải sau hoặc bằng ngày cấp');
+      return;
+    }
     onSubmit({
       indicatorCode,
       title: title.trim(),
       evidenceType,
       file: selectedFile,
       sourceType: 'FILE_UPLOAD',
+      targetApplicationId: enableTargetSelector ? (targetApplicationId || null) : undefined,
+      validFrom: validFrom || undefined,
+      validTo: validTo || undefined,
     });
   };
 
@@ -61,6 +81,9 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
     sourceType: string;
     sourceRef: string;
     productionUnitId?: string;
+    cropSeasonId?: string;
+    dateFrom?: string;
+    dateTo?: string;
   }) => {
     onSubmit({
       ...data,
@@ -178,6 +201,26 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
               </div>
             </div>
 
+            {enableTargetSelector && (
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Nơi lưu trữ minh chứng</label>
+                <select
+                  value={targetApplicationId}
+                  onChange={(e) => setTargetApplicationId(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20"
+                >
+                  <option value="">Kho dùng chung HTX (Tài liệu chung, có thể tái sử dụng)</option>
+                  {dossiers
+                    .filter((d) => !d.status || ['DRAFT', 'RETURNED'].includes(d.status))
+                    .map((d) => (
+                      <option key={d.id} value={d.id}>
+                        Hồ sơ {d.dossier_code || d.id.slice(0, 8)} {d.product_name ? `— ${d.product_name}` : ''}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+
             <div>
               <label className="block text-slate-700 font-bold mb-1">Tên tài liệu minh chứng *</label>
               <input
@@ -188,6 +231,27 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20"
                 required
               />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Ngày cấp / Hiệu lực từ</label>
+                <input
+                  type="date"
+                  value={validFrom}
+                  onChange={(e) => setValidFrom(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">Ngày hết hạn (nếu có)</label>
+                <input
+                  type="date"
+                  value={validTo}
+                  onChange={(e) => setValidTo(e.target.value)}
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20"
+                />
+              </div>
             </div>
 
             <div>

@@ -1,6 +1,8 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CropSeason, fetchSeasonSupplyDemand, SupplyDemandBalance } from '@/services/cropSeasonApi';
+import { fetchCrops } from '@/services/cropApi';
+import type { CropItem } from '@/types/agriculture';
 import { DataFieldRow } from '@/components/common/DataFieldRow';
 import { formatDate } from '@/utils/formatters';
 import {
@@ -20,44 +22,51 @@ interface CropSeasonTabOverviewProps {
   onOpenPrintModal?: () => void;
 }
 
-const DEFAULT_STAGES = [
-  {
-    stage: 1,
-    name: '1. Ươm cây con & Bén rễ',
-    range: 'Ngày 1 - 30',
-    minDay: 1,
-    maxDay: 30,
-    desc: 'Gieo hạt, kích thích hệ rễ, tưới EC 1.2 mS/cm, phòng trừ lở cổ rễ.',
-    badgeCls: 'bg-emerald-100 text-emerald-800',
-  },
-  {
-    stage: 2,
-    name: '2. Sinh dưỡng thân lá & Tạo tán',
-    range: 'Ngày 31 - 75',
-    minDay: 31,
-    maxDay: 75,
-    desc: 'Tỉa cành tạo tán chữ Y, giăng dây đỡ, tăng đạm & lân, EC 1.8 - 2.0 mS/cm.',
-    badgeCls: 'bg-teal-100 text-teal-800',
-  },
-  {
-    stage: 3,
-    name: '3. Ra hoa & Đậu quả lớn',
-    range: 'Ngày 76 - 105',
-    minDay: 76,
-    maxDay: 105,
-    desc: 'Bổ sung Canxi-Bo chống nứt trái, bón Kali tăng độ ngọt Brix ≥ 7°, thả thiên địch Orius.',
-    badgeCls: 'bg-amber-100 text-amber-800',
-  },
-  {
-    stage: 4,
-    name: '4. Thu hoạch rộ định kỳ & Kiểm soát PHI',
-    range: 'Ngày 106 - 300',
-    minDay: 106,
-    maxDay: 300,
-    desc: 'Cắt trái định kỳ 5 - 7 ngày/lần, kiểm tra dư lượng thuốc BVTV và cách ly PHI trước ngày hái.',
-    badgeCls: 'bg-blue-100 text-blue-800',
-  },
-];
+function buildDynamicStages(totalDays: number, firstHarvestDay: number) {
+  const safeTotal = Math.max(10, totalDays);
+  const safeHarvest = Math.max(5, Math.min(safeTotal - 1, firstHarvestDay));
+  const d1 = Math.max(3, Math.round(safeHarvest * 0.3));
+  const d2 = Math.max(d1 + 3, Math.round(safeHarvest * 0.7));
+
+  return [
+    {
+      stage: 1,
+      name: '1. Ươm cây con & Bén rễ',
+      range: `Ngày 1 - ${d1}`,
+      minDay: 1,
+      maxDay: d1,
+      desc: 'Gieo hạt, kích thích hệ rễ phát triển, tưới dinh dưỡng nhẹ và phòng trừ lở cổ rễ.',
+      badgeCls: 'bg-emerald-100 text-emerald-800',
+    },
+    {
+      stage: 2,
+      name: '2. Sinh dưỡng thân lá & Tạo tán',
+      range: `Ngày ${d1 + 1} - ${d2}`,
+      minDay: d1 + 1,
+      maxDay: d2,
+      desc: 'Tỉa cành tạo tán, giăng dây đỡ, cân đối đạm & lân hữu cơ/sinh học giúp thân khỏe.',
+      badgeCls: 'bg-teal-100 text-teal-800',
+    },
+    {
+      stage: 3,
+      name: '3. Ra hoa & Đậu quả lớn',
+      range: `Ngày ${d2 + 1} - ${safeHarvest}`,
+      minDay: d2 + 1,
+      maxDay: safeHarvest,
+      desc: 'Bổ sung Canxi-Bo chống nứt trái, tăng Kali nâng độ ngọt, ưu tiên thiên địch IPM.',
+      badgeCls: 'bg-amber-100 text-amber-800',
+    },
+    {
+      stage: 4,
+      name: '4. Thu hoạch rộ & Kiểm soát PHI',
+      range: `Ngày ${safeHarvest + 1} - ${safeTotal}`,
+      minDay: safeHarvest + 1,
+      maxDay: safeTotal,
+      desc: 'Thu hái định kỳ, kiểm soát nghiêm ngặt thời gian cách ly thuốc BVTV (PHI) trước khi cắt.',
+      badgeCls: 'bg-blue-100 text-blue-800',
+    },
+  ];
+}
 
 export const CropSeasonTabOverview: React.FC<CropSeasonTabOverviewProps> = ({ season, onOpenPrintModal }) => {
   const startDate = new Date(season.start_date);
@@ -69,10 +78,21 @@ export const CropSeasonTabOverview: React.FC<CropSeasonTabOverviewProps> = ({ se
   const isCompleted = season.status === 'COMPLETED';
   const isPastExpected = now.getTime() >= endDate.getTime();
 
-  // Tuổi cây nông học thực tế:
-  // 1. Nếu vụ đã hoàn tất hoặc có ngày kết thúc thực tế: chốt tuổi cây tại thời điểm kết thúc vụ
-  // 2. Nếu vụ đã quá hạn dự kiến: chốt ở thời hạn tối đa của vụ (không để ngày tăng tràn vô hạn)
-  // 3. Nếu vụ đang diễn ra: tính số ngày sinh trưởng thực tế từ lúc xuống giống
+  const { data: crops = [] } = useQuery<CropItem[]>({
+    queryKey: ['crops'],
+    queryFn: () => fetchCrops(),
+  });
+
+  const matchedCrop = crops.find(
+    (c) =>
+      season.crop &&
+      (c.name.toLowerCase().includes(season.crop.toLowerCase()) ||
+        season.crop.toLowerCase().includes(c.name.toLowerCase()))
+  );
+  const refFirstHarvest = matchedCrop?.days_to_first_harvest ?? Math.round(totalDays * 0.6);
+  const stages = buildDynamicStages(totalDays, refFirstHarvest);
+
+  // Tuổi cây nông học thực tế
   let currentAgeDays: number;
   if (actualEndDate && !Number.isNaN(actualEndDate.getTime())) {
     const actualElapsed = Math.ceil((actualEndDate.getTime() - startDate.getTime()) / (1000 * 3600 * 24));
@@ -84,15 +104,11 @@ export const CropSeasonTabOverview: React.FC<CropSeasonTabOverviewProps> = ({ se
     currentAgeDays = Math.max(1, Math.min(totalDays, daysElapsed));
   }
 
-  // Xác định giai đoạn hiện tại
-  let currentStageIndex = 0;
-  if (currentAgeDays > 105) {
-    currentStageIndex = 3;
-  } else if (currentAgeDays > 75) {
-    currentStageIndex = 2;
-  } else if (currentAgeDays > 30) {
-    currentStageIndex = 1;
-  }
+  // Xác định giai đoạn hiện tại theo khung ngày động
+  const foundStageIdx = stages.findIndex(
+    (s) => currentAgeDays >= s.minDay && currentAgeDays <= s.maxDay
+  );
+  const currentStageIndex = foundStageIdx >= 0 ? foundStageIdx : stages.length - 1;
 
   // Lấy dữ liệu cân đối cung cầu hợp đồng bao tiêu
   const { data: balance } = useQuery<SupplyDemandBalance>({
@@ -186,7 +202,7 @@ export const CropSeasonTabOverview: React.FC<CropSeasonTabOverviewProps> = ({ se
           <div className="flex items-center gap-2">
             <Sprout className="w-4 h-4 text-emerald-700" />
             <h3 className="text-xs font-black uppercase tracking-wider text-slate-800">
-              Phác đồ Sinh trưởng 4 Giai đoạn VietGAP (300 Ngày)
+              Phác đồ Sinh trưởng 4 Giai đoạn VietGAP ({totalDays} Ngày)
             </h3>
           </div>
 
@@ -201,7 +217,7 @@ export const CropSeasonTabOverview: React.FC<CropSeasonTabOverviewProps> = ({ se
             <button
               type="button"
               onClick={handlePrintProtocol}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 transition cursor-pointer whitespace-nowrap"
               title="In phác đồ kỹ thuật cho xã viên"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -210,9 +226,9 @@ export const CropSeasonTabOverview: React.FC<CropSeasonTabOverviewProps> = ({ se
           </div>
         </div>
 
-        {/* 4 Stages Horizontal Stepper */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-2.5">
-          {DEFAULT_STAGES.map((st, idx) => {
+        {/* 4 Stages Grid (2x2 readable layout, no text truncation) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {stages.map((st, idx) => {
             const isCurrent = idx === currentStageIndex && !isCompleted && !isPastExpected;
             const isPassed = isCompleted || isPastExpected || idx < currentStageIndex;
 
@@ -224,28 +240,31 @@ export const CropSeasonTabOverview: React.FC<CropSeasonTabOverviewProps> = ({ se
                     ? 'border-emerald-500 bg-emerald-50/70 shadow-xs ring-2 ring-emerald-500/20'
                     : isPassed
                     ? 'border-slate-200 bg-slate-50 text-slate-700'
-                    : 'border-slate-200/60 bg-white text-slate-400 opacity-60'
+                    : 'border-slate-200/60 bg-white text-slate-400 opacity-75'
                 }`}
               >
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${st.badgeCls}`}>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <span className={`px-2 py-0.5 rounded text-[11px] font-bold whitespace-nowrap ${st.badgeCls}`}>
                     {st.range}
                   </span>
                   {isCurrent && (
-                    <span className="flex h-2 w-2 relative">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                      <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600" />
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-emerald-700 whitespace-nowrap">
+                      <span className="flex h-2 w-2 relative">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600" />
+                      </span>
+                      Đang thực hiện
                     </span>
                   )}
                   {isPassed && !isCurrent && (
-                    <span className="text-[10px] font-bold text-emerald-700">✓ Đã qua</span>
+                    <span className="text-[11px] font-bold text-emerald-700 whitespace-nowrap">✓ Đã qua</span>
                   )}
                 </div>
 
                 <div className="font-bold text-xs text-slate-900 mb-1">
                   {st.name}
                 </div>
-                <p className="text-[11px] text-slate-500 line-clamp-3 leading-relaxed">
+                <p className="text-[11.5px] text-slate-600 leading-relaxed whitespace-normal break-words">
                   {st.desc}
                 </p>
               </div>

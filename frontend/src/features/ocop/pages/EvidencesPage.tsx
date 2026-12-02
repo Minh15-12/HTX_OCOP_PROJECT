@@ -110,7 +110,18 @@ export const EvidencesPage: React.FC = () => {
           uploader: e.uploaded_by_name || currentVer?.uploaded_by_name || 'Cán bộ HTX',
           sourceType: e.source_type,
           fileName: currentVer?.file_name || e.title,
-          downloadUrl: `/api/v1/ocop/evidences/${e.id}/file-stream`,
+          extractedSnapshot: currentVer?.extracted_snapshot || null,
+          downloadUrl: `/api/v1/ocop/evidences/${e.id}/download`,
+          evidenceType: e.evidence_type,
+          isSharedVault: Boolean(e.is_shared_vault || !e.application_id),
+          applicationId: e.application_id ?? null,
+          applicationStatus: e.application?.status ?? null,
+          validFrom: e.valid_from ?? null,
+          validTo: e.valid_to ?? null,
+          expiryStatus: e.expiry_status ?? 'NO_EXPIRY',
+          rejectionReason: e.rejection_reason ?? null,
+          versionsCount: e.versions_count ?? (Array.isArray(e.versions) ? e.versions.length : 1),
+          versions: Array.isArray(e.versions) ? e.versions : undefined,
           rawModel: e,
         };
       })
@@ -123,7 +134,13 @@ export const EvidencesPage: React.FC = () => {
       e.name.toLowerCase().includes(search.toLowerCase()) ||
       e.dossierCode.toLowerCase().includes(search.toLowerCase());
     const matchesCategory =
-      activeTabCategory === 'ALL' || e.category.includes(activeTabCategory);
+      activeTabCategory === 'ALL'
+        ? true
+        : activeTabCategory === 'VAULT'
+        ? Boolean(e.isSharedVault)
+        : activeTabCategory === 'EXPIRING'
+        ? e.expiryStatus === 'EXPIRING_SOON' || e.expiryStatus === 'EXPIRED'
+        : e.category.includes(activeTabCategory);
     return matchesSearch && matchesCategory;
   });
 
@@ -131,6 +148,8 @@ export const EvidencesPage: React.FC = () => {
   const validCount = displayEvidences.filter((e) => e.status === 'VALID').length;
   const pendingCount = displayEvidences.filter((e) => e.status === 'PENDING').length;
   const rejectedCount = displayEvidences.filter((e) => e.status === 'REJECTED').length;
+  const expiringCount = displayEvidences.filter((e) => e.expiryStatus === 'EXPIRING_SOON').length;
+  const expiredCount = displayEvidences.filter((e) => e.expiryStatus === 'EXPIRED').length;
 
   if (isLoading) {
     return (
@@ -164,6 +183,9 @@ export const EvidencesPage: React.FC = () => {
     sourceType?: string;
     sourceRef?: string;
     productionUnitId?: string;
+    cropSeasonId?: string;
+    dateFrom?: string;
+    dateTo?: string;
   }) => {
     try {
       setIsUploading(true);
@@ -191,19 +213,29 @@ export const EvidencesPage: React.FC = () => {
 
         showToast(`Tải lên minh chứng [${data.title}] thành công với mã băm SHA-256 an toàn!`);
       } else {
-        // Auto extract from genuine HTX database
+        // Auto extract from genuine HTX database into the latest editable draft dossier
         const appRes: any = await apiClient.get('/ocop/applications');
         const apps = appRes.data?.data || appRes.data || [];
-        const targetAppId = apps[0]?.id;
+        const draftApp = apps.find(
+          (a: any) => !a.status || a.status === 'DRAFT' || a.status === 'NEEDS_SUPPLEMENT'
+        );
+        const targetAppId = draftApp?.id;
 
         if (!targetAppId) {
-          showToast('Chưa có hồ sơ OCOP nào trong hệ thống để gắn minh chứng. Vui lòng tạo hồ sơ OCOP trước.');
+          showToast(
+            'Không có hồ sơ OCOP ở trạng thái Bản nháp/Cần bổ sung để trích xuất. Vui lòng tạo hồ sơ mới trước.',
+            'error'
+          );
           return;
         }
 
         await apiClient.post(`/ocop/applications/${targetAppId}/extract-evidence`, {
           extraction_type: data.sourceType || 'FARM_PLOT',
           production_unit_id: data.productionUnitId || null,
+          crop_season_id: data.cropSeasonId || null,
+          date_from: data.dateFrom || null,
+          date_to: data.dateTo || null,
+          target_indicator_code: data.indicatorCode || null,
         });
 
         showToast(`Đã trích xuất thành công minh chứng số hóa [${data.title}] với mã băm SHA-256 tamper-evident!`);
@@ -212,8 +244,8 @@ export const EvidencesPage: React.FC = () => {
       setIsAddModalOpen(false);
       refetch();
     } catch (err: any) {
-      const errorMsg = err.response?.data?.message || err.message || 'Lỗi khi tải lên minh chứng';
-      showToast(`Lỗi: ${errorMsg}`);
+      const errorMsg = err?.message || err?.response?.data?.message || 'Lỗi khi tải lên minh chứng';
+      showToast(`Lỗi: ${errorMsg}`, 'error');
     } finally {
       setIsUploading(false);
     }
@@ -239,8 +271,8 @@ export const EvidencesPage: React.FC = () => {
         showToast(`Cập nhật phiên bản mới cho [${item.name}] thành công!`);
         refetch();
       } catch (err: any) {
-        const errMsg = err.response?.data?.message || err.message || 'Lỗi cập nhật';
-        showToast(`Lỗi cập nhật phiên bản: ${errMsg}`);
+        const errMsg = err?.message || err?.response?.data?.message || 'Lỗi cập nhật';
+        showToast(`Lỗi cập nhật phiên bản: ${errMsg}`, 'error');
       }
     };
     input.click();
@@ -256,7 +288,7 @@ export const EvidencesPage: React.FC = () => {
       setSelectedFile(null);
       refetch();
     } catch (err: any) {
-      showToast(`Lỗi thẩm định: ${err?.response?.data?.message || err?.message || 'Không thể cập nhật'}`);
+      showToast(`Lỗi thẩm định: ${err?.message || err?.response?.data?.message || 'Không thể cập nhật'}`, 'error');
     }
   };
 
@@ -269,7 +301,7 @@ export const EvidencesPage: React.FC = () => {
       setLinkingTarget(null);
       refetch();
     } catch (err: any) {
-      showToast(`Lỗi liên kết chỉ tiêu: ${err?.response?.data?.message || err?.message || 'Không thể liên kết'}`);
+      showToast(`Lỗi liên kết chỉ tiêu: ${err?.message || err?.response?.data?.message || 'Không thể liên kết'}`, 'error');
     } finally {
       setIsLinking(false);
     }
@@ -333,7 +365,14 @@ export const EvidencesPage: React.FC = () => {
         />
 
         {/* Bottom 4 Feature Cards */}
-        <EvidenceFeatureCards />
+        <EvidenceFeatureCards
+          expiringCount={expiringCount}
+          expiredCount={expiredCount}
+          onFilterExpiring={() => {
+            setActiveTabCategory('EXPIRING');
+            setCurrentPage(1);
+          }}
+        />
       </div>
 
       {/* Slide-over Evidence Preview Drawer */}

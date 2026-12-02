@@ -6,6 +6,9 @@ export interface FarmPlotPucDocumentProps {
   totalPlotArea: number;
   totalPlotYield: number;
   farmPlots: any[];
+  cropName?: string;
+  unitCode?: string;
+  gps?: string;
 }
 
 export const FarmPlotPucDocument: React.FC<FarmPlotPucDocumentProps> = ({
@@ -13,7 +16,14 @@ export const FarmPlotPucDocument: React.FC<FarmPlotPucDocumentProps> = ({
   totalPlotArea,
   totalPlotYield,
   farmPlots,
+  cropName,
+  unitCode,
+  gps,
 }) => {
+  const displayCrop = cropName || farmPlots[0]?.crop || '--';
+  const displayUnitCode = unitCode || farmPlots[0]?.unitCode || '--';
+  const displayGps = gps || farmPlots[0]?.gps || '--';
+
   return (
     <div className="space-y-6">
       {/* Administrative Header */}
@@ -47,23 +57,23 @@ export const FarmPlotPucDocument: React.FC<FarmPlotPucDocumentProps> = ({
           </p>
           <p>
             <strong className="text-slate-900">Địa chỉ trụ sở:</strong>{' '}
-            <span className="text-slate-700">{activeCooperative?.address || 'Lâm Hà, Tỉnh Lâm Đồng'}</span>
+            <span className="text-slate-700">{activeCooperative?.address || '--'}</span>
           </p>
           <p>
             <strong className="text-slate-900">Cây trồng chủ lực:</strong>{' '}
-            <span className="font-semibold text-emerald-800">Ớt chỉ thiên xuất khẩu / Cà phê / Cây có múi</span>
+            <span className="font-semibold text-emerald-800">{displayCrop}</span>
           </p>
         </div>
         <div className="space-y-1.5">
           <p>
             <strong className="text-slate-900">Mã số vùng trồng (PUC):</strong>{' '}
             <span className="font-mono font-extrabold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-300">
-              PUC-VN-LĐ-018
+              {displayUnitCode}
             </span>
           </p>
           <p>
             <strong className="text-slate-900">Tọa độ GPS tâm vùng:</strong>{' '}
-            <span className="font-mono text-slate-700">11.8315° N, 108.2045° E</span>
+            <span className="font-mono text-slate-700">{displayGps}</span>
           </p>
           <p>
             <strong className="text-slate-900">Tổng quy mô diện tích:</strong>{' '}

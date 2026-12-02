@@ -64,41 +64,41 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
     setTimeout(() => setNotification(null), 4000);
   };
 
-  const plotCount = formData?.selectedPlots?.length || 12;
-  const plotArea = formData?.area || '24.5 ha';
-  const plotLocation = formData?.rawLocation?.split('(')[0]?.trim() || 'Vùng trồng công nghệ cao Đạ Sar';
-  const quotaYield = formData?.yield || '380 tấn/năm';
+  const plotCount = formData?.selectedPlots?.length ?? 0;
+  const plotArea = formData?.area || 'theo vùng trồng đã chọn';
+  const plotLocation = formData?.rawLocation?.split('(')[0]?.trim() || 'CSDL vùng trồng HTX';
+  const quotaYield = formData?.yield || 'theo hồ sơ sản lượng thực tế';
 
   // Dynamic Available HTX Extraction Sources based on selected plots and product info
   const extractionSources = [
     {
       id: 'FARM_PLOT',
-      title: `Báo cáo số hóa vùng trồng ${plotLocation} & ${plotCount} thửa đất (Mẫu 01-PUC)`,
+      title: `Báo cáo số hóa vùng trồng ${plotLocation}${plotCount > 0 ? ` & ${plotCount} thửa đất` : ''} (Mẫu 01-PUC)`,
       criterionCode: 'TC-A.1.1',
       category: 'Vùng nguyên liệu',
-      description: `Trích xuất tự động dữ liệu GIS, diện tích ${plotArea} và danh sách ${plotCount} thửa đất canh tác VietGAP.`,
+      description: `Trích xuất dữ liệu vùng trồng (${plotArea}) và danh mục thửa đất canh tác VietGAP từ CSDL khi lưu hồ sơ.`,
       icon: MapPin,
       badge: 'Mẫu 01-PUC',
       filePrefix: 'farm_plots_puc_evidence',
     },
     {
       id: 'MEMBER_CHAIN',
-      title: `Báo cáo chuỗi liên kết thu mua & Bảng thanh toán tiền nông sản (${quotaYield})`,
+      title: `Báo cáo chuỗi liên kết thu mua & sản lượng thu hoạch (${quotaYield})`,
       criterionCode: 'TC-A.3.1',
       category: 'Liên kết chuỗi & Thanh toán',
-      description: `Trích xuất tự động hợp đồng bao tiêu ${quotaYield} nông sản và bảng kê thanh toán cấn trừ nợ vật tư theo Điều 74 Luật HTX 2023.`,
+      description: `Trích xuất hợp đồng liên kết chuỗi giá trị và phiếu thu hoạch thực tế (${quotaYield}) từ CSDL HTX.`,
       icon: Building2,
-      badge: 'Điều 74 Luật HTX',
-      filePrefix: 'member_chain_payment_evidence',
+      badge: 'Liên kết chuỗi',
+      filePrefix: 'member_chain_evidence',
     },
     {
       id: 'MEMBER_LIST',
-      title: 'Báo cáo số hóa tỷ lệ sử dụng lao động địa phương (31/31 người — 100%)',
+      title: 'Báo cáo số hóa tỷ lệ sử dụng lao động địa phương (tính từ sổ xã viên ACTIVE)',
       criterionCode: 'TC-A.2.1',
       category: 'Lao động địa phương',
-      description: 'Trích lục danh bạ thường trú huyện Lâm Hà đạt tỷ lệ 100%, vượt mức yêu cầu >= 80% theo QĐ 148.',
+      description: 'Đối soát địa chỉ thường trú của thành viên ACTIVE toàn HTX theo ngưỡng đánh giá QĐ 148/QĐ-TTg.',
       icon: UserCheck,
-      badge: '100% Địa Phương',
+      badge: 'Theo Sổ Xã Viên',
       filePrefix: 'local_labor_evidence',
     },
     {
@@ -106,7 +106,7 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
       title: 'Sổ nhật ký canh tác điện tử & Báo cáo kiểm soát thời gian cách ly (PHI)',
       criterionCode: 'TC-C.2.2',
       category: 'An toàn ATTP & VietGAP',
-      description: 'Trích xuất toàn bộ dữ liệu nhật ký canh tác và giám sát cách ly PHI theo tiêu chuẩn VietGAP TCVN 11892-1:2017.',
+      description: 'Trích xuất nhật ký canh tác hợp lệ (loại trừ bản ghi REJECTED) và đối soát vi phạm PHI theo VietGAP TCVN 11892-1:2017.',
       icon: Leaf,
       badge: 'Chuẩn VietGAP',
       filePrefix: 'phi_journal_evidence',
@@ -125,6 +125,7 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
       setIsLoadingVault(true);
       const res: any = await apiClient.get('/ocop/evidences');
       const list = res.data?.data || res.data || [];
+      setVaultEvidences(Array.isArray(list) ? list : []);
     } catch (err) {
       console.error('Failed to load vault evidences from backend API:', err);
       setVaultEvidences([]);
@@ -133,13 +134,12 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
     }
   };
 
-  // Execute extraction of a single type or ALL
+  // Queue HTX extraction types for genuine server-side PDF + SHA-256 generation on dossier submission
   const handleExtractFromHTX = (typeId?: string) => {
     const targets = typeId
       ? extractionSources.filter((s) => s.id === typeId)
       : extractionSources;
 
-    const chars = '0123456789abcdef';
     const newItems: UploadedEvidence[] = [];
     targets.forEach((src) => {
       // Check if already extracted
@@ -147,12 +147,6 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
         (e) => e.criterionCode === src.criterionCode && e.extractedType === src.id
       );
       if (exists) return;
-
-      // Realistic pseudo-random 64-char SHA-256
-      let pseudoHash = '';
-      for (let i = 0; i < 64; i++) {
-        pseudoHash += chars[Math.floor(Math.random() * chars.length)];
-      }
 
       let extractedData: any = undefined;
       if (src.id === 'FARM_PLOT' && formData?.selectedPlots && formData.selectedPlots.length > 0) {
@@ -162,14 +156,14 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
       }
 
       const newEv: UploadedEvidence = {
-        id: `EV-EXT-${Date.now().toString().slice(-4)}-${src.id.slice(0, 3)}`,
+        id: `PENDING-EXTRACT-${src.id}`,
         title: src.title,
         criterionCode: src.criterionCode,
         category: src.category,
-        fileName: `${src.filePrefix}_${Date.now().toString().slice(-6)}.pdf`,
-        fileSize: '1.8 MB',
-        sha256: pseudoHash,
-        status: 'Hợp lệ',
+        fileName: `${src.filePrefix}_pending.pdf`,
+        fileSize: 'Chờ tạo PDF trên máy chủ',
+        sha256: 'PENDING_SERVER_SHA256',
+        status: 'Chờ duyệt',
         sourceType: 'AUTO_EXTRACTED',
         extractedType: src.id as any,
         extractedData,
@@ -185,7 +179,7 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
 
     setIsExtractModalOpen(false);
     if (newItems.length > 0) {
-      showNotification(`Đã trích xuất thành công ${newItems.length} tài liệu số hóa từ HTX!`);
+      showNotification(`Đã đưa ${newItems.length} nguồn dữ liệu HTX vào hàng đợi trích xuất PDF & băm SHA-256 thật khi lưu hồ sơ!`);
     } else {
       showNotification('Tất cả tài liệu được chọn đã có trong danh sách minh chứng.', 'info');
     }

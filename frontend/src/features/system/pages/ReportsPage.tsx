@@ -58,8 +58,8 @@ export const ReportsPage: React.FC = () => {
       setIsExportingMembers(true);
       await reportApi.exportMembersExcel();
       showToast('Xuất danh bạ xã viên Excel thành công!', 'success');
-    } catch {
-      showToast('Không thể xuất danh bạ xã viên. Vui lòng thử lại.', 'error');
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể xuất danh bạ xã viên. Vui lòng thử lại.', 'error');
     } finally {
       setIsExportingMembers(false);
     }
@@ -70,8 +70,8 @@ export const ReportsPage: React.FC = () => {
       setIsExportingCashBook(true);
       await reportApi.exportCashBookExcel();
       showToast('Xuất sổ quỹ tiền mặt Excel thành công!', 'success');
-    } catch {
-      showToast('Không thể xuất sổ quỹ tiền mặt. Vui lòng thử lại.', 'error');
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể xuất sổ quỹ tiền mặt. Vui lòng thử lại.', 'error');
     } finally {
       setIsExportingCashBook(false);
     }
@@ -82,8 +82,8 @@ export const ReportsPage: React.FC = () => {
       setIsExportingDebts(true);
       await reportApi.exportReceivablesPayablesExcel();
       showToast('Xuất sổ theo dõi công nợ Excel thành công!', 'success');
-    } catch {
-      showToast('Không thể xuất sổ theo dõi công nợ. Vui lòng thử lại.', 'error');
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể xuất sổ theo dõi công nợ. Vui lòng thử lại.', 'error');
     } finally {
       setIsExportingDebts(false);
     }
@@ -94,8 +94,8 @@ export const ReportsPage: React.FC = () => {
       setIsExportingFarmingLogs(true);
       await reportApi.exportFarmingLogsExcel();
       showToast('Xuất nhật ký canh tác VietGAP Excel thành công!', 'success');
-    } catch {
-      showToast('Không thể xuất nhật ký canh tác VietGAP. Vui lòng thử lại.', 'error');
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể xuất nhật ký canh tác VietGAP. Vui lòng thử lại.', 'error');
     } finally {
       setIsExportingFarmingLogs(false);
     }

@@ -22,17 +22,20 @@ class EvidenceLinkService
     {
         $evidence = $this->versionService->getEvidenceById($dto->evidenceId);
         $app = $evidence->application;
+        $coopId = $evidence->cooperative_id ?: $app?->cooperative_id;
 
-        $domainApp = new OcopApplication(
-            id: $app->id,
-            cooperativeId: $app->cooperative_id,
-            productId: $app->product_id,
-            criteriaVersionId: $app->criteria_version_id,
-            applicationNumber: $app->application_number,
-            applicationType: $app->application_type,
-            status: $app->status
-        );
-        $domainApp->assertEditable();
+        if ($app) {
+            $domainApp = new OcopApplication(
+                id: $app->id,
+                cooperativeId: $app->cooperative_id,
+                productId: $app->product_id,
+                criteriaVersionId: $app->criteria_version_id,
+                applicationNumber: $app->application_number,
+                applicationType: $app->application_type,
+                status: $app->status
+            );
+            $domainApp->assertEditable();
+        }
 
         $indicator = (Str::isUuid($dto->indicatorId) ? IndicatorModel::find($dto->indicatorId) : null)
             ?? IndicatorModel::where('code', $dto->indicatorId)->first();
@@ -66,7 +69,7 @@ class EvidenceLinkService
             entityType: 'EvidenceLink',
             entityId: "{$evidence->id}:{$indicator->id}",
             after: $link->toArray(),
-            cooperativeId: $app->cooperative_id
+            cooperativeId: $coopId
         );
 
         return $link->load(['evidence', 'indicator']);
@@ -76,17 +79,20 @@ class EvidenceLinkService
     {
         $evidence = $this->versionService->getEvidenceById($evidenceId);
         $app = $evidence->application;
+        $coopId = $evidence->cooperative_id ?: $app?->cooperative_id;
 
-        $domainApp = new OcopApplication(
-            id: $app->id,
-            cooperativeId: $app->cooperative_id,
-            productId: $app->product_id,
-            criteriaVersionId: $app->criteria_version_id,
-            applicationNumber: $app->application_number,
-            applicationType: $app->application_type,
-            status: $app->status
-        );
-        $domainApp->assertEditable();
+        if ($app) {
+            $domainApp = new OcopApplication(
+                id: $app->id,
+                cooperativeId: $app->cooperative_id,
+                productId: $app->product_id,
+                criteriaVersionId: $app->criteria_version_id,
+                applicationNumber: $app->application_number,
+                applicationType: $app->application_type,
+                status: $app->status
+            );
+            $domainApp->assertEditable();
+        }
 
         $deleted = EvidenceLinkModel::where('evidence_id', $evidenceId)
             ->where('indicator_id', $indicatorId)
@@ -97,7 +103,7 @@ class EvidenceLinkService
                 action: 'EVIDENCE_UNLINKED',
                 entityType: 'EvidenceLink',
                 entityId: "{$evidenceId}:{$indicatorId}",
-                cooperativeId: $app->cooperative_id
+                cooperativeId: $coopId
             );
         }
 

@@ -208,7 +208,7 @@ class OcopSweetPalermoIntegrationTest extends TestCase
 
         // TC-A.2.1
         $this->assertEquals(5.0, $suggestions['TC-A.2.1']['suggested_score']);
-        $this->assertStringContainsString('165', $suggestions['TC-A.2.1']['reason']);
+        $this->assertStringContainsString('thành viên HTX', $suggestions['TC-A.2.1']['reason']);
         $this->assertEquals('MEMBER_LIST', $suggestions['TC-A.2.1']['auto_evidence_type']);
 
         // TC-A.3.1

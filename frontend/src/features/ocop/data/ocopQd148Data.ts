@@ -447,7 +447,7 @@ export function calculateOcopScores(
     else if (ind.groupCode === 'GB') partBScore += val;
     else if (ind.groupCode === 'GC') partCScore += val;
 
-    const hasEv = (evidencesCountMap[ind.code] ?? 1) > 0;
+    const hasEv = (evidencesCountMap[ind.code] ?? 0) > 0;
     if (hasEv) validEvidenceCount += 1;
 
     // Check mandatory constraints

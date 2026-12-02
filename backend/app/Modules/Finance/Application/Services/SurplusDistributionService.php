@@ -23,7 +23,8 @@ class SurplusDistributionService
 {
     public function __construct(
         private readonly TenantContext $tenantContext,
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly SurplusReconciliationService $reconciliationService
     ) {}
 
     public function listPlans(array $filters = [], int $perPage = 15, string $sort = '-financial_year'): LengthAwarePaginator
@@ -123,6 +124,11 @@ class SurplusDistributionService
             throw new DomainException("Phương án phân phối thặng dư năm {$dto->financialYear} đã tồn tại cho Hợp tác xã", 'DUPLICATE_SURPLUS_PLAN', null, 409);
         }
 
+        $reconciliationPreview = $this->reconciliationService->buildPreview($dto->financialYear, $coopId);
+        $systemComputedSurplus = (float) ($reconciliationPreview['system_computed_surplus'] ?? 0.0);
+        $unallocatedAmount = round(max(0.0, $dto->totalSurplus - $dto->distributableSurplus), 2);
+        $reserveFundRate = $dto->reserveFundRate ?? ($dto->totalSurplus > 0 ? round(($unallocatedAmount / $dto->totalSurplus) * 100, 2) : 5.0);
+
         $domainEntity = new SurplusDistributionPlan(
             id: (string) Str::uuid(),
             cooperativeId: $coopId,
@@ -136,16 +142,23 @@ class SurplusDistributionService
             createdBy: auth()->check() ? auth()->id() : null
         );
 
-        return DB::transaction(function () use ($domainEntity, $coopId) {
+        return DB::transaction(function () use ($domainEntity, $coopId, $dto, $reconciliationPreview, $systemComputedSurplus, $unallocatedAmount, $reserveFundRate) {
             $plan = SurplusDistributionPlanModel::create([
                 'id' => $domainEntity->id,
                 'cooperative_id' => $domainEntity->cooperativeId,
                 'plan_code' => $domainEntity->planCode,
                 'financial_year' => $domainEntity->financialYear,
                 'total_surplus' => $domainEntity->totalSurplus,
+                'system_computed_surplus' => $systemComputedSurplus,
+                'is_manual_override' => $dto->isManualOverride,
+                'adjustment_reason' => $dto->adjustmentReason,
+                'unallocated_common_fund_amount' => $unallocatedAmount,
+                'reserve_fund_rate' => $reserveFundRate,
                 'distributable_surplus' => $domainEntity->distributableSurplus,
                 'capital_weight' => $domainEntity->capitalWeight,
                 'service_usage_weight' => $domainEntity->serviceUsageWeight,
+                'patronage_distribution_rate' => $domainEntity->serviceUsageWeight,
+                'source_result_reference' => $reconciliationPreview,
                 'status' => $domainEntity->status,
                 'created_by' => $domainEntity->createdBy,
             ]);
@@ -360,11 +373,11 @@ class SurplusDistributionService
             if ($totalCashPayout > 0) {
                 $income = (float) CashTransactionModel::where('cooperative_id', $lockedPlan->cooperative_id)
                     ->where('status', 'POSTED')
-                    ->where('transaction_type', 'INCOME')
+                    ->whereIn('transaction_type', ['INCOME', 'RECEIPT'])
                     ->sum('amount');
                 $expense = (float) CashTransactionModel::where('cooperative_id', $lockedPlan->cooperative_id)
                     ->where('status', 'POSTED')
-                    ->where('transaction_type', 'EXPENSE')
+                    ->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])
                     ->sum('amount');
                 $currentCashBalance = $income - $expense;
 

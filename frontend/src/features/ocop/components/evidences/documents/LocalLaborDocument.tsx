@@ -2,9 +2,28 @@ import React from 'react';
 
 export interface LocalLaborDocumentProps {
   localLabor: any[];
+  summary?: {
+    total?: number;
+    local_count?: number;
+    non_local_count?: number;
+    missing_address_count?: number;
+    local_ratio?: number;
+    qd148_assessment?: string;
+  };
 }
 
-export const LocalLaborDocument: React.FC<LocalLaborDocumentProps> = ({ localLabor }) => {
+export const LocalLaborDocument: React.FC<LocalLaborDocumentProps> = ({ localLabor, summary }) => {
+  const totalCount = summary?.total ?? localLabor.length;
+  const localCount = summary?.local_count ?? localLabor.filter((l) => l.residencyStatus === 'LOCAL').length;
+  const localRatio = summary?.local_ratio ?? (totalCount > 0 ? Math.round((localCount / totalCount) * 1000) / 10 : 0);
+  const assessmentText =
+    summary?.qd148_assessment ||
+    (totalCount === 0
+      ? 'CHƯA CÓ DỮ LIỆU THÀNH VIÊN HOẠT ĐỘNG TRONG PHẠM VI TRÍCH XUẤT.'
+      : localRatio >= 80
+      ? `ĐẠT NGƯỠNG >= 80% (${localRatio}%) — ĐẠT MỨC TỐI ĐA 5.0/5.0 ĐIỂM CHO TIÊU CHÍ TC-A.2.1.`
+      : `TỶ LỆ LAO ĐỘNG ĐỊA PHƯƠNG ${localRatio}% — CẦN BỔ SUNG ĐỊA CHỈ CƯ TRÚ HOẶC ĐỐI SOÁT THEO QĐ 148.`);
+
   return (
     <div className="space-y-6">
       <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1">
@@ -24,20 +43,23 @@ export const LocalLaborDocument: React.FC<LocalLaborDocumentProps> = ({ localLab
         </div>
       </div>
 
-      <div className="p-4 bg-emerald-50 rounded-xl border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
+      <div className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs ${localRatio >= 80 ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'}`}>
         <div className="space-y-1">
-          <div className="text-emerald-950 font-bold">Kết quả thống kê từ sổ quản lý lao động HTX:</div>
+          <div className="text-slate-900 font-bold">Kết quả đối soát thực tế từ sổ thành viên HTX (ACTIVE):</div>
           <div className="text-slate-700">
-            Tổng số lao động thường xuyên: <strong>{localLabor.length} người</strong> &bull; Lao động có hộ khẩu tại địa phương:{' '}
-            <strong className="text-emerald-800">{localLabor.length}/{localLabor.length} người ({localLabor.length > 0 ? '100%' : '0%'})</strong>.
+            Tổng số thành viên hoạt động: <strong>{totalCount} người</strong> &bull; Lao động cư trú tại địa phương:{' '}
+            <strong className="text-emerald-800">{localCount}/{totalCount} người ({localRatio}%)</strong>
+            {(summary?.missing_address_count ?? 0) > 0 && (
+              <span className="text-amber-700 font-semibold"> &bull; Thiếu địa chỉ: {summary?.missing_address_count}</span>
+            )}
           </div>
-          <div className="text-emerald-800 font-black">
-            &rarr; {localLabor.length > 0 ? 'ĐẠT ĐIỂM TỐI ĐA (10/10 ĐIỂM) CHO TIÊU CHÍ LAO ĐỘNG ĐỊA PHƯƠNG.' : 'ĐANG CẬP NHẬT DANH SÁCH NHÂN SỰ HTX.'}
+          <div className={`font-black ${localRatio >= 80 ? 'text-emerald-800' : 'text-amber-800'}`}>
+            &rarr; {assessmentText}
           </div>
         </div>
-        <div className="px-4 py-2 bg-emerald-600 text-white rounded-xl text-center shrink-0 shadow-xs">
+        <div className={`px-4 py-2 text-white rounded-xl text-center shrink-0 shadow-xs ${localRatio >= 80 ? 'bg-emerald-600' : 'bg-amber-600'}`}>
           <div className="text-[10px] font-bold uppercase">Tỷ Lệ Đạt Được</div>
-          <div className="text-2xl font-black">{localLabor.length > 0 ? '100%' : '0%'}</div>
+          <div className="text-2xl font-black">{localRatio}%</div>
         </div>
       </div>
 
@@ -67,7 +89,7 @@ export const LocalLaborDocument: React.FC<LocalLaborDocumentProps> = ({ localLab
                 </tr>
               ) : (
                 localLabor.map((l: any, i: number) => (
-                  <tr key={l.cccd || i} className="hover:bg-slate-50 transition-colors">
+                  <tr key={l.code || l.cccd || i} className="hover:bg-slate-50 transition-colors">
                     <td className="p-2.5 text-center border-r border-slate-200 font-mono text-slate-400">
                       {String(i + 1).padStart(2, '0')}
                     </td>
@@ -86,8 +108,14 @@ export const LocalLaborDocument: React.FC<LocalLaborDocumentProps> = ({ localLab
                     <td className="p-2.5 border-r border-slate-200 font-semibold text-slate-800">
                       {l.role}
                     </td>
-                    <td className="p-2.5 text-center text-emerald-700 font-bold">
-                      100% Cư trú địa phương
+                    <td className="p-2.5 text-center font-bold">
+                      {l.residencyStatus === 'MISSING' ? (
+                        <span className="text-amber-700">Thiếu thông tin ĐC</span>
+                      ) : l.residencyStatus === 'NON_LOCAL' ? (
+                        <span className="text-slate-600">Ngoài địa bàn</span>
+                      ) : (
+                        <span className="text-emerald-700">Cư trú địa phương</span>
+                      )}
                     </td>
                   </tr>
                 ))

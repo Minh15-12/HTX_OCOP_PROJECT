@@ -125,4 +125,26 @@ class DocumentController extends BaseController
             'Content-Disposition' => 'inline; filename="'.$fileInfo['file_name'].'"',
         ]);
     }
+
+    public function exportDocument(string $applicationId, Request $request)
+    {
+        $validated = $request->validate([
+            'type' => ['nullable', 'string', 'in:FORM_01,FORM_02,FORM_03,SELF_ASSESSMENT,FULL_BUNDLE'],
+            'format' => ['nullable', 'string', 'in:pdf,docx,zip'],
+        ]);
+
+        $type = $validated['type'] ?? 'FORM_01';
+        $format = $validated['format'] ?? 'pdf';
+        if ($type === 'FULL_BUNDLE') {
+            $format = 'zip';
+        }
+
+        $export = $this->documentService->exportDossierArtifact($applicationId, $type, $format);
+
+        return response($export['content'], 200, [
+            'Content-Type' => $export['mime_type'],
+            'Content-Disposition' => 'attachment; filename="'.$export['file_name'].'"',
+            'Cache-Control' => 'private, no-store, no-cache, must-revalidate',
+        ]);
+    }
 }

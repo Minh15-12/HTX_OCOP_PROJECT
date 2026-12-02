@@ -806,4 +806,143 @@ HTML;
 </html>
 HTML;
     }
+
+    public function exportDossierArtifact(string $applicationId, string $type = 'FORM_01', string $format = 'pdf'): array
+    {
+        $app = OcopApplicationModel::with([
+            'cooperative',
+            'product',
+            'selfAssessments.indicator',
+            'evidences.currentVersion',
+        ])->find($applicationId);
+
+        if (!$app) {
+            throw new DomainException('Hồ sơ OCOP không tồn tại', 'APPLICATION_NOT_FOUND', null, 404);
+        }
+
+        $tenantContext = app(\Modules\Cooperative\Application\Services\TenantContext::class);
+        if ($tenantContext->hasTenant() && $app->cooperative_id !== $tenantContext->getCooperativeId()) {
+            throw new DomainException('Bạn không có quyền xuất hồ sơ của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+        }
+
+        $safeCode = preg_replace('/[^A-Za-z0-9_-]/', '_', $app->application_number ?: 'OCOP');
+
+        if ($format === 'zip' || $type === 'FULL_BUNDLE') {
+            $tmpZip = tempnam(sys_get_temp_dir(), 'ocop_bundle_').'.zip';
+            $zip = new \ZipArchive();
+            if ($zip->open($tmpZip, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+                throw new DomainException('Không thể khởi tạo tệp nén ZIP', 'ZIP_CREATE_FAILED', null, 500);
+            }
+
+            foreach (['FORM_01' => 'Bieu_01_Phieu_Dang_Ky', 'FORM_02' => 'Bieu_02_Bao_Cao_SXKD', 'FORM_03' => 'Bieu_03_Xac_Nhan_Xa'] as $fType => $fBase) {
+                $pdfExport = $this->renderSinglePdf($applicationId, $fType);
+                $zip->addFromString("{$fBase}.pdf", $pdfExport);
+                $docxExport = $this->renderSingleDocx($app, $fType);
+                $zip->addFromString("{$fBase}.docx", $docxExport);
+            }
+
+            foreach ($app->evidences as $ev) {
+                if ($ev->status === 'REJECTED' || $ev->status === 'SUPERSEDED') {
+                    continue;
+                }
+                $ver = $ev->currentVersion;
+                if ($ver && $ver->file_reference && Storage::disk('local')->exists($ver->file_reference)) {
+                    $zip->addFromString('Minh_Chung/'.($ver->file_name ?: basename($ver->file_reference)), Storage::disk('local')->get($ver->file_reference));
+                }
+            }
+
+            $zip->close();
+            $content = file_get_contents($tmpZip) ?: '';
+            @unlink($tmpZip);
+
+            return [
+                'content' => $content,
+                'mime_type' => 'application/zip',
+                'file_name' => "Ho_So_OCOP_{$safeCode}.zip",
+            ];
+        }
+
+        if ($format === 'docx') {
+            return [
+                'content' => $this->renderSingleDocx($app, $type),
+                'mime_type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                'file_name' => "{$safeCode}_{$type}.docx",
+            ];
+        }
+
+        return [
+            'content' => $this->renderSinglePdf($applicationId, $type),
+            'mime_type' => 'application/pdf',
+            'file_name' => "{$safeCode}_{$type}.pdf",
+        ];
+    }
+
+    private function renderSinglePdf(string $applicationId, string $type): string
+    {
+        $html = match ($type) {
+            'FORM_02' => $this->getForm02PreviewHtml($applicationId),
+            'FORM_03' => $this->getForm03PreviewHtml($applicationId),
+            default => $this->getForm01PreviewHtml($applicationId),
+        };
+
+        $dompdf = new \Dompdf\Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
+        $dompdf->loadHtml($html, 'UTF-8');
+        $dompdf->setPaper('A4', 'portrait');
+        $dompdf->render();
+
+        return $dompdf->output();
+    }
+
+    private function renderSingleDocx(OcopApplicationModel $app, string $type): string
+    {
+        $phpWord = new \PhpOffice\PhpWord\PhpWord();
+        $phpWord->setDefaultFontName('Times New Roman');
+        $phpWord->setDefaultFontSize(12);
+        $section = $phpWord->addSection();
+
+        $titleMap = [
+            'FORM_01' => 'BIỂU SỐ 01 - PHIẾU ĐĂNG KÝ SẢN PHẨM OCOP',
+            'FORM_02' => 'BIỂU SỐ 02 - PHƯƠNG ÁN SẢN XUẤT KINH DOANH & TỰ ĐÁNH GIÁ',
+            'FORM_03' => 'BIỂU SỐ 03 - XÁC NHẬN CỦA UBND CẤP XÃ (QĐ 1489/QĐ-TTg)',
+            'SELF_ASSESSMENT' => 'BẢNG TỔNG HỢP ĐIỂM TỰ ĐÁNH GIÁ SẢN PHẨM OCOP',
+        ];
+
+        $section->addText('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', ['bold' => true, 'size' => 13], ['alignment' => 'center']);
+        $section->addText('Độc lập - Tự do - Hạnh phúc', ['bold' => true, 'size' => 12], ['alignment' => 'center']);
+        $section->addTextBreak(1);
+        $section->addText($titleMap[$type] ?? $titleMap['FORM_01'], ['bold' => true, 'size' => 14], ['alignment' => 'center']);
+        $section->addTextBreak(1);
+
+        $coopName = $app->cooperative?->legal_name ?? 'Chưa cập nhật';
+        $productName = $app->product?->product_name ?? 'Chưa cập nhật';
+        $section->addText("Mã hồ sơ: {$app->application_number}");
+        $section->addText("Chủ thể sản xuất: {$coopName}");
+        $section->addText("Sản phẩm đăng ký: {$productName}");
+        $section->addText('Hạng sao mục tiêu: '.($app->target_star ?? 4).' sao');
+        $section->addText('Tổng điểm tự đánh giá: '.number_format((float) $app->selfAssessments->sum('score'), 1).' / 100 điểm');
+        $section->addTextBreak(1);
+
+        if ($app->selfAssessments->isNotEmpty()) {
+            $table = $section->addTable(['borderSize' => 6, 'borderColor' => '999999', 'cellMargin' => 80]);
+            $table->addRow();
+            $table->addCell(1800)->addText('Mã chỉ tiêu', ['bold' => true]);
+            $table->addCell(5000)->addText('Nội dung chỉ tiêu', ['bold' => true]);
+            $table->addCell(1500)->addText('Điểm tự chấm', ['bold' => true]);
+
+            foreach ($app->selfAssessments as $sa) {
+                $table->addRow();
+                $table->addCell(1800)->addText($sa->indicator?->code ?? '');
+                $table->addCell(5000)->addText($sa->indicator?->name ?? '');
+                $table->addCell(1500)->addText((string) $sa->score);
+            }
+        }
+
+        $tmpDocx = tempnam(sys_get_temp_dir(), 'ocop_docx_').'.docx';
+        $writer = \PhpOffice\PhpWord\IOFactory::createWriter($phpWord, 'Word2007');
+        $writer->save($tmpDocx);
+        $content = file_get_contents($tmpDocx) ?: '';
+        @unlink($tmpDocx);
+
+        return $content;
+    }
 }

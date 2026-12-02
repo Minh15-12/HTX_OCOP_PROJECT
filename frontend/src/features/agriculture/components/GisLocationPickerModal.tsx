@@ -41,6 +41,9 @@ interface GisLocationPickerModalProps {
   initialCoordinates?: { lat: number; lng: number } | null;
   initialPolygon?: [number, number][];
   parentPolygon?: [number, number][];
+  siblingPolygons?: Array<{ label: string; polygon: [number, number][] }>;
+  parentCenter?: { lat: number; lng: number } | null;
+  parentAddress?: string;
   mode?: 'point' | 'polygon' | 'both';
   unitName?: string;
 }
@@ -53,6 +56,9 @@ export const GisLocationPickerModal: React.FC<GisLocationPickerModalProps> = ({
   initialCoordinates,
   initialPolygon = [],
   parentPolygon = [],
+  siblingPolygons = [],
+  parentCenter = null,
+  parentAddress = '',
   mode = 'both',
   unitName,
 }) => {
@@ -109,8 +115,8 @@ export const GisLocationPickerModal: React.FC<GisLocationPickerModalProps> = ({
   }, []);
 
   // Mặc định trọng tâm tại Hòn Bồ / Phường 12, Đà Lạt nếu chưa có tọa độ
-  const defaultCenterLat = initialCoordinates?.lat || (initialPolygon[0]?.[0]) || 11.9540;
-  const defaultCenterLng = initialCoordinates?.lng || (initialPolygon[0]?.[1]) || 108.4620;
+  const defaultCenterLat = initialCoordinates?.lat || initialPolygon[0]?.[0] || parentCenter?.lat || 11.9540;
+  const defaultCenterLng = initialCoordinates?.lng || initialPolygon[0]?.[1] || parentCenter?.lng || 108.4620;
 
   // Đồng bộ lại dữ liệu khi modal được mở
   useEffect(() => {
@@ -165,6 +171,19 @@ export const GisLocationPickerModal: React.FC<GisLocationPickerModalProps> = ({
         map.fitBounds(L.latLngBounds(initialPolygon), { padding: [50, 50] });
       } else if (parentPolygon.length >= 3) {
         map.fitBounds(L.latLngBounds(parentPolygon), { padding: [50, 50] });
+      } else if (!initialCoordinates && !parentCenter && parentAddress && parentAddress.trim().length > 3) {
+        fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(parentAddress)}&countrycodes=vn&limit=1`
+        )
+          .then((r) => r.json())
+          .then((data) => {
+            if (Array.isArray(data) && data.length > 0 && mapRef.current) {
+              const lat = parseFloat(data[0].lat);
+              const lng = parseFloat(data[0].lon);
+              mapRef.current.flyTo([lat, lng], 15, { animate: true, duration: 1.0 });
+            }
+          })
+          .catch(() => {});
       }
 
       map.invalidateSize();
@@ -277,6 +296,27 @@ export const GisLocationPickerModal: React.FC<GisLocationPickerModalProps> = ({
       );
     }
 
+    // 4.1b. Vẽ ranh giới các thửa đất đã có trong cùng vùng trồng (tránh vẽ chồng lấn)
+    if (siblingPolygons && siblingPolygons.length > 0) {
+      siblingPolygons.forEach((sib) => {
+        if (sib.polygon && sib.polygon.length >= 3) {
+          const sibPoly = L.polygon(sib.polygon, {
+            color: '#3b82f6',
+            weight: 2,
+            fillColor: '#60a5fa',
+            fillOpacity: 0.18,
+          }).addTo(group);
+
+          sibPoly.bindTooltip(
+            `<div style="font-family:sans-serif;font-size:11px;font-weight:bold;color:#1d4ed8;">
+              🗺️ Thửa đã vẽ: ${sib.label}
+            </div>`,
+            { sticky: true }
+          );
+        }
+      });
+    }
+
     // 4.2. Vẽ Đa giác đang vẽ (Active Polygon)
     if (polygonPoints.length > 0) {
       // Vẽ từng đỉnh góc
@@ -289,8 +329,23 @@ export const GisLocationPickerModal: React.FC<GisLocationPickerModalProps> = ({
           iconAnchor: [isFirst ? 9 : 7, isFirst ? 9 : 7],
         });
 
-        const marker = L.marker(pt, { icon: vertexIcon }).addTo(group);
-        marker.bindTooltip(`Đỉnh #${idx + 1}${isFirst ? ' (Điểm mốc đầu)' : ''}`, { sticky: true });
+        const marker = L.marker(pt, { icon: vertexIcon, draggable: true }).addTo(group);
+        marker.bindTooltip(
+          `Đỉnh #${idx + 1}${isFirst ? ' (Điểm mốc đầu)' : ''} • Kéo để chỉnh • Chuột phải để xóa`,
+          { sticky: true }
+        );
+        marker.on('dragend', (ev: L.LeafletEvent) => {
+          const latLng = (ev.target as L.Marker).getLatLng();
+          const newLat = parseFloat(latLng.lat.toFixed(7));
+          const newLng = parseFloat(latLng.lng.toFixed(7));
+          setPolygonPoints((prev) =>
+            prev.map((p, i) => (i === idx ? [newLat, newLng] : p))
+          );
+        });
+        marker.on('contextmenu', (ev: L.LeafletMouseEvent) => {
+          L.DomEvent.stopPropagation(ev);
+          setPolygonPoints((prev) => prev.filter((_, i) => i !== idx));
+        });
       });
 
       // Vẽ đường đa giác
@@ -341,7 +396,7 @@ export const GisLocationPickerModal: React.FC<GisLocationPickerModalProps> = ({
         { sticky: true }
       );
     }
-  }, [polygonPoints, centerPin, parentPolygon, unitName, liveAreaM2, liveAreaHa]);
+  }, [mapInstance, polygonPoints, centerPin, parentPolygon, siblingPolygons, unitName, liveAreaM2, liveAreaHa]);
 
   // Lấy vị trí GPS hiện tại của thiết bị (HTML5 Geolocation)
   const handleGetCurrentLocation = () => {
@@ -380,6 +435,21 @@ export const GisLocationPickerModal: React.FC<GisLocationPickerModalProps> = ({
       setPolygonPoints([]);
     }
   };
+
+  // Phím tắt Ctrl+Z / Cmd+Z để hoàn tác đỉnh vừa chấm
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && activeTool === 'POLYGON') {
+        const tag = (e.target as HTMLElement)?.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        e.preventDefault();
+        setPolygonPoints((prev) => prev.slice(0, prev.length - 1));
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, activeTool]);
 
   // Điều hướng bản đồ bay tới tọa độ mục tiêu (flyTo)
   const goToLocation = (lat: number, lng: number, label: string, zoomLevel = 17) => {

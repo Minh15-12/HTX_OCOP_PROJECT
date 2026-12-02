@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Settings,
   ShieldCheck,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/ToastNotification';
+import { useAuthStore } from '@/stores/authStore';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { tokenStorage } from '@/services/tokenStorage';
 import {
@@ -21,6 +23,7 @@ import {
   Role,
   PermissionGroup,
   UserItem,
+  PasswordResetRequestItem,
 } from '@/services/systemService';
 import { SystemInfoCard } from '../components/SystemInfoCard';
 import { RoleManagementCard } from '../components/RoleManagementCard';
@@ -30,15 +33,30 @@ import { SystemAuditLogCard } from '../components/SystemAuditLogCard';
 import { BackupRestoreCard } from '../components/BackupRestoreCard';
 import { SecuritySettingsCard } from '../components/SecuritySettingsCard';
 import { UserModal } from '../components/UserModal';
+import { AdminResetPasswordModal } from '../components/AdminResetPasswordModal';
 import { BusinessSettingsCard } from '../components/BusinessSettingsCard';
 import { TenantManagementCard } from '../components/TenantManagementCard';
 
 type TabKey = 'overview' | 'permissions' | 'users' | 'roles' | 'config' | 'business' | 'audit' | 'backup' | 'tenants';
 
+const VALID_TABS: TabKey[] = ['overview', 'permissions', 'users', 'roles', 'config', 'business', 'audit', 'backup', 'tenants'];
+
 export const SystemSettingsPage: React.FC = () => {
   const { showToast } = useToast();
+  const { user: currentUser } = useAuthStore();
+  const [searchParams] = useSearchParams();
   const { activeCooperative, setCooperative } = useTenantContextStore();
-  const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const initialTab = searchParams.get('tab') as TabKey | null;
+  const [activeTab, setActiveTab] = useState<TabKey>(
+    initialTab && VALID_TABS.includes(initialTab) ? initialTab : 'overview'
+  );
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab') as TabKey | null;
+    if (tabParam && VALID_TABS.includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, [searchParams]);
 
   const [settings, setSettings] = useState<SystemSettings>({
     system_name: activeCooperative?.legal_name || 'Hệ thống Quản lý HTX-OCOP',
@@ -61,6 +79,7 @@ export const SystemSettingsPage: React.FC = () => {
   const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null);
   const [permissionsGrouped, setPermissionsGrouped] = useState<PermissionGroup[]>([]);
   const [users, setUsers] = useState<UserItem[]>([]);
+  const [pendingResetRequests, setPendingResetRequests] = useState<PasswordResetRequestItem[]>([]);
 
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -68,6 +87,10 @@ export const SystemSettingsPage: React.FC = () => {
   // User modal
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
   const [userToEdit, setUserToEdit] = useState<UserItem | null>(null);
+  // Admin reset password modal
+  const [resetTargetUser, setResetTargetUser] = useState<UserItem | null>(null);
+  const [tempPasswordResult, setTempPasswordResult] = useState<string | null>(null);
+  const [isResettingPassword, setIsResettingPassword] = useState(false);
   // Role modal
   const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
   const [newRoleCode, setNewRoleCode] = useState('');
@@ -82,11 +105,12 @@ export const SystemSettingsPage: React.FC = () => {
   const fetchInitialData = async () => {
     setIsLoading(true);
     try {
-      const [settingRes, roleRes, userRes, permRes] = await Promise.allSettled([
+      const [settingRes, roleRes, userRes, permRes, resetReqRes] = await Promise.allSettled([
         systemService.getSettings(),
         systemService.getRoles(),
         systemService.getUsers(),
         systemService.getPermissions(),
+        systemService.getPasswordResetRequests(),
       ]);
 
       if (settingRes.status === 'fulfilled' && settingRes.value) {
@@ -101,6 +125,9 @@ export const SystemSettingsPage: React.FC = () => {
       }
       if (permRes.status === 'fulfilled' && permRes.value?.grouped) {
         setPermissionsGrouped(permRes.value.grouped);
+      }
+      if (resetReqRes.status === 'fulfilled' && Array.isArray(resetReqRes.value)) {
+        setPendingResetRequests(resetReqRes.value);
       }
     } catch (err) {
       console.warn('API error, using default state:', err);
@@ -129,7 +156,7 @@ export const SystemSettingsPage: React.FC = () => {
       }
       showToast('Cập nhật cài đặt hệ thống thành công!', 'success');
     } catch (err: any) {
-      const errorMsg = err?.response?.data?.message || 'Không thể lưu cài đặt hệ thống. Vui lòng thử lại!';
+      const errorMsg = err?.message || err?.response?.data?.message || 'Không thể lưu cài đặt hệ thống. Vui lòng thử lại!';
       showToast(errorMsg, 'error');
     } finally {
       setIsSaving(false);
@@ -143,7 +170,7 @@ export const SystemSettingsPage: React.FC = () => {
       setRoles(prev => prev.map(r => r.id === roleId ? { ...r, permissions } : r));
       showToast('Cập nhật ma trận phân quyền thành công!', 'success');
     } catch (err: any) {
-      const errorMsg = err?.response?.data?.message || 'Không thể lưu phân quyền vai trò. Vui lòng thử lại!';
+      const errorMsg = err?.message || err?.response?.data?.message || 'Không thể lưu phân quyền vai trò. Vui lòng thử lại!';
       showToast(errorMsg, 'error');
     } finally {
       setIsSaving(false);
@@ -164,7 +191,7 @@ export const SystemSettingsPage: React.FC = () => {
       }
       setIsUserModalOpen(false);
     } catch (err: any) {
-      const errorMsg = err?.response?.data?.message || 'Không thể lưu thông tin người dùng. Vui lòng kiểm tra lại!';
+      const errorMsg = err?.message || err?.response?.data?.message || 'Không thể lưu thông tin người dùng. Vui lòng kiểm tra lại!';
       showToast(errorMsg, 'error');
     } finally {
       setIsSaving(false);
@@ -177,8 +204,37 @@ export const SystemSettingsPage: React.FC = () => {
       setUsers(prev => prev.map(u => u.id === userId ? { ...u, status: updated?.status || (u.status === 'ACTIVE' ? 'LOCKED' : 'ACTIVE') } : u));
       showToast('Đã đổi trạng thái tài khoản thành công!', 'success');
     } catch (err: any) {
-      const errorMsg = err?.response?.data?.message || 'Không thể thay đổi trạng thái tài khoản!';
+      const errorMsg = err?.message || err?.response?.data?.message || 'Không thể thay đổi trạng thái tài khoản!';
       showToast(errorMsg, 'error');
+    }
+  };
+
+  const handleOpenResetPassword = (targetUser: UserItem) => {
+    setTempPasswordResult(null);
+    setResetTargetUser(targetUser);
+  };
+
+  const handleConfirmResetPassword = async (userId: string) => {
+    setIsResettingPassword(true);
+    try {
+      const res = await systemService.resetUserPassword(userId);
+      setTempPasswordResult(res.temporary_password);
+      setPendingResetRequests(prev => prev.filter(req => req.user_id !== userId));
+      showToast('Đã cấp mật khẩu tạm mới thành công!', 'success');
+    } catch (err: any) {
+      showToast(err?.message || err?.response?.data?.message || 'Không thể đặt lại mật khẩu cho tài khoản này!', 'error');
+    } finally {
+      setIsResettingPassword(false);
+    }
+  };
+
+  const handleDismissResetRequest = async (requestId: string) => {
+    try {
+      await systemService.dismissPasswordResetRequest(requestId);
+      setPendingResetRequests(prev => prev.filter(req => req.id !== requestId));
+      showToast('Đã đóng yêu cầu khôi phục mật khẩu.', 'info');
+    } catch (err: any) {
+      showToast(err?.message || err?.response?.data?.message || 'Không thể đóng yêu cầu!', 'error');
     }
   };
 
@@ -281,6 +337,8 @@ export const SystemSettingsPage: React.FC = () => {
           <div className="animate-fade-in">
             <UserManagementCard
               users={users}
+              currentUserId={currentUser?.id}
+              pendingResetRequests={pendingResetRequests}
               onAddUser={() => {
                 setUserToEdit(null);
                 setIsUserModalOpen(true);
@@ -290,6 +348,8 @@ export const SystemSettingsPage: React.FC = () => {
                 setIsUserModalOpen(true);
               }}
               onToggleStatus={handleToggleUserStatus}
+              onResetPassword={handleOpenResetPassword}
+              onDismissResetRequest={handleDismissResetRequest}
             />
           </div>
         )}
@@ -317,6 +377,19 @@ export const SystemSettingsPage: React.FC = () => {
         roles={roles}
         userToEdit={userToEdit}
         isLoading={isSaving}
+      />
+
+      {/* Admin Reset Password Modal */}
+      <AdminResetPasswordModal
+        isOpen={Boolean(resetTargetUser)}
+        user={resetTargetUser}
+        temporaryPassword={tempPasswordResult}
+        isSubmitting={isResettingPassword}
+        onClose={() => {
+          setResetTargetUser(null);
+          setTempPasswordResult(null);
+        }}
+        onConfirmReset={handleConfirmResetPassword}
       />
 
       {/* Create Role Modal */}
@@ -381,7 +454,7 @@ export const SystemSettingsPage: React.FC = () => {
                     setNewRoleDesc('');
                     showToast('Đã tạo vai trò mới thành công!', 'success');
                   } catch (err: any) {
-                    showToast(err?.response?.data?.message || err?.message || 'Lỗi tạo vai trò', 'error');
+                    showToast(err?.message || err?.response?.data?.message || 'Lỗi tạo vai trò', 'error');
                   } finally {
                     setIsCreatingRole(false);
                   }

@@ -236,6 +236,9 @@ export async function createHarvest(payload: HarvestPayload): Promise<HarvestIte
       lot_code: item.lot_code || '',
     };
   } catch (err: any) {
+    if (err?.message) {
+      throw new Error(err.message);
+    }
     if (err?.response?.data?.message) {
       throw new Error(err.response.data.message);
     }

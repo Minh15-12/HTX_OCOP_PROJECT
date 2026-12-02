@@ -113,7 +113,7 @@ export const FinancePage: React.FC = () => {
       showToast('Đã duyệt phiếu Thu / Chi thành công! Bước tiếp theo: Bấm "Ghi sổ quỹ" để cập nhật số dư.');
     },
     onError: (err: any) => {
-      showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi duyệt phiếu', 'danger');
+      showToast(err?.message || err?.response?.data?.message || 'Có lỗi khi duyệt phiếu', 'danger');
     },
   });
 
@@ -124,7 +124,7 @@ export const FinancePage: React.FC = () => {
       showToast('Đã ghi sổ quỹ (POSTED) và cập nhật số dư thực tế thành công!');
     },
     onError: (err: any) => {
-      showToast(err?.response?.data?.message || err?.message || 'Không thể ghi sổ phiếu thu/chi', 'danger');
+      showToast(err?.message || err?.response?.data?.message || 'Không thể ghi sổ phiếu thu/chi', 'danger');
     },
   });
 
@@ -147,7 +147,7 @@ export const FinancePage: React.FC = () => {
       showToast('Đã thu hồi / cấn trừ công nợ thành công!');
     },
     onError: (err: any) => {
-      showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi thu hồi công nợ', 'danger');
+      showToast(err?.message || err?.response?.data?.message || 'Có lỗi khi thu hồi công nợ', 'danger');
     },
   });
 
@@ -162,7 +162,7 @@ export const FinancePage: React.FC = () => {
       showToast(`Chốt quyết toán thành công! Thực nhận: ${money(res?.net_payout || 0)}`);
     },
     onError: (err: any) => {
-      showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi chốt quyết toán mùa vụ', 'danger');
+      showToast(err?.message || err?.response?.data?.message || 'Có lỗi khi chốt quyết toán mùa vụ', 'danger');
     },
   });
 

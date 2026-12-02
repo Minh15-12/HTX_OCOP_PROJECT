@@ -115,6 +115,15 @@ class ProductService
             throw new DomainException("Mã sản phẩm [{$domainEntity->productCode}] đã tồn tại trong Hợp tác xã", 'DUPLICATE_PRODUCT_CODE', null, 409);
         }
 
+        if ($dto->ocopStatus === 'CERTIFIED' && (empty($dto->decisionNumber) || empty($dto->decisionDate))) {
+            throw new DomainException(
+                'Sản phẩm mới tạo không thể tự đặt trạng thái Đã chứng nhận (CERTIFIED) khi chưa có Số Quyết định và Ngày công nhận.',
+                'CERTIFIED_REQUIRES_DECISION',
+                null,
+                422
+            );
+        }
+
         $decisionDate = $dto->decisionDate;
         $expiryDate = $dto->expiryDate;
         if ($decisionDate && empty($expiryDate)) {

@@ -32,6 +32,19 @@ export interface UserItem {
   last_login_at?: string;
 }
 
+export interface PasswordResetRequestItem {
+  id: string;
+  user_id: string;
+  username?: string;
+  full_name?: string;
+  email?: string;
+  cooperative_id?: string | null;
+  identifier_input: string;
+  status: 'PENDING' | 'RESOLVED' | 'DISMISSED';
+  requested_ip?: string | null;
+  created_at?: string;
+}
+
 export interface SystemSettings {
   system_name: string;
   managing_unit: string;
@@ -153,5 +166,20 @@ export const systemService = {
   async toggleUserStatus(id: string): Promise<UserItem> {
     const res: any = await apiClient.patch(`/users/${id}/status`);
     return res.data || res;
+  },
+
+  async resetUserPassword(id: string): Promise<{ user: UserItem; temporary_password: string; must_change_password: boolean }> {
+    const res: any = await apiClient.post(`/users/${id}/reset-password`);
+    return res.data || res;
+  },
+
+  async getPasswordResetRequests(): Promise<PasswordResetRequestItem[]> {
+    const res: any = await apiClient.get('/users/password-reset-requests');
+    const result = res.data || res;
+    return Array.isArray(result) ? result : [];
+  },
+
+  async dismissPasswordResetRequest(requestId: string): Promise<void> {
+    await apiClient.patch(`/users/password-reset-requests/${requestId}/dismiss`);
   },
 };

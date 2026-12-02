@@ -166,25 +166,40 @@ export const WizardConfirmStep: React.FC<WizardConfirmStepProps> = ({
         >
           Quay lại
         </button>
-        <button
-          type="button"
-          onClick={onSubmit}
-          disabled={!canSubmit}
-          title={!calculation.isPassingMandatory ? 'Cần hoàn thành 100% tiêu chí bắt buộc (*) trước khi nộp hồ sơ' : undefined}
-          className="px-6 py-2.5 bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-extrabold text-xs rounded-xl shadow-md inline-flex items-center gap-2 active:scale-98 transition-all cursor-pointer"
-        >
-          {isSubmitting ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin text-white" />
-              <span>Đang lưu và nộp hồ sơ lên hệ thống...</span>
-            </>
-          ) : (
-            <>
-              <Send className="w-4 h-4" />
-              <span>Nộp hồ sơ thẩm định chính thức</span>
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => {
+              onSubmit();
+            }}
+            disabled={isSubmitting}
+            className="px-5 py-2.5 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 disabled:opacity-50 font-bold text-xs rounded-xl inline-flex items-center gap-1.5 cursor-pointer transition-all"
+          >
+            <span>Lưu bản nháp (Làm tiếp sau)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              (formData as any).submitImmediately = true;
+              onSubmit();
+            }}
+            disabled={!canSubmit}
+            title={!calculation.isPassingMandatory ? 'Cần hoàn thành 100% tiêu chí bắt buộc (*) trước khi nộp hồ sơ' : undefined}
+            className="px-6 py-2.5 bg-emerald-700 hover:bg-emerald-800 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-extrabold text-xs rounded-xl shadow-md inline-flex items-center gap-2 active:scale-98 transition-all cursor-pointer"
+          >
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin text-white" />
+                <span>Đang lưu và nộp hồ sơ lên hệ thống...</span>
+              </>
+            ) : (
+              <>
+                <Send className="w-4 h-4" />
+                <span>Nộp hồ sơ thẩm định chính thức</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );

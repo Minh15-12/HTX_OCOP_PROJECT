@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import {
   Printer,
   Download,
@@ -29,6 +29,7 @@ import { fetchAllPlots } from '@/services/farmPlotApi';
 import { getMembersFromApi } from '@/services/memberService';
 import { fetchFarmingLogs, calculateSafeHarvestDate } from '@/services/farmingLogApi';
 import { fetchHarvests } from '@/services/harvestApi';
+import { ocopServiceFull } from '@/services/ocopService';
 import { VietgapCertDocument } from './documents/VietgapCertDocument';
 import { Quatest3ReportDocument } from './documents/Quatest3ReportDocument';
 import { PasteurReportDocument } from './documents/PasteurReportDocument';
@@ -57,8 +58,11 @@ export interface LiveEvidenceProps {
     uploadedAt?: string;
     uploadDate?: string;
     sourceType?: string;
-    extractedType?: 'FARM_PLOT' | 'MEMBER_LIST' | 'MEMBER_CHAIN' | 'PHI_JOURNAL';
+    extractedType?: 'FARM_PLOT' | 'MEMBER_LIST' | 'MEMBER_CHAIN' | 'PHI_JOURNAL' | 'CAPITAL_EQUITY';
     extractedData?: any;
+    extractedSnapshot?: any;
+    rawModel?: any;
+    versionNumber?: number;
     previewUrl?: string;
     downloadUrl?: string;
     mimeType?: string;
@@ -74,197 +78,342 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
   onClose,
 }) => {
   const [isFullScreen, setIsFullScreen] = useState(false);
+  const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
   const [phiDocTab, setPhiDocTab] = useState<'COMBINED' | 'TIMELINE' | 'TABLE'>('COMBINED');
   const [chainTab, setChainTab] = useState<'COMBINED' | 'CONTRACTS' | 'PAYMENTS'>('COMBINED');
 
   const { activeCooperative } = useTenantContextStore();
 
+  const snapshot = evidence.extractedSnapshot || evidence.rawModel?.current_version?.extracted_snapshot || null;
+  const snapType = snapshot?.extraction_type as string | undefined;
+  const hasSnapshot = Boolean(snapshot && snapType);
+
   const { data: rawPlots = [] } = useQuery({
     queryKey: ['farmPlots'],
     queryFn: () => fetchAllPlots(),
     staleTime: 5 * 60 * 1000,
+    enabled: !hasSnapshot,
   });
 
   const { data: rawMembers = [] } = useQuery({
     queryKey: ['members'],
     queryFn: () => getMembersFromApi(),
     staleTime: 5 * 60 * 1000,
+    enabled: !hasSnapshot,
   });
 
   const { data: rawFarmingLogs = [] } = useQuery({
     queryKey: ['farmingLogs'],
     queryFn: () => fetchFarmingLogs(),
     staleTime: 5 * 60 * 1000,
+    enabled: !hasSnapshot,
   });
 
   const { data: rawHarvests = [] } = useQuery({
     queryKey: ['harvests'],
     queryFn: () => fetchHarvests(),
     staleTime: 5 * 60 * 1000,
+    enabled: !hasSnapshot,
   });
 
-  // Dynamic Data Derivations from live database records
-  const farmPlots = (evidence.extractedData?.plots || rawPlots).map((p: any, idx: number) => {
-    const areaHa = Number(p.area || 0);
-    const quota = p.max_harvest_quota_kg ? (Number(p.max_harvest_quota_kg) / 1000) : (areaHa * 16);
-    return {
-      code: p.plot_code || `PL-PUC-${String(idx + 1).padStart(2, '0')}`,
-      sheet: p.land_sheet_number || String(14 + (idx % 5)),
-      parcel: p.land_parcel_number || String(100 + idx * 10),
-      owner: p.assignments?.[0]?.member_name || p.unit_name || rawMembers[idx % (rawMembers.length || 1)]?.full_name || 'Xã viên HTX',
-      areaM2: Math.round(areaHa * 10000),
-      areaHa: areaHa.toFixed(2),
-      crop: p.crop || 'Ớt chuông VietGAP',
-      yieldTons: quota.toFixed(1),
-      cert: 'VietGAP',
-    };
-  });
+  const handleSignedDownload = async () => {
+    if (!evidence.id) return;
+    setIsDownloadingPdf(true);
+    try {
+      const signedUrl = await ocopServiceFull.getEvidenceDownloadUrl(evidence.id);
+      if (signedUrl) {
+        window.open(signedUrl, '_blank');
+        return;
+      }
+      if (evidence.downloadUrl) {
+        window.open(evidence.downloadUrl, '_blank');
+      }
+    } finally {
+      setIsDownloadingPdf(false);
+    }
+  };
 
-  const memberChain = (evidence.extractedData?.members || rawMembers).map((m: any, idx: number) => ({
-    code: m.member_code || `TV-${String(idx + 1).padStart(3, '0')}`,
-    name: m.full_name || m.name || `Xã viên ${idx + 1}`,
-    cccd: m.citizen_id || m.cccd || `06808${String(idx).padStart(7, '0')}`,
-    address: m.address || activeCooperative?.address || 'Lâm Hà, Lâm Đồng',
-    area: m.land_area_ha ? String(Number(m.land_area_ha).toFixed(1)) : '2.0',
-    quota: m.production_quota_tons ? String(Number(m.production_quota_tons).toFixed(1)) : '32.0',
-    contract: m.contract_number || `HĐ-LK-${String(idx + 1).padStart(3, '0')}`,
-    status: 'Bao tiêu 100%',
-  }));
+  // Dynamic Data Derivations: Snapshot-first when frozen on evidence version, else live fallback without fabrication
+  const farmPlots =
+    snapType === 'FARM_PLOT' && Array.isArray(snapshot?.rows)
+      ? snapshot.rows.map((p: any, idx: number) => ({
+          code: p.plot_code || `PL-${String(idx + 1).padStart(2, '0')}`,
+          sheet: p.sheet || '-',
+          parcel: p.parcel || '-',
+          owner: p.owner_name || p.unit_name || 'Chưa giao khoán',
+          areaM2: Number(p.area_m2_num || 0),
+          areaHa: String(p.area_ha ?? '0.00'),
+          crop: p.crop || snapshot?.product?.name || 'Nông sản',
+          yieldTons: String(p.yield_tons ?? '0.0'),
+          cert: p.cert || 'VietGAP',
+          unitCode: p.unit_code || '',
+          gps: p.gps || '',
+        }))
+      : (evidence.extractedData?.plots || rawPlots).map((p: any, idx: number) => {
+          const areaHa = Number(p.area || 0);
+          const quotaTons = p.max_harvest_quota_kg ? Number(p.max_harvest_quota_kg) / 1000 : 0;
+          return {
+            code: p.plot_code || `PL-${String(idx + 1).padStart(2, '0')}`,
+            sheet: p.land_sheet_number || '-',
+            parcel: p.land_parcel_number || '-',
+            owner: p.assignments?.[0]?.member_name || p.unit_name || 'Chưa giao khoán',
+            areaM2: Math.round(areaHa * 10000),
+            areaHa: areaHa.toFixed(2),
+            crop: p.crop || '--',
+            yieldTons: quotaTons.toFixed(1),
+            cert: 'VietGAP',
+            unitCode: p.unit_code || '',
+            gps: p.gps || '',
+          };
+        });
 
-  const harvestPayments = (evidence.extractedData?.payments || (rawHarvests.length > 0 ? rawHarvests : (rawMembers.length > 0 ? rawMembers : []))).map((item: any, idx: number) => {
-    const volumeKg = Number(item.quantity_kg || item.actual_weight_kg || (item.production_quota_tons ? Number(item.production_quota_tons) * 1000 : 32000));
-    const avgPrice = Number(item.unit_price || 15000);
-    const grossAmount = Number(item.gross_amount || (volumeKg * avgPrice));
-    const debtOffset = Math.round(grossAmount * 0.25);
-    const serviceFee = Math.round(grossAmount * 0.025);
-    const netPayout = grossAmount - debtOffset - serviceFee;
-    return {
-      settlementCode: item.harvest_code || item.lot_code || `QT-2026-${String(idx + 1).padStart(3, '0')}`,
-      memberName: item.responsible_person || item.full_name || item.name || 'Xã viên HTX',
-      memberCode: item.member_code || `TV-${String(idx + 1).padStart(3, '0')}`,
-      volumeKg,
-      avgPrice,
-      grossAmount,
-      debtOffset,
-      serviceFee,
-      netPayout,
-      voucherNo: `PC-${(item.lot_code || item.harvest_code || `QT-${idx + 1}`).replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)}`,
-      status: 'Đã thanh toán (VietQR)',
-      date: item.harvest_date || new Date().toLocaleDateString('vi-VN'),
-    };
-  });
+  const memberChain =
+    snapType === 'MEMBER_CHAIN' && Array.isArray(snapshot?.rows)
+      ? snapshot.rows.map((m: any, idx: number) => ({
+          code: m.member_code || `TV-${String(idx + 1).padStart(3, '0')}`,
+          name: m.full_name || 'Xã viên HTX',
+          cccd: m.citizen_id || 'Chưa cập nhật',
+          address: m.address || 'Chưa cập nhật địa chỉ',
+          area: String(m.total_area_ha ?? '0.00'),
+          quota: String(m.quota_tons ?? '0.0'),
+          contract: m.contract_code || '---',
+          status: m.status || 'Liên kết sản xuất & bao tiêu',
+        }))
+      : (evidence.extractedData?.members || rawMembers).map((m: any, idx: number) => ({
+          code: m.member_code || `TV-${String(idx + 1).padStart(3, '0')}`,
+          name: m.full_name || m.name || `Xã viên ${idx + 1}`,
+          cccd: m.citizen_id || m.cccd || 'Chưa cập nhật',
+          address: m.address || 'Chưa cập nhật địa chỉ',
+          area: m.land_area_ha ? String(Number(m.land_area_ha).toFixed(1)) : '0.0',
+          quota: m.production_quota_tons ? String(Number(m.production_quota_tons).toFixed(1)) : '0.0',
+          contract: m.contract_number || '---',
+          status: 'Liên kết sản xuất & bao tiêu',
+        }));
 
-  const localLabor = rawMembers.map((m: any, idx: number) => ({
-    name: m.full_name || m.name || `Nhân sự ${idx + 1}`,
-    birthYear: m.birth_year || (m.date_of_birth ? String(new Date(m.date_of_birth).getFullYear()) : '1985'),
-    cccd: m.citizen_id || m.cccd || `06808${String(idx).padStart(7, '0')}`,
-    address: m.address || activeCooperative?.address || 'Lâm Hà, Lâm Đồng',
-    role: m.position || m.role || (idx === 0 ? 'Giám đốc HTX / Quản lý vùng' : idx === 1 ? 'Kế toán trưởng' : 'Thành viên tổ sản xuất'),
-  }));
+  const harvestPayments =
+    snapType === 'MEMBER_CHAIN' && Array.isArray(snapshot?.extra_rows)
+      ? snapshot.extra_rows.map((h: any, idx: number) => ({
+          settlementCode: h.slip_code || `TH-${String(idx + 1).padStart(3, '0')}`,
+          memberName: h.member_name || 'Xã viên HTX',
+          memberCode: h.member_code || '---',
+          volumeKg: Number(h.quantity_kg_num || 0),
+          avgPrice: 0,
+          grossAmount: 0,
+          debtOffset: 0,
+          serviceFee: 0,
+          netPayout: 0,
+          voucherNo: h.plot_code || '---',
+          status: h.kcs_status || 'RECORDED',
+          date: h.harvest_date ? new Date(h.harvest_date).toLocaleDateString('vi-VN') : '---',
+        }))
+      : (evidence.extractedData?.payments || rawHarvests).map((item: any, idx: number) => {
+          const volumeKg = Number(item.quantity || item.quantity_kg || item.actual_weight_kg || 0);
+          const avgPrice = Number(item.unit_price || 0);
+          const grossAmount = Number(item.gross_amount || (avgPrice > 0 ? volumeKg * avgPrice : 0));
+          const debtOffset = Number(item.debt_offset || 0);
+          const serviceFee = Number(item.service_fee || 0);
+          const netPayout = Number(item.net_payout || Math.max(0, grossAmount - debtOffset - serviceFee));
+          return {
+            settlementCode: item.weighing_slip_code || item.harvest_code || item.lot_code || `TH-${String(idx + 1).padStart(3, '0')}`,
+            memberName: item.responsible_person || item.full_name || item.name || 'Xã viên HTX',
+            memberCode: item.member_code || `TV-${String(idx + 1).padStart(3, '0')}`,
+            volumeKg,
+            avgPrice,
+            grossAmount,
+            debtOffset,
+            serviceFee,
+            netPayout,
+            voucherNo: item.plot_code || item.lot_code || '---',
+            status: item.kcs_status || item.status || 'RECORDED',
+            date: item.harvest_date ? new Date(item.harvest_date).toLocaleDateString('vi-VN') : '---',
+          };
+        });
 
-  const phiLogs = (evidence.extractedData?.phiLogs || rawFarmingLogs).map((log: any, idx: number) => {
-    const phiDays = Number(log.phi_days ?? 0);
-    return {
-      date: log.activity_date ? new Date(log.activity_date).toLocaleDateString('vi-VN') : '10/09/2026',
-      plot: log.plot_name || log.plot_code || `Thửa đất ${idx + 1}`,
-      action: log.activity_type || log.action_name || 'Phun chế phẩm sinh học',
-      material: log.material_name || 'Chế phẩm sinh học VietGAP',
-      activeIngredient: log.active_ingredient || 'Trichoderma / Vi sinh hữu cơ',
-      dose: log.dosage || (log.quantity_applied ? `${log.quantity_applied} ${log.unit || 'Lít'}/ha` : '400 ml/ha'),
-      phiDays,
-      safeDate: log.safe_harvest_date ? new Date(log.safe_harvest_date).toLocaleDateString('vi-VN') : calculateSafeHarvestDate(log.activity_date || new Date().toISOString(), phiDays),
-    };
-  });
+  const localLabor =
+    snapType === 'MEMBER_LIST' && Array.isArray(snapshot?.rows)
+      ? snapshot.rows.map((m: any) => ({
+          code: m.member_code || '---',
+          name: m.full_name || 'Xã viên HTX',
+          birthYear: m.birth_year || '---',
+          cccd: m.citizen_id || 'Chưa cập nhật',
+          address: m.address_display || 'Chưa cập nhật địa chỉ',
+          role: m.role || m.member_type_label || 'Thành viên HTX',
+          residencyStatus: m.residency_status || 'MISSING',
+        }))
+      : rawMembers.map((m: any, idx: number) => ({
+          code: m.member_code || `TV-${String(idx + 1).padStart(3, '0')}`,
+          name: m.full_name || m.name || `Nhân sự ${idx + 1}`,
+          birthYear: m.birth_year || (m.date_of_birth ? String(new Date(m.date_of_birth).getFullYear()) : '---'),
+          cccd: m.citizen_id || m.cccd || 'Chưa cập nhật',
+          address: m.address || 'Chưa cập nhật địa chỉ',
+          role: m.position || m.role || 'Thành viên tổ sản xuất',
+          residencyStatus: m.address ? 'LOCAL' : 'MISSING',
+        }));
 
-  const totalPlotArea = farmPlots.reduce((sum: number, p: any) => sum + Number(p.areaHa || 0), 0);
-  const totalPlotYield = farmPlots.reduce((sum: number, p: any) => sum + Number(p.yieldTons || 0), 0);
-  const totalPurchasedVolumeTons = (harvestPayments.reduce((acc: number, p: any) => acc + p.volumeKg, 0) / 1000);
-  const totalDebtOffsetBillion = (harvestPayments.reduce((acc: number, p: any) => acc + p.debtOffset, 0) / 1_000_000_000);
-  const totalNetPayoutBillion = (harvestPayments.reduce((acc: number, p: any) => acc + p.netPayout, 0) / 1_000_000_000);
+  const phiCompareDate = snapshot?.extracted_at
+    ? String(snapshot.extracted_at).slice(0, 10)
+    : new Date().toISOString().slice(0, 10);
 
-  const sha256 = evidence.sha256 || evidence.checksum || 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
-  const title = evidence.title || 'Tài liệu minh chứng số';
-  const criterionCode = evidence.criterionCode || (evidence.category?.includes('TC-') ? evidence.category : 'TC-OCOP');
+  const phiLogs =
+    snapType === 'PHI_JOURNAL' && Array.isArray(snapshot?.rows)
+      ? snapshot.rows.map((log: any, idx: number) => {
+          const phiDays = Number(log.phi_days ?? 0);
+          const safeIso = log.safe_harvest_date || '';
+          const actIso = log.activity_date || '';
+          return {
+            date: actIso ? new Date(actIso).toLocaleDateString('vi-VN') : '---',
+            plot: log.plot_name || log.plot_code || `Thửa đất ${idx + 1}`,
+            action: log.activity_label || log.activity_type || 'Canh tác',
+            material: log.material_name || 'Theo dõi canh tác',
+            activeIngredient: log.active_ingredient || '---',
+            dose: log.dosage || '---',
+            phiDays,
+            safeDate: safeIso ? new Date(safeIso).toLocaleDateString('vi-VN') : '---',
+            status: log.status || 'SUBMITTED',
+            isInQuarantine: phiDays > 0 && Boolean(safeIso) && safeIso > phiCompareDate,
+          };
+        })
+      : (evidence.extractedData?.phiLogs || rawFarmingLogs).map((log: any, idx: number) => {
+          const phiDays = Number(log.phi_days ?? 0);
+          const rawAct = log.activity_date || '';
+          const safeIso = log.safe_harvest_date
+            ? String(log.safe_harvest_date).slice(0, 10)
+            : rawAct
+            ? calculateSafeHarvestDate(rawAct, phiDays)
+            : '';
+          return {
+            date: rawAct ? new Date(rawAct).toLocaleDateString('vi-VN') : '---',
+            plot: log.plot_name || log.plot_code || `Thửa đất ${idx + 1}`,
+            action: log.activity_type || log.action_name || 'Canh tác',
+            material: log.material_name || log.description || 'Theo dõi canh tác',
+            activeIngredient: log.active_ingredient || '---',
+            dose: log.dosage || (log.quantity_applied ? `${log.quantity_applied} ${log.unit || ''}` : '---'),
+            phiDays,
+            safeDate: safeIso ? new Date(safeIso).toLocaleDateString('vi-VN') : '---',
+            status: log.status || 'SUBMITTED',
+            isInQuarantine: phiDays > 0 && Boolean(safeIso) && safeIso > phiCompareDate,
+          };
+        });
+
+  const capitalRows = snapType === 'CAPITAL_EQUITY' && Array.isArray(snapshot?.rows) ? snapshot.rows : [];
+
+  const totalPlotArea =
+    snapType === 'FARM_PLOT' && snapshot?.summary?.total_area_ha !== undefined
+      ? Number(snapshot.summary.total_area_ha)
+      : farmPlots.reduce((sum: number, p: any) => sum + Number(p.areaHa || 0), 0);
+
+  const totalPlotYield =
+    snapType === 'FARM_PLOT' && snapshot?.summary?.total_quota_tons !== undefined
+      ? Number(snapshot.summary.total_quota_tons)
+      : farmPlots.reduce((sum: number, p: any) => sum + Number(p.yieldTons || 0), 0);
+
+  const totalPurchasedVolumeTons =
+    snapType === 'MEMBER_CHAIN' && snapshot?.summary?.total_actual_harvest_tons !== undefined
+      ? Number(snapshot.summary.total_actual_harvest_tons)
+      : harvestPayments.reduce((acc: number, p: any) => acc + p.volumeKg, 0) / 1000;
+
+  const totalDebtOffsetBillion = harvestPayments.reduce((acc: number, p: any) => acc + p.debtOffset, 0) / 1_000_000_000;
+  const totalNetPayoutBillion = harvestPayments.reduce((acc: number, p: any) => acc + p.netPayout, 0) / 1_000_000_000;
+
+  const sha256 = evidence.sha256 || evidence.checksum || '';
+  const title = snapshot?.title || evidence.title || 'Tài liệu minh chứng số';
+  const criterionCode = evidence.criterionCode || snapshot?.indicator_code || (evidence.category?.includes('TC-') ? evidence.category : 'TC-OCOP');
   const uploadedDate = evidence.uploadedAt || evidence.uploadDate || new Date().toLocaleString('vi-VN');
 
   const titleLower = title.toLowerCase();
 
-  const isFarmPlot =
-    evidence.extractedType === 'FARM_PLOT' ||
-    criterionCode === 'TC-A.1.1' ||
-    titleLower.includes('vùng trồng') ||
-    titleLower.includes('mẫu 01-puc') ||
-    titleLower.includes('thửa đất') ||
-    titleLower.includes('14/xn-nn-ld') ||
-    titleLower.includes('vùng nguyên liệu');
+  const isCapital = snapType
+    ? snapType === 'CAPITAL_EQUITY'
+    : evidence.extractedType === 'CAPITAL_EQUITY' || titleLower.includes('vốn góp') || titleLower.includes('cổ phần');
 
-  const isLabor =
-    evidence.extractedType === 'MEMBER_LIST' ||
-    criterionCode === 'TC-A.2.1' ||
-    titleLower.includes('lao động') ||
-    titleLower.includes('sử dụng lao động') ||
-    titleLower.includes('01-18/hđlđ');
+  const isFarmPlot = snapType
+    ? snapType === 'FARM_PLOT'
+    : !isCapital &&
+      (evidence.extractedType === 'FARM_PLOT' ||
+        criterionCode === 'TC-A.1.1' ||
+        titleLower.includes('vùng trồng') ||
+        titleLower.includes('mẫu 01-puc') ||
+        titleLower.includes('thửa đất') ||
+        titleLower.includes('14/xn-nn-ld') ||
+        titleLower.includes('vùng nguyên liệu'));
 
-  const isMemberChain =
-    evidence.extractedType === 'MEMBER_CHAIN' ||
-    criterionCode === 'TC-A.3.1' ||
-    titleLower.includes('chuỗi') ||
-    titleLower.includes('bao tiêu') ||
-    titleLower.includes('hộ nông dân') ||
-    titleLower.includes('saigon co.op');
+  const isLabor = snapType
+    ? snapType === 'MEMBER_LIST'
+    : !isCapital &&
+      (evidence.extractedType === 'MEMBER_LIST' ||
+        criterionCode === 'TC-A.2.1' ||
+        titleLower.includes('lao động') ||
+        titleLower.includes('sử dụng lao động') ||
+        titleLower.includes('01-18/hđlđ'));
+
+  const isMemberChain = snapType
+    ? snapType === 'MEMBER_CHAIN'
+    : evidence.extractedType === 'MEMBER_CHAIN' ||
+      criterionCode === 'TC-A.3.1' ||
+      titleLower.includes('chuỗi') ||
+      titleLower.includes('bao tiêu') ||
+      titleLower.includes('hộ nông dân') ||
+      titleLower.includes('saigon co.op');
 
   const isEnvPlan =
-    criterionCode === 'TC-A.4.1' ||
-    titleLower.includes('môi trường') ||
-    titleLower.includes('bvmt') ||
-    titleLower.includes('bao gói') ||
-    titleLower.includes('09/đa-stnmt');
+    !hasSnapshot &&
+    (criterionCode === 'TC-A.4.1' ||
+      titleLower.includes('môi trường') ||
+      titleLower.includes('bvmt') ||
+      titleLower.includes('bao gói') ||
+      titleLower.includes('09/đa-stnmt'));
 
   const isMarketWinmart =
-    criterionCode === 'TC-B.1.1' ||
-    titleLower.includes('winmart') ||
-    titleLower.includes('postmart') ||
-    titleLower.includes('phân phối');
+    !hasSnapshot &&
+    (criterionCode === 'TC-B.1.1' ||
+      titleLower.includes('winmart') ||
+      titleLower.includes('postmart') ||
+      titleLower.includes('phân phối'));
 
   const isGs1 =
-    criterionCode === 'TC-B.1.2' ||
-    titleLower.includes('gs1') ||
-    titleLower.includes('mã vạch') ||
-    titleLower.includes('893853123401');
+    !hasSnapshot &&
+    (criterionCode === 'TC-B.1.2' ||
+      titleLower.includes('gs1') ||
+      titleLower.includes('mã vạch') ||
+      titleLower.includes('893853123401'));
 
   const isProductStory =
-    criterionCode === 'TC-B.2.1' ||
-    titleLower.includes('câu chuyện') ||
-    titleLower.includes('ấn phẩm') ||
-    titleLower.includes('langbiang');
+    !hasSnapshot &&
+    (criterionCode === 'TC-B.2.1' ||
+      titleLower.includes('câu chuyện') ||
+      titleLower.includes('ấn phẩm') ||
+      titleLower.includes('langbiang'));
 
   const isQuatest =
-    criterionCode === 'TC-C.1.1' ||
-    titleLower.includes('quatest') ||
-    titleLower.includes('brix') ||
-    titleLower.includes('kt3-04921');
+    !hasSnapshot &&
+    (criterionCode === 'TC-C.1.1' ||
+      titleLower.includes('quatest') ||
+      titleLower.includes('brix') ||
+      titleLower.includes('kt3-04921'));
 
   const isVietgapCert =
-    criterionCode === 'TC-C.2.1' ||
-    titleLower.includes('vietgap') ||
-    titleLower.includes('vinacert') ||
-    titleLower.includes('0988/vnc');
+    !hasSnapshot &&
+    (criterionCode === 'TC-C.2.1' ||
+      titleLower.includes('vietgap') ||
+      titleLower.includes('vinacert') ||
+      titleLower.includes('0988/vnc'));
 
   const isPasteur =
-    titleLower.includes('pasteur') ||
-    titleLower.includes('dư lượng') ||
-    titleLower.includes('past-ld');
+    !hasSnapshot &&
+    (titleLower.includes('pasteur') || titleLower.includes('dư lượng') || titleLower.includes('past-ld'));
 
-  const isPhi =
-    evidence.extractedType === 'PHI_JOURNAL' ||
-    (criterionCode === 'TC-C.2.2' && !isPasteur) ||
-    titleLower.includes('nhật ký canh tác');
+  const isPhi = snapType
+    ? snapType === 'PHI_JOURNAL'
+    : evidence.extractedType === 'PHI_JOURNAL' ||
+      (criterionCode === 'TC-C.2.2' && !isPasteur) ||
+      titleLower.includes('nhật ký canh tác');
 
   const isIpShtt =
-    criterionCode === 'TC-C.3.1' ||
-    titleLower.includes('shtt') ||
-    titleLower.includes('nhãn hiệu') ||
-    titleLower.includes('42819/qđ-shtt');
+    !hasSnapshot &&
+    (criterionCode === 'TC-C.3.1' ||
+      titleLower.includes('shtt') ||
+      titleLower.includes('nhãn hiệu') ||
+      titleLower.includes('42819/qđ-shtt'));
 
   const isImage =
     evidence.format === 'JPG' ||
@@ -327,6 +476,17 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
         }));
         exportToExcel(data, `${filename}_LienKetChuoi`, 'LienKetChuoiGiaTri');
       }
+    } else if (isCapital) {
+      const data = capitalRows.map((c: any, idx: number) => ({
+        'STT': idx + 1,
+        'Mã Xã Viên': c.member_code,
+        'Họ Và Tên': c.full_name,
+        'Loại Thành Viên': c.member_type,
+        'Vốn Thực Góp (VNĐ)': c.paid_amount,
+        'Tỷ Lệ Sở Hữu (%)': c.ratio_percent,
+        'Hạn Mức Tín Dụng (VNĐ)': c.credit_limit,
+      }));
+      exportToExcel(data, filename, 'CoCauVonGop_HTX');
     } else if (isLabor) {
       const data = localLabor.map((l: any, idx: number) => ({
         'STT': idx + 1,
@@ -335,7 +495,12 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
         'Số CCCD': l.cccd,
         'Hộ Khẩu Thường Trú': l.address,
         'Vị Trí Công Tác': l.role,
-        'Xác Nhận Địa Phương': '100% Cư trú tại huyện Lâm Hà',
+        'Xác Nhận Địa Phương':
+          l.residencyStatus === 'LOCAL'
+            ? 'Cư trú tại địa phương'
+            : l.residencyStatus === 'NON_LOCAL'
+            ? 'Ngoài địa phương'
+            : 'Chưa đủ thông tin địa chỉ',
       }));
       exportToExcel(data, filename, 'LaoDongDiaPhuong');
     } else if (isPhi) {
@@ -349,7 +514,8 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
         'Liều Lượng': log.dose,
         'Thời Gian Cách Ly PHI (Ngày)': log.phiDays,
         'Ngày Được Thu Hoạch': log.safeDate,
-        'Đánh Giá An Toàn': 'ĐẠT CHUẨN VIETGAP',
+        'Trạng Thái ICS': log.status === 'VERIFIED' ? 'Đã duyệt ICS' : 'Chờ duyệt ICS',
+        'Đánh Giá Cách Ly': log.isInQuarantine ? 'Đang trong thời gian cách ly PHI' : 'Đủ ngày PHI',
       }));
       exportToExcel(data, filename, 'NhatKyVietGAP_PHI');
     } else if (isVietgapCert) {
@@ -576,17 +742,17 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
             <span className="hidden sm:inline">Xuất Excel</span>
           </button>
 
-          {evidence.downloadUrl && (
-            <a
-              href={evidence.downloadUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-black flex items-center gap-1.5 shadow-xs transition"
-              title="Tải tệp tin vật lý"
+          {evidence.id && !evidence.id.startsWith('PENDING-') && (
+            <button
+              type="button"
+              onClick={handleSignedDownload}
+              disabled={isDownloadingPdf}
+              className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white rounded-lg text-xs font-black flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+              title="Tải tệp tin PDF đã ký liên kết bảo mật"
             >
               <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Tải PDF</span>
-            </a>
+              <span className="hidden sm:inline">{isDownloadingPdf ? 'Đang tạo link...' : 'Tải PDF'}</span>
+            </button>
           )}
 
           <button
@@ -605,23 +771,50 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
       </div>
 
       {/* Security SHA-256 Digest Banner */}
-      <div className="bg-emerald-50/90 border-b border-emerald-200 px-5 py-2.5 flex items-center justify-between text-xs print:bg-white print:border-slate-300">
+      <div className="bg-emerald-50/90 border-b border-emerald-200 px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs print:bg-white print:border-slate-300">
         <div className="flex items-center gap-2 text-emerald-950 font-bold text-[11px]">
           <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
           <span>Mã băm toàn vẹn SHA-256:</span>
           <span className="font-mono text-[10.5px] bg-white px-2 py-0.5 rounded border border-emerald-300 text-emerald-900 select-all font-semibold">
-            {sha256}
+            {sha256 || 'Chưa tạo mã băm trên máy chủ'}
           </span>
         </div>
         <div className="flex items-center gap-1.5 text-emerald-700 font-bold text-[10.5px]">
           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-          <span>Đã ký số điện tử & xác thực toàn vẹn</span>
+          <span>{sha256 ? 'Đã ký số điện tử & xác thực toàn vẹn' : 'Chờ máy chủ tạo tệp & mã băm'}</span>
         </div>
       </div>
 
+      {/* Frozen Snapshot Extraction Scope Banner */}
+      {hasSnapshot && (
+        <div
+          data-testid="evidence-snapshot-scope-banner"
+          className="bg-blue-50/90 border-b border-blue-200 px-5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-blue-950 print:bg-white print:border-slate-300"
+        >
+          <div className="flex items-center gap-2 font-bold">
+            <Calendar className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+            <span>Phạm vi trích xuất đóng băng (v{evidence.versionNumber || 1}):</span>
+            <span className="px-2 py-0.5 bg-white border border-blue-200 rounded font-extrabold text-blue-900">
+              {snapshot?.scope?.scope_label || 'Lũy kế đến mốc khóa hồ sơ'}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-blue-800 font-mono text-[10.5px]">
+            {snapshot?.scope?.date_from && (
+              <span>
+                Kỳ: {snapshot.scope.date_from} &rarr; {snapshot.scope.date_to || 'hiện tại'}
+              </span>
+            )}
+            {snapshot?.extracted_at && (
+              <span>
+                Chụp lúc: {new Date(snapshot.extracted_at).toLocaleString('vi-VN')}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Main Document Body (Scrollable & Responsive) */}
       <div className="p-6 md:p-8 overflow-y-auto max-h-[75vh] print:max-h-none print:overflow-visible print:p-0 space-y-6 text-slate-800">
-        {/* Case 1: Digitized Farm Plots (Mẫu 01-PUC) */}
         {/* Case 1: Digitized Farm Plots (Mẫu 01-PUC) */}
         {isFarmPlot && (
           <FarmPlotPucDocument
@@ -629,6 +822,9 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
             totalPlotArea={totalPlotArea}
             totalPlotYield={totalPlotYield}
             farmPlots={farmPlots}
+            cropName={snapshot?.product?.name || farmPlots[0]?.crop}
+            unitCode={farmPlots[0]?.unitCode}
+            gps={farmPlots[0]?.gps}
           />
         )}
 
@@ -650,6 +846,7 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
         {isLabor && (
           <LocalLaborDocument
             localLabor={localLabor}
+            summary={snapType === 'MEMBER_LIST' ? snapshot?.summary : undefined}
           />
         )}
 
@@ -660,7 +857,112 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
             phiLogs={phiLogs}
             phiDocTab={phiDocTab}
             setPhiDocTab={setPhiDocTab}
+            summary={snapType === 'PHI_JOURNAL' ? snapshot?.summary : undefined}
           />
+        )}
+
+        {/* Case 4B: Capital Equity & Financial Governance (Luật HTX 2023) */}
+        {isCapital && (
+          <div className="space-y-5">
+            <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1">
+              <div className="text-[11px] font-black tracking-wider text-slate-700 uppercase">
+                CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM
+              </div>
+              <div className="text-[10px] font-extrabold text-slate-900 underline underline-offset-4">
+                Độc lập - Tự do - Hạnh phúc
+              </div>
+              <div className="pt-3">
+                <h1 className="text-base sm:text-lg font-black text-slate-950 uppercase tracking-tight">
+                  BÁO CÁO CƠ CẤU VỐN GÓP XÃ VIÊN &amp; NĂNG LỰC TÀI CHÍNH HTX
+                </h1>
+                <p className="text-xs font-bold text-emerald-800">
+                  (CĂN CỨ ĐIỀU 74 LUẬT HỢP TÁC XÃ 17/2023/QH15 &amp; TIÊU CHÍ {criterionCode})
+                </p>
+              </div>
+            </div>
+
+            {snapshot?.summary && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200">
+                  <div className="text-[10px] font-bold text-emerald-800 uppercase">Vốn thực góp (PAID)</div>
+                  <div className="text-base font-black text-emerald-950 mt-0.5 font-mono">
+                    {Number(snapshot.summary.total_paid_capital || 0).toLocaleString('vi-VN')} ₫
+                  </div>
+                </div>
+                <div className="p-3 bg-blue-50 rounded-xl border border-blue-200">
+                  <div className="text-[10px] font-bold text-blue-800 uppercase">Tỷ lệ cá nhân tối đa</div>
+                  <div className="text-base font-black text-blue-950 mt-0.5 font-mono">
+                    {snapshot.summary.max_individual_ratio ?? 0}%
+                  </div>
+                  <div className="text-[10px] text-blue-700">Trần Luật HTX: &le; 30%</div>
+                </div>
+                <div className="p-3 bg-amber-50 rounded-xl border border-amber-200">
+                  <div className="text-[10px] font-bold text-amber-800 uppercase">Nhóm liên kết góp vốn</div>
+                  <div className="text-base font-black text-amber-950 mt-0.5 font-mono">
+                    {snapshot.summary.associate_ratio ?? 0}%
+                  </div>
+                  <div className="text-[10px] text-amber-700">Trần Luật HTX: &le; 30%</div>
+                </div>
+                <div className="p-3 bg-purple-50 rounded-xl border border-purple-200">
+                  <div className="text-[10px] font-bold text-purple-800 uppercase">Tuân thủ Điều 74</div>
+                  <div className="text-xs font-black text-purple-950 mt-1">
+                    {snapshot.summary.is_compliant ? 'ĐẠT CHUẨN (<= 30%)' : 'CẦN RÀ SOÁT'}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="overflow-x-auto border border-slate-200 rounded-xl">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300 text-[11px]">
+                  <tr>
+                    <th className="p-2.5 text-center border-r border-slate-200 w-12">STT</th>
+                    <th className="p-2.5 border-r border-slate-200">Mã Xã Viên</th>
+                    <th className="p-2.5 border-r border-slate-200">Họ Và Tên</th>
+                    <th className="p-2.5 border-r border-slate-200">Loại Thành Viên</th>
+                    <th className="p-2.5 border-r border-slate-200 text-right">Vốn Thực Góp</th>
+                    <th className="p-2.5 border-r border-slate-200 text-center">Tỷ Lệ (%)</th>
+                    <th className="p-2.5 text-right">Hạn Mức Tín Dụng</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 text-[11px] whitespace-normal break-words">
+                  {capitalRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-slate-500 italic">
+                        Chưa có dữ liệu góp vốn trong phạm vi trích xuất
+                      </td>
+                    </tr>
+                  ) : (
+                    capitalRows.map((c: any, idx: number) => (
+                      <tr key={c.member_id || idx} className="hover:bg-slate-50">
+                        <td className="p-2.5 text-center border-r border-slate-200 font-mono text-slate-400">
+                          {String(idx + 1).padStart(2, '0')}
+                        </td>
+                        <td className="p-2.5 border-r border-slate-200 font-mono font-bold text-emerald-800">
+                          {c.member_code}
+                        </td>
+                        <td className="p-2.5 border-r border-slate-200 font-bold text-slate-900">
+                          {c.full_name}
+                        </td>
+                        <td className="p-2.5 border-r border-slate-200 text-slate-700">
+                          {c.member_type}
+                        </td>
+                        <td className="p-2.5 border-r border-slate-200 text-right font-mono font-bold">
+                          {c.paid_formatted}
+                        </td>
+                        <td className="p-2.5 border-r border-slate-200 text-center font-mono font-bold">
+                          {c.ratio_percent}%
+                        </td>
+                        <td className="p-2.5 text-right font-mono text-slate-700">
+                          {c.credit_formatted}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
         )}
         {/* Case 5: VietGAP Certificate */}
         {isVietgapCert && (
@@ -745,11 +1047,12 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
           </div>
         )}
 
-        {/* Case 14: Fallback Physical Stream / PDF Iframe */}
+        {/* Case 14: Fallback Physical File Card */}
         {!isFarmPlot &&
           !isMemberChain &&
           !isLabor &&
           !isPhi &&
+          !isCapital &&
           !isVietgapCert &&
           !isQuatest &&
           !isPasteur &&
@@ -759,23 +1062,24 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
           !isMarketWinmart &&
           !isProductStory &&
           !isImage && (
-          <div className="space-y-4">
-            {evidence.downloadUrl ? (
-              <iframe
-                src={evidence.downloadUrl}
-                title={title}
-                className="w-full h-[550px] border border-slate-300 rounded-xl shadow-xs"
-              />
-            ) : (
-              <div className="p-8 border-2 border-dashed border-slate-300 rounded-2xl text-center space-y-3 bg-slate-50">
-                <FileText className="w-12 h-12 text-slate-400 mx-auto" />
-                <div className="font-bold text-slate-800 text-sm">
-                  {evidence.fileName || title}
-                </div>
-                <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  Tài liệu minh chứng số được lưu trữ bảo mật trên hệ thống. Bạn có thể bấm nút Tải xuống hoặc In trực tiếp ở thanh công cụ phía trên.
-                </p>
-              </div>
+          <div className="p-8 border-2 border-dashed border-slate-300 rounded-2xl text-center space-y-4 bg-slate-50">
+            <FileText className="w-12 h-12 text-slate-400 mx-auto" />
+            <div className="font-bold text-slate-800 text-sm">
+              {evidence.fileName || title}
+            </div>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Tài liệu minh chứng số được lưu trữ bảo mật với chữ ký liên kết tạm thời (Signed URL). Bấm nút bên dưới để mở hoặc tải tệp gốc.
+            </p>
+            {evidence.id && !evidence.id.startsWith('PENDING-') && (
+              <button
+                type="button"
+                onClick={handleSignedDownload}
+                disabled={isDownloadingPdf}
+                className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer disabled:opacity-60"
+              >
+                <Download className="w-4 h-4" />
+                <span>{isDownloadingPdf ? 'Đang tạo liên kết...' : 'Mở / Tải xuống tài liệu bảo mật'}</span>
+              </button>
             )}
           </div>
         )}

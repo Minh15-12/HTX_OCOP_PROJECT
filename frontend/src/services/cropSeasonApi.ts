@@ -37,6 +37,7 @@ export interface CropSeasonFormData {
   seedling_standard_checklist?: any;
   buyer_contract_info?: any;
   puc_quota_kg?: number | null;
+  status?: CropSeasonStatus;
 }
 
 export interface CropSeasonFilters {

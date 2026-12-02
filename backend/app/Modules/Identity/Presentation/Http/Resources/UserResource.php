@@ -20,6 +20,7 @@ class UserResource extends JsonResource
                 'member_id' => $this->resource['member_id'] ?? null,
                 'member_code' => $this->resource['member_code'] ?? null,
                 'status' => $this->resource['status'] ?? 'ACTIVE',
+                'must_change_password' => (bool) ($this->resource['must_change_password'] ?? false),
                 'roles' => $this->resource['roles'] ?? [],
                 'permissions' => $this->resource['permissions'] ?? [],
             ];
@@ -48,6 +49,7 @@ class UserResource extends JsonResource
             'member_id' => $this->member?->id ?? ($this->resource['member_id'] ?? null),
             'member_code' => $this->member?->member_code ?? ($this->resource['member_code'] ?? null),
             'status' => $this->status,
+            'must_change_password' => (bool) ($this->must_change_password ?? false),
             'roles' => $roles,
             'permissions' => $permissions,
             'last_login_at' => $this->last_login_at?->toIso8601String(),

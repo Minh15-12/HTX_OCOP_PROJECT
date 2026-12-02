@@ -8,15 +8,22 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Cooperative\Application\Services\TenantContext;
 
 class CropController extends BaseController
 {
+    public function __construct(private readonly TenantContext $tenantContext) {}
+
     public function index(Request $request): JsonResponse
     {
         $query = DB::table('crops');
 
         if ($request->filled('category') && $request->input('category') !== 'ALL') {
             $query->where('category', $request->input('category'));
+        }
+
+        if ($request->filled('status') && $request->input('status') !== 'ALL') {
+            $query->where('status', $request->input('status'));
         }
 
         if ($request->filled('search')) {
@@ -32,8 +39,30 @@ class CropController extends BaseController
 
         $crops = $query->orderBy('name')->get();
 
+        // Đếm số mùa vụ trong phạm vi tenant hiện tại có sử dụng giống cây này
+        $seasonQuery = DB::table('crop_seasons')
+            ->join('production_units', 'crop_seasons.production_unit_id', '=', 'production_units.id')
+            ->select('crop_seasons.crop', 'crop_seasons.id', 'crop_seasons.name', 'crop_seasons.status', 'crop_seasons.start_date', 'crop_seasons.expected_end_date');
+
+        if ($this->tenantContext->hasTenant()) {
+            $seasonQuery->where('production_units.cooperative_id', $this->tenantContext->getCooperativeId());
+        }
+
+        $tenantSeasons = $seasonQuery->get();
+
+        $cropsWithMeta = $crops->map(function ($crop) use ($tenantSeasons) {
+            $matched = $tenantSeasons->filter(function ($s) use ($crop) {
+                if (!$s->crop) {
+                    return false;
+                }
+                return stripos($s->crop, $crop->name) !== false || stripos($crop->name, $s->crop) !== false;
+            });
+            $crop->seasons_count = $matched->count();
+            return $crop;
+        });
+
         return ApiResponse::success(
-            data: $crops,
+            data: $cropsWithMeta,
             message: 'Lấy danh mục giống cây trồng thành công'
         );
     }
@@ -44,6 +73,33 @@ class CropController extends BaseController
         if (!$crop) {
             return ApiResponse::error('CROP_NOT_FOUND', 'Không tìm thấy thông tin giống cây trồng', status: 404);
         }
+
+        $seasonQuery = DB::table('crop_seasons')
+            ->join('production_units', 'crop_seasons.production_unit_id', '=', 'production_units.id')
+            ->select(
+                'crop_seasons.id',
+                'crop_seasons.name',
+                'crop_seasons.crop',
+                'crop_seasons.status',
+                'crop_seasons.start_date',
+                'crop_seasons.expected_end_date',
+                'production_units.unit_code',
+                'production_units.name as unit_name'
+            );
+
+        if ($this->tenantContext->hasTenant()) {
+            $seasonQuery->where('production_units.cooperative_id', $this->tenantContext->getCooperativeId());
+        }
+
+        $relatedSeasons = $seasonQuery->orderByDesc('crop_seasons.start_date')->get()->filter(function ($s) use ($crop) {
+            if (!$s->crop) {
+                return false;
+            }
+            return stripos($s->crop, $crop->name) !== false || stripos($crop->name, $s->crop) !== false;
+        })->values();
+
+        $crop->seasons_count = $relatedSeasons->count();
+        $crop->related_seasons = $relatedSeasons;
 
         return ApiResponse::success(data: $crop, message: 'Lấy chi tiết giống cây trồng thành công');
     }
@@ -56,6 +112,14 @@ class CropController extends BaseController
             'scientific_name' => 'nullable|string|max:255',
             'category' => 'required|string|max:100',
             'description' => 'nullable|string',
+            'growth_duration_days' => 'nullable|integer|min:1|max:3650',
+            'days_to_first_harvest' => 'nullable|integer|min:1|max:3650',
+            'standard_yield_ton_ha' => 'nullable|numeric|min:0|max:1000',
+            'planting_density_per_sqm' => 'nullable|numeric|min:0|max:1000',
+            'default_phi_days' => 'nullable|integer|min:0|max:365',
+            'quality_standard' => 'nullable|string|max:255',
+            'origin' => 'nullable|string|max:255',
+            'status' => 'nullable|in:ACTIVE,INACTIVE',
         ]);
 
         $id = (string) Str::uuid();
@@ -68,11 +132,20 @@ class CropController extends BaseController
             'scientific_name' => $validated['scientific_name'] ?? null,
             'category' => $validated['category'],
             'description' => $validated['description'] ?? null,
+            'growth_duration_days' => $validated['growth_duration_days'] ?? 120,
+            'days_to_first_harvest' => $validated['days_to_first_harvest'] ?? 75,
+            'standard_yield_ton_ha' => $validated['standard_yield_ton_ha'] ?? 70,
+            'planting_density_per_sqm' => $validated['planting_density_per_sqm'] ?? null,
+            'default_phi_days' => $validated['default_phi_days'] ?? 7,
+            'quality_standard' => $validated['quality_standard'] ?? null,
+            'origin' => $validated['origin'] ?? null,
+            'status' => $validated['status'] ?? 'ACTIVE',
             'created_at' => $now,
             'updated_at' => $now,
         ]);
 
         $created = DB::table('crops')->where('id', $id)->first();
+        $created->seasons_count = 0;
 
         return ApiResponse::success(data: $created, message: 'Tạo mới giống cây trồng thành công', status: 201);
     }
@@ -90,6 +163,14 @@ class CropController extends BaseController
             'scientific_name' => 'nullable|string|max:255',
             'category' => 'sometimes|string|max:100',
             'description' => 'nullable|string',
+            'growth_duration_days' => 'nullable|integer|min:1|max:3650',
+            'days_to_first_harvest' => 'nullable|integer|min:1|max:3650',
+            'standard_yield_ton_ha' => 'nullable|numeric|min:0|max:1000',
+            'planting_density_per_sqm' => 'nullable|numeric|min:0|max:1000',
+            'default_phi_days' => 'nullable|integer|min:0|max:365',
+            'quality_standard' => 'nullable|string|max:255',
+            'origin' => 'nullable|string|max:255',
+            'status' => 'nullable|in:ACTIVE,INACTIVE',
         ]);
 
         DB::table('crops')->where('id', $id)->update([
@@ -98,6 +179,14 @@ class CropController extends BaseController
             'scientific_name' => array_key_exists('scientific_name', $validated) ? $validated['scientific_name'] : $crop->scientific_name,
             'category' => $validated['category'] ?? $crop->category,
             'description' => array_key_exists('description', $validated) ? $validated['description'] : $crop->description,
+            'growth_duration_days' => $validated['growth_duration_days'] ?? ($crop->growth_duration_days ?? 120),
+            'days_to_first_harvest' => $validated['days_to_first_harvest'] ?? ($crop->days_to_first_harvest ?? 75),
+            'standard_yield_ton_ha' => $validated['standard_yield_ton_ha'] ?? ($crop->standard_yield_ton_ha ?? 70),
+            'planting_density_per_sqm' => array_key_exists('planting_density_per_sqm', $validated) ? $validated['planting_density_per_sqm'] : ($crop->planting_density_per_sqm ?? null),
+            'default_phi_days' => $validated['default_phi_days'] ?? ($crop->default_phi_days ?? 7),
+            'quality_standard' => array_key_exists('quality_standard', $validated) ? $validated['quality_standard'] : ($crop->quality_standard ?? null),
+            'origin' => array_key_exists('origin', $validated) ? $validated['origin'] : ($crop->origin ?? null),
+            'status' => $validated['status'] ?? ($crop->status ?? 'ACTIVE'),
             'updated_at' => now(),
         ]);
 

@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   Building,
   CheckCircle2,
+  AlertCircle,
 } from 'lucide-react';
 import { ProductionUnit, ProductionUnitPayload } from '@/services/farmPlotApi';
 import { GisLocationPickerModal, GisPickerResult } from './GisLocationPickerModal';
@@ -66,7 +67,11 @@ export const ProductionUnitModal: React.FC<ProductionUnitModalProps> = ({
   const [waterSource, setWaterSource] = useState('Nước giếng khoan tầng sâu (Đạt QCVN 01-1:2018)');
   const [greenhouseType, setGreenhouseType] = useState('HIGH_TECH_GREENHOUSE');
 
+  // Error Banner State
+  const [formError, setFormError] = useState<string | null>(null);
+
   useEffect(() => {
+    setFormError(null);
     if (unitToEdit) {
       setName(unitToEdit.name || '');
       setUnitCode(unitToEdit.unit_code || 'VT-');
@@ -138,8 +143,9 @@ export const ProductionUnitModal: React.FC<ProductionUnitModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     if (!name.trim() || !unitCode.trim() || !crop.trim() || !Number(area)) {
-      alert('Vui lòng nhập đủ các trường bắt buộc: Tên vùng, Mã vùng, Cây trồng và Diện tích (> 0)');
+      setFormError('Vui lòng nhập đủ các trường bắt buộc: Tên vùng, Mã vùng nội bộ, Cây trồng và Diện tích (> 0)');
       return;
     }
 
@@ -175,7 +181,11 @@ export const ProductionUnitModal: React.FC<ProductionUnitModalProps> = ({
       },
     };
 
-    await onSubmit(payload, unitToEdit?.id);
+    try {
+      await onSubmit(payload, unitToEdit?.id);
+    } catch (err: any) {
+      setFormError(err?.message || 'Có lỗi xảy ra khi lưu thông tin vùng trồng.');
+    }
   };
 
   const inputCls =
@@ -214,6 +224,26 @@ export const ProductionUnitModal: React.FC<ProductionUnitModalProps> = ({
 
           {/* Form Scrollable Body */}
           <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5">
+            {/* Inline Error Alert Banner */}
+            {formError && (
+              <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50/95 p-4 text-xs text-rose-900 shadow-sm animate-fade-in">
+                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                <div className="flex-1 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <h5 className="font-bold text-[13px] text-rose-950">Cảnh báo không thể lưu dữ liệu</h5>
+                    <button
+                      type="button"
+                      onClick={() => setFormError(null)}
+                      className="text-rose-400 hover:text-rose-700 transition p-0.5 rounded cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="leading-relaxed font-semibold text-rose-800">{formError}</p>
+                </div>
+              </div>
+            )}
+
             {/* Nhóm 1: Thông tin cơ bản & Quy chuẩn Cục BVTV */}
             <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-3.5">
               <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
@@ -236,11 +266,25 @@ export const ProductionUnitModal: React.FC<ProductionUnitModalProps> = ({
 
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block font-bold text-slate-700">Mã vùng nội bộ *</label>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="block font-bold text-slate-700">Mã vùng nội bộ *</label>
+                    {!unitToEdit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const suffix = String(Math.floor(100 + Math.random() * 900));
+                          setUnitCode(`VT-${suffix}`);
+                        }}
+                        className="text-[10.5px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                      >
+                        Tự sinh mã
+                      </button>
+                    )}
+                  </div>
                   <input
                     value={unitCode}
                     disabled={!!unitToEdit}
-                    onChange={(e) => setUnitCode(e.target.value)}
+                    onChange={(e) => setUnitCode(e.target.value.toUpperCase())}
                     className={inputCls}
                     placeholder="VT-DALAT-01"
                     required

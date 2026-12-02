@@ -7,6 +7,7 @@ import {
   Save,
   Undo,
   X,
+  LocateFixed,
 } from 'lucide-react';
 import { ProductionUnit, FarmPlot, updatePlot } from '@/services/farmPlotApi';
 import {
@@ -173,15 +174,6 @@ export const FarmPlotMapView: React.FC<FarmPlotMapViewProps> = ({
     tileLayerRef.current = nextTile;
   }, [mapMode]);
 
-  // Cập nhật tâm bản đồ khi đổi vùng sản xuất
-  useEffect(() => {
-    if (!mapRef.current) return;
-    mapRef.current.flyTo([centerLat, centerLng], 16, {
-      animate: true,
-      duration: 1.2,
-    });
-  }, [centerLat, centerLng]);
-
   // Vẽ các đa giác thửa đất lên bản đồ
   useEffect(() => {
     if (!mapRef.current || !featureGroupRef.current) return;
@@ -189,9 +181,15 @@ export const FarmPlotMapView: React.FC<FarmPlotMapViewProps> = ({
     group.clearLayers();
 
     // 1. Vẽ ranh giới bao quát toàn vùng sản xuất (PUC Buffer)
-    const unitBoundary = (selectedUnit as any)?.boundary_coordinates || selectedUnit?.location?.polygon_coordinates;
+    const unitBoundary =
+      (selectedUnit as any)?.boundary_coordinates ||
+      selectedUnit?.location?.polygon_coordinates ||
+      selectedUnit?.location?.polygon;
     if (selectedUnit && unitBoundary && unitBoundary.length >= 3) {
-      const unitCoords: [number, number][] = unitBoundary.map((c: any) => [c.lat || c[0], c.lng || c[1]]);
+      const unitCoords: [number, number][] = unitBoundary.map((c: any) => [
+        Number(c.lat ?? c[0]),
+        Number(c.lng ?? c[1]),
+      ]);
       const unitPoly = L.polygon(unitCoords, {
         color: '#f59e0b',
         weight: 3,
@@ -503,7 +501,8 @@ export const FarmPlotMapView: React.FC<FarmPlotMapViewProps> = ({
   };
 
   const handleFitBounds = () => {
-    if (featureGroupRef.current && mapRef.current) {
+    if (!mapRef.current) return;
+    if (featureGroupRef.current) {
       const b = featureGroupRef.current.getBounds();
       if (b.isValid()) {
         mapRef.current.fitBounds(b, {
@@ -511,9 +510,22 @@ export const FarmPlotMapView: React.FC<FarmPlotMapViewProps> = ({
           paddingBottomRight: [330, 60],
           maxZoom: 17,
         });
+        return;
       }
     }
+    mapRef.current.flyTo([centerLat, centerLng], 16, {
+      animate: true,
+      duration: 1.0,
+    });
   };
+
+  // Tự động đưa bản đồ về đúng vị trí ranh giới/tâm khi chọn vùng trồng
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      handleFitBounds();
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [selectedUnit?.id, centerLat, centerLng]);
 
   return (
     <div
@@ -567,6 +579,17 @@ export const FarmPlotMapView: React.FC<FarmPlotMapViewProps> = ({
           style={{ height: isFullscreen ? 'calc(100vh - 170px)' : '540px', width: '100%' }}
           className="z-0"
         />
+
+        {/* Floating Reset View Button */}
+        <button
+          type="button"
+          onClick={handleFitBounds}
+          className="absolute top-3 left-3 z-10 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/95 hover:bg-white text-slate-800 border border-slate-300 shadow-md text-xs font-bold transition active:scale-95 cursor-pointer backdrop-blur-xs"
+          title="Quay lại vị trí ban đầu của vùng trồng"
+        >
+          <LocateFixed className="w-4 h-4 text-emerald-600" />
+          <span>Quay lại vị trí ban đầu</span>
+        </button>
 
         {/* Floating Drawing Controller */}
         {isDrawingMode && (

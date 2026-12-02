@@ -198,4 +198,32 @@ class OcopApplicationController extends BaseController
             message: 'Đã xóa hồ sơ OCOP thành công'
         );
     }
+
+    public function syncSnapshots(Request $request, string $id): JsonResponse
+    {
+        $user = $request->user();
+        $app = $this->applicationService->syncSnapshots($id, $user?->id);
+
+        return $this->success(
+            data: new ApplicationDetailResource($app),
+            message: 'Đã đồng bộ thông tin Chủ thể & Sản phẩm mới nhất vào hồ sơ OCOP'
+        );
+    }
+
+    public function updateChecklist(Request $request, string $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'items' => ['required', 'array'],
+            'items.*.status' => ['required', 'string', 'in:PENDING,COMPLETED,NOT_APPLICABLE'],
+            'items.*.linked_evidence_id' => ['nullable', 'uuid'],
+        ]);
+
+        $user = $request->user();
+        $app = $this->applicationService->updateChecklist($id, $validated['items'], $user?->id);
+
+        return $this->success(
+            data: new ApplicationDetailResource($app),
+            message: 'Cập nhật danh mục thành phần hồ sơ (Biểu 02) thành công'
+        );
+    }
 }

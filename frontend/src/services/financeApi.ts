@@ -84,10 +84,20 @@ export interface SettleSeasonResult {
 }
 
 export const mapApiCashTransactionToFrontend = (item: any): CashTransaction => {
+  const rawType = String(item.transaction_type || item.type || '').toUpperCase();
+  const normalizedType: 'INCOME' | 'EXPENSE' =
+    rawType === 'INCOME' || rawType === 'RECEIPT'
+      ? 'INCOME'
+      : rawType === 'EXPENSE' || rawType === 'PAYMENT'
+      ? 'EXPENSE'
+      : Number(item.amount || 0) < 0
+      ? 'EXPENSE'
+      : 'INCOME';
+
   return {
     id: item.id,
     voucherNumber: item.voucher_number || item.voucherNumber || item.code || item.id,
-    transactionType: item.transaction_type || item.type || (item.amount < 0 ? 'EXPENSE' : 'INCOME'),
+    transactionType: normalizedType,
     category: item.category || 'Thu chi nghiệp vụ',
     amount: Math.abs(Number(item.amount || 0)),
     transactionDate: item.transaction_date || item.created_at ? String(item.transaction_date || item.created_at).slice(0, 10) : new Date().toISOString().slice(0, 10),

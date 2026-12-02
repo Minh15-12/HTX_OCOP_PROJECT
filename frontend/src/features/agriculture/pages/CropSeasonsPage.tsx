@@ -25,6 +25,7 @@ import { CropSeasonDrawer } from '../components/drawer/CropSeasonDrawer';
 import { PrintSeasonPlanModal } from '../components/PrintSeasonPlanModal';
 import { CropsTab } from '../components/CropsTab';
 import { CropModal } from '../components/CropModal';
+import { CropDetailDrawer } from '../components/CropDetailDrawer';
 import { CropSeasonGanttChart } from '../components/timeline/CropSeasonGanttChart';
 import { ListFilter, BarChart3, List } from 'lucide-react';
 
@@ -43,10 +44,12 @@ export const CropSeasonsPage: React.FC = () => {
   const [closeTarget, setCloseTarget] = useState<CropSeason | null>(null);
   const [selectedSeason, setSelectedSeason] = useState<CropSeason | null>(null);
   const [printingSeason, setPrintingSeason] = useState<CropSeason | null>(null);
+  const [activatingId, setActivatingId] = useState<string | null>(null);
 
-  // Modals state for Crops
+  // Modals & Drawer state for Crops
   const [isCropModalOpen, setIsCropModalOpen] = useState(false);
   const [cropToEdit, setCropToEdit] = useState<CropItem | null>(null);
+  const [viewingCrop, setViewingCrop] = useState<CropItem | null>(null);
 
   // Queries
   const {
@@ -108,6 +111,23 @@ export const CropSeasonsPage: React.FC = () => {
     },
     onError: (err: any) => {
       showToast(err?.message || 'Có lỗi khi đóng mùa vụ', 'error');
+    },
+  });
+
+  const activateSeasonMutation = useMutation({
+    mutationFn: async (season: CropSeason) => {
+      setActivatingId(season.id);
+      return updateCropSeason(season.id, { status: 'ACTIVE' });
+    },
+    onSuccess: (_, season) => {
+      queryClient.invalidateQueries({ queryKey: ['cropSeasons'] });
+      showToast(`Đã kích hoạt mùa vụ [${season.name}] sang trạng thái Đang diễn ra!`);
+    },
+    onError: (err: any) => {
+      showToast(err?.message || 'Không thể kích hoạt mùa vụ', 'error');
+    },
+    onSettled: () => {
+      setActivatingId(null);
     },
   });
 
@@ -266,6 +286,8 @@ export const CropSeasonsPage: React.FC = () => {
                 isLoading={loadingSeasons}
                 onSelectRow={(s) => setSelectedSeason(s)}
                 selectedId={selectedSeason?.id}
+                onActivateSeason={(s) => activateSeasonMutation.mutate(s)}
+                activatingId={activatingId}
                 onEditSeason={(s) => {
                   setSelectedSeason(null);
                   setEditingSeason(s);
@@ -297,6 +319,7 @@ export const CropSeasonsPage: React.FC = () => {
         <CropsTab
           crops={crops}
           isLoading={loadingCrops}
+          onViewCrop={(crop) => setViewingCrop(crop)}
           onEditCrop={(crop) => {
             setCropToEdit(crop);
             setIsCropModalOpen(true);
@@ -329,6 +352,7 @@ export const CropSeasonsPage: React.FC = () => {
         isOpen={modalOpen}
         seasonToEdit={editingSeason}
         units={units}
+        crops={crops}
         onClose={() => {
           setModalOpen(false);
           setEditingSeason(null);
@@ -350,7 +374,7 @@ export const CropSeasonsPage: React.FC = () => {
         isSubmitting={closeSeasonMutation.isPending}
       />
 
-      {/* Crop Modal */}
+      {/* Crop Modal & Detail Drawer */}
       <CropModal
         isOpen={isCropModalOpen}
         cropToEdit={cropToEdit}
@@ -362,6 +386,16 @@ export const CropSeasonsPage: React.FC = () => {
           await saveCropMutation.mutateAsync({ payload, id });
         }}
         isSubmitting={saveCropMutation.isPending}
+      />
+
+      <CropDetailDrawer
+        crop={viewingCrop}
+        isOpen={!!viewingCrop}
+        onClose={() => setViewingCrop(null)}
+        onEdit={(crop) => {
+          setCropToEdit(crop);
+          setIsCropModalOpen(true);
+        }}
       />
 
       {/* Print Season Plan & BOM Modal */}

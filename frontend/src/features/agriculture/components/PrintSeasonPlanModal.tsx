@@ -177,12 +177,12 @@ export const PrintSeasonPlanModal: React.FC<PrintSeasonPlanModalProps> = ({
         </div>
 
         {/* Scrollable Document Content Preview */}
-        <div className="overflow-y-auto flex-1 p-4 sm:p-8 bg-slate-100 flex justify-center custom-scrollbar">
+        <div className="overflow-y-auto flex-1 p-4 sm:p-8 bg-slate-100 custom-scrollbar">
           <div
             ref={printAreaRef}
             id="printable-season-plan"
             data-pdf-container="true"
-            className="w-full max-w-3xl bg-white p-8 sm:p-10 shadow-md border border-slate-200 text-slate-900 font-sans text-xs leading-relaxed"
+            className="mx-auto w-full max-w-3xl bg-white p-8 sm:p-10 shadow-md border border-slate-200 text-slate-900 font-sans text-xs leading-relaxed"
           >
             {/* Header: Cooperative & Legal Title */}
             <div className="flex justify-between items-start border-b-2 border-slate-800 pb-4 mb-6">

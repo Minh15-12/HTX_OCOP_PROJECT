@@ -247,6 +247,7 @@ class OcopEvidenceAndEvaluationSeeder extends Seeder
             DB::table('evidences')->insert([
                 'id' => $evId,
                 'application_id' => $appId,
+                'cooperative_id' => $coopId,
                 'title' => $ev['title'],
                 'evidence_type' => $ev['evidence_type'],
                 'source_type' => $ev['source_type'],
@@ -254,9 +255,25 @@ class OcopEvidenceAndEvaluationSeeder extends Seeder
                 'current_version_id' => null, // will update after version insert
                 'verified_by' => $adminUserId,
                 'verified_at' => '2026-01-12 14:30:00',
+                'valid_from' => in_array($ev['evidence_type'], ['CERTIFICATE', 'LAB_REPORT'], true) ? '2025-06-01' : null,
+                'valid_to' => in_array($ev['evidence_type'], ['CERTIFICATE', 'LAB_REPORT'], true) ? '2028-06-01' : null,
+                'uploaded_by' => $adminUserId,
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
+
+            $html = '<html lang="vi"><head><meta charset="UTF-8"><style>body{font-family:"DejaVu Sans",sans-serif;padding:30px;line-height:1.6;}h2{color:#1b5e20;}</style></head><body>'
+                .'<h2>MINH CHỨNG HỒ SƠ OCOP — '.htmlspecialchars($ev['title']).'</h2>'
+                .'<p><strong>Chỉ tiêu:</strong> '.htmlspecialchars($ev['indicator_code']).'</p>'
+                .'<p><strong>Loại tài liệu:</strong> '.htmlspecialchars($ev['evidence_type']).'</p>'
+                .'<p><strong>Chủ thể:</strong> Hợp tác xã Nông nghiệp Công nghệ cao Tân Tiến</p>'
+                .'<p>Tài liệu được số hóa và lưu trữ hợp lệ trong Kho Minh chứng HTX-OCOP.</p></body></html>';
+            $dompdf = new \Dompdf\Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
+            $dompdf->loadHtml($html, 'UTF-8');
+            $dompdf->setPaper('A4', 'portrait');
+            $dompdf->render();
+            $pdfBytes = $dompdf->output();
+            \Illuminate\Support\Facades\Storage::disk('local')->put($ev['file_reference'], $pdfBytes);
 
             // Insert version
             DB::table('evidence_versions')->insert([
@@ -265,9 +282,9 @@ class OcopEvidenceAndEvaluationSeeder extends Seeder
                 'version_number' => 1,
                 'file_reference' => $ev['file_reference'],
                 'file_name' => $ev['file_name'],
-                'checksum' => $ev['checksum'],
+                'checksum' => hash('sha256', $pdfBytes),
                 'mime_type' => $ev['mime_type'],
-                'file_size' => $ev['file_size'],
+                'file_size' => strlen($pdfBytes),
                 'uploaded_by' => $adminUserId,
                 'uploaded_at' => '2026-01-12 10:15:00',
                 'replacement_reason' => null,
@@ -299,21 +316,18 @@ class OcopEvidenceAndEvaluationSeeder extends Seeder
             DB::table('evaluation_sessions')->whereIn('id', $oldSessIds)->delete();
         }
 
-        // Find or create Council Level
-        $councilLevelId = DB::table('council_levels')->where('code', 'DISTRICT')->value('id');
-        if (!$councilLevelId) {
-            $councilLevelId = DB::table('council_levels')->where('code', 'PROVINCE')->value('id');
-        }
+        // Find or create Council Level (QĐ 1489/QĐ-TTg: Cấp Tỉnh 3-4 sao)
+        $councilLevelId = DB::table('council_levels')->where('code', 'PROVINCE')->value('id');
         if (!$councilLevelId) {
             $councilLevelId = (string) Str::uuid();
             DB::table('council_levels')->insert([
                 'id' => $councilLevelId,
-                'code' => 'DISTRICT',
-                'name' => 'Hội đồng OCOP cấp Huyện Lạc Dương',
-                'description' => 'Đánh giá, phân hạng sản phẩm OCOP 3 sao - 4 sao theo Quyết định 148/QĐ-TTg',
+                'code' => 'PROVINCE',
+                'name' => 'Hội đồng OCOP cấp Tỉnh Lâm Đồng',
+                'description' => 'Đánh giá, phân hạng sản phẩm OCOP 3 sao - 4 sao theo Quyết định 1489/QĐ-TTg',
                 'sort_order' => 1,
                 'is_active' => true,
-                'valid_from' => '2025-01-01',
+                'valid_from' => '2025-07-06',
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);

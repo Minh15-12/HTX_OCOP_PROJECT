@@ -625,6 +625,17 @@ export interface HarvestWindowInfo {
   message: string;
 }
 
+export interface CropRelatedSeason {
+  id: string;
+  name: string;
+  crop: string;
+  status: string;
+  start_date?: string | null;
+  expected_end_date?: string | null;
+  unit_code?: string | null;
+  unit_name?: string | null;
+}
+
 export interface CropItem {
   id: string;
   crop_code: string;
@@ -632,11 +643,16 @@ export interface CropItem {
   scientific_name?: string;
   category: string;
   growth_duration_days?: number;
+  days_to_first_harvest?: number;
   standard_yield_ton_ha?: number;
+  planting_density_per_sqm?: number | null;
   default_phi_days?: number;
+  quality_standard?: string;
   origin?: string;
   description?: string;
   status: 'ACTIVE' | 'INACTIVE';
+  seasons_count?: number;
+  related_seasons?: CropRelatedSeason[];
 }
 
 

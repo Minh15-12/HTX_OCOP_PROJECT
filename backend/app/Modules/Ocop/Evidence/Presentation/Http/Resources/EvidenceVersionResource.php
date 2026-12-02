@@ -19,6 +19,8 @@ class EvidenceVersionResource extends JsonResource
             'mime_type' => $this->mime_type,
             'file_size' => (int) $this->file_size,
             'replacement_reason' => $this->replacement_reason,
+            'status' => $this->status ?? 'ACTIVE',
+            'extracted_snapshot' => $this->extracted_snapshot,
             'uploaded_by' => $this->uploaded_by,
             'uploader' => new UserResource($this->whenLoaded('uploader')),
             'uploaded_at' => $this->uploaded_at?->toIso8601String(),

@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useCallback } from 'react';
 import { CheckCircle2, AlertCircle, AlertTriangle, Info, X } from 'lucide-react';
 import { cn } from '@/utils/cn';
 
-export type ToastType = 'success' | 'error' | 'warning' | 'info';
+export type ToastType = 'success' | 'error' | 'warning' | 'info' | 'danger';
 
 export interface ToastMessage {
   id: string;
@@ -56,7 +56,8 @@ export const useToast = () => {
 };
 
 const ToastItem: React.FC<{ toast: ToastMessage; onClose: () => void }> = ({ toast, onClose }) => {
-  const config = {
+  const normalizedType = toast.type === 'danger' ? 'error' : toast.type;
+  const configMap: Record<string, { bg: string; icon: React.ReactNode }> = {
     success: {
       bg: 'bg-emerald-50 border-emerald-300 text-emerald-900',
       icon: <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />,
@@ -73,7 +74,8 @@ const ToastItem: React.FC<{ toast: ToastMessage; onClose: () => void }> = ({ toa
       bg: 'bg-sky-50 border-sky-300 text-sky-900',
       icon: <Info className="w-5 h-5 text-sky-600 shrink-0" />,
     },
-  }[toast.type];
+  };
+  const config = configMap[normalizedType] || configMap.error;
 
   return (
     <div

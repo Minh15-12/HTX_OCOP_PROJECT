@@ -6,6 +6,16 @@ export interface VietgapPhiLogDocumentProps {
   phiLogs: any[];
   phiDocTab: 'COMBINED' | 'TIMELINE' | 'TABLE';
   setPhiDocTab: (tab: 'COMBINED' | 'TIMELINE' | 'TABLE') => void;
+  summary?: {
+    total_valid_logs?: number;
+    verified_count?: number;
+    submitted_count?: number;
+    rejected_excluded_count?: number;
+    active_quarantine_count?: number;
+    phi_violation_harvests_count?: number;
+    compliance_status?: string;
+    compliance_conclusion?: string;
+  };
 }
 
 export const VietgapPhiLogDocument: React.FC<VietgapPhiLogDocumentProps> = ({
@@ -13,7 +23,22 @@ export const VietgapPhiLogDocument: React.FC<VietgapPhiLogDocumentProps> = ({
   phiLogs,
   phiDocTab,
   setPhiDocTab,
+  summary,
 }) => {
+  const totalValid = summary?.total_valid_logs ?? phiLogs.length;
+  const verifiedCount = summary?.verified_count ?? phiLogs.filter((l) => l.status === 'VERIFIED').length;
+  const rejectedExcluded = summary?.rejected_excluded_count ?? 0;
+  const activeQuarantine = summary?.active_quarantine_count ?? phiLogs.filter((l) => l.isInQuarantine).length;
+  const violationsCount = summary?.phi_violation_harvests_count ?? 0;
+  const verifiedPct = totalValid > 0 ? Math.round((verifiedCount / totalValid) * 100) : 0;
+  const conclusionText =
+    summary?.compliance_conclusion ||
+    (totalValid === 0
+      ? 'Chưa có lượt nhật ký canh tác hợp lệ trong phạm vi trích xuất.'
+      : violationsCount > 0
+      ? `CẢNH BÁO: Phát hiện ${violationsCount} phiếu thu hoạch trước ngày an toàn PHI.`
+      : `Đã ghi nhận ${totalValid} lượt nhật ký hợp lệ (${verifiedCount} lượt đã thẩm định ICS, loại trừ ${rejectedExcluded} lượt bị từ chối).`);
+
   return (
     <div className="space-y-6">
       <div className="border-b-2 border-slate-900 pb-4 text-center space-y-1">
@@ -36,32 +61,30 @@ export const VietgapPhiLogDocument: React.FC<VietgapPhiLogDocumentProps> = ({
       {/* KPI Summary Banner */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200">
-          <div className="text-[10px] font-bold text-emerald-800 uppercase tracking-wide">Tuân Thủ PHI</div>
-          <div className="text-xl font-black text-emerald-900 mt-0.5">{phiLogs.length > 0 ? '100%' : '0%'}</div>
-          <div className="text-[10px] text-emerald-700 font-medium">{phiLogs.length}/{phiLogs.length} lượt đạt an toàn</div>
+          <div className="text-[10px] font-bold text-emerald-800 uppercase tracking-wide">Đã Thẩm Định ICS</div>
+          <div className="text-xl font-black text-emerald-900 mt-0.5">{verifiedPct}%</div>
+          <div className="text-[10px] text-emerald-700 font-medium">{verifiedCount}/{totalValid} lượt hợp lệ</div>
         </div>
         <div className="p-3 bg-blue-50 rounded-xl border border-blue-200">
-          <div className="text-[10px] font-bold text-blue-800 uppercase tracking-wide">Vật Tư Sinh Học</div>
-          <div className="text-xl font-black text-blue-900 mt-0.5">100%</div>
-          <div className="text-[10px] text-blue-700 font-medium">Danh mục VietGAP cho phép</div>
+          <div className="text-[10px] font-bold text-blue-800 uppercase tracking-wide">Đang Cách Ly PHI</div>
+          <div className="text-xl font-black text-blue-900 mt-0.5">{activeQuarantine} lượt</div>
+          <div className="text-[10px] text-blue-700 font-medium">Loại trừ REJECTED: {rejectedExcluded}</div>
         </div>
-        <div className="p-3 bg-amber-50 rounded-xl border border-amber-200">
-          <div className="text-[10px] font-bold text-amber-800 uppercase tracking-wide">Chốt Chặn KCS</div>
-          <div className="text-xl font-black text-amber-900 mt-0.5">0 Vi Phạm</div>
-          <div className="text-[10px] text-amber-700 font-medium">Khóa thu hoạch non ngày</div>
+        <div className={`p-3 rounded-xl border ${violationsCount > 0 ? 'bg-rose-50 border-rose-200' : 'bg-amber-50 border-amber-200'}`}>
+          <div className={`text-[10px] font-bold uppercase tracking-wide ${violationsCount > 0 ? 'text-rose-800' : 'text-amber-800'}`}>Chốt Chặn KCS</div>
+          <div className={`text-xl font-black mt-0.5 ${violationsCount > 0 ? 'text-rose-900' : 'text-amber-900'}`}>{violationsCount} Vi Phạm</div>
+          <div className={`text-[10px] font-medium ${violationsCount > 0 ? 'text-rose-700' : 'text-amber-700'}`}>Đối soát thu hoạch vs PHI</div>
         </div>
         <div className="p-3 bg-purple-50 rounded-xl border border-purple-200">
-          <div className="text-[10px] font-bold text-purple-800 uppercase tracking-wide">Điểm Đánh Giá OCOP</div>
-          <div className="text-xl font-black text-purple-900 mt-0.5">10 / 10</div>
-          <div className="text-[10px] text-purple-700 font-medium">Tiêu chí TC-C.2.2 tối đa</div>
+          <div className="text-[10px] font-bold text-purple-800 uppercase tracking-wide">Trạng Thái TC-C.2.2</div>
+          <div className="text-xl font-black text-purple-900 mt-0.5">{violationsCount === 0 && verifiedCount > 0 ? 'Đạt 5.0 / 5.0' : 'Cần Rà Soát'}</div>
+          <div className="text-[10px] text-purple-700 font-medium">Thang tối đa 5.0đ (QĐ 148)</div>
         </div>
       </div>
 
-      <div className="p-4 bg-emerald-50/80 rounded-xl border border-emerald-200 text-xs space-y-2">
+      <div className={`p-4 rounded-xl border text-xs space-y-2 ${violationsCount > 0 ? 'bg-rose-50 border-rose-200 text-rose-950' : 'bg-emerald-50/80 border-emerald-200'}`}>
         <p>
-          Toàn bộ quy trình chăm bón và bảo vệ thực vật tại {activeCooperative?.legal_name || 'Hợp tác xã'} đều được cán bộ kỹ thuật ghi chép và kiểm soát
-          nghiêm ngặt thời gian cách ly (Pre-Harvest Interval - PHI). <strong>100% các lô thu hoạch</strong> đều
-          tuân thủ thời gian cách ly tối thiểu, không sử dụng thuốc trong danh mục cấm theo quy định của Bộ NN&amp;PTNT.
+          <strong>Kết luận kiểm soát tại {activeCooperative?.legal_name || 'Hợp tác xã'}:</strong> {conclusionText}
         </p>
       </div>
 
@@ -124,10 +147,17 @@ export const VietgapPhiLogDocument: React.FC<VietgapPhiLogDocumentProps> = ({
                 Chưa có nhật ký canh tác ghi nhận trong kỳ
               </div>
             ) : (
-              phiLogs.map((log: any, i: number) => (
+              phiLogs.map((log: any, i: number) => {
+                const isVerified = !log.status || log.status === 'VERIFIED';
+                const inQuarantine = Boolean(log.isInQuarantine);
+                return (
                 <div
                   key={i}
-                  className="p-3.5 rounded-xl border border-emerald-200 bg-white shadow-xs hover:border-emerald-300 transition break-inside-avoid"
+                  className={`p-3.5 rounded-xl border bg-white shadow-xs transition break-inside-avoid ${
+                    inQuarantine
+                      ? 'border-amber-300 hover:border-amber-400'
+                      : 'border-emerald-200 hover:border-emerald-300'
+                  }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -138,9 +168,30 @@ export const VietgapPhiLogDocument: React.FC<VietgapPhiLogDocumentProps> = ({
                         Hoạt chất: <span className="font-semibold text-slate-800">{log.activeIngredient}</span> ({log.dose})
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-black text-[10px] rounded-full border border-emerald-300 shrink-0">
-                      {log.phiDays === 0 ? 'AN TOÀN NGAY' : `CÁCH LY ${log.phiDays} NGÀY`}
-                    </span>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <span
+                        className={`px-2 py-0.5 font-black text-[10px] rounded-full border ${
+                          inQuarantine
+                            ? 'bg-amber-100 text-amber-800 border-amber-300'
+                            : 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                        }`}
+                      >
+                        {inQuarantine
+                          ? `ĐANG CÁCH LY (${log.phiDays} NGÀY)`
+                          : log.phiDays === 0
+                          ? 'AN TOÀN NGAY'
+                          : `CÁCH LY ${log.phiDays} NGÀY`}
+                      </span>
+                      <span
+                        className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded ${
+                          isVerified
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {isVerified ? 'Đã duyệt ICS' : 'Chờ duyệt ICS'}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Visual Timeline Bar */}
@@ -149,20 +200,33 @@ export const VietgapPhiLogDocument: React.FC<VietgapPhiLogDocumentProps> = ({
                       <span className="text-slate-500 flex items-center gap-1 font-mono">
                         <Clock className="w-3.5 h-3.5 text-slate-400" /> Ngày xử lý: {log.date}
                       </span>
-                      <span className="text-emerald-700 flex items-center gap-1 font-mono">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> An toàn: {log.safeDate}
+                      <span className={`${inQuarantine ? 'text-amber-700' : 'text-emerald-700'} flex items-center gap-1 font-mono`}>
+                        <CheckCircle2 className={`w-3.5 h-3.5 ${inQuarantine ? 'text-amber-600' : 'text-emerald-600'}`} /> An toàn: {log.safeDate}
                       </span>
                     </div>
                     <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                      <div className="bg-emerald-600 h-full rounded-full w-full transition-all duration-500" />
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          inQuarantine ? 'bg-amber-500 w-2/3' : 'bg-emerald-600 w-full'
+                        }`}
+                      />
                     </div>
                     <div className="flex items-center justify-between text-[9.5px]">
-                      <span className="text-slate-500">Tiến độ cách ly: 100%</span>
-                      <span className="text-emerald-800 font-bold">✓ ĐÃ ĐỦ THỜI GIAN CÁCH LY (CHO PHÉP THU HOẠCH)</span>
+                      <span className="text-slate-500">
+                        {inQuarantine ? 'Trạng thái: Đang cách ly PHI' : 'Tiến độ cách ly: 100%'}
+                      </span>
+                      <span className={`${inQuarantine ? 'text-amber-800' : 'text-emerald-800'} font-bold`}>
+                        {inQuarantine
+                          ? 'CHƯA ĐẾN NGÀY THU HOẠCH AN TOÀN'
+                          : isVerified
+                          ? '✓ ĐÃ ĐỦ THỜI GIAN CÁCH LY (CHO PHÉP THU HOẠCH)'
+                          : '✓ ĐỦ NGÀY PHI (CHỜ DUYỆT ICS)'}
+                      </span>
                     </div>
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -197,7 +261,10 @@ export const VietgapPhiLogDocument: React.FC<VietgapPhiLogDocumentProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  phiLogs.map((log: any, i: number) => (
+                  phiLogs.map((log: any, i: number) => {
+                    const isVerified = !log.status || log.status === 'VERIFIED';
+                    const inQuarantine = Boolean(log.isInQuarantine);
+                    return (
                     <tr key={i} className="hover:bg-slate-50 transition-colors">
                       <td className="p-2.5 text-center border-r border-slate-200 font-mono text-slate-400">
                         {String(i + 1).padStart(2, '0')}
@@ -222,16 +289,33 @@ export const VietgapPhiLogDocument: React.FC<VietgapPhiLogDocumentProps> = ({
                       </td>
                       <td className="p-2.5 text-center">
                         <div className="flex flex-col items-center gap-1">
-                          <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-black text-[10px] rounded-full border border-emerald-300">
-                            100% ĐẠT AN TOÀN
+                          <span
+                            className={`px-2 py-0.5 font-black text-[10px] rounded-full border ${
+                              inQuarantine
+                                ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                : isVerified
+                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                : 'bg-blue-100 text-blue-800 border-blue-300'
+                            }`}
+                          >
+                            {inQuarantine
+                              ? 'ĐANG CÁCH LY PHI'
+                              : isVerified
+                              ? 'ĐẠT AN TOÀN (ĐÃ DUYỆT)'
+                              : 'ĐỦ PHI (CHỜ DUYỆT)'}
                           </span>
                           <div className="w-16 bg-slate-100 h-1 rounded-full overflow-hidden">
-                            <div className="bg-emerald-600 h-full w-full" />
+                            <div
+                              className={`h-full ${
+                                inQuarantine ? 'bg-amber-500 w-2/3' : 'bg-emerald-600 w-full'
+                              }`}
+                            />
                           </div>
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>

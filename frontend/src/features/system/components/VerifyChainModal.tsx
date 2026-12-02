@@ -76,7 +76,7 @@ export const VerifyChainModal: React.FC<VerifyChainModalProps> = ({
       setVerifiedResult(result);
     } catch (err: any) {
       console.error('Lỗi kiểm tra chuỗi băm:', err);
-      setErrorMessage(err?.response?.data?.message || err?.message || 'Không thể kết nối máy chủ để kiểm tra chuỗi băm');
+      setErrorMessage(err?.message || err?.response?.data?.message || 'Không thể kết nối máy chủ để kiểm tra chuỗi băm');
     } finally {
       setIsVerifying(false);
     }

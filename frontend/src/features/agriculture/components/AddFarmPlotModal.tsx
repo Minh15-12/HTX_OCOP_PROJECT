@@ -9,6 +9,7 @@ import {
   TrendingUp,
   Building,
   Layers,
+  AlertCircle,
 } from 'lucide-react';
 import { useToast } from '@/components/ui/ToastNotification';
 import { ProductionUnit } from '@/services/farmPlotApi';
@@ -18,6 +19,7 @@ interface AddFarmPlotModalProps {
   isOpen: boolean;
   onClose: () => void;
   units?: ProductionUnit[];
+  existingPlots?: any[];
   selectedUnit?: ProductionUnit | null;
   unitName?: string;
   unitId?: string;
@@ -63,6 +65,7 @@ export const AddFarmPlotModal: React.FC<AddFarmPlotModalProps> = ({
   isOpen,
   onClose,
   units = [],
+  existingPlots = [],
   selectedUnit,
   unitName,
   unitId,
@@ -101,18 +104,36 @@ export const AddFarmPlotModal: React.FC<AddFarmPlotModalProps> = ({
   const parentBoundary: [number, number][] =
     currentUnit?.location?.polygon_coordinates || currentUnit?.location?.polygon || [];
 
+  const parentCenter: { lat: number; lng: number } | null =
+    currentUnit?.location?.lat && currentUnit?.location?.lng
+      ? { lat: Number(currentUnit.location.lat), lng: Number(currentUnit.location.lng) }
+      : null;
+
+  const parentAddress: string = [
+    currentUnit?.location?.address,
+    currentUnit?.location?.ward,
+    currentUnit?.location?.district,
+    currentUnit?.location?.province,
+  ]
+    .filter(Boolean)
+    .join(', ');
+
   // Tính toán sản lượng trần tối đa theo diện tích
   const areaNum = Number(plotArea) || 0;
   const areaM2 = areaNum < 100 ? areaNum * 10000 : areaNum;
   const maxQuotaKg = Math.round(areaM2 * (parseFloat(yieldRate) || 5.0) * 1.2);
 
+  // Error Banner State
+  const [formError, setFormError] = useState<string | null>(null);
+
   useEffect(() => {
+    setFormError(null);
     if (selectedUnit?.id) {
       setTargetUnitId(selectedUnit.id);
     } else if (units.length > 0 && !targetUnitId) {
       setTargetUnitId(units[0].id);
     }
-  }, [selectedUnit, units]);
+  }, [selectedUnit, units, isOpen]);
 
   if (!isOpen) return null;
 
@@ -130,8 +151,9 @@ export const AddFarmPlotModal: React.FC<AddFarmPlotModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     if (!plotCode.trim() || !(Number(plotArea) > 0)) {
-      showToast('Vui lòng nhập đầy đủ Mã thửa đất và Diện tích (> 0)', 'error');
+      setFormError('Vui lòng nhập đầy đủ Mã thửa đất và Diện tích (> 0)');
       return;
     }
 
@@ -182,7 +204,7 @@ export const AddFarmPlotModal: React.FC<AddFarmPlotModalProps> = ({
       setPlotPolygon([]);
       onClose();
     } catch (err: any) {
-      showToast(err?.message || 'Có lỗi khi khởi tạo thửa đất', 'error');
+      setFormError(err?.message || 'Có lỗi khi khởi tạo thửa đất');
     }
   };
 
@@ -219,6 +241,25 @@ export const AddFarmPlotModal: React.FC<AddFarmPlotModalProps> = ({
 
           {/* Form Body (Scrollable) */}
           <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4">
+            {/* Inline Error Alert Banner */}
+            {formError && (
+              <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50/95 p-4 text-xs text-rose-900 shadow-sm animate-fade-in">
+                <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+                <div className="flex-1 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <h5 className="font-bold text-[13px] text-rose-950">Cảnh báo không thể tạo thửa đất</h5>
+                    <button
+                      type="button"
+                      onClick={() => setFormError(null)}
+                      className="text-rose-400 hover:text-rose-700 transition p-0.5 rounded cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <p className="leading-relaxed font-semibold text-rose-800">{formError}</p>
+                </div>
+              </div>
+            )}
             {!selectedUnit && units.length > 0 && (
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1.5">
@@ -304,15 +345,37 @@ export const AddFarmPlotModal: React.FC<AddFarmPlotModalProps> = ({
             {/* Thông tin mã & diện tích */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                  Mã Thửa Đất (Plot Code) *
-                </label>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label className="block text-xs font-bold text-slate-700">
+                    Mã Thửa Đất (Plot Code) *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const usedCodes = new Set(
+                        existingPlots
+                          .filter((p) => !currentUnit?.id || p.production_unit_id === currentUnit.id)
+                          .map((p) => String(p.plot_code || '').toUpperCase())
+                      );
+                      let idx = usedCodes.size + 1;
+                      let candidate = `THUA-${String(idx).padStart(2, '0')}`;
+                      while (usedCodes.has(candidate)) {
+                        idx++;
+                        candidate = `THUA-${String(idx).padStart(2, '0')}`;
+                      }
+                      setPlotCode(candidate);
+                    }}
+                    className="text-[10.5px] font-bold text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    Tự sinh mã
+                  </button>
+                </div>
                 <input
                   type="text"
                   required
                   value={plotCode}
-                  onChange={(e) => setPlotCode(e.target.value)}
-                  placeholder="Ví dụ: PLOT-TT-01"
+                  onChange={(e) => setPlotCode(e.target.value.toUpperCase())}
+                  placeholder="Ví dụ: THUA-01"
                   className={inputCls}
                 />
                 <span className="text-[10.5px] text-slate-400 mt-1 block">Mã định danh duy nhất trong vùng</span>
@@ -527,6 +590,19 @@ export const AddFarmPlotModal: React.FC<AddFarmPlotModalProps> = ({
         }
         initialPolygon={plotPolygon}
         parentPolygon={parentBoundary}
+        siblingPolygons={existingPlots
+          .filter((p) => !currentUnit?.id || p.production_unit_id === currentUnit.id)
+          .map((p) => {
+            const ring = p?.geometry_geojson?.coordinates?.[0];
+            if (!Array.isArray(ring) || ring.length < 3) return null;
+            return {
+              label: p.plot_code || p.name || 'Thửa đất',
+              polygon: ring.map((coord: [number, number]) => [coord[1], coord[0]] as [number, number]),
+            };
+          })
+          .filter((x): x is { label: string; polygon: [number, number][] } => x !== null)}
+        parentCenter={parentCenter}
+        parentAddress={parentAddress}
         mode="both"
         unitName={effectiveUnitName}
       />

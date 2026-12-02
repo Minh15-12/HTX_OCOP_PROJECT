@@ -15,6 +15,7 @@ export interface User {
   member_id?: string | null;
   member_code?: string | null;
   status: string;
+  must_change_password?: boolean;
   roles: any[];
   permissions?: string[];
 }

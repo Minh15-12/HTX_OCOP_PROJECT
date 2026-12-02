@@ -28,12 +28,15 @@ class EvidenceVersionModel extends Model
         'uploaded_by',
         'uploaded_at',
         'replacement_reason',
+        'status',
+        'extracted_snapshot',
     ];
 
     protected $casts = [
         'version_number' => 'integer',
         'file_size' => 'integer',
         'uploaded_at' => 'datetime',
+        'extracted_snapshot' => 'array',
     ];
 
     public function evidence(): BelongsTo

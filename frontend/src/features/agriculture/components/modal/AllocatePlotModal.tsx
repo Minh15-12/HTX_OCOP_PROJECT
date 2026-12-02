@@ -4,6 +4,8 @@ import { useQuery, useMutation } from '@tanstack/react-query';
 import { CropSeason, allocateSeasonPlot, AllocatePlotFormData } from '@/services/cropSeasonApi';
 import { FarmPlot } from '@/services/farmPlotApi';
 import { getMembersFromApi } from '@/services/memberService';
+import { fetchCrops } from '@/services/cropApi';
+import type { CropItem } from '@/types/agriculture';
 import { useToast } from '@/components/ui/ToastNotification';
 
 interface AllocatePlotModalProps {
@@ -40,11 +42,29 @@ export const AllocatePlotModal: React.FC<AllocatePlotModalProps> = ({
     enabled: isOpen,
   });
 
+  // Lấy danh mục giống cây để tham chiếu ngày thu bói & định mức kg/m²
+  const { data: crops = [] } = useQuery<CropItem[]>({
+    queryKey: ['crops'],
+    queryFn: () => fetchCrops(),
+    enabled: isOpen,
+  });
+
+  const matchedCrop = crops.find(
+    (c) =>
+      season.crop &&
+      (c.name.toLowerCase().includes(season.crop.toLowerCase()) ||
+        season.crop.toLowerCase().includes(c.name.toLowerCase()))
+  );
+  const refDaysToHarvest = matchedCrop?.days_to_first_harvest ?? 75;
+  const refYieldPerSqm = matchedCrop?.standard_yield_ton_ha
+    ? Number((matchedCrop.standard_yield_ton_ha / 10).toFixed(2))
+    : 4.5;
+
   useEffect(() => {
     if (isOpen) {
       const defaultStart = season.start_date ? season.start_date.slice(0, 10) : new Date().toISOString().slice(0, 10);
       const harvestStart = new Date(defaultStart);
-      harvestStart.setDate(harvestStart.getDate() + 75);
+      harvestStart.setDate(harvestStart.getDate() + refDaysToHarvest);
       const defaultHarvestStart = harvestStart.toISOString().slice(0, 10);
       const defaultHarvestEnd = season.expected_end_date ? season.expected_end_date.slice(0, 10) : defaultHarvestStart;
 
@@ -59,10 +79,10 @@ export const AllocatePlotModal: React.FC<AllocatePlotModalProps> = ({
       setPlantingDate(defaultStart);
       setExpectedHarvestStart(defaultHarvestStart);
       setExpectedHarvestEnd(defaultHarvestEnd);
-      setTargetYieldKg(String(Math.round(initialAreaM2 * 4.5)));
+      setTargetYieldKg(String(Math.round(initialAreaM2 * refYieldPerSqm)));
       setNotes('');
     }
-  }, [isOpen, season, plots]);
+  }, [isOpen, season, plots, refDaysToHarvest, refYieldPerSqm]);
 
   // Khi người dùng đổi thửa đất
   const handlePlotChange = (selectedId: string) => {
@@ -72,7 +92,7 @@ export const AllocatePlotModal: React.FC<AllocatePlotModalProps> = ({
       const areaNum = Number(found.area) || 0;
       const areaM2 = areaNum > 0 ? (areaNum < 100 ? areaNum * 10000 : areaNum) : 3000;
       setAllocatedArea(String(areaM2));
-      setTargetYieldKg(String(Math.round(areaM2 * 4.5)));
+      setTargetYieldKg(String(Math.round(areaM2 * refYieldPerSqm)));
 
       // Thử tìm xã viên liên kết
       const relMemberId = (found as any).land_relation?.member_id;
@@ -87,7 +107,7 @@ export const AllocatePlotModal: React.FC<AllocatePlotModalProps> = ({
     setPlantingDate(newDate);
     if (newDate) {
       const d = new Date(newDate);
-      d.setDate(d.getDate() + 75);
+      d.setDate(d.getDate() + refDaysToHarvest);
       setExpectedHarvestStart(d.toISOString().slice(0, 10));
     }
   };
@@ -96,9 +116,9 @@ export const AllocatePlotModal: React.FC<AllocatePlotModalProps> = ({
   const handleAutoCalculateYield = () => {
     const area = parseFloat(allocatedArea);
     if (!Number.isNaN(area) && area > 0) {
-      const yieldKg = Math.round(area * 4.5);
+      const yieldKg = Math.round(area * refYieldPerSqm);
       setTargetYieldKg(String(yieldKg));
-      showToast(`Đã ước tính sản lượng cam kết: ${yieldKg.toLocaleString()} kg (Định mức 4.5 kg/m²)`);
+      showToast(`Đã ước tính sản lượng cam kết: ${yieldKg.toLocaleString()} kg (Định mức ${refYieldPerSqm} kg/m²)`);
     }
   };
 

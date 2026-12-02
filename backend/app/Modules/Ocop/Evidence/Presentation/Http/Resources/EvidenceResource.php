@@ -61,13 +61,40 @@ class EvidenceResource extends JsonResource
             $categoryLabel = 'Quy trình canh tác';
         }
 
+        $today = now()->toDateString();
+        $validToStr = $this->valid_to?->format('Y-m-d');
+        $expiryStatus = 'NO_EXPIRY';
+        if ($validToStr) {
+            if ($validToStr < $today) {
+                $expiryStatus = 'EXPIRED';
+            } elseif ($validToStr <= now()->addDays(30)->toDateString()) {
+                $expiryStatus = 'EXPIRING_SOON';
+            } else {
+                $expiryStatus = 'VALID';
+            }
+        }
+
         return [
             'id' => $this->id,
+            'cooperative_id' => $this->cooperative_id,
             'application_id' => $this->application_id,
+            'source_evidence_id' => $this->source_evidence_id,
+            'is_shared_vault' => $this->application_id === null,
+            'application' => $this->whenLoaded('application', function () {
+                return $this->application ? [
+                    'id' => $this->application->id,
+                    'application_number' => $this->application->application_number,
+                    'status' => $this->application->status,
+                ] : null;
+            }),
             'title' => $this->title,
             'evidence_type' => $this->evidence_type,
             'source_type' => $this->source_type,
             'status' => $this->status,
+            'rejection_reason' => $this->rejection_reason,
+            'valid_from' => $this->valid_from?->format('Y-m-d'),
+            'valid_to' => $validToStr,
+            'expiry_status' => $expiryStatus,
             'criterion_code' => $indicatorCode,
             'category' => $category,
             'category_label' => $categoryLabel,
@@ -78,7 +105,10 @@ class EvidenceResource extends JsonResource
             'checksum' => $currentVer?->checksum ?? '',
             'current_version_id' => $this->current_version_id,
             'current_version' => new EvidenceVersionResource($this->whenLoaded('currentVersion')),
+            'versions_count' => $this->relationLoaded('versions') ? $this->versions->count() : ($currentVer?->version_number ?? 1),
+            'versions' => EvidenceVersionResource::collection($this->whenLoaded('versions')),
             'indicators' => IndicatorResource::collection($this->whenLoaded('indicators')),
+            'uploaded_by' => $this->uploaded_by,
             'verified_by' => $this->verified_by,
             'verified_user' => new UserResource($this->whenLoaded('verifiedUser')),
             'verified_at' => $this->verified_at?->toIso8601String(),

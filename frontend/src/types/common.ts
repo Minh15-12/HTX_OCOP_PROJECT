@@ -10,10 +10,13 @@ export interface ApiResponse<T = any> {
 
 export interface ApiErrorResponse {
   success: false;
-  message: string;
+  message?: string;
   error?: {
     code: string;
+    message?: string;
     details?: any;
+    trace_id?: string;
+    timestamp?: string;
   };
   errors?: Record<string, string[]>;
 }

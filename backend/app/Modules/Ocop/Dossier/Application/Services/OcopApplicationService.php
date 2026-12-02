@@ -24,7 +24,15 @@ class OcopApplicationService
 
     public function listApplications(array $filters = [], int $perPage = 15, string $sort = '-created_at'): LengthAwarePaginator
     {
-        $query = OcopApplicationModel::with(['cooperative', 'product', 'criteriaVersion', 'selfAssessments', 'finalDecision']);
+        $query = OcopApplicationModel::with([
+            'cooperative',
+            'product',
+            'criteriaVersion.groups.criteria.indicators',
+            'selfAssessments',
+            'evidences.currentVersion',
+            'evidences.indicators',
+            'finalDecision',
+        ]);
 
         if ($this->tenantContext->hasTenant()) {
             $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
@@ -68,7 +76,10 @@ class OcopApplicationService
             'product',
             'criteriaVersion.groups.criteria.indicators',
             'selfAssessments.indicator',
+            'evidences.currentVersion',
+            'evidences.indicators',
             'reviews.reviewer',
+            'finalDecision',
         ])->find($id);
 
         if (!$app) {
@@ -118,25 +129,70 @@ class OcopApplicationService
             status: 'DRAFT'
         );
 
-        $app = OcopApplicationModel::create([
-            'id' => $domainEntity->id,
-            'cooperative_id' => $domainEntity->cooperativeId,
-            'product_id' => $domainEntity->productId,
-            'criteria_version_id' => $domainEntity->criteriaVersionId,
-            'application_number' => $domainEntity->applicationNumber,
-            'application_type' => $domainEntity->applicationType,
-            'status' => $domainEntity->status,
-        ]);
+        $coop = \Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel::find($tenantId);
+        $legal = is_array($coop?->legal_information) ? $coop->legal_information : [];
+        $contact = is_array($coop?->contact_information) ? $coop->contact_information : [];
 
-        $this->auditService->log(
-            action: 'OCOP_APPLICATION_CREATED',
-            entityType: 'OcopApplication',
-            entityId: $app->id,
-            after: $app->toArray(),
-            cooperativeId: $tenantId
-        );
+        $subjectSnapshot = $coop ? [
+            'legal_name' => $coop->legal_name,
+            'cooperative_code' => $coop->cooperative_code,
+            'tax_code' => $legal['tax_code'] ?? null,
+            'representative_name' => $legal['representative_name'] ?? null,
+            'address' => $contact['address'] ?? null,
+            'phone_number' => $contact['phone'] ?? $contact['phone_number'] ?? null,
+            'email' => $contact['email'] ?? null,
+            'captured_at' => now()->toIso8601String(),
+        ] : null;
 
-        return $app->load(['cooperative', 'product', 'criteriaVersion']);
+        $productSnapshot = [
+            'product_code' => $product->product_code,
+            'product_name' => $product->product_name,
+            'category' => $product->category,
+            'puc_code' => $product->puc_code,
+            'gtin_barcode' => $product->gtin_barcode,
+            'standard_applied' => $product->standard_applied,
+            'captured_at' => now()->toIso8601String(),
+        ];
+
+        $app = DB::transaction(function () use ($domainEntity, $dto, $product, $subjectSnapshot, $productSnapshot, $tenantId) {
+            $created = OcopApplicationModel::create([
+                'id' => $domainEntity->id,
+                'cooperative_id' => $domainEntity->cooperativeId,
+                'product_id' => $domainEntity->productId,
+                'criteria_version_id' => $domainEntity->criteriaVersionId,
+                'application_number' => $domainEntity->applicationNumber,
+                'application_type' => $domainEntity->applicationType,
+                'status' => $domainEntity->status,
+                'target_star' => $dto->targetStar,
+                'eval_year' => $dto->evalYear ?? (int) date('Y'),
+                'eval_batch' => $dto->evalBatch,
+                'eval_level' => $dto->evalLevel,
+                'submission_deadline' => $dto->submissionDeadline,
+                'commune_confirmation_status' => 'NOT_REQUESTED',
+                'subject_snapshot' => $subjectSnapshot,
+                'product_snapshot' => $productSnapshot,
+                'checklist_state' => OcopReadinessService::defaultChecklistState(),
+            ]);
+
+            $product->update([
+                'dossier_id' => $created->id,
+                'ocop_status' => $product->ocop_status === 'CANDIDATE' || empty($product->ocop_status)
+                    ? 'IN_EVALUATION'
+                    : $product->ocop_status,
+            ]);
+
+            $this->auditService->log(
+                action: 'OCOP_APPLICATION_CREATED',
+                entityType: 'OcopApplication',
+                entityId: $created->id,
+                after: $created->toArray(),
+                cooperativeId: $tenantId
+            );
+
+            return $created;
+        });
+
+        return $app->load(['cooperative', 'product', 'criteriaVersion.groups.criteria.indicators']);
     }
 
     public function updateApplication(string $id, UpdateOcopApplicationDTO $dto): OcopApplicationModel
@@ -158,6 +214,30 @@ class OcopApplicationService
         $updates = [];
         if ($dto->applicationType !== null) {
             $updates['application_type'] = $dto->applicationType;
+        }
+        if ($dto->targetStar !== null) {
+            $updates['target_star'] = $dto->targetStar;
+        }
+        if ($dto->evalYear !== null) {
+            $updates['eval_year'] = $dto->evalYear;
+        }
+        if ($dto->evalBatch !== null) {
+            $updates['eval_batch'] = $dto->evalBatch;
+        }
+        if ($dto->evalLevel !== null) {
+            $updates['eval_level'] = $dto->evalLevel;
+        }
+        if ($dto->submissionDeadline !== null) {
+            $updates['submission_deadline'] = $dto->submissionDeadline;
+        }
+        if ($dto->communeConfirmationStatus !== null) {
+            $updates['commune_confirmation_status'] = $dto->communeConfirmationStatus;
+            if ($dto->communeConfirmationStatus === 'CONFIRMED' && !$app->commune_confirmed_at) {
+                $updates['commune_confirmed_at'] = now();
+            }
+        }
+        if ($dto->communeEvidenceId !== null) {
+            $updates['commune_evidence_id'] = $dto->communeEvidenceId;
         }
 
         if (!empty($updates)) {
@@ -224,14 +304,17 @@ class OcopApplicationService
         );
         $domainEntity->assertSubmittable();
 
-        $totalIndicators = $this->countTotalIndicatorsInVersion($app->criteria_version_id);
-        $assessedIndicators = $app->selfAssessments()->where('status', 'COMPLETED')->count();
+        $readiness = app(OcopReadinessService::class)->evaluate($app);
+        $totalIndicators = (int) $readiness['self_assessment']['total_indicators'];
+        $assessedIndicators = (int) $readiness['self_assessment']['assessed_indicators'];
+        $blockers = $readiness['submission_blockers'] ?? [];
 
-        $domainEntity->submit($totalIndicators, $assessedIndicators);
+        $domainEntity->submit($totalIndicators, $assessedIndicators, $blockers);
 
         $app->update([
             'status' => $domainEntity->status,
             'submitted_at' => $domainEntity->submittedAt,
+            'submitted_by' => $actorId,
         ]);
 
         $this->auditService->log(
@@ -243,7 +326,100 @@ class OcopApplicationService
             cooperativeId: $app->cooperative_id
         );
 
-        return $app->fresh(['cooperative', 'product', 'criteriaVersion', 'selfAssessments']);
+        return $app->fresh(['cooperative', 'product', 'criteriaVersion.groups.criteria.indicators', 'selfAssessments', 'evidences.currentVersion', 'evidences.indicators']);
+    }
+
+    public function syncSnapshots(string $id, ?string $actorId = null): OcopApplicationModel
+    {
+        $app = $this->getApplicationById($id);
+        $domainEntity = new OcopApplication(
+            id: $app->id,
+            cooperativeId: $app->cooperative_id,
+            productId: $app->product_id,
+            criteriaVersionId: $app->criteria_version_id,
+            applicationNumber: $app->application_number,
+            applicationType: $app->application_type,
+            status: $app->status
+        );
+        $domainEntity->assertEditable();
+
+        $coop = $app->cooperative;
+        $product = $app->product;
+        $legal = is_array($coop?->legal_information) ? $coop->legal_information : [];
+        $contact = is_array($coop?->contact_information) ? $coop->contact_information : [];
+
+        $app->update([
+            'subject_snapshot' => $coop ? [
+                'legal_name' => $coop->legal_name,
+                'cooperative_code' => $coop->cooperative_code,
+                'tax_code' => $legal['tax_code'] ?? null,
+                'representative_name' => $legal['representative_name'] ?? null,
+                'address' => $contact['address'] ?? null,
+                'phone_number' => $contact['phone'] ?? $contact['phone_number'] ?? null,
+                'email' => $contact['email'] ?? null,
+                'captured_at' => now()->toIso8601String(),
+            ] : $app->subject_snapshot,
+            'product_snapshot' => $product ? [
+                'product_code' => $product->product_code,
+                'product_name' => $product->product_name,
+                'category' => $product->category,
+                'puc_code' => $product->puc_code,
+                'gtin_barcode' => $product->gtin_barcode,
+                'standard_applied' => $product->standard_applied,
+                'captured_at' => now()->toIso8601String(),
+            ] : $app->product_snapshot,
+        ]);
+
+        $this->auditService->log(
+            action: 'OCOP_APPLICATION_SNAPSHOT_SYNCED',
+            entityType: 'OcopApplication',
+            entityId: $app->id,
+            after: ['subject_snapshot' => $app->subject_snapshot, 'product_snapshot' => $app->product_snapshot],
+            actorId: $actorId,
+            cooperativeId: $app->cooperative_id
+        );
+
+        return $this->getApplicationById($id);
+    }
+
+    public function updateChecklist(string $id, array $items, ?string $actorId = null): OcopApplicationModel
+    {
+        $app = $this->getApplicationById($id);
+        $domainEntity = new OcopApplication(
+            id: $app->id,
+            cooperativeId: $app->cooperative_id,
+            productId: $app->product_id,
+            criteriaVersionId: $app->criteria_version_id,
+            applicationNumber: $app->application_number,
+            applicationType: $app->application_type,
+            status: $app->status
+        );
+        $domainEntity->assertEditable();
+
+        $state = is_array($app->checklist_state) ? $app->checklist_state : OcopReadinessService::defaultChecklistState();
+        foreach ($items as $code => $payload) {
+            if (!isset($state[$code])) {
+                continue;
+            }
+            $state[$code] = [
+                'status' => $payload['status'] ?? $state[$code]['status'],
+                'linked_evidence_id' => $payload['linked_evidence_id'] ?? $state[$code]['linked_evidence_id'] ?? null,
+                'updated_at' => now()->toIso8601String(),
+            ];
+        }
+
+        $app->update(['checklist_state' => $state]);
+
+        $this->auditService->log(
+            action: 'OCOP_APPLICATION_CHECKLIST_UPDATED',
+            entityType: 'OcopApplication',
+            entityId: $app->id,
+            after: ['checklist_state' => $state],
+            actorId: $actorId,
+            cooperativeId: $app->cooperative_id
+        );
+
+        return $this->getApplicationById($id);
     }
 
     public function deleteApplication(string $id, ?string $actorId = null): void

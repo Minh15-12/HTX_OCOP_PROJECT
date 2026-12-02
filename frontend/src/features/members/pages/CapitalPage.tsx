@@ -193,7 +193,7 @@ export const CapitalPage: React.FC = () => {
         },
         onError: (err: any) => {
           triggerToast(
-            err?.response?.data?.message || err?.message || 'Không thể ghi nhận góp vốn. Vui lòng kiểm tra lại!',
+            err?.message || err?.response?.data?.message || 'Không thể ghi nhận góp vốn. Vui lòng kiểm tra lại!',
             'danger'
           );
         },

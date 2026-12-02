@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Wheat, Plus, ChevronRight, Boxes, Banknote } from 'lucide-react';
+import { Wheat, Plus, ChevronRight, Boxes, Banknote, ShieldAlert, AlertTriangle } from 'lucide-react';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useToast } from '@/components/ui/ToastNotification';
 import { fetchHarvests, createHarvest, deleteHarvest, auditQuotaHarvest } from '@/services/harvestApi';
@@ -27,6 +27,7 @@ export const HarvestsPage: React.FC = () => {
 
   // Navigation tab
   const [activeTab, setActiveTab] = useState<'HARVESTS' | 'LOTS'>('HARVESTS');
+  const [lotExternalFilter, setLotExternalFilter] = useState<string>('ALL');
 
   // Modals state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -63,6 +64,29 @@ export const HarvestsPage: React.FC = () => {
     queryKey: ['gs1-lots'],
     queryFn: () => fetchLots(),
   });
+
+  // Smart Alerts Summary
+  const alertsSummary = useMemo(() => {
+    const quarantinePlots = plots.filter((p) => p.status === 'IN_QUARANTINE');
+    const overQuotaHarvests = harvestList.filter(
+      (h) => (h as any).quota_audit_status === 'NEEDS_RECONCILIATION'
+    );
+    const recalledLots = rawLotsList.filter((l) => l.status === 'RECALLED');
+
+    const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const todayMs = new Date(todayStr).getTime();
+    const expiringLots = rawLotsList.filter((l) => {
+      if (l.status === 'DISTRIBUTED' || l.status === 'REJECTED' || l.status === 'TRANSFORMED') return false;
+      if (l.status === 'EXPIRED') return true;
+      if (!l.expiry_date) return false;
+      const expMs = new Date(l.expiry_date.slice(0, 10)).getTime();
+      if (Number.isNaN(expMs)) return false;
+      const daysLeft = Math.ceil((expMs - todayMs) / (1000 * 3600 * 24));
+      return daysLeft <= 3;
+    });
+
+    return { quarantinePlots, overQuotaHarvests, recalledLots, expiringLots };
+  }, [plots, harvestList, rawLotsList]);
 
   // KPI Metrics Calculation
   const kpiStats = useMemo(() => {
@@ -137,7 +161,7 @@ export const HarvestsPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['cropSeasons'] });
     },
     onError: (err: any) => {
-      showToast(err?.response?.data?.message || err?.message || 'Không thể xử lý duyệt BKS', 'error');
+      showToast(err?.message || err?.response?.data?.message || 'Không thể xử lý duyệt BKS', 'error');
     },
   });
 
@@ -218,6 +242,122 @@ export const HarvestsPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Workflow 4-Step Guide Bar */}
+      <div className="px-4 py-2.5 bg-emerald-50/70 border border-emerald-200/80 rounded-2xl flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-emerald-950 shadow-2xs">
+        <span className="font-extrabold text-emerald-800">Quy trình thu hoạch &amp; GS1:</span>
+        <span><strong>1.</strong> Kiểm tra PHI &amp; Cân KCS</span>
+        <span className="text-emerald-400">→</span>
+        <span><strong>2.</strong> Sinh mã lô GS1 &amp; In tem QR</span>
+        <span className="text-emerald-400">→</span>
+        <span><strong>3.</strong> Đóng gói / Chia tách / Phân phối</span>
+        <span className="text-emerald-400">→</span>
+        <span><strong>4.</strong> Quyết toán nông sản cho xã viên</span>
+      </div>
+
+      {/* Smart Alerts Banners */}
+      {(alertsSummary.quarantinePlots.length > 0 ||
+        alertsSummary.overQuotaHarvests.length > 0 ||
+        alertsSummary.recalledLots.length > 0 ||
+        alertsSummary.expiringLots.length > 0) && (
+        <div className="space-y-2">
+          {alertsSummary.quarantinePlots.length > 0 && (
+            <div className="px-4 py-2.5 rounded-2xl border border-amber-300 bg-amber-50/90 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950 shadow-2xs">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  <strong>Cảnh báo cách ly PHI:</strong> Có{' '}
+                  <strong>{alertsSummary.quarantinePlots.length} thửa đất</strong> đang khóa cách ly thuốc BVTV (
+                  {alertsSummary.quarantinePlots
+                    .slice(0, 3)
+                    .map((p) => `${p.plot_code}${p.quarantine_until ? ` đến ${p.quarantine_until.slice(0, 10)}` : ''}`)
+                    .join(', ')}
+                  {alertsSummary.quarantinePlots.length > 3 ? '...' : ''}) — chưa được phép thu hoạch.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/agriculture/logs')}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] transition cursor-pointer whitespace-nowrap"
+              >
+                Xem Bàn Giám Sát PHI
+              </button>
+            </div>
+          )}
+
+          {alertsSummary.overQuotaHarvests.length > 0 && (
+            <div className="px-4 py-2.5 rounded-2xl border border-rose-300 bg-rose-50/90 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-950 shadow-2xs">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>
+                  <strong>Cảnh báo vượt trần sinh thái:</strong> Có{' '}
+                  <strong>{alertsSummary.overQuotaHarvests.length} phiếu thu hoạch</strong> vượt định mức thửa đất, đang chờ Ban Kiểm Soát (BKS) đối soát thực địa.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('HARVESTS');
+                  setAuditQuotaTarget(alertsSummary.overQuotaHarvests[0]);
+                  setAuditQuotaDecision('APPROVED');
+                  setAuditQuotaNote('');
+                }}
+                className="px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold text-[11px] transition cursor-pointer whitespace-nowrap"
+              >
+                Đối soát BKS ngay
+              </button>
+            </div>
+          )}
+
+          {(alertsSummary.recalledLots.length > 0 || alertsSummary.expiringLots.length > 0) && (
+            <div className="px-4 py-2.5 rounded-2xl border border-rose-300 bg-rose-50/70 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-950 shadow-2xs">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>
+                  <strong>Cảnh báo Vòng đời Lô GS1:</strong>{' '}
+                  {alertsSummary.recalledLots.length > 0 && (
+                    <span className="font-bold text-rose-800">
+                      {alertsSummary.recalledLots.length} lô đang THU HỒI KHẨN CẤP
+                      {alertsSummary.expiringLots.length > 0 ? ' • ' : '.'}
+                    </span>
+                  )}
+                  {alertsSummary.expiringLots.length > 0 && (
+                    <span>
+                      {alertsSummary.expiringLots.length} lô đã hết hạn hoặc cận hạn sử dụng (≤ 3 ngày).
+                    </span>
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {alertsSummary.recalledLots.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLotExternalFilter('RECALLED');
+                      setActiveTab('LOTS');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold text-[11px] transition cursor-pointer whitespace-nowrap"
+                  >
+                    Xem lô thu hồi
+                  </button>
+                )}
+                {alertsSummary.expiringLots.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLotExternalFilter('EXPIRING_SOON');
+                      setActiveTab('LOTS');
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] transition cursor-pointer whitespace-nowrap"
+                  >
+                    Xem lô cận/hết hạn
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Tabs navigation */}
       <div className="flex items-center border-b border-slate-200 gap-2 mb-1">
         <button
@@ -231,6 +371,11 @@ export const HarvestsPage: React.FC = () => {
         >
           <Wheat className="w-4 h-4" />
           <span>Lệnh Thu Hoạch & Nghiệm Thu KCS ({harvestList.length})</span>
+          {alertsSummary.overQuotaHarvests.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-rose-600 text-white">
+              {alertsSummary.overQuotaHarvests.length} chờ BKS
+            </span>
+          )}
         </button>
 
         <button
@@ -244,6 +389,11 @@ export const HarvestsPage: React.FC = () => {
         >
           <Boxes className="w-4 h-4" />
           <span>Vòng Đời Lô Hàng GS1 ({rawLotsList.length})</span>
+          {(alertsSummary.recalledLots.length + alertsSummary.expiringLots.length) > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-600 text-white">
+              {alertsSummary.recalledLots.length + alertsSummary.expiringLots.length} cảnh báo
+            </span>
+          )}
         </button>
       </div>
 
@@ -306,6 +456,7 @@ export const HarvestsPage: React.FC = () => {
           lots={rawLotsList}
           isLoading={isLoadingLots}
           onUpdateStatus={(id, status) => updateLotMutation.mutate({ id, status })}
+          externalStatusFilter={lotExternalFilter}
         />
       )}
 

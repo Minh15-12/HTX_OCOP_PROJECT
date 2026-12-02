@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Lock, Mail, User, AlertCircle, ArrowRight } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Lock, User, AlertCircle, ArrowRight } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { useAuthStore } from '@/stores/authStore';
@@ -42,8 +42,9 @@ export const LoginPage: React.FC = () => {
       const loginData = res.data || res;
       if (loginData?.token && loginData?.user) {
         setAuth(loginData.user, loginData.token);
-        if (loginData.cooperative) {
-          setCooperative(loginData.cooperative);
+        const resolvedCoop = loginData.cooperative || loginData.user?.cooperative;
+        if (resolvedCoop) {
+          setCooperative(resolvedCoop);
         } else if (loginData.user?.cooperative_id) {
           setCooperative({
             id: loginData.user.cooperative_id,
@@ -58,10 +59,12 @@ export const LoginPage: React.FC = () => {
       }
       showToast('Tài khoản hoặc mật khẩu không chính xác.', 'error');
     } catch (err: any) {
-      const errorMsg =
+      const msg =
+        err?.message ||
         err?.response?.data?.message ||
         'Không thể kết nối đến máy chủ xác thực Backend. Vui lòng kiểm tra lại dịch vụ.';
-      showToast(errorMsg, 'error');
+      setErrorMsg(msg);
+      showToast(msg, 'error');
     } finally {
       setIsLoading(false);
     }
@@ -137,9 +140,12 @@ export const LoginPage: React.FC = () => {
             <input type="checkbox" className="rounded border-slate-300 text-cop-600 focus:ring-cop-500" defaultChecked />
             <span>Ghi nhớ phiên đăng nhập</span>
           </label>
-          <a href="#forgot" onClick={(e) => { e.preventDefault(); showToast('Vui lòng liên hệ Quản trị viên hệ thống để khôi phục mật khẩu.', 'info'); }} className="text-cop-600 font-semibold hover:underline">
+          <Link
+            to="/auth/forgot-password"
+            className="text-cop-600 font-semibold hover:underline"
+          >
             Quên mật khẩu?
-          </a>
+          </Link>
         </div>
 
         <Button

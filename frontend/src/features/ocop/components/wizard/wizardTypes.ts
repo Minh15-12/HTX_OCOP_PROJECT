@@ -9,7 +9,7 @@ export interface UploadedEvidence {
   status: 'Hợp lệ' | 'Chờ duyệt';
   previewUrl?: string;
   sourceType?: 'UPLOAD' | 'AUTO_EXTRACTED' | 'VAULT_PICK';
-  extractedType?: 'FARM_PLOT' | 'MEMBER_LIST' | 'MEMBER_CHAIN' | 'PHI_JOURNAL';
+  extractedType?: 'FARM_PLOT' | 'MEMBER_LIST' | 'MEMBER_CHAIN' | 'PHI_JOURNAL' | 'CAPITAL_EQUITY';
   extractedData?: any;
   downloadUrl?: string;
   mimeType?: string;
@@ -46,6 +46,8 @@ export interface WizardFormData {
   notes: string;
 
   // Step 2: Product info (Chuẩn Quyết định 148/QĐ-TTg, Biểu mẫu 01 & Biểu mẫu 02)
+  selectedProductId?: string;
+  submitImmediately?: boolean;
   productName: string;
   productCode: string;
   category: string;
@@ -66,4 +68,9 @@ export interface WizardFormData {
   // Step 2: Vùng trồng & Thửa đất liên kết
   selectedPlotIds?: string[];
   selectedPlots?: any[];
+
+  // Optional extraction scope settings
+  extractCropSeasonId?: string;
+  extractDateFrom?: string;
+  extractDateTo?: string;
 }

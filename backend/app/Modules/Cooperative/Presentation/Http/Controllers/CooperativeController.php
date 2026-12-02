@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Gate;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
+use Modules\Cooperative\Presentation\Http\Resources\CooperativeResource;
 
 class CooperativeController extends BaseController
 {
@@ -35,7 +36,7 @@ class CooperativeController extends BaseController
         }
 
         return ApiResponse::success(
-            data: $cooperative,
+            data: new CooperativeResource($cooperative),
             message: 'Lấy thông tin Hợp tác xã thành công'
         );
     }
@@ -76,7 +77,7 @@ class CooperativeController extends BaseController
         );
 
         return ApiResponse::success(
-            data: $cooperative,
+            data: new CooperativeResource($cooperative->fresh()),
             message: 'Cập nhật thông tin Hợp tác xã thành công'
         );
     }

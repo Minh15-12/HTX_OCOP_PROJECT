@@ -46,7 +46,7 @@ export const CastVoteModal: React.FC<CastVoteModalProps> = ({
       onSuccess();
       onClose();
     } catch (err: any) {
-      if (err?.response?.data?.code === 'DUPLICATE_VOTE' || err?.message?.includes('biểu quyết')) {
+      if (err?.code === 'DUPLICATE_VOTE' || err?.response?.data?.code === 'DUPLICATE_VOTE' || err?.message?.includes('biểu quyết')) {
         setErrorMsg('Bạn đã thực hiện biểu quyết cho nghị quyết này rồi (chống gian lận biểu quyết)');
       } else {
         setErrorMsg(err?.message || 'Có lỗi xảy ra khi ghi nhận phiếu biểu quyết');

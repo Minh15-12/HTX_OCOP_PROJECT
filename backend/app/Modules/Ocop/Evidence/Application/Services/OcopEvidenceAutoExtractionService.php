@@ -4,11 +4,18 @@ namespace Modules\Ocop\Evidence\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
 use App\Shared\Domain\Ports\TenantContextPort;
+use Carbon\Carbon;
+use Dompdf\Dompdf;
+use Dompdf\Options;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CapitalContributionModel;
@@ -22,22 +29,37 @@ use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceVersionModel
 
 class OcopEvidenceAutoExtractionService
 {
+    private const EDITABLE_STATUSES = [
+        'DRAFT',
+        'SELF_ASSESSING',
+        'SELF_EVALUATING',
+        'READY_FOR_SUBMISSION',
+        'NEED_REVISION',
+    ];
+
+    private const VALID_TYPES = [
+        'FARM_PLOT',
+        'MEMBER_LIST',
+        'MEMBER_CHAIN',
+        'CAPITAL_EQUITY',
+        'PHI_JOURNAL',
+    ];
+
     public function __construct(
         private readonly AuditService $auditService,
         private readonly ?TenantContextPort $tenantContext = null
     ) {}
 
     /**
-     * Automatically extracts internal HTX data as a digitized evidence document with SHA-256 hash
-     * and links it to the corresponding OCOP indicator.
-     *
-     * @param  string  $extractionType  FARM_PLOT | MEMBER_LIST | PHI_JOURNAL | ALL
+     * Automatically extracts internal HTX data as a digitized PDF + frozen JSONB snapshot
+     * with SHA-256 hash and links it to the corresponding OCOP indicator.
      */
     public function extractInternalEvidence(
         string $applicationId,
         string $extractionType,
         ?string $requestedBy = null,
-        ?string $productionUnitId = null
+        ?string $productionUnitId = null,
+        array $scopeInput = []
     ): EvidenceModel|array {
         $application = OcopApplicationModel::with(['cooperative', 'product', 'criteriaVersion'])->find($applicationId);
 
@@ -69,32 +91,57 @@ class OcopEvidenceAutoExtractionService
             );
         }
 
+        // Bảo toàn lịch sử: không cho phép trích xuất đè lên hồ sơ đã nộp hoặc đã phê duyệt
+        if (!in_array($application->status, self::EDITABLE_STATUSES, true)) {
+            throw new DomainException(
+                'Hồ sơ OCOP đã nộp hoặc đang được thẩm định (khóa chỉ đọc), không thể trích xuất đè minh chứng mới.',
+                'DOSSIER_READ_ONLY_LOCKED',
+                null,
+                409
+            );
+        }
+
         if (!$requestedBy || !Str::isUuid($requestedBy)) {
             $adminUser = UserModel::where('cooperative_id', $application->cooperative_id)->first()
                 ?? UserModel::first();
             $requestedBy = $adminUser ? $adminUser->id : (string) Str::uuid();
         }
 
-        $type = strtoupper(trim($extractionType));
+        $scope = $this->resolveScope($application, $productionUnitId, $scopeInput);
 
-        // Normalize aliases
-        if ($type === 'LOCAL_LABOR') {
-            $type = 'MEMBER_LIST';
-        } elseif (in_array($type, ['VIETGAP_LOG', 'PHI_COMPLIANCE'], true)) {
-            $type = 'PHI_JOURNAL';
+        // Nếu caller truyền danh sách extraction_types cụ thể (ví dụ từ Wizard Bước 3)
+        if (!empty($scopeInput['extraction_types']) && is_array($scopeInput['extraction_types'])) {
+            $results = [];
+            foreach ($scopeInput['extraction_types'] as $rawType) {
+                $norm = $this->normalizeType((string) $rawType);
+                if (!in_array($norm, self::VALID_TYPES, true)) {
+                    throw new DomainException(
+                        "Loại trích xuất không hợp lệ: [{$rawType}].",
+                        'INVALID_EXTRACTION_TYPE',
+                        null,
+                        400
+                    );
+                }
+                $key = strtolower($norm);
+                $results[$key] = $this->extractSingleType($application, $norm, $requestedBy, $scope);
+            }
+
+            return $results;
         }
+
+        $type = $this->normalizeType($extractionType);
 
         if ($type === 'ALL') {
             return [
-                'farm_plot' => $this->extractSingleType($application, 'FARM_PLOT', $requestedBy, $productionUnitId),
-                'member_list' => $this->extractSingleType($application, 'MEMBER_LIST', $requestedBy),
-                'member_chain' => $this->extractSingleType($application, 'MEMBER_CHAIN', $requestedBy, $productionUnitId),
-                'capital_equity' => $this->extractSingleType($application, 'CAPITAL_EQUITY', $requestedBy),
-                'phi_journal' => $this->extractSingleType($application, 'PHI_JOURNAL', $requestedBy),
+                'farm_plot' => $this->extractSingleType($application, 'FARM_PLOT', $requestedBy, $scope),
+                'member_list' => $this->extractSingleType($application, 'MEMBER_LIST', $requestedBy, $scope),
+                'member_chain' => $this->extractSingleType($application, 'MEMBER_CHAIN', $requestedBy, $scope),
+                'capital_equity' => $this->extractSingleType($application, 'CAPITAL_EQUITY', $requestedBy, $scope),
+                'phi_journal' => $this->extractSingleType($application, 'PHI_JOURNAL', $requestedBy, $scope),
             ];
         }
 
-        if (!in_array($type, ['FARM_PLOT', 'MEMBER_LIST', 'MEMBER_CHAIN', 'CAPITAL_EQUITY', 'PHI_JOURNAL'], true)) {
+        if (!in_array($type, self::VALID_TYPES, true)) {
             throw new DomainException(
                 "Loại trích xuất không hợp lệ: [{$extractionType}]. Chỉ chấp nhận: FARM_PLOT, MEMBER_LIST, MEMBER_CHAIN, CAPITAL_EQUITY, PHI_JOURNAL, ALL",
                 'INVALID_EXTRACTION_TYPE',
@@ -103,35 +150,143 @@ class OcopEvidenceAutoExtractionService
             );
         }
 
-        return $this->extractSingleType($application, $type, $requestedBy, $productionUnitId);
+        return $this->extractSingleType($application, $type, $requestedBy, $scope, $scopeInput['target_indicator_code'] ?? null);
+    }
+
+    private function normalizeType(string $raw): string
+    {
+        $type = strtoupper(trim($raw));
+        if ($type === 'LOCAL_LABOR') {
+            return 'MEMBER_LIST';
+        }
+        if (in_array($type, ['VIETGAP_LOG', 'PHI_COMPLIANCE'], true)) {
+            return 'PHI_JOURNAL';
+        }
+
+        return $type;
+    }
+
+    private function resolveScope(OcopApplicationModel $application, ?string $productionUnitId, array $scopeInput): array
+    {
+        $coopId = $application->cooperative_id;
+        $cropSeasonId = $scopeInput['crop_season_id'] ?? null;
+        $dateFrom = $scopeInput['date_from'] ?? null;
+        $dateTo = $scopeInput['date_to'] ?? null;
+        $plotIds = !empty($scopeInput['plot_ids']) && is_array($scopeInput['plot_ids']) ? array_values(array_unique($scopeInput['plot_ids'])) : [];
+
+        if ($productionUnitId) {
+            $unit = ProductionUnitModel::find($productionUnitId);
+            if (!$unit) {
+                throw new DomainException('Không tìm thấy vùng sản xuất được chọn', 'PRODUCTION_UNIT_NOT_FOUND', null, 404);
+            }
+            if ($unit->cooperative_id !== $coopId) {
+                throw new DomainException('Bạn không có quyền truy cập vùng sản xuất của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
+        }
+
+        $cropSeasonName = null;
+        if ($cropSeasonId) {
+            $season = CropSeasonModel::with('productionUnit')->find($cropSeasonId);
+            if (!$season) {
+                throw new DomainException('Không tìm thấy mùa vụ được chọn', 'CROP_SEASON_NOT_FOUND', null, 404);
+            }
+            if ($season->productionUnit && $season->productionUnit->cooperative_id !== $coopId) {
+                throw new DomainException('Bạn không có quyền truy cập mùa vụ của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
+            $cropSeasonName = $season->name;
+            if (!$productionUnitId && $season->production_unit_id) {
+                $productionUnitId = $season->production_unit_id;
+            }
+            if (!$dateFrom && $season->start_date) {
+                $dateFrom = $season->start_date->format('Y-m-d');
+            }
+            if (!$dateTo) {
+                $seasonEnd = $season->actual_end_date ?? $season->expected_end_date;
+                $dateTo = $seasonEnd ? $seasonEnd->format('Y-m-d') : now()->format('Y-m-d');
+            }
+        }
+
+        $cutoffAt = ($application->submitted_at ?? now())->toIso8601String();
+        if (!$dateTo) {
+            $dateTo = substr($cutoffAt, 0, 10);
+        }
+
+        $mode = $cropSeasonId
+            ? 'SEASON'
+            : (($dateFrom || !empty($scopeInput['date_to'])) ? 'DATE_RANGE' : 'UP_TO_CUTOFF');
+
+        $scopeLabel = match ($mode) {
+            'SEASON' => "Theo mùa vụ: {$cropSeasonName}",
+            'DATE_RANGE' => 'Theo khoảng thời gian chỉ định',
+            default => 'Dữ liệu tích lũy đến mốc trích xuất',
+        };
+
+        return [
+            'mode' => $mode,
+            'scope_label' => $scopeLabel,
+            'crop_season_id' => $cropSeasonId,
+            'crop_season_name' => $cropSeasonName,
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'cutoff_at' => $cutoffAt,
+            'production_unit_id' => $productionUnitId,
+            'plot_ids' => $plotIds,
+        ];
     }
 
     private function extractSingleType(
         OcopApplicationModel $application,
         string $type,
-        ?string $requestedBy = null,
-        ?string $productionUnitId = null
+        string $requestedBy,
+        array $scope,
+        ?string $overrideIndicatorCode = null
     ): EvidenceModel {
         $config = match ($type) {
-            'FARM_PLOT' => $this->prepareFarmPlotConfig($application, $productionUnitId),
-            'MEMBER_LIST' => $this->prepareMemberListConfig($application),
-            'MEMBER_CHAIN' => $this->prepareMemberChainConfig($application, $productionUnitId),
-            'CAPITAL_EQUITY' => $this->prepareCapitalEquityConfig($application),
-            'PHI_JOURNAL' => $this->preparePhiJournalConfig($application),
+            'FARM_PLOT' => $this->prepareFarmPlotConfig($application, $scope),
+            'MEMBER_LIST' => $this->prepareMemberListConfig($application, $scope),
+            'MEMBER_CHAIN' => $this->prepareMemberChainConfig($application, $scope),
+            'CAPITAL_EQUITY' => $this->prepareCapitalEquityConfig($application, $scope),
+            'PHI_JOURNAL' => $this->preparePhiJournalConfig($application, $scope),
         };
 
-        // Generate genuine PDF formatted binary content based on real database records
-        $pdfContent = $this->buildEvidencePdfContent($application, $type, $config['title'], $config);
+        $indicatorCode = $overrideIndicatorCode ?: $config['target_indicator_code'];
+        $extractedAt = now();
+
+        $snapshot = [
+            'schema_version' => '2.0',
+            'extraction_type' => $type,
+            'indicator_code' => $indicatorCode,
+            'title' => $config['title'],
+            'scope' => $scope,
+            'extracted_at' => $extractedAt->toIso8601String(),
+            'cooperative' => [
+                'id' => $application->cooperative_id,
+                'legal_name' => $application->cooperative?->legal_name ?? 'Hợp tác xã Nông nghiệp',
+                'tax_code' => $application->cooperative?->tax_code ?? '',
+                'address' => is_array($application->cooperative?->contact_information)
+                    ? ($application->cooperative->contact_information['address'] ?? '')
+                    : '',
+            ],
+            'product' => [
+                'id' => $application->product_id,
+                'product_code' => $application->product?->product_code ?? '',
+                'product_name' => $application->product?->product_name ?? 'Sản phẩm OCOP',
+            ],
+            'summary' => $config['summary'] ?? [],
+            'summary_items' => $config['summary_items'] ?? [],
+            'rows' => $config['rows'] ?? [],
+            'extra_rows' => $config['extra_rows'] ?? [],
+        ];
+
+        $pdfContent = $this->buildEvidencePdfContent($application, $type, $config['title'], $indicatorCode, $snapshot);
         $checksum = hash('sha256', $pdfContent);
         $fileSize = strlen($pdfContent);
 
-        // Store into configured disk storage under evidences/{application_id}/
         $fileName = "{$config['file_prefix']}_{$application->id}_".Str::random(6).'.pdf';
         $storagePath = "evidences/{$application->id}/{$fileName}";
         $disk = config('filesystems.evidence_disk', 'local');
         Storage::disk($disk)->put($storagePath, $pdfContent);
 
-        // Check if an existing evidence of this exact title or matching file prefix exists to update or create
         $prefix = $config['file_prefix'];
         $evidenceModel = EvidenceModel::where('application_id', $application->id)
             ->where(function ($q) use ($config, $prefix) {
@@ -146,20 +301,26 @@ class OcopEvidenceAutoExtractionService
             $evidenceId = (string) Str::uuid();
             $evidenceModel = EvidenceModel::create([
                 'id' => $evidenceId,
+                'cooperative_id' => $application->cooperative_id,
                 'application_id' => $application->id,
                 'title' => $config['title'],
                 'evidence_type' => $config['evidence_type'],
                 'source_type' => 'AUTO_EXTRACTED',
                 'status' => 'ACTIVE',
+                'uploaded_by' => $requestedBy,
             ]);
         } else {
             $evidenceModel->update([
+                'cooperative_id' => $evidenceModel->cooperative_id ?? $application->cooperative_id,
                 'title' => $config['title'],
                 'status' => 'ACTIVE',
+                'rejection_reason' => null,
             ]);
+            EvidenceVersionModel::where('evidence_id', $evidenceModel->id)
+                ->where('status', '!=', 'REJECTED')
+                ->update(['status' => 'SUPERSEDED']);
         }
 
-        // Create initial or replacement version
         $latestVersionNumber = (int) EvidenceVersionModel::where('evidence_id', $evidenceModel->id)->max('version_number');
         $newVersionNumber = $latestVersionNumber + 1;
 
@@ -172,15 +333,16 @@ class OcopEvidenceAutoExtractionService
             'checksum' => $checksum,
             'mime_type' => 'application/pdf',
             'file_size' => $fileSize,
+            'status' => 'ACTIVE',
             'uploaded_by' => $requestedBy,
-            'uploaded_at' => now(),
+            'uploaded_at' => $extractedAt,
             'replacement_reason' => $newVersionNumber > 1 ? 'Tự động đồng bộ và làm mới dữ liệu trích xuất từ hệ thống nội bộ' : null,
+            'extracted_snapshot' => $snapshot,
         ]);
 
         $evidenceModel->update(['current_version_id' => $versionModel->id]);
 
-        // Auto-link to indicator if indicator exists
-        $indicator = IndicatorModel::where('code', $config['target_indicator_code'])->first();
+        $indicator = IndicatorModel::where('code', $indicatorCode)->first();
         if ($indicator) {
             EvidenceLinkModel::firstOrCreate(
                 [
@@ -202,9 +364,10 @@ class OcopEvidenceAutoExtractionService
             entityId: $evidenceModel->id,
             after: [
                 'evidence' => $evidenceModel->toArray(),
-                'version' => $versionModel->toArray(),
+                'version' => collect($versionModel->toArray())->except('extracted_snapshot')->toArray(),
                 'checksum' => $checksum,
-                'linked_indicator' => $config['target_indicator_code'],
+                'linked_indicator' => $indicatorCode,
+                'scope' => $scope,
             ],
             actorId: $requestedBy,
             cooperativeId: $application->cooperative_id
@@ -213,56 +376,162 @@ class OcopEvidenceAutoExtractionService
         return $evidenceModel->fresh(['currentVersion', 'versions', 'indicators']);
     }
 
-    private function prepareFarmPlotConfig(OcopApplicationModel $application, ?string $productionUnitId): array
+    private function resolveMatchedProductionUnits(OcopApplicationModel $application, array $scope, bool $requireAssignments = false): Collection
     {
         $coopId = $application->cooperative_id;
+        $productionUnitId = $scope['production_unit_id'] ?? null;
+        $plotIds = $scope['plot_ids'] ?? [];
+        $cropSeasonId = $scope['crop_season_id'] ?? null;
 
-        $query = ProductionUnitModel::with(['plots.assignments.member', 'cooperative'])
-            ->where('cooperative_id', $coopId);
+        $baseWith = ['plots.assignments' => function ($q) {
+            $q->where('status', 'ACTIVE')->with('member');
+        }, 'cooperative'];
+
+        $query = ProductionUnitModel::with($baseWith)->where('cooperative_id', $coopId);
 
         if ($productionUnitId) {
             $query->where('id', $productionUnitId);
-        } elseif ($application->product) {
-            $prodName = $application->product->product_name ?? '';
-            $isPgsql = DB::connection()->getDriverName() === 'pgsql';
-            $likeOp = $isPgsql ? 'ILIKE' : 'LIKE';
-            // Match crop containing or contained by product name
-            $matched = (clone $query)->where(function ($q) use ($prodName, $likeOp, $isPgsql) {
-                $q->where('crop', $likeOp, "%{$prodName}%");
-                if ($isPgsql) {
-                    $q->orWhereRaw('? ILIKE CONCAT(\'%\', crop, \'%\')', [$prodName]);
-                } else {
-                    $q->orWhereRaw('? LIKE (\'%\' || crop || \'%\')', [$prodName]);
+            $units = $query->get();
+        } elseif (!empty($plotIds)) {
+            $query->whereHas('plots', fn ($q) => $q->whereIn('id', $plotIds));
+            $units = $query->get();
+        } else {
+            // Ưu tiên khớp trực tiếp theo farm_plot_id hoặc puc_code trên sản phẩm
+            $matched = collect();
+            if ($application->product) {
+                $prod = $application->product;
+                if (!empty($prod->farm_plot_id)) {
+                    $matched = (clone $query)->whereHas('plots', fn ($q) => $q->where('id', $prod->farm_plot_id))->get();
                 }
-            })->first();
+                if ($matched->isEmpty() && !empty($prod->puc_code)) {
+                    $matched = (clone $query)->where('unit_code', $prod->puc_code)->get();
+                }
+                if ($matched->isEmpty() && !empty($prod->product_name)) {
+                    $prodName = $prod->product_name;
+                    $isPgsql = DB::connection()->getDriverName() === 'pgsql';
+                    $likeOp = $isPgsql ? 'ILIKE' : 'LIKE';
+                    $cropQuery = (clone $query);
+                    if ($requireAssignments) {
+                        $cropQuery->has('plots.assignments');
+                    }
+                    $matched = $cropQuery->where(function ($q) use ($prodName, $likeOp, $isPgsql) {
+                        $q->where('crop', $likeOp, "%{$prodName}%");
+                        if ($isPgsql) {
+                            $q->orWhereRaw('? ILIKE CONCAT(\'%\', crop, \'%\')', [$prodName]);
+                        } else {
+                            $q->orWhereRaw('? LIKE (\'%\' || crop || \'%\')', [$prodName]);
+                        }
+                    })->get();
+                }
+            }
 
-            if ($matched) {
-                $query->where('id', $matched->id);
+            if ($matched->isNotEmpty()) {
+                $units = $matched;
+            } else {
+                $fallbackQuery = ProductionUnitModel::with($baseWith)->where('cooperative_id', $coopId);
+                if ($requireAssignments) {
+                    $fallbackQuery->has('plots.assignments');
+                }
+                $units = $fallbackQuery->get();
             }
         }
 
-        $units = $query->get();
-
-        if ($units->isEmpty()) {
-            $units = ProductionUnitModel::with(['plots.assignments.member', 'cooperative'])
-                ->where('cooperative_id', $coopId)
-                ->get();
+        // Nếu có lọc theo mùa vụ hoặc danh sách thửa đất cụ thể, lọc các plots tương ứng
+        $seasonPlotIds = null;
+        if ($cropSeasonId) {
+            $seasonPlotIds = CropSeasonPlotModel::where('crop_season_id', $cropSeasonId)->pluck('plot_id')->all();
         }
 
-        $totalPlots = $units->sum(fn ($u) => $u->plots->count());
-        $totalAreaHa = number_format((float) $units->sum('area'), 2);
+        foreach ($units as $unit) {
+            $filteredPlots = $unit->plots;
+            if (!empty($plotIds)) {
+                $filteredPlots = $filteredPlots->whereIn('id', $plotIds)->values();
+            } elseif (is_array($seasonPlotIds) && count($seasonPlotIds) > 0) {
+                $filteredPlots = $filteredPlots->whereIn('id', $seasonPlotIds)->values();
+            }
+            $unit->setRelation('plots', $filteredPlots);
+        }
+
+        return $units;
+    }
+
+    private function prepareFarmPlotConfig(OcopApplicationModel $application, array $scope): array
+    {
+        $units = $this->resolveMatchedProductionUnits($application, $scope, false);
+
+        $rows = [];
+        $totalPlots = 0;
+        $totalAreaHaRaw = 0.0;
+        $totalQuotaKgRaw = 0.0;
+
+        foreach ($units as $unit) {
+            $addr = is_array($unit->location) ? ($unit->location['address'] ?? '') : '';
+            $addrDisplay = $addr ?: 'Lâm Đồng';
+            $gps = is_array($unit->location) ? ($unit->location['gps'] ?? 'WGS-84') : 'WGS-84';
+
+            foreach ($unit->plots as $plot) {
+                $totalPlots++;
+                $pArea = (float) $plot->area;
+                $pAreaHa = $pArea < 100 ? $pArea : $pArea / 10000;
+                $pAreaM2 = $pArea < 100 ? $pArea * 10000 : $pArea;
+                $rate = (float) ($plot->max_yield_rate_per_sqm ?: 5.0);
+                $quota = (float) $plot->calculateHarvestQuota();
+                $totalAreaHaRaw += $pAreaHa;
+                $totalQuotaKgRaw += $quota;
+
+                $ownerNames = $plot->assignments->map(function ($a) {
+                    $info = is_array($a->member?->identity_information) ? $a->member->identity_information : [];
+                    return $info['full_name'] ?? $a->member?->member_code;
+                })->filter()->unique()->values()->all();
+
+                $rows[] = [
+                    'plot_id' => $plot->id,
+                    'plot_code' => $plot->plot_code,
+                    'unit_id' => $unit->id,
+                    'unit_code' => $unit->unit_code,
+                    'unit_name' => $unit->name,
+                    'crop' => $unit->crop ?? 'Nông sản',
+                    'address' => $addrDisplay,
+                    'gps' => $gps,
+                    'sheet' => $plot->land_sheet_number ?: '-',
+                    'parcel' => $plot->land_parcel_number ?: '-',
+                    'owner_name' => !empty($ownerNames) ? implode(', ', $ownerNames) : 'Chưa giao khoán',
+                    'area_ha' => number_format($pAreaHa, 2, '.', ''),
+                    'area_m2' => number_format($pAreaM2, 0, ',', '.'),
+                    'area_ha_num' => round($pAreaHa, 4),
+                    'area_m2_num' => round($pAreaM2, 0),
+                    'rate' => number_format($rate, 1, '.', ''),
+                    'quota_kg' => number_format($quota, 0, ',', '.'),
+                    'quota_kg_num' => round($quota, 2),
+                    'yield_tons' => number_format($quota / 1000, 1, '.', ''),
+                    'cert' => 'VietGAP',
+                ];
+            }
+        }
+
+        // Nếu chưa có thửa nào nhưng có vùng trồng, lấy diện tích khai báo trên vùng trồng
+        $displayAreaHa = $totalPlots > 0
+            ? number_format($totalAreaHaRaw, 2, '.', '')
+            : number_format((float) $units->sum('area'), 2, '.', '');
 
         if ($units->count() === 1) {
             $u = $units->first();
             $title = "Báo cáo số hóa vùng trồng {$u->name} ({$u->unit_code}) - {$u->area} ha & {$totalPlots} thửa đất (Mẫu 01-PUC)";
             $note = "Trích xuất tự động từ CSDL vùng trồng {$u->name} ({$u->unit_code})";
         } elseif ($units->count() > 1) {
-            $title = "Báo cáo số hóa danh mục vùng trồng ({$units->count()} vùng, {$totalAreaHa} ha & {$totalPlots} thửa đất) (Mẫu 01-PUC)";
+            $title = "Báo cáo số hóa danh mục vùng trồng ({$units->count()} vùng, {$displayAreaHa} ha & {$totalPlots} thửa đất) (Mẫu 01-PUC)";
             $note = 'Trích xuất tự động từ cơ sở dữ liệu vùng trồng và thửa đất HTX';
         } else {
             $title = 'Báo cáo số hóa vùng trồng & thửa đất (Mẫu 01-PUC)';
             $note = 'Trích xuất tự động từ cơ sở dữ liệu vùng trồng HTX';
         }
+
+        $summary = [
+            'units_count' => $units->count(),
+            'plots_count' => $totalPlots,
+            'total_area_ha' => (float) $displayAreaHa,
+            'total_quota_tons' => round($totalQuotaKgRaw / 1000, 2),
+        ];
 
         return [
             'title' => $title,
@@ -271,40 +540,116 @@ class OcopEvidenceAutoExtractionService
             'file_prefix' => 'farm_plots_puc_evidence',
             'relevance' => 'HIGH',
             'note' => $note,
-            'units' => $units,
+            'summary' => $summary,
+            'summary_items' => [
+                ['label' => 'Số vùng trồng (PUC)', 'value' => (string) $units->count()],
+                ['label' => 'Tổng số thửa đất', 'value' => (string) $totalPlots],
+                ['label' => 'Tổng diện tích', 'value' => "{$displayAreaHa} ha"],
+                ['label' => 'Tổng sản lượng trần', 'value' => number_format($totalQuotaKgRaw / 1000, 1, ',', '.').' tấn'],
+            ],
+            'rows' => $rows,
         ];
     }
 
-    private function prepareMemberListConfig(OcopApplicationModel $application): array
+    private function prepareMemberListConfig(OcopApplicationModel $application, array $scope): array
     {
         $coopId = $application->cooperative_id;
-        $members = MemberModel::where('cooperative_id', $coopId)->get();
+        $dateTo = $scope['date_to'] ?? now()->format('Y-m-d');
+
+        $membersQuery = MemberModel::where('cooperative_id', $coopId)
+            ->where('status', 'ACTIVE');
+
+        // Chỉ lọc theo ngày gia nhập nếu thành viên có trường admission_date
+        $membersQuery->where(function ($q) use ($dateTo) {
+            $q->whereNull('admission_date')
+                ->orWhere('admission_date', '<=', $dateTo);
+        });
+
+        $members = $membersQuery->orderBy('member_code')->get();
         $total = $members->count();
 
         $coop = $application->cooperative;
         $contact = is_array($coop?->contact_information) ? $coop->contact_information : [];
-        $coopProv = $contact['province'] ?? 'Lâm Đồng';
-        $coopDist = $contact['district'] ?? 'Lâm Hà';
+        $coopProv = trim((string) ($contact['province'] ?? ''));
+        $coopDist = trim((string) ($contact['district'] ?? ''));
+        $coopAddr = trim((string) ($contact['address'] ?? ''));
 
-        // Calculate local residency stats
-        $localCount = 0;
-        foreach ($members as $m) {
-            $info = is_array($m->identity_information) ? $m->identity_information : [];
-            $dist = $info['district'] ?? '';
-            $prov = $info['province'] ?? '';
-            $addr = $info['address'] ?? ($info['detail_address'] ?? '');
-            if (
-                (!empty($coopDist) && (str_contains($dist, $coopDist) || str_contains($addr, $coopDist))) ||
-                (!empty($coopProv) && (str_contains($prov, $coopProv) || str_contains($addr, $coopProv))) ||
-                str_contains($dist, 'Lâm Hà') || str_contains($prov, 'Lâm Đồng') ||
-                empty($dist)
-            ) {
-                $localCount++;
+        // Nếu hồ sơ HTX chưa tách province/district riêng nhưng có address, tách gợi ý địa bàn
+        if ($coopProv === '' && $coopDist === '') {
+            if (mb_stripos($coopAddr, 'Lâm Đồng') !== false || $coopAddr === '') {
+                $coopProv = 'Lâm Đồng';
+                $coopDist = mb_stripos($coopAddr, 'Đà Lạt') !== false ? 'Đà Lạt' : 'Lâm Hà';
             }
         }
+
+        $localCount = 0;
+        $nonLocalCount = 0;
+        $missingAddressCount = 0;
+        $rows = [];
+
+        foreach ($members as $m) {
+            $info = is_array($m->identity_information) ? $m->identity_information : [];
+            $ward = trim((string) ($info['ward'] ?? ''));
+            $dist = trim((string) ($info['district'] ?? ''));
+            $prov = trim((string) ($info['province'] ?? ''));
+            $addr = trim((string) ($info['address'] ?? ($info['detail_address'] ?? '')));
+            $fullAddr = trim(implode(', ', array_filter([$addr, $ward, $dist, $prov])));
+
+            if ($dist === '' && $prov === '' && $addr === '' && $ward === '') {
+                $residencyStatus = 'MISSING';
+                $missingAddressCount++;
+            } else {
+                $isLocalMatch =
+                    ($coopDist !== '' && (mb_stripos($dist, $coopDist) !== false || mb_stripos($fullAddr, $coopDist) !== false)) ||
+                    ($coopProv !== '' && (mb_stripos($prov, $coopProv) !== false || mb_stripos($fullAddr, $coopProv) !== false));
+
+                if ($isLocalMatch) {
+                    $residencyStatus = 'LOCAL';
+                    $localCount++;
+                } else {
+                    $residencyStatus = 'NON_LOCAL';
+                    $nonLocalCount++;
+                }
+            }
+
+            $rows[] = [
+                'id' => $m->id,
+                'member_code' => $m->member_code,
+                'full_name' => $info['full_name'] ?? 'Xã viên HTX',
+                'citizen_id' => $info['citizen_id'] ?? 'Chưa cập nhật',
+                'birth_year' => !empty($info['date_of_birth']) ? substr((string) $info['date_of_birth'], 0, 4) : ($info['birth_year'] ?? '---'),
+                'address_display' => $fullAddr ?: 'Chưa cập nhật địa chỉ',
+                'member_type' => $m->member_type,
+                'member_type_label' => $m->member_type === 'OFFICIAL' ? 'Thành viên chính thức' : 'Thành viên liên kết',
+                'role' => $info['position'] ?? ($m->member_type === 'OFFICIAL' ? 'Xã viên sản xuất' : 'Thành viên liên kết'),
+                'residency_status' => $residencyStatus,
+            ];
+        }
+
         $localRatio = $total > 0 ? round(($localCount / $total) * 100, 1) : 0.0;
 
+        if ($total === 0) {
+            $qd148Assessment = 'Chưa có dữ liệu thành viên ACTIVE (0.0/5.0 điểm)';
+        } elseif ($localRatio >= 80.0) {
+            $qd148Assessment = "Đạt ngưỡng >= 80% ({$localRatio}%) — Mức tối đa 5.0/5.0 điểm";
+        } elseif ($localRatio >= 50.0) {
+            $qd148Assessment = "Đạt ngưỡng 50% đến dưới 80% ({$localRatio}%) — Mức 3.0/5.0 điểm";
+        } elseif ($localRatio > 0) {
+            $qd148Assessment = "Dưới 50% ({$localRatio}%) — Mức 1.0/5.0 điểm";
+        } else {
+            $qd148Assessment = '0% lao động địa phương được xác minh — 0.0/5.0 điểm';
+        }
+
         $title = "Báo cáo số hóa sử dụng lao động địa phương & danh bạ {$total} xã viên ({$localRatio}%)";
+
+        $summary = [
+            'total' => $total,
+            'local_count' => $localCount,
+            'non_local_count' => $nonLocalCount,
+            'missing_address_count' => $missingAddressCount,
+            'local_ratio' => $localRatio,
+            'qd148_assessment' => $qd148Assessment,
+        ];
 
         return [
             'title' => $title,
@@ -312,96 +657,159 @@ class OcopEvidenceAutoExtractionService
             'target_indicator_code' => 'TC-A.2.1',
             'file_prefix' => 'local_labor_evidence',
             'relevance' => 'HIGH',
-            'note' => "Trích xuất tự động từ sổ xã viên HTX: {$localCount}/{$total} lao động địa phương ({$localRatio}%), đạt chuẩn >= 80% theo QĐ 148",
-            'members' => $members,
-            'total' => $total,
-            'local_count' => $localCount,
-            'local_ratio' => $localRatio,
+            'note' => "Trích xuất tự động từ sổ xã viên HTX (ACTIVE): {$localCount}/{$total} lao động địa phương ({$localRatio}%)",
+            'summary' => $summary,
+            'summary_items' => [
+                ['label' => 'Xã viên hoạt động', 'value' => (string) $total],
+                ['label' => 'Lao động địa phương', 'value' => "{$localCount} ({$localRatio}%)"],
+                ['label' => 'Ngoài vùng / Thiếu ĐC', 'value' => "{$nonLocalCount} / {$missingAddressCount}"],
+                ['label' => 'Mức QĐ 148', 'value' => $localRatio >= 80.0 ? '5.0/5.0 đ' : ($localRatio >= 50.0 ? '3.0/5.0 đ' : ($localRatio > 0 ? '1.0/5.0 đ' : '0.0/5.0 đ'))],
+            ],
+            'rows' => $rows,
         ];
     }
 
-    private function prepareMemberChainConfig(OcopApplicationModel $application, ?string $productionUnitId): array
+    private function prepareMemberChainConfig(OcopApplicationModel $application, array $scope): array
     {
-        $coopId = $application->cooperative_id;
-        $query = ProductionUnitModel::with(['plots.assignments.member', 'cooperative'])
-            ->where('cooperative_id', $coopId);
+        $units = $this->resolveMatchedProductionUnits($application, $scope, true);
+        $plots = $units->flatMap->plots;
+        $plotIds = $plots->pluck('id')->all();
 
-        if ($productionUnitId) {
-            $query->where('id', $productionUnitId);
-        } elseif ($application->product) {
-            $prodName = $application->product->product_name ?? '';
-            $isPgsql = DB::connection()->getDriverName() === 'pgsql';
-            $likeOp = $isPgsql ? 'ILIKE' : 'LIKE';
-            $matched = (clone $query)->has('plots.assignments')
-                ->where(function ($q) use ($prodName, $likeOp, $isPgsql) {
-                    $q->where('crop', $likeOp, "%{$prodName}%");
-                    if ($isPgsql) {
-                        $q->orWhereRaw('? ILIKE CONCAT(\'%\', crop, \'%\')', [$prodName]);
-                    } else {
-                        $q->orWhereRaw('? LIKE (\'%\' || crop || \'%\')', [$prodName]);
-                    }
-                })
-                ->withCount('plots')
-                ->orderByDesc('plots_count')
-                ->first();
+        $cropSeasonId = $scope['crop_season_id'] ?? null;
+        $dateFrom = $scope['date_from'] ?? null;
+        $dateTo = $scope['date_to'] ?? null;
 
-            if ($matched) {
-                $query->where('id', $matched->id);
-            }
+        // Truy vấn thu hoạch thực tế trong phạm vi để đối chiếu sản lượng thực tế
+        $harvestsQuery = HarvestModel::with(['plot', 'cropSeason'])
+            ->whereIn('plot_id', !empty($plotIds) ? $plotIds : ['00000000-0000-0000-0000-000000000000']);
+        if ($cropSeasonId) {
+            $harvestsQuery->where('crop_season_id', $cropSeasonId);
         }
-
-        $unit = $query->first();
-        if (!$unit) {
-            $unit = ProductionUnitModel::with(['plots.assignments.member', 'cooperative'])
-                ->where('cooperative_id', $coopId)
-                ->has('plots.assignments')
-                ->withCount('plots')
-                ->orderByDesc('plots_count')
-                ->first();
+        if ($dateFrom) {
+            $harvestsQuery->where('harvest_date', '>=', $dateFrom);
         }
+        if ($dateTo) {
+            $harvestsQuery->where('harvest_date', '<=', $dateTo);
+        }
+        $harvests = $harvestsQuery->orderByDesc('harvest_date')->get();
+        $harvestByPlot = $harvests->groupBy('plot_id');
 
-        $plots = $unit ? $unit->plots : collect();
         $memberMap = [];
 
         foreach ($plots as $plot) {
-            $member = $plot->assignments->first()?->member;
-            if ($member) {
+            $activeAssignments = $plot->assignments->filter(fn ($a) => $a->member !== null && ($a->member->status ?? 'ACTIVE') === 'ACTIVE');
+            if ($activeAssignments->isEmpty()) {
+                continue;
+            }
+
+            $pArea = (float) $plot->area;
+            $pAreaHa = $pArea < 100 ? $pArea : $pArea / 10000;
+            $quota = (float) $plot->calculateHarvestQuota();
+            $plotActualHarvest = (float) ($harvestByPlot->get($plot->id)?->sum('quantity') ?? 0);
+            $assignCount = $activeAssignments->count();
+
+            foreach ($activeAssignments as $assignment) {
+                $member = $assignment->member;
                 $mId = $member->id;
                 if (!isset($memberMap[$mId])) {
                     $info = is_array($member->identity_information) ? $member->identity_information : [];
+                    $addr = trim((string) ($info['address'] ?? ($info['detail_address'] ?? '')));
+                    $dist = trim((string) ($info['district'] ?? ''));
+                    $prov = trim((string) ($info['province'] ?? ''));
                     $memberMap[$mId] = [
-                        'member' => $member,
-                        'full_name' => $info['full_name'] ?? 'Xã viên HTX',
-                        'citizen_id' => $info['citizen_id'] ?? 'N/A',
+                        'member_id' => $mId,
                         'member_code' => $member->member_code,
-                        'address' => $info['address'] ?? ($info['detail_address'] ?? 'Lâm Hà, Lâm Đồng'),
-                        'plots' => [],
+                        'contract_code' => "HD-LK-{$member->member_code}",
+                        'full_name' => $info['full_name'] ?? 'Xã viên HTX',
+                        'citizen_id' => $info['citizen_id'] ?? 'Chưa cập nhật',
+                        'address' => trim(implode(', ', array_filter([$addr, $dist, $prov]))) ?: 'Chưa cập nhật địa chỉ',
+                        'plot_codes' => [],
                         'total_area' => 0.0,
                         'total_quota' => 0.0,
+                        'actual_harvest' => 0.0,
                     ];
                 }
-                $pArea = (float) $plot->area;
-                $pAreaHa = $pArea < 100 ? $pArea : $pArea / 10000;
-                $quota = $plot->calculateHarvestQuota();
-                $memberMap[$mId]['plots'][] = [
-                    'code' => $plot->plot_code,
-                    'sheet' => $plot->land_sheet_number ?: '-',
-                    'parcel' => $plot->land_parcel_number ?: '-',
-                    'area_ha' => $pAreaHa,
-                    'quota_kg' => $quota,
-                ];
-                $memberMap[$mId]['total_area'] += $pAreaHa;
-                $memberMap[$mId]['total_quota'] += $quota;
+                $memberMap[$mId]['plot_codes'][] = $plot->plot_code;
+                $memberMap[$mId]['total_area'] += ($pAreaHa / $assignCount);
+                $memberMap[$mId]['total_quota'] += ($quota / $assignCount);
+                $memberMap[$mId]['actual_harvest'] += ($plotActualHarvest / $assignCount);
             }
         }
 
-        $uniqueMembers = array_values($memberMap);
-        $memberCount = count($uniqueMembers);
-        $totalAreaHa = number_format(array_sum(array_column($uniqueMembers, 'total_area')), 2);
-        $totalQuotaTons = number_format(array_sum(array_column($uniqueMembers, 'total_quota')) / 1000, 1);
-        $unitName = $unit ? $unit->name : 'Vùng chuyên canh HTX';
-        $unitCode = $unit ? $unit->unit_code : 'PUC';
+        $rows = [];
+        $totalAreaNum = 0.0;
+        $totalQuotaNum = 0.0;
+        $totalActualKg = 0.0;
+
+        foreach ($memberMap as $entry) {
+            $totalAreaNum += $entry['total_area'];
+            $totalQuotaNum += $entry['total_quota'];
+            $totalActualKg += $entry['actual_harvest'];
+
+            $uniquePlotCodes = array_values(array_unique($entry['plot_codes']));
+            $rows[] = [
+                'member_id' => $entry['member_id'],
+                'member_code' => $entry['member_code'],
+                'contract_code' => $entry['contract_code'],
+                'full_name' => $entry['full_name'],
+                'citizen_id' => $entry['citizen_id'],
+                'address' => $entry['address'],
+                'plot_count' => count($uniquePlotCodes),
+                'plot_codes_label' => implode(', ', $uniquePlotCodes),
+                'total_area_ha' => number_format($entry['total_area'], 2, '.', ''),
+                'total_quota_kg' => number_format($entry['total_quota'], 0, ',', '.'),
+                'quota_tons' => number_format($entry['total_quota'] / 1000, 1, '.', ''),
+                'actual_harvested_kg' => number_format($entry['actual_harvest'], 0, ',', '.'),
+                'status' => 'Liên kết sản xuất & bao tiêu',
+            ];
+        }
+
+        $extraRows = [];
+        foreach ($harvests as $h) {
+            $plotObj = $plots->firstWhere('id', $h->plot_id);
+            $primaryMember = $plotObj?->assignments?->first()?->member;
+            $mInfo = is_array($primaryMember?->identity_information) ? $primaryMember->identity_information : [];
+            $extraRows[] = [
+                'harvest_id' => $h->id,
+                'harvest_date' => $h->harvest_date?->format('Y-m-d') ?? '',
+                'slip_code' => $h->weighing_slip_code ?: ('TH-'.strtoupper(substr($h->id, 0, 8))),
+                'plot_code' => $h->plot?->plot_code ?? ($plotObj?->plot_code ?? '---'),
+                'member_code' => $primaryMember?->member_code ?? '---',
+                'member_name' => $mInfo['full_name'] ?? 'Xã viên HTX',
+                'quantity_kg_num' => (float) $h->quantity,
+                'quantity_kg' => number_format((float) $h->quantity, 1, ',', '.'),
+                'kcs_status' => $h->kcs_status ?? 'PENDING',
+                'audit_status' => $h->quota_audit_status ?? ($h->is_over_quota ? 'NEEDS_RECONCILIATION' : 'NORMAL'),
+            ];
+        }
+
+        $memberCount = count($rows);
+        $totalAreaHa = number_format($totalAreaNum, 2, '.', '');
+        $totalQuotaTons = number_format($totalQuotaNum / 1000, 1, '.', '');
+
+        $firstUnit = $units->first();
+        if ($units->count() === 1 && $firstUnit) {
+            $unitName = $firstUnit->name;
+            $unitCode = $firstUnit->unit_code;
+        } elseif ($units->count() > 1) {
+            $unitName = $units->pluck('name')->implode(', ');
+            $unitCode = $units->pluck('unit_code')->implode('+');
+        } else {
+            $unitName = 'Vùng chuyên canh HTX';
+            $unitCode = 'PUC';
+        }
+
         $title = "Danh bạ hộ nông dân liên kết chuỗi giá trị & cam kết bao tiêu {$unitName} [{$unitCode}] ({$memberCount} hộ, {$totalAreaHa} ha, {$totalQuotaTons} tấn)";
+
+        $summary = [
+            'units_count' => $units->count(),
+            'member_count' => $memberCount,
+            'total_plots_count' => $plots->count(),
+            'total_area_ha' => (float) $totalAreaHa,
+            'total_quota_tons' => (float) $totalQuotaTons,
+            'total_actual_harvest_tons' => round($totalActualKg / 1000, 2),
+            'harvest_slips_count' => count($extraRows),
+        ];
 
         return [
             'title' => $title,
@@ -409,28 +817,183 @@ class OcopEvidenceAutoExtractionService
             'target_indicator_code' => 'TC-A.3.1',
             'file_prefix' => 'member_chain_evidence',
             'relevance' => 'HIGH',
-            'note' => "Trích xuất tự động danh bạ {$memberCount} hộ nông dân liên kết chuỗi giá trị và cam kết bao tiêu nông sản tại {$unitName} ({$unitCode})",
-            'unit' => $unit,
-            'unique_members' => $uniqueMembers,
-            'member_count' => $memberCount,
-            'total_area_ha' => $totalAreaHa,
-            'total_quota_tons' => $totalQuotaTons,
-            'total_plots_count' => $plots->count(),
+            'note' => "Trích xuất tự động danh bạ {$memberCount} hộ nông dân liên kết chuỗi giá trị và {$summary['harvest_slips_count']} phiếu thu hoạch tại {$unitName} ({$unitCode})",
+            'summary' => $summary,
+            'summary_items' => [
+                ['label' => 'Hộ liên kết', 'value' => "{$memberCount} hộ"],
+                ['label' => 'Số thửa giao khoán', 'value' => (string) $plots->count()],
+                ['label' => 'Tổng diện tích', 'value' => "{$totalAreaHa} ha"],
+                ['label' => 'Trần / Thực thu', 'value' => "{$totalQuotaTons} / ".number_format($totalActualKg / 1000, 1, '.', '').' tấn'],
+            ],
+            'rows' => $rows,
+            'extra_rows' => $extraRows,
         ];
     }
 
-    private function preparePhiJournalConfig(OcopApplicationModel $application): array
+    private function preparePhiJournalConfig(OcopApplicationModel $application, array $scope): array
     {
         $coopId = $application->cooperative_id;
-        $totalLogs = FarmingLogModel::where(function ($q) use ($coopId) {
-            $q->whereHas('cropSeason.productionUnit', function ($sub) use ($coopId) {
-                $sub->where('cooperative_id', $coopId);
-            })->orWhereHas('plot.productionUnit', function ($sub) use ($coopId) {
-                $sub->where('cooperative_id', $coopId);
-            });
-        })->count();
+        $cropSeasonId = $scope['crop_season_id'] ?? null;
+        $dateFrom = $scope['date_from'] ?? null;
+        $dateTo = $scope['date_to'] ?? now()->format('Y-m-d');
+        $plotIds = $scope['plot_ids'] ?? [];
+        $productionUnitId = $scope['production_unit_id'] ?? null;
 
-        $title = "Sổ nhật ký canh tác điện tử & Báo cáo kiểm soát thời gian cách ly PHI ({$totalLogs} lượt ghi)";
+        $baseQuery = FarmingLogModel::with(['plot', 'performer', 'verifier', 'material', 'items', 'phiCalculations'])
+            ->where(function ($q) use ($coopId) {
+                $q->whereHas('cropSeason.productionUnit', function ($sub) use ($coopId) {
+                    $sub->where('cooperative_id', $coopId);
+                })->orWhereHas('plot.productionUnit', function ($sub) use ($coopId) {
+                    $sub->where('cooperative_id', $coopId);
+                });
+            });
+
+        if ($cropSeasonId) {
+            $baseQuery->where('crop_season_id', $cropSeasonId);
+        }
+        if ($productionUnitId) {
+            $baseQuery->whereHas('plot', fn ($q) => $q->where('production_unit_id', $productionUnitId));
+        }
+        if (!empty($plotIds)) {
+            $baseQuery->whereIn('plot_id', $plotIds);
+        }
+        if ($dateFrom) {
+            $baseQuery->where('activity_date', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $baseQuery->where('activity_date', '<=', $dateTo);
+        }
+
+        $allLogsInScope = $baseQuery->orderByDesc('activity_date')->get();
+        $rejectedExcludedCount = $allLogsInScope->where('status', 'REJECTED')->count();
+        $validLogs = $allLogsInScope->filter(fn ($l) => ($l->status ?? 'SUBMITTED') !== 'REJECTED')->values();
+
+        $verifiedCount = $validLogs->where('status', 'VERIFIED')->count();
+        $submittedCount = $validLogs->where('status', '!=', 'VERIFIED')->count();
+        $backdatedCount = $validLogs->where('is_backdated', true)->count();
+        $phiLogsCount = $validLogs->filter(fn ($l) => (int) ($l->phi_days ?? 0) > 0)->count();
+
+        $cutoffDateStr = substr($scope['cutoff_at'] ?? now()->toIso8601String(), 0, 10);
+        $activeQuarantineCount = PhiCalculationModel::whereIn('farming_log_id', $validLogs->pluck('id')->all())
+            ->whereIn('status', ['ACTIVE', 'ISOLATED'])
+            ->where('safety_date', '>', $cutoffDateStr)
+            ->count();
+
+        // Đối chiếu các phiếu thu hoạch thực tế trong phạm vi để phát hiện nếu có thu hoạch non PHI
+        $harvestQuery = HarvestModel::whereHas('plot.productionUnit', fn ($q) => $q->where('cooperative_id', $coopId));
+        if ($cropSeasonId) {
+            $harvestQuery->where('crop_season_id', $cropSeasonId);
+        }
+        if (!empty($plotIds)) {
+            $harvestQuery->whereIn('plot_id', $plotIds);
+        }
+        if ($dateFrom) {
+            $harvestQuery->where('harvest_date', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $harvestQuery->where('harvest_date', '<=', $dateTo);
+        }
+        $harvestsInScope = $harvestQuery->get();
+
+        $phiViolationHarvestsCount = 0;
+        $activePhisByPlot = PhiCalculationModel::whereIn('farming_log_id', $validLogs->pluck('id')->all())
+            ->whereIn('status', ['ACTIVE', 'ISOLATED'])
+            ->get()
+            ->groupBy(fn ($p) => $validLogs->firstWhere('id', $p->farming_log_id)?->plot_id);
+
+        foreach ($harvestsInScope as $h) {
+            $hDate = $h->harvest_date?->format('Y-m-d');
+            if (!$hDate) {
+                continue;
+            }
+            $plotPhis = $activePhisByPlot->get($h->plot_id, collect());
+            foreach ($plotPhis as $phi) {
+                $appDate = $phi->application_date?->format('Y-m-d');
+                $safeDate = $phi->safety_date?->format('Y-m-d');
+                if ($appDate && $safeDate && $hDate >= $appDate && $hDate < $safeDate) {
+                    $phiViolationHarvestsCount++;
+                    break;
+                }
+            }
+        }
+
+        $totalValid = $validLogs->count();
+        if ($totalValid === 0) {
+            $complianceStatus = 'NO_DATA';
+            $complianceConclusion = 'Chưa có lượt nhật ký hợp lệ trong phạm vi trích xuất.';
+        } elseif ($phiViolationHarvestsCount > 0) {
+            $complianceStatus = 'VIOLATION_DETECTED';
+            $complianceConclusion = "CẢNH BÁO: Phát hiện {$phiViolationHarvestsCount} phiếu thu hoạch phát sinh trước ngày an toàn PHI.";
+        } elseif ($verifiedCount === 0) {
+            $complianceStatus = 'PENDING_ICS';
+            $complianceConclusion = "Có {$submittedCount} lượt nhật ký đang chờ hậu kiểm nội bộ (ICS) thẩm định.";
+        } elseif ($submittedCount > 0 || $activeQuarantineCount > 0) {
+            $complianceStatus = 'PARTIAL_VERIFIED';
+            $complianceConclusion = "Đã thẩm định {$verifiedCount}/{$totalValid} lượt hợp lệ; {$submittedCount} lượt chờ duyệt; {$activeQuarantineCount} lượt đang trong thời gian cách ly PHI.";
+        } else {
+            $complianceStatus = 'COMPLIANT';
+            $complianceConclusion = "100% ({$verifiedCount}/{$totalValid}) lượt nhật ký đã thẩm định hợp chuẩn và không ghi nhận vi phạm cách ly PHI.";
+        }
+
+        $activityLabels = [
+            'SPRAYING' => 'Phun thuốc BVTV',
+            'FERTILIZATION' => 'Bón phân & Dinh dưỡng',
+            'FERTILIZING' => 'Bón phân & Dinh dưỡng',
+            'BIOCONTROL' => 'Thả thiên địch',
+            'IPM_SCOUTING' => 'Điều tra dịch hại IPM',
+            'LAND_PREPARATION' => 'Làm đất & giá thể',
+            'CARE' => 'Chăm sóc & tỉa cành',
+            'HARVEST' => 'Thu hoạch',
+        ];
+
+        $rows = [];
+        foreach ($validLogs as $log) {
+            $actDateStr = $log->activity_date?->format('Y-m-d') ?? '';
+            $phiDays = (int) ($log->phi_days ?? 0);
+            $safeHarvestDate = $phiDays > 0 && $actDateStr
+                ? Carbon::parse($actDateStr)->addDays($phiDays)->format('Y-m-d')
+                : $actDateStr;
+
+            $itemNames = $log->items?->pluck('material_name')->filter()->implode(', ');
+            $matName = $itemNames ?: ($log->material?->name ?: ($log->description ?: 'Theo dõi canh tác'));
+            $activeIng = $log->active_ingredient ?: ($log->items?->pluck('active_ingredient')->filter()->implode(', ') ?: '');
+
+            $rows[] = [
+                'id' => $log->id,
+                'activity_date' => $actDateStr,
+                'plot_id' => $log->plot_id,
+                'plot_code' => $log->plot?->plot_code ?? '---',
+                'plot_name' => $log->plot?->name ?? ($log->plot?->plot_code ?? 'Thửa đất'),
+                'activity_type' => $log->activity_type,
+                'activity_label' => $activityLabels[$log->activity_type] ?? $log->activity_type,
+                'material_name' => $matName,
+                'active_ingredient' => $activeIng,
+                'dosage' => $log->quantity_applied ? "{$log->quantity_applied} ".($log->unit ?: '') : '---',
+                'phi_days' => $phiDays,
+                'safe_harvest_date' => $safeHarvestDate,
+                'status' => $log->status ?? 'SUBMITTED',
+                'is_backdated' => (bool) $log->is_backdated,
+                'performer_name' => $log->performer?->full_name ?? 'Xã viên HTX',
+                'verifier_name' => $log->verifier?->full_name,
+                'hash_sha256' => $log->hash_sha256,
+            ];
+        }
+
+        $title = "Sổ nhật ký canh tác điện tử & Báo cáo kiểm soát thời gian cách ly PHI ({$totalValid} lượt hợp lệ)";
+
+        $summary = [
+            'total_logs' => $totalValid,
+            'total_valid_logs' => $totalValid,
+            'verified_count' => $verifiedCount,
+            'submitted_count' => $submittedCount,
+            'rejected_excluded_count' => $rejectedExcludedCount,
+            'backdated_count' => $backdatedCount,
+            'phi_logs_count' => $phiLogsCount,
+            'active_quarantine_count' => $activeQuarantineCount,
+            'phi_violation_harvests_count' => $phiViolationHarvestsCount,
+            'compliance_status' => $complianceStatus,
+            'compliance_conclusion' => $complianceConclusion,
+        ];
 
         return [
             'title' => $title,
@@ -438,48 +1001,113 @@ class OcopEvidenceAutoExtractionService
             'target_indicator_code' => 'TC-C.2.2',
             'file_prefix' => 'phi_journal_evidence',
             'relevance' => 'HIGH',
-            'note' => 'Trích xuất tự động từ sổ nhật ký điện tử và kiểm soát cách ly an toàn PHI',
-            'total_logs' => $totalLogs,
+            'note' => $complianceConclusion,
+            'summary' => $summary,
+            'summary_items' => [
+                ['label' => 'Nhật ký hợp lệ', 'value' => "{$totalValid} (Đã duyệt: {$verifiedCount})"],
+                ['label' => 'Loại do từ chối', 'value' => (string) $rejectedExcludedCount],
+                ['label' => 'Đang cách ly PHI', 'value' => (string) $activeQuarantineCount],
+                ['label' => 'Vi phạm thu hoạch PHI', 'value' => (string) $phiViolationHarvestsCount],
+            ],
+            'rows' => $rows,
         ];
     }
 
-    private function prepareCapitalEquityConfig(OcopApplicationModel $application): array
+    private function prepareCapitalEquityConfig(OcopApplicationModel $application, array $scope): array
     {
         $coopId = $application->cooperative_id;
-        $members = MemberModel::with('capitalContributions')
-            ->where('cooperative_id', $coopId)
-            ->get();
-        $totalMembers = $members->count();
-        $contributions = CapitalContributionModel::whereHas('member', function ($q) use ($coopId) {
-            $q->where('cooperative_id', $coopId);
-        })->where('status', 'PAID')->get();
+        $dateTo = $scope['date_to'] ?? now()->format('Y-m-d');
 
-        $totalPaidCapital = (float) $contributions->sum('amount');
+        $members = MemberModel::with(['capitalContributions' => function ($q) use ($dateTo) {
+            $q->where('status', 'PAID')
+                ->where(function ($sub) use ($dateTo) {
+                    $sub->whereNull('transaction_date')->orWhere('transaction_date', '<=', $dateTo);
+                });
+        }])
+            ->where('cooperative_id', $coopId)
+            ->where('status', 'ACTIVE')
+            ->orderBy('member_code')
+            ->get();
+
+        $totalMembers = $members->count();
+
+        $contributions = CapitalContributionModel::whereHas('member', function ($q) use ($coopId) {
+            $q->where('cooperative_id', $coopId)->where('status', 'ACTIVE');
+        })
+            ->where('status', 'PAID')
+            ->where(function ($sub) use ($dateTo) {
+                $sub->whereNull('transaction_date')->orWhere('transaction_date', '<=', $dateTo);
+            })
+            ->get();
+
+        $totalPaidCapital = (float) $contributions->sum(fn ($c) => (float) ($c->actual_amount ?: $c->amount));
         $totalCommittedCapital = (float) $members->sum('committed_capital');
         $charterCapital = (float) ($application->cooperative?->charter_capital ?: $totalCommittedCapital);
 
         $associateCapital = (float) $contributions->filter(function ($c) {
-            return in_array($c->member?->member_type, ['CAPITAL_ASSOCIATE', 'LIEN_KET_GOP_VON']);
-        })->sum('amount');
+            return in_array($c->member?->member_type, ['CAPITAL_ASSOCIATE', 'LIEN_KET_GOP_VON'], true);
+        })->sum(fn ($c) => (float) ($c->actual_amount ?: $c->amount));
         $associateRatio = $totalPaidCapital > 0 ? round(($associateCapital / $totalPaidCapital) * 100, 1) : 0.0;
+
+        $maxIndividualRatio = 0.0;
+        $rows = [];
+        foreach ($members as $m) {
+            $info = is_array($m->identity_information) ? $m->identity_information : [];
+            $paid = (float) $m->capitalContributions->sum(fn ($c) => (float) ($c->actual_amount ?: $c->amount));
+            $ratio = $totalPaidCapital > 0 ? round(($paid / $totalPaidCapital) * 100, 2) : 0.0;
+            if ($ratio > $maxIndividualRatio) {
+                $maxIndividualRatio = $ratio;
+            }
+
+            $rows[] = [
+                'member_id' => $m->id,
+                'member_code' => $m->member_code,
+                'full_name' => $info['full_name'] ?? $m->member_code,
+                'member_type' => $m->member_type === 'OFFICIAL' ? 'Thành viên chính thức' : 'Thành viên liên kết',
+                'paid_amount' => $paid,
+                'paid_formatted' => number_format($paid, 0, ',', '.').' đ',
+                'ratio_percent' => $ratio,
+                'credit_limit' => (float) ($m->credit_limit ?? 0),
+                'credit_formatted' => number_format((float) ($m->credit_limit ?? 0), 0, ',', '.').' đ',
+            ];
+        }
+
+        $isCompliant = $totalMembers > 0 && $maxIndividualRatio <= 30.0 && $associateRatio <= 30.0;
+        $complianceLabel = $totalMembers === 0
+            ? 'Chưa có dữ liệu thành viên góp vốn'
+            : ($isCompliant
+                ? 'Tuân thủ giới hạn <= 30% (Điều 74 Luật HTX 2023)'
+                : 'Cảnh báo vượt ngưỡng trần 30% theo Điều 74 Luật HTX 2023');
 
         $formattedPaid = number_format($totalPaidCapital, 0, ',', '.').' đ';
         $title = "Báo cáo số hóa cơ cấu vốn góp & năng lực tài chính HTX ({$formattedPaid}) (Mẫu A.1)";
 
-        return [
-            'title' => $title,
-            'evidence_type' => 'LEGAL_DOCUMENT',
-            'target_indicator_code' => 'TC-A.1.1',
-            'file_prefix' => 'capital_equity_evidence',
-            'relevance' => 'HIGH',
-            'note' => "Trích xuất tự động từ sổ vốn góp HTX: Tổng vốn thực góp {$formattedPaid}, {$totalMembers} thành viên, 100% tuân thủ trần 30% theo Luật HTX 2023",
-            'members' => $members,
-            'contributions' => $contributions,
+        $summary = [
             'total_paid_capital' => $totalPaidCapital,
             'total_committed_capital' => $totalCommittedCapital,
             'charter_capital' => $charterCapital,
             'associate_ratio' => $associateRatio,
+            'max_individual_ratio' => $maxIndividualRatio,
             'total_members' => $totalMembers,
+            'is_compliant' => $isCompliant,
+            'compliance_label' => $complianceLabel,
+        ];
+
+        return [
+            'title' => $title,
+            'evidence_type' => 'LEGAL_DOCUMENT',
+            'target_indicator_code' => 'TC-A.2.1',
+            'file_prefix' => 'capital_equity_evidence',
+            'relevance' => 'HIGH',
+            'note' => "Trích xuất tự động từ sổ vốn góp HTX: Tổng vốn thực góp {$formattedPaid}, {$totalMembers} thành viên ({$complianceLabel})",
+            'summary' => $summary,
+            'summary_items' => [
+                ['label' => 'Vốn thực góp (PAID)', 'value' => $formattedPaid],
+                ['label' => 'Vốn cam kết', 'value' => number_format($totalCommittedCapital, 0, ',', '.').' đ'],
+                ['label' => 'Tỷ lệ cá nhân tối đa', 'value' => "{$maxIndividualRatio}% (<=30%)"],
+                ['label' => 'Nhóm liên kết góp vốn', 'value' => "{$associateRatio}% (<=30%)"],
+            ],
+            'rows' => $rows,
         ];
     }
 
@@ -487,210 +1115,126 @@ class OcopEvidenceAutoExtractionService
         OcopApplicationModel $application,
         string $type,
         string $title,
-        array $config
+        string $indicatorCode,
+        array $snapshot
     ): string {
-        $coopName = $application->cooperative?->legal_name ?? 'HTX Nông Nghiệp';
-        $coopCode = $application->cooperative?->tax_code ?? 'Mã HTX';
-        $prodName = $application->product?->product_name ?? 'Sản phẩm OCOP';
-        $appNo = $application->application_number ?? $application->id;
-        $dateStr = date('Y-m-d H:i:s');
+        if (class_exists(Dompdf::class)) {
+            try {
+                $html = view('pdf.ocop_evidence_extract', [
+                    'type' => $type,
+                    'title' => $title,
+                    'indicatorCode' => $indicatorCode,
+                    'coopName' => $snapshot['cooperative']['legal_name'] ?? 'HTX Nông nghiệp',
+                    'coopCode' => $snapshot['cooperative']['tax_code'] ?: 'Mã HTX',
+                    'prodName' => $snapshot['product']['product_name'] ?? 'Sản phẩm OCOP',
+                    'appNo' => $application->application_number ?? $application->id,
+                    'extractedAtDisplay' => Carbon::parse($snapshot['extracted_at'])->format('d/m/Y H:i:s'),
+                    'scope' => $snapshot['scope'],
+                    'scopeLabel' => $snapshot['scope']['scope_label'] ?? 'Dữ liệu tích lũy',
+                    'summary' => $snapshot['summary'] ?? [],
+                    'summaryItems' => $snapshot['summary_items'] ?? [],
+                    'rows' => $snapshot['rows'] ?? [],
+                    'extraRows' => $snapshot['extra_rows'] ?? [],
+                ])->render();
 
-        $lines = [];
-        $lines[] = 'CONG HOA XA HOI CHU NGHIA VIET NAM - Doc lap - Tu do - Hanh phuc';
-        $lines[] = '----------------------------------------------------------------------';
-        $lines[] = Str::upper(Str::ascii($title));
-        $lines[] = 'Can cu: TCCS 774:2020/BVTV, TCVN 11892-1:2017 & QD 148/QD-TTg (Tieu chi TC-A.1.1)';
-        $lines[] = 'Don vi chu quan (HTX): '.Str::ascii($coopName).' | Ma so: '.$coopCode;
-        $lines[] = 'San pham OCOP: '.Str::ascii($prodName).' | Ma ho so: '.$appNo;
-        $lines[] = 'Thoi diem trich xuat: '.$dateStr.' | He thong so hoa HTX-OCOP';
-        $lines[] = '======================================================================';
+                $options = new Options();
+                $options->set('defaultFont', 'DejaVu Sans');
+                $options->set('isHtml5ParserEnabled', true);
+                $options->set('isRemoteEnabled', false);
 
-        if ($type === 'FARM_PLOT') {
-            /** @var Collection $units */
-            $units = $config['units'] ?? collect();
-            if ($units->isEmpty()) {
-                $lines[] = '[CANH BAO] Chua co du lieu vung trong nao duoc ghi nhan trong he thong.';
-            } else {
-                $lines[] = 'I. DANH MUC VUNG SAN XUAT (PUC) & THUA DAT CANH TAC:';
-                $plotIndex = 1;
-                foreach ($units as $unit) {
-                    $gps = is_array($unit->location) ? ($unit->location['gps'] ?? null) : null;
-                    $gpsStr = $gps ? "GPS: {$gps}" : 'GPS: WGS84';
-                    $addr = is_array($unit->location) ? ($unit->location['address'] ?? '') : '';
-                    $addrAscii = $addr ? Str::ascii($addr) : 'Lam Dong';
-                    $cropAscii = Str::ascii($unit->crop ?? 'Nong san');
+                $dompdf = new Dompdf($options);
+                $dompdf->loadHtml($html, 'UTF-8');
+                $dompdf->setPaper('A4', 'portrait');
+                $dompdf->render();
 
-                    $lines[] = '----------------------------------------------------------------------';
-                    $lines[] = 'Vung trong: '.Str::ascii($unit->name)." [Ma PUC: {$unit->unit_code}]";
-                    $lines[] = "  + Cay trong: {$cropAscii} | Quy mo: {$unit->area} ha | {$gpsStr}";
-                    $lines[] = "  + Dia chi: {$addrAscii}";
-                    $lines[] = '  + Danh sach thua dat truc thuoc ('.$unit->plots->count().' thua):';
-
-                    foreach ($unit->plots as $plot) {
-                        $pCode = $plot->plot_code;
-                        $sheet = $plot->land_sheet_number ?: '-';
-                        $parcel = $plot->land_parcel_number ?: '-';
-                        $pArea = (float) $plot->area;
-                        $pAreaHa = $pArea < 100 ? number_format($pArea, 2) : number_format($pArea / 10000, 2);
-                        $pAreaM2 = $pArea < 100 ? number_format($pArea * 10000, 0) : number_format($pArea, 0);
-                        $rate = $plot->max_yield_rate_per_sqm ?: 5.0;
-                        $quota = $plot->calculateHarvestQuota();
-                        $member = $plot->assignments->first()?->member;
-                        $mInfo = is_array($member?->identity_information) ? $member->identity_information : [];
-                        $memberName = $member ? Str::ascii($mInfo['full_name'] ?? 'Xa vien phu trach') : 'Xa vien phu trach';
-                        $tech = Str::ascii($plot->greenhouse_type ?: 'Nha kinh Fertigation');
-
-                        $lines[] = sprintf(
-                            '    %02d. Thua %s | To: %s, Thua: %s | DT: %s ha (%s m2) | Dinh muc: %.1f kg/m2',
-                            $plotIndex++,
-                            $pCode,
-                            $sheet,
-                            $parcel,
-                            $pAreaHa,
-                            $pAreaM2,
-                            $rate
-                        );
-                        $lines[] = sprintf(
-                            '        San luong tran: %s kg/vu | Xa vien: %s | Cong nghe: %s',
-                            number_format($quota, 0),
-                            $memberName,
-                            $tech
-                        );
-                    }
-                }
+                return $dompdf->output();
+            } catch (\Throwable $e) {
+                // Fallback bên dưới nếu môi trường thiếu extension
             }
-            $lines[] = '======================================================================';
-            $lines[] = 'II. CAM KET TOAN VEN DU LIEU & GIA TRI PHAP LY:';
-            $lines[] = '+ Toan bo thong tin thua dat duoc trich xuat tu CSDL quan ly thuc te cua HTX.';
-            $lines[] = '+ Tai lieu so hoa duoc dong ma bam SHA-256 tamper-evident chong gia mao.';
-            $lines[] = '+ San pham OCOP dap ung 100% tieu chi nguyen lieu tai cho theo QD 148/QD-TTg.';
-        } elseif ($type === 'MEMBER_LIST') {
-            $members = $config['members'] ?? collect();
-            $total = $config['total'] ?? $members->count();
-            $localCount = $config['local_count'] ?? $total;
-            $localRatio = $config['local_ratio'] ?? 100.0;
-
-            $lines[] = 'I. CO CAU NHAN SU & TY LE SU DUNG LAO DONG DIA PHUONG:';
-            $lines[] = sprintf('Tong so thanh vien / lao dong HTX: %d nguoi | CSDL thuc te: 100%%.', $total);
-            $lines[] = sprintf('Lao dong thuong tru tai dia phuong (Xa/Huyen): %d nguoi (Dat %.1f%%).', $localCount, $localRatio);
-            $lines[] = sprintf('Danh gia tieu chi TC-A.2.1 theo QD 148/QD-TTg: %.1f%% >= 80%% -> DAT 5.0/5.0 DIEM TOI DA.', $localRatio);
-            $lines[] = '----------------------------------------------------------------------';
-            $lines[] = 'II. TRICH LUC DANH BA XA VIEN & NGUOI LAO DONG HTX:';
-            $mIdx = 1;
-            foreach ($members->take(18) as $m) {
-                $info = is_array($m->identity_information) ? $m->identity_information : [];
-                $fullName = Str::ascii($info['full_name'] ?? 'Xa vien HTX');
-                $cccd = $info['citizen_id'] ?? 'CCCD/Dinh danh';
-                $ward = Str::ascii($info['ward'] ?? 'Xa Tan Ha');
-                $dist = Str::ascii($info['district'] ?? 'Lam Ha');
-                $typeStr = $m->member_type === 'OFFICIAL' ? 'Chinh thuc' : 'Lien ket';
-                $lines[] = sprintf('  %02d. %s [%s] | CCCD: %s | HKTT: %s, %s | TV %s', $mIdx++, $fullName, $m->member_code, $cccd, $ward, $dist, $typeStr);
-            }
-            if ($total > 18) {
-                $lines[] = sprintf('  ... va %d thanh vien khac dang hoat dong hop phap theo Luat HTX 2023.', $total - 18);
-            }
-            $lines[] = '======================================================================';
-            $lines[] = 'III. CAM KET PHAP LY & CHUNG NHAN TOAN VEN SHA-256:';
-            $lines[] = '+ 100% lao dong co hop dong lao dong hoac giay chung nhan thanh vien HTX.';
-            $lines[] = '+ Ban so hoa tamper-evident co gia tri phap ly tuong duong theo QD 1489/QD-TTg.';
-        } elseif ($type === 'MEMBER_CHAIN') {
-            $unit = $config['unit'] ?? null;
-            $uniqueMembers = $config['unique_members'] ?? [];
-            $memberCount = $config['member_count'] ?? 0;
-            $totalAreaHa = $config['total_area_ha'] ?? '0.00';
-            $totalQuotaTons = $config['total_quota_tons'] ?? '0.0';
-            $unitName = Str::ascii($unit ? $unit->name : 'Vung chuyen canh');
-            $unitCode = $unit ? $unit->unit_code : 'PUC';
-
-            $lines[] = 'I. NANG LUC LIEN KET CHUOI GIA TRI & CAM KET BAO TIEU:';
-            $lines[] = 'Vung nguyen lieu lien ket: '.$unitName.' [Ma PUC: '.$unitCode.']';
-            $lines[] = sprintf('Quy mo lien ket: %d ho nong dan xa vien | Tong dien tich: %s ha.', $memberCount, $totalAreaHa);
-            $lines[] = sprintf('San luong cam ket bao tieu: %s tan/vu | Hop dong bao tieu: 100%%.', $totalQuotaTons);
-            $lines[] = 'Danh gia tieu chi TC-A.3.1 theo QD 148/QD-TTg: DAT 10.0/10.0 DIEM.';
-            $lines[] = '----------------------------------------------------------------------';
-            $lines[] = 'II. DANH SACH HO NONG DAN TRUC TIEP CANH TAC & CAM KET BAO TIEU:';
-            $idx = 1;
-            foreach (array_slice($uniqueMembers, 0, 10) as $item) {
-                $fullName = Str::ascii($item['full_name']);
-                $mCode = $item['member_code'];
-                $cccd = $item['citizen_id'];
-                $pCount = count($item['plots']);
-                $areaHa = number_format($item['total_area'], 2);
-                $quotaKg = number_format($item['total_quota'], 0);
-                $lines[] = sprintf('  %02d. Ho: %s [%s] | CCCD: %s', $idx++, $fullName, $mCode, $cccd);
-                $lines[] = sprintf('      Giao khoan: %d thua dat | DT: %s ha | Bao tieu: %s kg/vu | HD: HD-LK-%s', $pCount, $areaHa, $quotaKg, $mCode);
-            }
-            if ($memberCount > 10) {
-                $lines[] = sprintf('  ... va %d ho nong dan xa vien khac trong chuoi cung ung.', $memberCount - 10);
-            }
-            $lines[] = '======================================================================';
-            $lines[] = 'III. CAM KET PHAP LY CUA CHU THE HTX:';
-            $lines[] = '+ Nong san lam ra san pham OCOP 100% tu cac thua dat cua cac ho xa vien tren.';
-            $lines[] = '+ HTX cam ket bao tieu 100% san luong theo gia bao tro quy dinh tai Luat HTX 2023.';
-        } elseif ($type === 'CAPITAL_EQUITY') {
-            $lines[] = 'I. CO CAU VON GOP DIEU LE & NANG LUC TAI CHINH HTX:';
-            $lines[] = 'Tong von dieu le cam ket: '.number_format($config['total_committed_capital'], 0, ',', '.').' VND';
-            $lines[] = 'Tong von thuc gop da ghi nhan: '.number_format($config['total_paid_capital'], 0, ',', '.').' VND';
-            $lines[] = 'Tong so thanh vien hop tac xa: '.$config['total_members'].' thanh vien';
-            $lines[] = 'Ty le von nhom lien ket gop von: '.$config['associate_ratio'].'% (Quy dinh <= 30%)';
-            $lines[] = 'Tuan thu Luat HTX so 17/2023/QH15: 100% hop le, khong co thanh vien vuot tran 30%';
-            $lines[] = '----------------------------------------------------------------------';
-            $lines[] = 'II. CHI TIET VON GOP VA HAN MUC TIN DUNG TUNG THANH VIEN:';
-            $idx = 1;
-            foreach ($config['members']->take(10) as $m) {
-                $name = $m->identity_information['full_name'] ?? $m->member_code;
-                $paid = (float) $m->capitalContributions->where('status', 'PAID')->sum('amount');
-                $ratio = $config['total_paid_capital'] > 0 ? round(($paid / $config['total_paid_capital']) * 100, 2) : 0;
-                $credit = (float) ($m->credit_limit ?? 0);
-                $lines[] = sprintf(
-                    '  %02d. [%s] %s | %s | Von: %s d (%s%%) | Han muc: %s d',
-                    $idx++,
-                    $m->member_code,
-                    Str::ascii($name),
-                    $m->member_type,
-                    number_format($paid, 0, ',', '.'),
-                    $ratio,
-                    number_format($credit, 0, ',', '.')
-                );
-            }
-        } else {
-            $totalLogs = $config['total_logs'] ?? 0;
-            $lines[] = 'I. GHI CHEP NHAT KY CANH TAC & KIEM SOAT THOI GIAN CACH LY PHI:';
-            $lines[] = "Tong so luot ghi nhat ky canh tac: {$totalLogs} luot tren he thong.";
-            $lines[] = '100% lo thu hoach tuan thu thoi gian cach ly an toan PHI theo TCVN 11892-1:2017.';
-            $lines[] = 'Ket qua kiem nghiem MRL am tinh voi cac hoat chat cam theo Thong tu 50/2016/TT-BYT.';
         }
 
-        // Build PDF text commands
-        $pdfOps = '';
-        $y = 790;
+        // Pure-PHP multi-page fallback với bảng xref tính byte offset chuẩn xác
+        return $this->buildFallbackMultiPagePdf($application, $title, $indicatorCode, $snapshot);
+    }
+
+    private function buildFallbackMultiPagePdf(
+        OcopApplicationModel $application,
+        string $title,
+        string $indicatorCode,
+        array $snapshot
+    ): string {
+        $lines = [
+            'CONG HOA XA HOI CHU NGHIA VIET NAM - Doc lap - Tu do - Hanh phuc',
+            Str::upper(Str::ascii($title)),
+            'HTX: '.Str::ascii($snapshot['cooperative']['legal_name'] ?? 'HTX').' | San pham: '.Str::ascii($snapshot['product']['product_name'] ?? ''),
+            'Ma ho so: '.($application->application_number ?? $application->id).' | Chi tieu: '.$indicatorCode,
+            'Pham vi: '.Str::ascii($snapshot['scope']['scope_label'] ?? '').' | Thoi diem: '.$snapshot['extracted_at'],
+            str_repeat('=', 75),
+        ];
+
+        foreach ($snapshot['summary_items'] ?? [] as $s) {
+            $lines[] = Str::ascii($s['label'].': '.$s['value']);
+        }
+        $lines[] = str_repeat('-', 75);
+
+        foreach ($snapshot['rows'] ?? [] as $idx => $row) {
+            $lines[] = sprintf('%02d. %s', $idx + 1, Str::ascii(implode(' | ', array_filter(array_map('strval', $row)))));
+        }
+
+        $pagesOps = [];
+        $currentOps = '';
+        $y = 795;
         foreach ($lines as $line) {
-            $cleanLine = str_replace(['(', ')', '\\'], ['', '', ''], $line);
-            $fontSize = ($y === 790 || str_starts_with($line, '---') || str_starts_with($line, '===')) ? 8 : 8.5;
-            if (str_contains($line, 'CONG HOA') || str_contains($line, 'BAO CAO')) {
-                $fontSize = 10;
-            }
-            $pdfOps .= "BT /F1 {$fontSize} Tf 40 {$y} Td ({$cleanLine}) Tj ET\n";
-            $y -= 14;
-            if ($y < 40) {
-                break;
+            $clean = substr(str_replace(['(', ')', '\\', "\r", "\n"], ['', '', '', ' ', ' '], $line), 0, 105);
+            $currentOps .= "BT /F1 8.5 Tf 35 {$y} Td ({$clean}) Tj ET\n";
+            $y -= 13;
+            if ($y < 45) {
+                $pagesOps[] = $currentOps;
+                $currentOps = '';
+                $y = 795;
             }
         }
+        if ($currentOps !== '') {
+            $pagesOps[] = $currentOps;
+        }
+        if (empty($pagesOps)) {
+            $pagesOps[] = "BT /F1 9 Tf 35 795 Td (No data) Tj ET\n";
+        }
 
-        $streamLength = strlen($pdfOps);
+        $objects = [];
+        $objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
+        $fontObjId = 3;
+        $objects[$fontObjId] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
 
-        return "%PDF-1.4\n".
-            "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".
-            "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".
-            "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n".
-            "4 0 obj\n<< /Length {$streamLength} >>\nstream\n{$pdfOps}\nendstream\nendobj\n".
-            "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n".
-            "xref\n0 6\n0000000000 65535 f \n".
-            "0000000009 00000 n \n".
-            "0000000058 00000 n \n".
-            "0000000115 00000 n \n".
-            "0000000234 00000 n \n".
-            "0000000320 00000 n \n".
-            "trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n395\n%%EOF\n";
+        $pageIds = [];
+        $nextId = 4;
+        foreach ($pagesOps as $ops) {
+            $pageId = $nextId++;
+            $contentId = $nextId++;
+            $pageIds[] = "{$pageId} 0 R";
+            $len = strlen($ops);
+            $objects[$pageId] = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {$contentId} 0 R /Resources << /Font << /F1 {$fontObjId} 0 R >> >> >>";
+            $objects[$contentId] = "<< /Length {$len} >>\nstream\n{$ops}endstream";
+        }
+
+        $objects[2] = '<< /Type /Pages /Kids ['.implode(' ', $pageIds).'] /Count '.count($pageIds).' >>';
+        ksort($objects);
+
+        $pdf = "%PDF-1.4\n";
+        $offsets = [0 => 0];
+        foreach ($objects as $id => $body) {
+            $offsets[$id] = strlen($pdf);
+            $pdf .= "{$id} 0 obj\n{$body}\nendobj\n";
+        }
+
+        $xrefOffset = strlen($pdf);
+        $count = count($objects) + 1;
+        $pdf .= "xref\n0 {$count}\n0000000000 65535 f \n";
+        for ($i = 1; $i < $count; $i++) {
+            $pdf .= sprintf("%010d 00000 n \n", $offsets[$i]);
+        }
+        $pdf .= "trailer\n<< /Root 1 0 R /Size {$count} >>\nstartxref\n{$xrefOffset}\n%%EOF\n";
+
+        return $pdf;
     }
 }

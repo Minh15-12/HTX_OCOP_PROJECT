@@ -23,9 +23,12 @@ class GlobalExceptionHandler
         });
         $exceptions->renderable(function (ValidationException $e, $request) {
             if ($request->is('api/*') || $request->wantsJson()) {
+                $firstError = collect($e->errors())->flatten()->first();
+                $message = $firstError ? "Dữ liệu không hợp lệ: {$firstError}" : 'Dữ liệu đầu vào không hợp lệ';
+
                 return ApiResponse::error(
                     code: 'VALIDATION_FAILED',
-                    message: 'Dữ liệu đầu vào không hợp lệ',
+                    message: $message,
                     details: $e->errors(),
                     status: 422
                 );

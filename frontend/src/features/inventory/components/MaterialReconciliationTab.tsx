@@ -43,7 +43,7 @@ export const MaterialReconciliationTab: React.FC = () => {
       const res = await inventoryApi.getMaterialReconciliation(sId);
       setReport(res);
     } catch (err: any) {
-      setError(err?.response?.data?.message || err?.message || 'Không thể thực hiện đối soát vật tư mùa vụ');
+      setError(err?.message || err?.response?.data?.message || 'Không thể thực hiện đối soát vật tư mùa vụ');
     } finally {
       setIsReconciling(false);
     }

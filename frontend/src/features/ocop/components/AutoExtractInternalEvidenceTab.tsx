@@ -22,6 +22,9 @@ interface AutoExtractInternalEvidenceTabProps {
     sourceRef: string;
     summary: string;
     productionUnitId?: string;
+    cropSeasonId?: string;
+    dateFrom?: string;
+    dateTo?: string;
   }) => void;
   onCancel: () => void;
   isSubmitting?: boolean;
@@ -38,6 +41,9 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
 
   const [targetIndicator, setTargetIndicator] = useState<string>('TC-A.1.1');
   const [selectedUnitId, setSelectedUnitId] = useState<string>('');
+  const [cropSeasonId, setCropSeasonId] = useState<string>('');
+  const [dateFrom, setDateFrom] = useState<string>('');
+  const [dateTo, setDateTo] = useState<string>('');
   const [customTitle, setCustomTitle] = useState<string>(
     'Báo cáo số hóa vùng trồng & Bản đồ danh mục thửa đất (Mẫu 01-PUC)'
   );
@@ -55,6 +61,31 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
       }
     },
   });
+
+  // Fetch crop seasons for temporal scope filtering (past vs current seasons)
+  const { data: cropSeasons = [], isLoading: loadingSeasons } = useQuery({
+    queryKey: ['crop-seasons-for-extract'],
+    queryFn: async () => {
+      try {
+        const res: any = await apiClient.get('/crop-seasons');
+        return res.data?.data || res.data || [];
+      } catch (err) {
+        console.warn('Cannot fetch crop seasons for auto extract:', err);
+        return [];
+      }
+    },
+  });
+
+  const handleSeasonChange = (seasonId: string) => {
+    setCropSeasonId(seasonId);
+    if (!seasonId) return;
+    const found = (cropSeasons as any[]).find((s) => s.id === seasonId);
+    if (found) {
+      setDateFrom(found.start_date ? String(found.start_date).slice(0, 10) : '');
+      const endRaw = found.actual_end_date || found.expected_end_date;
+      setDateTo(endRaw ? String(endRaw).slice(0, 10) : '');
+    }
+  };
 
   const handleSourceChange = (src: 'FARM_PLOT' | 'LOCAL_LABOR' | 'MEMBER_CHAIN' | 'PHI_JOURNAL' | 'CAPITAL_EQUITY' | 'ALL') => {
     setSelectedSource(src);
@@ -85,7 +116,7 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
       setTargetIndicator('TC-C.2.2');
       setCustomTitle('Sổ nhật ký canh tác điện tử VietGAP & Báo cáo kiểm soát cách ly PHI');
     } else if (src === 'CAPITAL_EQUITY') {
-      setTargetIndicator('TC-A.2.2');
+      setTargetIndicator('TC-A.2.1');
       setCustomTitle('Báo cáo tổng hợp vốn góp cổ phần xã viên & năng lực tài chính HTX');
     } else if (src === 'ALL') {
       setTargetIndicator('TC-A.1.1');
@@ -122,6 +153,9 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
       sourceRef: `AUTO-EXTRACT-${Date.now().toString().slice(-6)}`,
       summary: `Trích xuất tự động từ hệ thống HTX với tính toán băm bảo mật SHA-256`,
       productionUnitId: selectedUnitId || undefined,
+      cropSeasonId: cropSeasonId || undefined,
+      dateFrom: dateFrom || undefined,
+      dateTo: dateTo || undefined,
     });
   };
 
@@ -192,7 +226,7 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
               <span>Vốn góp &amp; Cổ phần HTX</span>
             </div>
             <p className="text-[11px] text-slate-500 mt-1">
-              Tổng hợp vốn điều lệ thực góp &amp; chứng nhận sở hữu xã viên (TC-A.2.2).
+              Tổng hợp vốn điều lệ thực góp &amp; chứng nhận sở hữu xã viên (TC-A.2.1).
             </p>
           </div>
 
@@ -226,7 +260,7 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
               <span>Lao động địa phương (TC-A.2.1)</span>
             </div>
             <p className="text-[11px] text-slate-500 mt-1">
-              Báo cáo tỷ lệ thường trú địa phương toàn HTX đạt chuẩn ≥ 80% (QĐ 148).
+              Báo cáo tỷ lệ thường trú địa phương toàn HTX (QĐ 148: ≥ 80% = 5.0đ).
             </p>
           </div>
 
@@ -276,10 +310,73 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
         </div>
       )}
 
+      {/* Temporal Scope Selector: Crop Season & Custom Date Range */}
+      <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+        <label className="block text-slate-700 font-bold">
+          Phạm vi thời gian / Mùa vụ trích xuất (Tách biệt kỳ quá khứ &amp; hiện tại)
+        </label>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="sm:col-span-3">
+            <select
+              aria-label="Mùa vụ canh tác"
+              value={cropSeasonId}
+              onChange={(e) => handleSeasonChange(e.target.value)}
+              disabled={loadingSeasons}
+              className="w-full p-2 bg-white border border-slate-200 rounded-lg font-bold text-slate-800"
+            >
+              <option value="">-- Lũy kế đến mốc khóa hồ sơ (Mặc định) --</option>
+              {(cropSeasons as any[]).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({String(s.start_date || '').slice(0, 10)} &rarr; {String(s.actual_end_date || s.expected_end_date || 'Đang mở').slice(0, 10)})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <span className="block text-[10px] font-bold text-slate-500 mb-1">Từ ngày (date_from)</span>
+            <input
+              type="date"
+              aria-label="Từ ngày"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              className="w-full p-2 bg-white border border-slate-200 rounded-lg font-mono text-slate-800"
+            />
+          </div>
+          <div>
+            <span className="block text-[10px] font-bold text-slate-500 mb-1">Đến ngày (date_to)</span>
+            <input
+              type="date"
+              aria-label="Đến ngày"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              className="w-full p-2 bg-white border border-slate-200 rounded-lg font-mono text-slate-800"
+            />
+          </div>
+          <div className="flex items-end">
+            {(cropSeasonId || dateFrom || dateTo) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCropSeasonId('');
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+                className="w-full py-2 px-3 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg font-bold text-slate-600 cursor-pointer"
+              >
+                Xóa bộ lọc kỳ
+              </button>
+            )}
+          </div>
+        </div>
+        <p className="text-[11px] text-slate-500">
+          Nếu để trống, hệ thống trích xuất dữ liệu lũy kế đến thời điểm lập/nộp hồ sơ và đóng băng bản chụp vào phiên bản minh chứng.
+        </p>
+      </div>
+
       {/* Target OCOP Indicator */}
       <div>
         <label className="block text-slate-700 font-bold mb-1">
-          {(selectedSource === 'FARM_PLOT' || selectedSource === 'MEMBER_CHAIN') ? '3.' : '2.'} Chỉ tiêu OCOP đích (QĐ 148/QĐ-TTg) *
+          Chỉ tiêu OCOP đích (QĐ 148/QĐ-TTg) *
         </label>
         <select
           value={targetIndicator}
@@ -297,7 +394,7 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
       {/* Document Title */}
       <div>
         <label className="block text-slate-700 font-bold mb-1">
-          {selectedSource === 'FARM_PLOT' ? '4.' : '3.'} Tên tài liệu trích xuất hiển thị trong hồ sơ *
+          Tên tài liệu trích xuất hiển thị trong hồ sơ *
         </label>
         <input
           type="text"

@@ -63,15 +63,23 @@ class OcopApplication
         }
     }
 
-    public function assertCanSubmit(int $totalIndicatorsCount, int $assessedIndicatorsCount): void
+    public function assertCanSubmit(int $totalIndicatorsCount, int $assessedIndicatorsCount, array $blockers = []): void
     {
-        $requiredCount = ($totalIndicatorsCount > 11) ? 11 : $totalIndicatorsCount;
-        if ($totalIndicatorsCount <= 0 || $assessedIndicatorsCount < $requiredCount) {
+        if ($totalIndicatorsCount <= 0 || $assessedIndicatorsCount < $totalIndicatorsCount) {
             throw new DomainException(
-                "Hồ sơ chưa hoàn thành tự đánh giá đủ 100% chỉ tiêu theo quy chuẩn QĐ 148 (đã đánh giá: {$assessedIndicatorsCount}/{$requiredCount})",
+                "Hồ sơ chưa hoàn thành tự đánh giá đủ 100% chỉ tiêu theo quy chuẩn QĐ 148 (đã đánh giá: {$assessedIndicatorsCount}/{$totalIndicatorsCount})",
                 'INCOMPLETE_SELF_ASSESSMENT',
                 null,
                 400
+            );
+        }
+
+        if (!empty($blockers)) {
+            throw new DomainException(
+                $blockers[0],
+                'DOSSIER_SUBMISSION_BLOCKED',
+                ['blockers' => $blockers],
+                422
             );
         }
     }

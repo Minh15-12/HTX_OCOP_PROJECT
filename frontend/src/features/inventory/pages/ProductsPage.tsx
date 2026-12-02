@@ -100,7 +100,7 @@ export const ProductsPage: React.FC = () => {
       setEditingProductId(null);
       showToast(`Đã thêm sản phẩm OCOP "${newProd.product_name}" thành công!`);
     },
-    onError: (err: any) => showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi tạo sản phẩm', 'danger'),
+    onError: (err: any) => showToast(err?.message || err?.response?.data?.message || 'Có lỗi khi tạo sản phẩm', 'danger'),
   });
 
   const updateProductMutation = useMutation({
@@ -113,7 +113,7 @@ export const ProductsPage: React.FC = () => {
       setSelectedProduct(updatedProd);
       showToast(`Đã cập nhật sản phẩm "${updatedProd.product_name}" thành công!`);
     },
-    onError: (err: any) => showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi cập nhật sản phẩm', 'danger'),
+    onError: (err: any) => showToast(err?.message || err?.response?.data?.message || 'Có lỗi khi cập nhật sản phẩm', 'danger'),
   });
 
   const attachLotMutation = useMutation({
@@ -124,7 +124,7 @@ export const ProductsPage: React.FC = () => {
       setAttachModalOpen(false);
       showToast('Đã liên kết Lô thu hoạch GS1 vào sản phẩm OCOP thành công!');
     },
-    onError: (err: any) => showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi liên kết lô thu hoạch', 'danger'),
+    onError: (err: any) => showToast(err?.message || err?.response?.data?.message || 'Có lỗi khi liên kết lô thu hoạch', 'danger'),
   });
 
   const normalizeSearch = (s: string) =>

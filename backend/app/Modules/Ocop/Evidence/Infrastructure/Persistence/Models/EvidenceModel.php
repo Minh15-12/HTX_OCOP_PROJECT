@@ -20,7 +20,9 @@ class EvidenceModel extends Model
 
     protected $fillable = [
         'id',
+        'cooperative_id',
         'application_id',
+        'source_evidence_id',
         'title',
         'evidence_type',
         'source_type',
@@ -28,15 +30,36 @@ class EvidenceModel extends Model
         'current_version_id',
         'verified_by',
         'verified_at',
+        'valid_from',
+        'valid_to',
+        'rejection_reason',
+        'uploaded_by',
     ];
 
     protected $casts = [
         'verified_at' => 'datetime',
+        'valid_from' => 'date',
+        'valid_to' => 'date',
     ];
+
+    public function cooperative(): BelongsTo
+    {
+        return $this->belongsTo(\Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel::class, 'cooperative_id');
+    }
 
     public function application(): BelongsTo
     {
         return $this->belongsTo(OcopApplicationModel::class, 'application_id');
+    }
+
+    public function sourceEvidence(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'source_evidence_id');
+    }
+
+    public function uploader(): BelongsTo
+    {
+        return $this->belongsTo(UserModel::class, 'uploaded_by');
     }
 
     public function versions(): HasMany

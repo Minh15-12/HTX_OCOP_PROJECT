@@ -24,17 +24,17 @@ export const ProfitKpiCards: React.FC<ProfitKpiCardsProps> = ({
 }) => {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-      {/* Card 1: Tổng lợi nhuận khả dụng */}
+      {/* Card 1: Tổng Thặng dư Niên độ */}
       <div className="bg-white border border-[#e7e9ec] p-4 rounded-2xl shadow-xs space-y-1">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold text-slate-400 uppercase">Tổng lợi nhuận khả dụng</span>
+          <span className="text-[11px] font-bold text-slate-400 uppercase">Tổng Thặng dư Niên độ</span>
           <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
             <Wallet className="w-4 h-4" />
           </div>
         </div>
         <div className="text-xl font-black text-slate-900">{totalNetProfit.toLocaleString('vi-VN')} ₫</div>
         <div className="text-[11px] font-bold text-emerald-600 flex items-center gap-1">
-          <ShieldCheck className="w-3.5 h-3.5" /> Miễn thuế TNDN nội bộ
+          <ShieldCheck className="w-3.5 h-3.5" /> Khả dụng chia: {(totalNetProfit - unallocatedCommonFundAmount).toLocaleString('vi-VN')} ₫
         </div>
       </div>
 

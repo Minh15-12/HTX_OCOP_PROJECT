@@ -31,6 +31,8 @@ import { apiClient } from '@/services/apiClient';
 import { DossierSelfEvalTab } from '../components/DossierSelfEvalTab';
 import { DossierEvidencesTab } from '../components/DossierEvidencesTab';
 import { DossierPackageAndWorkflowTab } from '../components/DossierPackageAndWorkflowTab';
+import { DossierReadinessAlertsBanner } from '../components/dossier/DossierReadinessAlertsBanner';
+import { DossierChecklistTab } from '../components/dossier/DossierChecklistTab';
 import { LiveEvidenceDocumentViewer } from '../components/evidences/LiveEvidenceDocumentViewer';
 import { AddEvidenceModal } from '../components/AddEvidenceModal';
 
@@ -65,7 +67,7 @@ export const DossierDetailPage: React.FC = () => {
   });
 
   // 3-Tab Streamlined System (Aligned with Project Objectives & QĐ 148 / 1489)
-  const [activeTab, setActiveTab] = useState<'self_eval' | 'evidences' | 'package_workflow'>('self_eval');
+  const [activeTab, setActiveTab] = useState<'self_eval' | 'evidences' | 'checklist' | 'package_workflow'>('self_eval');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Modals state
@@ -85,7 +87,7 @@ export const DossierDetailPage: React.FC = () => {
   ].includes(dossier?.status || '');
 
   // Criteria scores mapped to QĐ 148 standard 11 criteria
-  const [criteriaScores, setCriteriaScores] = useState<Record<string, number>>(DEFAULT_SUGGESTED_SCORES);
+  const [criteriaScores, setCriteriaScores] = useState<Record<string, number>>({});
   // Justification explanations mapped to QĐ 148 Form 02
   const [criteriaExplanations, setCriteriaExplanations] = useState<Record<string, string>>({});
 
@@ -159,6 +161,9 @@ export const DossierDetailPage: React.FC = () => {
     sourceType?: string;
     sourceRef?: string;
     productionUnitId?: string;
+    cropSeasonId?: string;
+    dateFrom?: string;
+    dateTo?: string;
   }) => {
     if (!dossier?.id) return;
     try {
@@ -190,6 +195,10 @@ export const DossierDetailPage: React.FC = () => {
         await apiClient.post(`/ocop/applications/${dossier.id}/extract-evidence`, {
           extraction_type: data.sourceType || 'FARM_PLOT',
           production_unit_id: data.productionUnitId || null,
+          crop_season_id: data.cropSeasonId || null,
+          date_from: data.dateFrom || null,
+          date_to: data.dateTo || null,
+          target_indicator_code: data.indicatorCode || null,
         });
         setToastMessage(`Đã trích xuất thành công minh chứng số hóa "${data.title}" với mã băm SHA-256 tamper-evident!`);
       }
@@ -198,7 +207,7 @@ export const DossierDetailPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['ocop-evidences', dossier.id] });
       queryClient.invalidateQueries({ queryKey: ['ocop-evidences-list'] });
     } catch (err: any) {
-      const errorMsg = err.response?.data?.message || err.message || 'Lỗi khi xử lý minh chứng';
+      const errorMsg = err?.message || err?.response?.data?.message || 'Lỗi khi xử lý minh chứng';
       setToastMessage(`Lỗi: ${errorMsg}`);
     } finally {
       setIsSubmittingEvidence(false);
@@ -218,7 +227,7 @@ export const DossierDetailPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['ocop-evidences-list'] });
       queryClient.invalidateQueries({ queryKey: ['ocop-dossier', dossier.id] });
     } catch (err: any) {
-      const errorMsg = err.response?.data?.message || err.message || 'Lỗi khi trích xuất minh chứng';
+      const errorMsg = err?.message || err?.response?.data?.message || 'Lỗi khi trích xuất minh chứng';
       setToastMessage(`Lỗi trích xuất: ${errorMsg}`);
     } finally {
       setIsExtractingAll(false);
@@ -271,7 +280,7 @@ export const DossierDetailPage: React.FC = () => {
         setToastMessage(`Đã áp dụng bộ điểm gợi ý chuẩn QĐ 148 cho ${dossier.subjectName || 'HTX'}. Vui lòng rà soát lại trước khi lưu.`);
       }
     } catch (err: any) {
-      setToastMessage(`Lỗi khi tải điểm gợi ý: ${err?.response?.data?.message || err?.message || 'Không thể kết nối máy chủ'}`);
+      setToastMessage(`Lỗi khi tải điểm gợi ý: ${err?.message || err?.response?.data?.message || 'Không thể kết nối máy chủ'}`);
     }
     setTimeout(() => setToastMessage(null), 4000);
   };
@@ -465,12 +474,30 @@ export const DossierDetailPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Streamlined 3-Tab Navigation Bar */}
+      {/* 7 Cảnh báo chuẩn bị hồ sơ & Đồng bộ Snapshot */}
+      <DossierReadinessAlertsBanner
+        alerts={(dossier as any)?.alerts || []}
+        submissionBlockers={(dossier as any)?.readiness?.submission_blockers || []}
+        isSnapshotStale={Boolean((dossier as any)?.isSnapshotStale)}
+        onSyncSnapshots={async () => {
+          if (!dossier?.id) return;
+          await ocopServiceFull.syncDossierSnapshots(dossier.id);
+          setToastMessage('Đã đồng bộ thông tin Chủ thể & Sản phẩm mới nhất!');
+          queryClient.invalidateQueries({ queryKey: ['ocop-dossier', id] });
+        }}
+        onSwitchTab={(tab) => setActiveTab(tab === 'self-eval' ? 'self_eval' : (tab as any))}
+      />
+
+      {/* Streamlined 4-Tab Navigation Bar */}
       <div className="flex flex-wrap border-b border-slate-200 bg-white rounded-t-2xl px-4 pt-2 gap-1 text-xs font-bold">
         {[
           { key: 'self_eval', label: '1. Tự đánh giá & Minh chứng tại chỗ' },
           { key: 'evidences', label: `2. Kho Minh chứng Số hóa (${allEvidences.length})` },
-          { key: 'package_workflow', label: '3. Bộ Hồ sơ QĐ 148 & Tiến trình Thẩm định' },
+          {
+            key: 'checklist',
+            label: `3. Checklist 14 mục Biểu 02 (${(dossier as any)?.progress?.checklist_completed ?? 0}/14)`,
+          },
+          { key: 'package_workflow', label: '4. Bộ Hồ sơ QĐ 148 & Xuất PDF/DOCX/ZIP' },
         ].map((tab) => (
           <button
             key={tab.key}
@@ -522,7 +549,7 @@ export const DossierDetailPage: React.FC = () => {
                 });
               } catch (err: any) {
                 failedCount++;
-                lastErrorMsg = err?.response?.data?.message || err?.message || 'Lỗi kết nối';
+                lastErrorMsg = err?.message || err?.response?.data?.message || 'Lỗi kết nối';
               }
             }
             queryClient.invalidateQueries({ queryKey: ['ocop-self-assessments', dossier.id] });
@@ -545,10 +572,25 @@ export const DossierDetailPage: React.FC = () => {
           onScrollToCriterion={scrollToCriterion}
           onAutoExtractAll={handleAutoExtractAll}
           isExtracting={isExtractingAll}
+          isReadOnly={isReadOnly}
         />
       )}
 
       {/* TAB 3: BỘ HỒ SƠ QĐ 148 & TIẾN TRÌNH THẨM ĐỊNH */}
+      {activeTab === 'checklist' && (
+        <DossierChecklistTab
+          items={(dossier as any)?.readiness?.checklist?.items || []}
+          targetStar={Number((dossier as any)?.targetStar || 4)}
+          isLocked={['SUBMITTED', 'APPROVED', 'CERTIFIED'].includes(dossier?.status || '')}
+          onSaveChecklist={async (updates) => {
+            if (!dossier?.id) return;
+            await ocopServiceFull.updateDossierChecklist(dossier.id, updates);
+            setToastMessage('Đã lưu tiến độ Checklist 14 mục Biểu 02!');
+            queryClient.invalidateQueries({ queryKey: ['ocop-dossier', id] });
+          }}
+        />
+      )}
+
       {activeTab === 'package_workflow' && (
         <DossierPackageAndWorkflowTab
           dossier={dossier}
@@ -621,6 +663,8 @@ export const DossierDetailPage: React.FC = () => {
                   uploadedAt: selectedPreviewEvidence.uploadedAt,
                   downloadUrl: selectedPreviewEvidence.downloadUrl,
                   sourceType: selectedPreviewEvidence.sourceType,
+                  extractedSnapshot: selectedPreviewEvidence.extractedSnapshot,
+                  versionNumber: selectedPreviewEvidence.versionNumber,
                   uploader: 'Quản trị viên HTX',
                 }}
                 onClose={() => setSelectedPreviewEvidence(null)}

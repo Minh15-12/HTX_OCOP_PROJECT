@@ -153,12 +153,22 @@ export const CashTransactionModal: React.FC<CashTransactionModalProps> = ({
             <label className="block font-bold text-slate-700 mb-1">Hạng mục giao dịch *</label>
             <input
               type="text"
+              list="htx-cash-categories"
               value={formData.category}
               onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-              placeholder="Ví dụ: Thu mua Ớt Sweet Palermo, Mua phân bón..."
+              placeholder="Chọn hoặc nhập: BAN_NONG_SAN, MUA_VAT_TU, CHI_PHI_VAN_HANH..."
               className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium bg-slate-50 focus:bg-white text-xs"
               required
             />
+            <datalist id="htx-cash-categories">
+              <option value="BAN_NONG_SAN">Thu bán nông sản & sản phẩm OCOP</option>
+              <option value="PHI_DICH_VU_HTX">Thu phí dịch vụ hỗ trợ tiêu thụ HTX</option>
+              <option value="MUA_VAT_TU">Chi mua vật tư nông nghiệp</option>
+              <option value="CHI_PHI_VAN_HANH">Chi phí vận hành & kiểm nghiệm</option>
+              <option value="QUYET_TOAN_MUA_VU">Chi quyết toán thu mua nông sản xã viên</option>
+              <option value="THANH_TOAN_CONG_NO">Thu / Chi thanh toán công nợ</option>
+              <option value="GOP_VON">Thu góp vốn điều lệ (Loại trừ khỏi lãi/lỗ)</option>
+            </datalist>
           </div>
 
           <div>

@@ -26,11 +26,13 @@ interface LotsInventoryTabProps {
   lots: Gs1LotItem[];
   isLoading: boolean;
   onUpdateStatus: (id: string, newStatus: LotLifecycleStatus) => void;
+  externalStatusFilter?: string;
 }
 
-const statusBadgeConfig: Record<LotLifecycleStatus, { label: string; className: string }> = {
+const statusBadgeConfig: Record<string, { label: string; className: string }> = {
   AVAILABLE: { label: 'Sẵn sàng xuất', className: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   PACKED: { label: 'Đã đóng gói', className: 'bg-blue-50 text-blue-800 border-blue-200' },
+  PACKAGED: { label: 'Đã đóng gói', className: 'bg-blue-50 text-blue-800 border-blue-200' },
   DISTRIBUTED: { label: 'Đã phân phối', className: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
   EXPIRED: { label: 'Hết hạn sử dụng', className: 'bg-amber-50 text-amber-800 border-amber-200' },
   REJECTED: { label: 'Loại thải', className: 'bg-slate-100 text-slate-700 border-slate-300' },
@@ -38,15 +40,35 @@ const statusBadgeConfig: Record<LotLifecycleStatus, { label: string; className: 
   TRANSFORMED: { label: 'Đã chia tách/gom', className: 'bg-purple-50 text-purple-700 border-purple-200' },
 };
 
+function getExpiryWarning(expiryDate?: string | null): { type: 'EXPIRED' | 'SOON' | null; daysLeft: number | null } {
+  if (!expiryDate) return { type: null, daysLeft: null };
+  const exp = new Date(expiryDate.slice(0, 10)).getTime();
+  if (Number.isNaN(exp)) return { type: null, daysLeft: null };
+  const todayStr = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const today = new Date(todayStr).getTime();
+  const daysLeft = Math.ceil((exp - today) / (1000 * 3600 * 24));
+  if (daysLeft < 0) return { type: 'EXPIRED', daysLeft };
+  if (daysLeft <= 3) return { type: 'SOON', daysLeft };
+  return { type: null, daysLeft };
+}
+
 export const LotsInventoryTab: React.FC<LotsInventoryTabProps> = ({
   lots,
   isLoading,
   onUpdateStatus,
+  externalStatusFilter,
 }) => {
   const { showToast } = useToast();
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<string>(externalStatusFilter || 'ALL');
   const [currentPage, setCurrentPage] = useState(1);
+
+  React.useEffect(() => {
+    if (externalStatusFilter) {
+      setStatusFilter(externalStatusFilter);
+      setCurrentPage(1);
+    }
+  }, [externalStatusFilter]);
   const [copiedLot, setCopiedLot] = useState<string | null>(null);
   const [selectedLotForQr, setSelectedLotForQr] = useState<Gs1LotItem | null>(null);
   const [lotToRecall, setLotToRecall] = useState<Gs1LotItem | null>(null);
@@ -64,7 +86,20 @@ export const LotsInventoryTab: React.FC<LotsInventoryTabProps> = ({
         (lot.season_name && lot.season_name.toLowerCase().includes(q)) ||
         (lot.crop_name && lot.crop_name.toLowerCase().includes(q));
 
-      const matchStatus = statusFilter === 'ALL' || lot.status === statusFilter;
+      let matchStatus = true;
+      if (statusFilter === 'EXPIRING_SOON') {
+        const expWarn = getExpiryWarning(lot.expiry_date);
+        matchStatus =
+          lot.status !== 'DISTRIBUTED' &&
+          lot.status !== 'REJECTED' &&
+          lot.status !== 'TRANSFORMED' &&
+          (lot.status === 'EXPIRED' || expWarn.type !== null);
+      } else if (statusFilter === 'PACKED') {
+        matchStatus = lot.status === 'PACKED' || (lot.status as string) === 'PACKAGED';
+      } else if (statusFilter !== 'ALL') {
+        matchStatus = lot.status === statusFilter;
+      }
+
       return matchSearch && matchStatus;
     });
   }, [lots, search, statusFilter]);
@@ -76,7 +111,7 @@ export const LotsInventoryTab: React.FC<LotsInventoryTabProps> = ({
       .filter((l) => l.status === 'AVAILABLE')
       .reduce((sum, l) => sum + (l.remaining_quantity ?? l.quantity), 0);
     const packedKg = lots
-      .filter((l) => l.status === 'PACKED')
+      .filter((l) => l.status === 'PACKED' || (l.status as string) === 'PACKAGED')
       .reduce((sum, l) => sum + (l.remaining_quantity ?? l.quantity), 0);
     const distributedKg = lots
       .filter((l) => l.status === 'DISTRIBUTED')
@@ -209,6 +244,7 @@ export const LotsInventoryTab: React.FC<LotsInventoryTabProps> = ({
               <option value="AVAILABLE">Sẵn sàng xuất</option>
               <option value="PACKED">Đã đóng gói OCOP</option>
               <option value="DISTRIBUTED">Đã phân phối chuỗi</option>
+              <option value="EXPIRING_SOON">⏰ Sắp / Đã hết hạn sử dụng</option>
               <option value="EXPIRED">Hết hạn</option>
               <option value="RECALLED">⚠️ Đang thu hồi (VietGAP)</option>
               <option value="TRANSFORMED">Đã chia tách/gom</option>
@@ -231,7 +267,7 @@ export const LotsInventoryTab: React.FC<LotsInventoryTabProps> = ({
             <thead>
               <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 uppercase text-[11px] tracking-wider">
                 <th className="py-3 px-4">Mã lô GS1 Traceability</th>
-                <th className="py-3 px-4">Ngày thu hoạch</th>
+                <th className="py-3 px-4">Thu hoạch &amp; HSD</th>
                 <th className="py-3 px-4">Vụ mùa & Thửa đất</th>
                 <th className="py-3 px-4 text-right">Ban đầu (kg)</th>
                 <th className="py-3 px-4 text-right">Còn lại (kg)</th>
@@ -264,6 +300,12 @@ export const LotsInventoryTab: React.FC<LotsInventoryTabProps> = ({
                     label: lot.status,
                     className: 'bg-slate-100 text-slate-700 border-slate-200',
                   };
+                  const expWarn = getExpiryWarning(lot.expiry_date);
+                  const showExpBadge =
+                    lot.status !== 'DISTRIBUTED' &&
+                    lot.status !== 'REJECTED' &&
+                    lot.status !== 'TRANSFORMED' &&
+                    expWarn.type !== null;
                   return (
                     <tr key={lot.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3 px-4">
@@ -298,7 +340,24 @@ export const LotsInventoryTab: React.FC<LotsInventoryTabProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="py-3 px-4 font-mono text-slate-600">{lot.harvest_date}</td>
+                      <td className="py-3 px-4 font-mono text-slate-600">
+                        <div>{lot.harvest_date}</div>
+                        {lot.expiry_date && (
+                          <div className="text-[10.5px] mt-0.5 flex items-center gap-1 flex-wrap">
+                            <span className="text-slate-400">HSD: {lot.expiry_date.slice(0, 10)}</span>
+                            {showExpBadge && expWarn.type === 'EXPIRED' && (
+                              <span className="px-1.5 py-0.2 rounded bg-rose-100 text-rose-800 font-sans font-bold text-[10px]">
+                                Quá hạn
+                              </span>
+                            )}
+                            {showExpBadge && expWarn.type === 'SOON' && (
+                              <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 font-sans font-bold text-[10px]">
+                                Còn {expWarn.daysLeft}d
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </td>
                       <td className="py-3 px-4">
                         <div className="font-semibold text-slate-800">{lot.season_name || 'Vụ Canh Tác'}</div>
                         <div className="text-[11px] font-mono text-slate-500">{lot.plot_code || 'Thửa đất HTX'}</div>

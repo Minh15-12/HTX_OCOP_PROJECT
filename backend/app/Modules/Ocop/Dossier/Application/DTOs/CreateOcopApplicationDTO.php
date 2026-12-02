@@ -10,7 +10,12 @@ class CreateOcopApplicationDTO extends BaseDTO
         public readonly string $productId,
         public readonly string $criteriaVersionId,
         public readonly string $applicationType = 'NEW',
-        public readonly ?string $customApplicationNumber = null
+        public readonly ?string $customApplicationNumber = null,
+        public readonly int $targetStar = 4,
+        public readonly ?int $evalYear = null,
+        public readonly ?string $evalBatch = null,
+        public readonly string $evalLevel = 'PROVINCE',
+        public readonly ?string $submissionDeadline = null
     ) {}
 
     public static function fromArray(array $data): self
@@ -19,7 +24,12 @@ class CreateOcopApplicationDTO extends BaseDTO
             productId: (string) ($data['product_id'] ?? ''),
             criteriaVersionId: (string) ($data['criteria_version_id'] ?? ''),
             applicationType: isset($data['application_type']) ? (string) $data['application_type'] : 'NEW',
-            customApplicationNumber: isset($data['application_number']) ? (string) $data['application_number'] : null
+            customApplicationNumber: isset($data['application_number']) ? (string) $data['application_number'] : null,
+            targetStar: isset($data['target_star']) ? (int) $data['target_star'] : 4,
+            evalYear: isset($data['eval_year']) ? (int) $data['eval_year'] : (int) date('Y'),
+            evalBatch: isset($data['eval_batch']) ? (string) $data['eval_batch'] : null,
+            evalLevel: isset($data['eval_level']) ? (string) $data['eval_level'] : 'PROVINCE',
+            submissionDeadline: isset($data['submission_deadline']) ? (string) $data['submission_deadline'] : null
         );
     }
 }

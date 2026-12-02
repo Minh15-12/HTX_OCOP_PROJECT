@@ -79,8 +79,8 @@ export const CreateStockCountModal: React.FC<CreateStockCountModalProps> = ({
       onSuccess();
       onClose();
     } catch (err: any) {
-      const msg = err.response?.data?.message || err.message || 'Lỗi khi tạo phiếu kiểm kê';
-      showToast(`Lỗi: ${msg}`);
+      const msg = err?.message || err?.response?.data?.message || 'Lỗi khi tạo phiếu kiểm kê';
+      showToast(msg, 'error');
     } finally {
       setIsSubmitting(false);
     }

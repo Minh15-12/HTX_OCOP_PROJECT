@@ -2,12 +2,14 @@ import React, { useState, useEffect } from 'react';
 import { X, CalendarDays, Sprout, MapPin, CircleCheck } from 'lucide-react';
 import { CropSeason, CropSeasonFormData } from '@/services/cropSeasonApi';
 import { ProductionUnit } from '@/services/farmPlotApi';
+import type { CropItem } from '@/types/agriculture';
 
 interface CropSeasonModalProps {
   isOpen: boolean;
   onClose: () => void;
   seasonToEdit: CropSeason | null;
   units: ProductionUnit[];
+  crops?: CropItem[];
   onSubmit: (formData: CropSeasonFormData, id?: string) => Promise<void>;
   isSubmitting?: boolean;
 }
@@ -17,6 +19,7 @@ export const CropSeasonModal: React.FC<CropSeasonModalProps> = ({
   onClose,
   seasonToEdit,
   units,
+  crops = [],
   onSubmit,
   isSubmitting = false,
 }) => {
@@ -160,7 +163,37 @@ export const CropSeasonModal: React.FC<CropSeasonModalProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block font-bold text-slate-700">Cây trồng & Giống *</label>
+              <label className="mb-1 block font-bold text-slate-700">Cây trồng &amp; Giống *</label>
+              {crops.length > 0 && (
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const selected = crops.find((c) => c.id === e.target.value);
+                    if (!selected) return;
+                    setCrop(selected.name);
+                    if (selected.origin && !seedSupplier) {
+                      setSeedSupplier(selected.origin);
+                    }
+                    if (startDate && selected.growth_duration_days) {
+                      const d = new Date(startDate);
+                      if (!Number.isNaN(d.getTime())) {
+                        d.setDate(d.getDate() + selected.growth_duration_days);
+                        setExpectedEndDate(d.toISOString().slice(0, 10));
+                      }
+                    }
+                  }}
+                  className={`${inputCls} mb-2 bg-emerald-50/60 border-emerald-200 text-emerald-900`}
+                >
+                  <option value="">-- Chọn nhanh từ Danh mục Giống Cây Trồng (tự tính ngày thu hoạch) --</option>
+                  {crops
+                    .filter((c) => c.status !== 'INACTIVE')
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        [{c.crop_code}] {c.name} ({c.growth_duration_days ?? 120} ngày · {c.standard_yield_ton_ha ?? 70} tấn/ha)
+                      </option>
+                    ))}
+                </select>
+              )}
               <div className="relative">
                 <Sprout className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input

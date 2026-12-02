@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Package, Wallet, AlertTriangle, Clock, Sprout, Plus, ArrowDownRight, ArrowUpRight, Check, Building2, Layers, ClipboardCheck, Download, Loader2,
-  Wrench, Scale, Printer, Recycle
+  Wrench, Scale, Printer, Recycle, AlertCircle
 } from 'lucide-react';
+import { cn } from '@/utils/cn';
 import { Material, StockReceipt, StockIssue, Voucher02Data } from '../../../types/inventory';
 import { inventoryApi } from '../../../services/inventoryApi';
 import { financeApi } from '@/services/financeApi';
@@ -30,7 +31,7 @@ type InventoryTab = 'inventory' | 'batches' | 'receipts' | 'issues' | 'tools_005
 export const MaterialsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { activeCooperative } = useTenantContextStore();
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; type?: 'success' | 'error' } | null>(null);
   const [isExporting, setIsExporting] = useState<boolean>(false);
 
   // Queries
@@ -78,8 +79,8 @@ export const MaterialsPage: React.FC = () => {
   const lowStockCount = items.filter((it) => it.stockQty < (it.minSafetyStock || 0)).length;
   const expiringCount = batches.filter((b) => b.status === 'NEAR_EXPIRY' || b.status === 'EXPIRED').length;
 
-  const showToast = (msg: string) => {
-    setToast(msg);
+  const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
+    setToast({ message: msg, type });
     setTimeout(() => setToast(null), 3500);
   };
 
@@ -94,8 +95,8 @@ export const MaterialsPage: React.FC = () => {
       }
       queryClient.invalidateQueries({ queryKey: ['materials'] });
       setItemModal(null);
-    } catch {
-      showToast('Thao tác không thành công. Vui lòng kiểm tra lại kết nối!');
+    } catch (err: any) {
+      showToast(err?.message || 'Thao tác không thành công. Vui lòng kiểm tra lại kết nối!', 'error');
     }
   };
 
@@ -215,7 +216,7 @@ export const MaterialsPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['stockIssues'] });
       setStockModal(null);
     } catch (err: any) {
-      showToast(err?.response?.data?.message || err?.message || 'Ghi nhận phiếu kho thất bại!');
+      showToast(err?.message || err?.response?.data?.message || 'Ghi nhận phiếu kho thất bại!', 'error');
     }
   };
 
@@ -225,7 +226,7 @@ export const MaterialsPage: React.FC = () => {
       showToast('Đã gửi duyệt phiếu nhập kho!');
       queryClient.invalidateQueries({ queryKey: ['stockReceipts'] });
     } catch (err: any) {
-      showToast(err?.response?.data?.message || 'Không thể gửi duyệt phiếu nhập kho');
+      showToast(err?.message || err?.response?.data?.message || 'Không thể gửi duyệt phiếu nhập kho', 'error');
     }
   };
 
@@ -237,7 +238,7 @@ export const MaterialsPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['materialBatches'] });
       queryClient.invalidateQueries({ queryKey: ['stockReceipts'] });
     } catch (err: any) {
-      showToast(err?.response?.data?.message || 'Không thể phê duyệt phiếu nhập kho');
+      showToast(err?.message || err?.response?.data?.message || 'Không thể phê duyệt phiếu nhập kho', 'error');
     }
   };
 
@@ -247,7 +248,7 @@ export const MaterialsPage: React.FC = () => {
       showToast('Đã hoàn thành kiểm đếm thực tế! Sẵn sàng phê duyệt chốt sổ.');
       queryClient.invalidateQueries({ queryKey: ['stockCounts'] });
     } catch (err: any) {
-      showToast(err?.response?.data?.message || 'Không thể hoàn tất phiếu kiểm kê');
+      showToast(err?.message || err?.response?.data?.message || 'Không thể hoàn tất phiếu kiểm kê', 'error');
     }
   };
 
@@ -259,7 +260,7 @@ export const MaterialsPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['materialBatches'] });
       queryClient.invalidateQueries({ queryKey: ['stockCounts'] });
     } catch (err: any) {
-      showToast(err?.response?.data?.message || 'Không thể phê duyệt phiếu kiểm kê');
+      showToast(err?.message || err?.response?.data?.message || 'Không thể phê duyệt phiếu kiểm kê', 'error');
     }
   };
 
@@ -277,7 +278,7 @@ export const MaterialsPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
       queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
     } catch (err: any) {
-      showToast(err?.response?.data?.message || 'Không thể phê duyệt phiếu xuất kho lúc này');
+      showToast(err?.message || err?.response?.data?.message || 'Không thể phê duyệt phiếu xuất kho lúc này', 'error');
     }
   };
 
@@ -602,7 +603,7 @@ export const MaterialsPage: React.FC = () => {
             setDeleteTarget(null);
             queryClient.invalidateQueries({ queryKey: ['materials'] });
           } catch (err: any) {
-            showToast(err?.response?.data?.message || 'Không thể ngừng sử dụng vật tư này!');
+            showToast(err?.message || err?.response?.data?.message || 'Không thể ngừng sử dụng vật tư này!', 'error');
           }
         }}
         selectedMaterial={selectedMaterial}
@@ -649,9 +650,18 @@ export const MaterialsPage: React.FC = () => {
       />
 
       {toast && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl bg-slate-900 text-white text-xs font-bold shadow-2xl animate-fade-in">
-          <Check className="w-4 h-4 text-emerald-400" />
-          {toast}
+        <div
+          className={cn(
+            'fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl text-white text-xs font-bold shadow-2xl animate-fade-in',
+            toast.type === 'error' ? 'bg-rose-900 border border-rose-700' : 'bg-slate-900'
+          )}
+        >
+          {toast.type === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+          ) : (
+            <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
+          <span>{toast.message}</span>
         </div>
       )}
     </div>

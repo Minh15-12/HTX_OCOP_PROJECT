@@ -28,8 +28,14 @@ import { calculateSafeHarvestDate, fetchBannedPesticides } from '@/services/farm
 import { inventoryApi } from '@/services/inventoryApi';
 import { useQuery } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/ToastNotification';
+import { useAuthStore } from '@/stores/authStore';
 import { saveOfflineLog, getOfflineQueue } from '../../utils/offlineLogStorage';
 import { PESTICIDE_PHI_DICTIONARY } from '../../data/pesticidePhiDictionary';
+
+function getLocalTodayDate(): string {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().split('T')[0];
+}
 
 interface FieldLogQuickFormProps {
   selectedPlotId: string;
@@ -65,24 +71,23 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
   isSubmitting,
 }) => {
   const { showToast } = useToast();
+  const { user } = useAuthStore();
 
   // Basic Form State
   const [activityType, setActivityType] = useState<ActivityType>('FERTILIZATION');
-  const [activityDate, setActivityDate] = useState<string>(
-    () => new Date().toISOString().split('T')[0]
-  );
+  const [activityDate, setActivityDate] = useState<string>(() => getLocalTodayDate());
   const [description, setDescription] = useState<string>('');
   const [isVoiceRecording, setIsVoiceRecording] = useState<boolean>(false);
   const [voiceRawText, setVoiceRawText] = useState<string>('');
 
-  // High-Tech Fertigation State
+  // High-Tech Fertigation State (để trống mặc định, tránh ghi dữ liệu giả định nếu quên sửa)
   const [fertigationMethod, setFertigationMethod] = useState<'DRIP_EMITTER' | 'DRENCH' | 'FOLIAR'>('DRIP_EMITTER');
-  const [ecSolution, setEcSolution] = useState<string>('2.20');
-  const [ecDrain, setEcDrain] = useState<string>('1.15');
-  const [phSolution, setPhSolution] = useState<string>('6.00');
-  const [tankCompositionA, setTankCompositionA] = useState<string>('Calcinit (Canxi Nitrat 5kg) + Sắt Chelate Fe-EDDHA (50g)');
-  const [tankCompositionB, setTankCompositionB] = useState<string>('Krista-K Plus (3kg) + Krista-MAG (2kg) + MKP (2kg)');
-  const [waterVolumeLiters, setWaterVolumeLiters] = useState<string>('2500');
+  const [ecSolution, setEcSolution] = useState<string>('');
+  const [ecDrain, setEcDrain] = useState<string>('');
+  const [phSolution, setPhSolution] = useState<string>('');
+  const [tankCompositionA, setTankCompositionA] = useState<string>('');
+  const [tankCompositionB, setTankCompositionB] = useState<string>('');
+  const [waterVolumeLiters, setWaterVolumeLiters] = useState<string>('');
 
   // Tank-Mix Multi-Item State (Dành cho Phun thuốc & Bón phân)
   const [tankMixItems, setTankMixItems] = useState<FarmingLogItem[]>([
@@ -354,7 +359,14 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
 
     if (activityType === 'SPRAYING' && (!gpsLatitude || !gpsLongitude)) {
       setValidationError(
-        'Hoạt động phun thuốc BVTV bắt buộc phải có tọa độ GPS tại ruộng theo chuẩn TCVN 12850:2019 và VietGAP!'
+        'Hoạt động phun thuốc BVTV bắt buộc phải có tọa độ GPS tại ruộng theo chuẩn TCVN 12850:2019 và VietGAP (BR-FARM-003)!'
+      );
+      return;
+    }
+
+    if (activityType === 'SPRAYING' && photos.length === 0) {
+      setValidationError(
+        'Hoạt động phun thuốc BVTV bắt buộc phải chụp ít nhất 1 ảnh hiện trường (vỏ thuốc/bình phun/thửa đất) theo quy định BR-FARM-003!'
       );
       return;
     }
@@ -369,14 +381,17 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
       gps_latitude: gpsLatitude || undefined,
       gps_longitude: gpsLongitude || undefined,
       attachment_reference: photos.length > 0 ? photos : undefined,
-      performed_by: 'Xã viên phụ trách thửa',
+      performed_by: user?.id || undefined,
 
       // Fertigation Specifics
       fertigation_method: activityType === 'FERTILIZATION' ? fertigationMethod : undefined,
       ec_solution: activityType === 'FERTILIZATION' && ecSolution ? parseFloat(ecSolution) : undefined,
       ec_drain: activityType === 'FERTILIZATION' && ecDrain ? parseFloat(ecDrain) : undefined,
       ph_solution: activityType === 'FERTILIZATION' && phSolution ? parseFloat(phSolution) : undefined,
-      tank_composition: activityType === 'FERTILIZATION' ? { tank_a: tankCompositionA, tank_b: tankCompositionB } : undefined,
+      tank_composition:
+        activityType === 'FERTILIZATION' && (tankCompositionA.trim() || tankCompositionB.trim())
+          ? { tank_a: tankCompositionA.trim(), tank_b: tankCompositionB.trim() }
+          : undefined,
       water_volume_liters: waterVolumeLiters ? parseFloat(waterVolumeLiters) : undefined,
 
       // Tank-Mix Specifics
@@ -592,12 +607,43 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <div className="sm:col-span-2">
                     <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                      Tên thuốc / Hoạt chất / Xuất kho TT 71
+                      Tên thuốc / Hoạt chất / Chọn từ Kho vật tư HTX
                     </label>
+                    {warehouseMaterials.length > 0 && (
+                      <select
+                        value={item.material_id || ''}
+                        onChange={(e) => {
+                          const mat = warehouseMaterials.find((m: any) => m.id === e.target.value);
+                          if (!mat) {
+                            handleUpdateTankMixItem(idx, 'material_id', '');
+                            return;
+                          }
+                          handleUpdateTankMixItem(idx, 'material_id', mat.id);
+                          handleUpdateTankMixItem(idx, 'material_name', mat.name);
+                          handleUpdateTankMixItem(idx, 'active_ingredient', (mat as any).activeIngredient || '');
+                          handleUpdateTankMixItem(idx, 'unit', mat.unit || 'Lít');
+                          handleUpdateTankMixItem(idx, 'phi_days', (mat as any).phiDays || 0);
+                        }}
+                        className="w-full rounded-lg border border-rose-200 bg-rose-50/40 px-2.5 py-1.5 text-xs font-bold text-slate-800 mb-1.5"
+                      >
+                        <option value="">-- Chọn thuốc/vật tư từ Kho HTX (hoặc nhập tay bên dưới) --</option>
+                        {warehouseMaterials.map((m: any) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} {m.phiDays ? `(PHI: ${m.phiDays} ngày)` : ''} — Tồn: {m.stockQuantity ?? 0} {m.unit}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <input
                       type="text"
                       value={item.material_name}
-                      onChange={(e) => handleUpdateTankMixItem(idx, 'material_name', e.target.value)}
+                      onChange={(e) => {
+                        handleUpdateTankMixItem(idx, 'material_name', e.target.value);
+                        if (item.material_id) {
+                          handleUpdateTankMixItem(idx, 'material_id', '');
+                        }
+                      }}
+                      placeholder="Nhập tên thuốc thương mại hoặc hoạt chất..."
                       className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-800"
                     />
                     <div className="flex items-center gap-1 flex-wrap mt-1.5">
@@ -607,7 +653,12 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
                           key={dict.name}
                           type="button"
                           onClick={() => {
-                            handleUpdateTankMixItem(idx, 'material_name', dict.name);
+                            const matchedMat = warehouseMaterials.find((m: any) =>
+                              m.name?.toLowerCase().includes(dict.name.toLowerCase()) ||
+                              (m as any).activeIngredient?.toLowerCase().includes(dict.name.toLowerCase())
+                            );
+                            handleUpdateTankMixItem(idx, 'material_id', matchedMat?.id || '');
+                            handleUpdateTankMixItem(idx, 'material_name', matchedMat?.name || dict.name);
                             handleUpdateTankMixItem(idx, 'active_ingredient', dict.name);
                             handleUpdateTankMixItem(idx, 'phi_days', dict.phiDays);
                           }}

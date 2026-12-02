@@ -3,8 +3,13 @@ import { Outlet } from 'react-router-dom';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { Breadcrumb } from './Breadcrumb';
+import { useAuthStore } from '@/stores/authStore';
+import { ChangePasswordModal } from '@/features/auth/components/ChangePasswordModal';
 
 export const AppLayout: React.FC = () => {
+  const { user } = useAuthStore();
+  const mustChangePassword = Boolean(user?.must_change_password);
+
   return (
     <div className="min-h-screen bg-[#f5f6f8] flex flex-col font-sans">
       <Header />
@@ -17,6 +22,12 @@ export const AppLayout: React.FC = () => {
           </div>
         </main>
       </div>
+
+      <ChangePasswordModal
+        isOpen={mustChangePassword}
+        onClose={() => {}}
+        forceRequired
+      />
     </div>
   );
 };

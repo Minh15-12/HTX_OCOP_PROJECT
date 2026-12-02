@@ -101,7 +101,7 @@ export const DossiersPage: React.FC = () => {
       setDossierToDelete(null);
     } catch (err: any) {
       console.error('Lỗi khi xóa hồ sơ OCOP:', err);
-      setDeleteError(err.response?.data?.message || err.message || 'Không thể xóa hồ sơ OCOP');
+      setDeleteError(err?.message || err?.response?.data?.message || 'Không thể xóa hồ sơ OCOP');
     } finally {
       setIsDeleting(false);
     }

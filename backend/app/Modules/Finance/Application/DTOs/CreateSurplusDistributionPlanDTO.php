@@ -13,6 +13,9 @@ class CreateSurplusDistributionPlanDTO extends BaseDTO
         public readonly float $capitalWeight = 30.0,
         public readonly float $serviceUsageWeight = 70.0,
         public readonly ?string $customPlanCode = null,
-        public readonly ?string $cooperativeId = null
+        public readonly ?string $cooperativeId = null,
+        public readonly bool $isManualOverride = false,
+        public readonly ?string $adjustmentReason = null,
+        public readonly ?float $reserveFundRate = null
     ) {}
 }
