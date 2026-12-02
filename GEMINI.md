@@ -107,6 +107,13 @@ Mỗi khi người dùng đặt câu hỏi, giao nhiệm vụ, phân tích lỗi
 
 ---
 
+### NGUYÊN TẮC D: BẮT BUỘC COMMIT SAU KHI HOÀN THÀNH HOẶC CHỈNH SỬA MỘT CHỨC NĂNG CỤ THỂ
+1. Sau khi hoàn thành một tính năng mới, sửa một lỗi, hoặc chỉnh sửa một chức năng cụ thể và đã kiểm chứng đạt yêu cầu (test/build/lint pass):
+   - Bắt buộc phải thực hiện `git commit` theo chuẩn Conventional Commits (`feat(...)`, `fix(...)`, `docs(...)`, `refactor(...)`, `test(...)`) để lưu mốc lịch sử rõ ràng, tách biệt theo từng chức năng.
+   - Không để dồn quá nhiều thay đổi rời rạc của nhiều chức năng khác nhau chưa được commit trong working tree.
+
+---
+
 # TRỤ CỘT IV: QUY TẮC KỸ THUẬT LẬP TRÌNH BẮT BUỘC CHO AI CODING AGENT
 
 Phạm vi: Backend Laravel, frontend React/TypeScript (nếu phù hợp với stack thực tế), PostgreSQL, API, kiểm thử, bảo mật và tích hợp hệ thống HTX/OCOP.
