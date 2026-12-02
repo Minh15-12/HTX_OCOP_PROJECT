@@ -31,6 +31,9 @@ class EvidenceController extends BaseController
         'OCOP_PREPARER',
         'COOP_ADMIN',
         'SYSTEM_ADMIN',
+        'ADMIN',
+        'HTX_STAFF',
+        'AGRICULTURE_OFFICER',
     ];
 
     public function __construct(
