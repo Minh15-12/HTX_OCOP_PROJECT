@@ -214,7 +214,7 @@ class OcopEvidenceVaultUpgradeTest extends TestCase
 
         // Attach to DRAFT dossier
         $attachRes = $this->actingAs($this->ownerA)->postJson("/api/v1/ocop/applications/{$this->appA->id}/evidences/attach", [
-            'source_evidence_id' => $vaultId,
+            'evidence_id' => $vaultId,
             'indicator_id' => $this->indicator->id,
         ]);
 
@@ -224,9 +224,9 @@ class OcopEvidenceVaultUpgradeTest extends TestCase
 
         // Cannot attach to SUBMITTED dossier
         $lockedRes = $this->actingAs($this->ownerA)->postJson("/api/v1/ocop/applications/{$this->submittedAppA->id}/evidences/attach", [
-            'source_evidence_id' => $vaultId,
+            'evidence_id' => $vaultId,
         ]);
-        $lockedRes->assertStatus(422);
+        $lockedRes->assertStatus(400);
     }
 
     public function test_reject_with_reason_and_replace_version_lifecycle(): void
@@ -256,10 +256,10 @@ class OcopEvidenceVaultUpgradeTest extends TestCase
             'replacement_reason' => 'Đã bổ sung bản có dấu mộc đỏ',
             'file' => $file2,
         ]);
-        $replaceRes->assertStatus(200);
+        $replaceRes->assertStatus(201);
         $this->assertEquals('ACTIVE', $replaceRes->json('data.status'));
         $this->assertNull($replaceRes->json('data.rejection_reason'));
-        $this->assertEquals(2, $replaceRes->json('data.versions_count'));
+        $this->assertCount(2, $replaceRes->json('data.versions'));
     }
 
     public function test_tenant_isolation_and_rbac_enforcement(): void

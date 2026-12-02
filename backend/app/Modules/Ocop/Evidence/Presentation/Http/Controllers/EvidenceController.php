@@ -162,7 +162,7 @@ class EvidenceController extends BaseController
         $validated = $request->validated();
         $evidence = $this->uploadService->attachFromVault(
             $applicationId,
-            $validated['source_evidence_id'],
+            $validated['evidence_id'],
             $validated['indicator_id'] ?? null
         );
 
@@ -200,8 +200,12 @@ class EvidenceController extends BaseController
 
     private function assertCanUpload(): void
     {
-        $role = auth()->user()?->role ?? '';
-        if ($role !== '' && !in_array($role, self::UPLOAD_ALLOWED_ROLES, true)) {
+        $user = auth()->user();
+        if (!$user) {
+            return;
+        }
+        $userRoles = method_exists($user, 'roles') ? $user->roles()->pluck('code')->toArray() : [];
+        if (!empty($userRoles) && empty(array_intersect($userRoles, self::UPLOAD_ALLOWED_ROLES))) {
             abort(403, 'Bạn không có quyền tải lên hoặc chỉnh sửa minh chứng OCOP.');
         }
     }
