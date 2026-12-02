@@ -10,7 +10,6 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
-use Modules\Agriculture\Infrastructure\Persistence\Models\MemberPlotAssignmentModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CapitalContributionModel;

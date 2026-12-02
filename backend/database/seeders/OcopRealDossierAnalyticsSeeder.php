@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Ocop\Dossier\Application\Services\OcopReadinessService;
 
 class OcopRealDossierAnalyticsSeeder extends Seeder
 {
@@ -294,7 +295,7 @@ class OcopRealDossierAnalyticsSeeder extends Seeder
             'PRD-PALERMO-TRIO' => ['app' => 'OCOP-2026-DALAT-004', 'ocop_status' => 'CANDIDATE', 'puc' => null, 'gtin' => null, 'dec' => null, 'dec_date' => null, 'exp_date' => null],
         ];
 
-        $defaultChecklist = \Modules\Ocop\Dossier\Application\Services\OcopReadinessService::defaultChecklistState();
+        $defaultChecklist = OcopReadinessService::defaultChecklistState();
         $allChecklistCodes = array_keys($defaultChecklist);
 
         $buildChecklist = function (int $completedCount) use ($defaultChecklist, $allChecklistCodes, $now) {
@@ -303,6 +304,7 @@ class OcopRealDossierAnalyticsSeeder extends Seeder
                 $state[$code]['status'] = 'COMPLETED';
                 $state[$code]['updated_at'] = $now->toIso8601String();
             }
+
             return json_encode($state);
         };
 

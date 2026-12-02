@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
@@ -44,7 +45,7 @@ class EvidenceModel extends Model
 
     public function cooperative(): BelongsTo
     {
-        return $this->belongsTo(\Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel::class, 'cooperative_id');
+        return $this->belongsTo(CooperativeModel::class, 'cooperative_id');
     }
 
     public function application(): BelongsTo

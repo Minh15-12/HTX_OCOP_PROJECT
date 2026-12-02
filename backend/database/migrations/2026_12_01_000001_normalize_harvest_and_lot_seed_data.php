@@ -23,7 +23,7 @@ return new class extends Migration
             try {
                 $expiry = Carbon::parse($baseDateStr)->addDays(14)->format('Y-m-d');
                 DB::table('lots')->where('id', $lot->id)->update(['expiry_date' => $expiry]);
-            } catch (\Throwable $e) {
+            } catch (Throwable $e) {
                 // Skip invalid date
             }
         }

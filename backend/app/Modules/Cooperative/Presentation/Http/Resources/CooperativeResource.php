@@ -82,4 +82,3 @@ class CooperativeResource extends JsonResource
         ];
     }
 }
-

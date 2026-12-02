@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Ocop;
 
+use Database\Seeders\SystemReferenceSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -12,7 +13,6 @@ use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriterionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
-use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 use Tests\TestCase;
 
@@ -21,17 +21,23 @@ class OcopDossierProgressAndExportTest extends TestCase
     use RefreshDatabase;
 
     private CooperativeModel $coopA;
+
     private CooperativeModel $coopB;
+
     private UserModel $ownerA;
+
     private UserModel $ownerB;
+
     private ProductModel $productA;
+
     private CriteriaVersionModel $version;
+
     private IndicatorModel $indicator;
 
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed(\Database\Seeders\SystemReferenceSeeder::class);
+        $this->seed(SystemReferenceSeeder::class);
 
         $this->coopA = CooperativeModel::create([
             'id' => (string) Str::uuid(),

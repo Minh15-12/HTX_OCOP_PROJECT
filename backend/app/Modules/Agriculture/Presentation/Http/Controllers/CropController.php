@@ -55,9 +55,11 @@ class CropController extends BaseController
                 if (!$s->crop) {
                     return false;
                 }
+
                 return stripos($s->crop, $crop->name) !== false || stripos($crop->name, $s->crop) !== false;
             });
             $crop->seasons_count = $matched->count();
+
             return $crop;
         });
 
@@ -95,6 +97,7 @@ class CropController extends BaseController
             if (!$s->crop) {
                 return false;
             }
+
             return stripos($s->crop, $crop->name) !== false || stripos($crop->name, $s->crop) !== false;
         })->values();
 

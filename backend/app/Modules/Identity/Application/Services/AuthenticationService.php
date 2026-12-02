@@ -6,6 +6,7 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Modules\Audit\Application\Services\AuditService;
+use Modules\Cooperative\Presentation\Http\Resources\CooperativeResource;
 use Modules\Identity\Application\DTOs\LoginData;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 
@@ -51,7 +52,7 @@ class AuthenticationService
         $roles = $user->roles->pluck('code')->toArray();
         $permissions = $user->roles->flatMap->permissions->pluck('code')->unique()->values()->toArray();
         $coopData = $user->cooperative
-            ? (new \Modules\Cooperative\Presentation\Http\Resources\CooperativeResource($user->cooperative))->resolve()
+            ? (new CooperativeResource($user->cooperative))->resolve()
             : null;
 
         return [
@@ -96,7 +97,7 @@ class AuthenticationService
         $permissions = $user->roles->flatMap->permissions->pluck('code')->unique()->values()->toArray();
 
         $coopData = $user->cooperative
-            ? (new \Modules\Cooperative\Presentation\Http\Resources\CooperativeResource($user->cooperative))->resolve()
+            ? (new CooperativeResource($user->cooperative))->resolve()
             : null;
 
         return [

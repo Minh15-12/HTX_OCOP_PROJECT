@@ -4,12 +4,15 @@ namespace Modules\Ocop\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
+use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\ScoringRuleModel;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
+use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 
 class OcopScoreSuggestionService
 {
@@ -179,8 +182,8 @@ class OcopScoreSuggestionService
 
     private function gatherHtxContext(?string $coopId, ?string $productId): array
     {
-        $coop = $coopId ? \Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel::find($coopId) : null;
-        $product = $productId ? \Modules\Product\Infrastructure\Persistence\Models\ProductModel::find($productId) : null;
+        $coop = $coopId ? CooperativeModel::find($coopId) : null;
+        $product = $productId ? ProductModel::find($productId) : null;
         $isLegacyDemoCoop = ($coop?->cooperative_code === 'HTX-TANTIEN-DALAT');
 
         // 1. Check database for Farm Plots (Tenant scoped)
@@ -211,7 +214,7 @@ class OcopScoreSuggestionService
         // 3. Check Harvest volume (Tenant scoped)
         $harvestTons = 0.0;
         if ($coopId) {
-            $harvestKg = \Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel::whereHas(
+            $harvestKg = HarvestModel::whereHas(
                 'plot.productionUnit',
                 fn ($q) => $q->where('cooperative_id', $coopId)
             )->sum('quantity');

@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
 use Modules\Ocop\Dossier\Application\DTOs\CreateOcopApplicationDTO;
 use Modules\Ocop\Dossier\Application\DTOs\UpdateOcopApplicationDTO;
@@ -129,7 +130,7 @@ class OcopApplicationService
             status: 'DRAFT'
         );
 
-        $coop = \Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel::find($tenantId);
+        $coop = CooperativeModel::find($tenantId);
         $legal = is_array($coop?->legal_information) ? $coop->legal_information : [];
         $contact = is_array($coop?->contact_information) ? $coop->contact_information : [];
 

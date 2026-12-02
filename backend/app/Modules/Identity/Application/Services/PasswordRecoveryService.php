@@ -38,14 +38,14 @@ class PasswordRecoveryService
             ->orWhereRaw('LOWER(email) = ?', [Str::lower($normalized)])
             ->first();
 
-        if (! $user || $user->status !== 'ACTIVE') {
+        if (!$user || $user->status !== 'ACTIVE') {
             return [
                 'message' => self::GENERIC_RECOVERY_MESSAGE,
                 'delivery_mode' => 'AUTO',
             ];
         }
 
-        if ($this->isEmailDeliveryConfigured() && ! empty($user->email)) {
+        if ($this->isEmailDeliveryConfigured() && !empty($user->email)) {
             $rawToken = $this->issueEmailResetToken($user);
             $user->notify(new ResetPasswordMailNotification(
                 token: $rawToken,
@@ -78,7 +78,7 @@ class PasswordRecoveryService
             ->where('email', $normalizedEmail)
             ->first();
 
-        if (! $record || ! $record->created_at) {
+        if (!$record || !$record->created_at) {
             throw new DomainException('Liên kết hoặc mã khôi phục mật khẩu không hợp lệ.', 'INVALID_RESET_TOKEN', null, 422);
         }
 
@@ -87,7 +87,7 @@ class PasswordRecoveryService
             throw new DomainException('Mã khôi phục mật khẩu đã hết hạn (quá 15 phút). Vui lòng gửi yêu cầu mới.', 'RESET_TOKEN_EXPIRED', null, 422);
         }
 
-        if (! Hash::check($token, $record->token)) {
+        if (!Hash::check($token, $record->token)) {
             throw new DomainException('Liên kết hoặc mã khôi phục mật khẩu không hợp lệ.', 'INVALID_RESET_TOKEN', null, 422);
         }
 
@@ -96,7 +96,7 @@ class PasswordRecoveryService
                 ->lockForUpdate()
                 ->first();
 
-            if (! $user || $user->status !== 'ACTIVE') {
+            if (!$user || $user->status !== 'ACTIVE') {
                 throw new DomainException('Tài khoản không tồn tại hoặc đang bị khóa.', 'ACCOUNT_DISABLED', null, 422);
             }
 
@@ -136,7 +136,7 @@ class PasswordRecoveryService
         $actor->loadMissing('roles');
         $targetUser = UserModel::with(['roles', 'cooperative'])->find($targetUserId);
 
-        if (! $targetUser) {
+        if (!$targetUser) {
             throw new DomainException('Không tìm thấy người dùng', 'NOT_FOUND', null, 404);
         }
 
@@ -199,7 +199,7 @@ class PasswordRecoveryService
             ->orderBy('created_at', 'desc');
 
         $scopedCoopId = $this->tenantContext->getCooperativeId() ?: $actor->cooperative_id;
-        if (! $isSystemAdmin || $this->tenantContext->hasTenant()) {
+        if (!$isSystemAdmin || $this->tenantContext->hasTenant()) {
             $query->where('cooperative_id', $scopedCoopId);
         }
 
@@ -211,14 +211,14 @@ class PasswordRecoveryService
         $actor->loadMissing('roles');
         $resetRequest = PasswordResetRequestModel::with('user.roles')->find($requestId);
 
-        if (! $resetRequest) {
+        if (!$resetRequest) {
             throw new DomainException('Không tìm thấy yêu cầu khôi phục mật khẩu', 'NOT_FOUND', null, 404);
         }
 
         $isSystemAdmin = $actor->hasRole('SYSTEM_ADMIN');
         $scopedCoopId = $this->tenantContext->getCooperativeId() ?: $actor->cooperative_id;
 
-        if (! $isSystemAdmin && $resetRequest->cooperative_id !== $scopedCoopId) {
+        if (!$isSystemAdmin && $resetRequest->cooperative_id !== $scopedCoopId) {
             throw new DomainException(
                 'Bạn không có quyền xử lý yêu cầu thuộc Hợp tác xã khác.',
                 'UNAUTHORIZED_TENANT_ACCESS',
@@ -326,7 +326,7 @@ class PasswordRecoveryService
 
     private function findNotifiableAdmins(UserModel $targetUser): Collection
     {
-        if ($targetUser->cooperative_id && ! $targetUser->hasRole('SYSTEM_ADMIN')) {
+        if ($targetUser->cooperative_id && !$targetUser->hasRole('SYSTEM_ADMIN')) {
             $coopOwners = UserModel::where('status', 'ACTIVE')
                 ->where('cooperative_id', $targetUser->cooperative_id)
                 ->where('id', '!=', $targetUser->id)
@@ -353,7 +353,7 @@ class PasswordRecoveryService
         }
 
         $actorCoopId = $this->tenantContext->getCooperativeId() ?: $actor->cooperative_id;
-        if (! $actorCoopId || $targetUser->cooperative_id !== $actorCoopId) {
+        if (!$actorCoopId || $targetUser->cooperative_id !== $actorCoopId) {
             throw new DomainException(
                 'Bạn không có quyền đặt lại mật khẩu tài khoản thuộc Hợp tác xã khác.',
                 'UNAUTHORIZED_TENANT_ACCESS',

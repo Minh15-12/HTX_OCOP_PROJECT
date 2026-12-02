@@ -481,6 +481,7 @@ class OcopEvidenceAutoExtractionService
 
                 $ownerNames = $plot->assignments->map(function ($a) {
                     $info = is_array($a->member?->identity_information) ? $a->member->identity_information : [];
+
                     return $info['full_name'] ?? $a->member?->member_code;
                 })->filter()->unique()->values()->all();
 
@@ -1137,7 +1138,7 @@ class OcopEvidenceAutoExtractionService
                     'extraRows' => $snapshot['extra_rows'] ?? [],
                 ])->render();
 
-                $options = new Options();
+                $options = new Options;
                 $options->set('defaultFont', 'DejaVu Sans');
                 $options->set('isHtml5ParserEnabled', true);
                 $options->set('isRemoteEnabled', false);
@@ -1202,9 +1203,9 @@ class OcopEvidenceAutoExtractionService
         }
 
         $objects = [];
-        $objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
+        $objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
         $fontObjId = 3;
-        $objects[$fontObjId] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+        $objects[$fontObjId] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
 
         $pageIds = [];
         $nextId = 4;

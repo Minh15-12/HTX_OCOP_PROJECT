@@ -24,13 +24,21 @@ class OcopEvidenceVaultUpgradeTest extends TestCase
     use RefreshDatabase;
 
     private string $coopAId;
+
     private string $coopBId;
+
     private UserModel $ownerA;
+
     private UserModel $memberA;
+
     private UserModel $ownerB;
+
     private OcopApplicationModel $appA;
+
     private OcopApplicationModel $submittedAppA;
+
     private OcopApplicationModel $appB;
+
     private IndicatorModel $indicator;
 
     protected function setUp(): void

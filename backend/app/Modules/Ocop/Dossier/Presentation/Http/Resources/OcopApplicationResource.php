@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\Cooperative\Presentation\Http\Resources\CooperativeResource;
 use Modules\Ocop\Criteria\Presentation\Http\Resources\CriteriaVersionResource;
+use Modules\Ocop\Dossier\Application\Services\OcopReadinessService;
 use Modules\Product\Presentation\Http\Resources\ProductResource;
 
 class OcopApplicationResource extends JsonResource
@@ -38,7 +39,7 @@ class OcopApplicationResource extends JsonResource
             }
         }
 
-        $readiness = app(\Modules\Ocop\Dossier\Application\Services\OcopReadinessService::class)->evaluate($this->resource);
+        $readiness = app(OcopReadinessService::class)->evaluate($this->resource);
 
         return [
             'id' => $this->id,

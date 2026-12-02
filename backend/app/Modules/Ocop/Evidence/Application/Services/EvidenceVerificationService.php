@@ -2,6 +2,7 @@
 
 namespace Modules\Ocop\Evidence\Application\Services;
 
+use App\Shared\Domain\Exceptions\DomainException;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Ocop\Evidence\Application\DTOs\VerifyEvidenceDTO;
 use Modules\Ocop\Evidence\Domain\Entities\Evidence;
@@ -49,7 +50,7 @@ class EvidenceVerificationService
                 }
             }
             if (!$hasVerifyRole) {
-                throw new \App\Shared\Domain\Exceptions\DomainException(
+                throw new DomainException(
                     'Vai trò của bạn không có thẩm quyền xác minh hoặc từ chối minh chứng',
                     'FORBIDDEN_ROLE',
                     null,

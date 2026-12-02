@@ -3,12 +3,16 @@
 namespace Modules\Report\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use Dompdf\Dompdf;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\FinalDecisionModel;
 use Modules\Report\Infrastructure\Persistence\Models\GeneratedDocumentModel;
+use PhpOffice\PhpWord\IOFactory;
+use PhpOffice\PhpWord\PhpWord;
 
 class OcopDocumentService
 {
@@ -820,7 +824,7 @@ HTML;
             throw new DomainException('Hồ sơ OCOP không tồn tại', 'APPLICATION_NOT_FOUND', null, 404);
         }
 
-        $tenantContext = app(\Modules\Cooperative\Application\Services\TenantContext::class);
+        $tenantContext = app(TenantContext::class);
         if ($tenantContext->hasTenant() && $app->cooperative_id !== $tenantContext->getCooperativeId()) {
             throw new DomainException('Bạn không có quyền xuất hồ sơ của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
         }
@@ -829,7 +833,7 @@ HTML;
 
         if ($format === 'zip' || $type === 'FULL_BUNDLE') {
             $tmpZip = tempnam(sys_get_temp_dir(), 'ocop_bundle_').'.zip';
-            $zip = new \ZipArchive();
+            $zip = new \ZipArchive;
             if ($zip->open($tmpZip, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
                 throw new DomainException('Không thể khởi tạo tệp nén ZIP', 'ZIP_CREATE_FAILED', null, 500);
             }
@@ -885,7 +889,7 @@ HTML;
             default => $this->getForm01PreviewHtml($applicationId),
         };
 
-        $dompdf = new \Dompdf\Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
+        $dompdf = new Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
         $dompdf->loadHtml($html, 'UTF-8');
         $dompdf->setPaper('A4', 'portrait');
         $dompdf->render();
@@ -895,7 +899,7 @@ HTML;
 
     private function renderSingleDocx(OcopApplicationModel $app, string $type): string
     {
-        $phpWord = new \PhpOffice\PhpWord\PhpWord();
+        $phpWord = new PhpWord;
         $phpWord->setDefaultFontName('Times New Roman');
         $phpWord->setDefaultFontSize(12);
         $section = $phpWord->addSection();
@@ -938,7 +942,7 @@ HTML;
         }
 
         $tmpDocx = tempnam(sys_get_temp_dir(), 'ocop_docx_').'.docx';
-        $writer = \PhpOffice\PhpWord\IOFactory::createWriter($phpWord, 'Word2007');
+        $writer = IOFactory::createWriter($phpWord, 'Word2007');
         $writer->save($tmpDocx);
         $content = file_get_contents($tmpDocx) ?: '';
         @unlink($tmpDocx);

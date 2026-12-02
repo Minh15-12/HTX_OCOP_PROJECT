@@ -2,7 +2,6 @@
 
 namespace Modules\Ocop\Dossier\Application\Services;
 
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 
@@ -35,6 +34,7 @@ class OcopReadinessService
                 'updated_at' => null,
             ];
         }
+
         return $state;
     }
 

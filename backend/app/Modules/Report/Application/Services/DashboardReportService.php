@@ -6,6 +6,8 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Modules\Ocop\Dossier\Application\Services\OcopReadinessService;
+use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 
 class DashboardReportService
 {
@@ -178,8 +180,8 @@ class DashboardReportService
             ->where('valid_to', '<', now()->toDateString())
             ->count();
 
-        $appModel = \Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel::find($applicationId);
-        $readiness = app(\Modules\Ocop\Dossier\Application\Services\OcopReadinessService::class)->evaluate($appModel);
+        $appModel = OcopApplicationModel::find($applicationId);
+        $readiness = app(OcopReadinessService::class)->evaluate($appModel);
 
         return [
             'application_id' => $applicationId,

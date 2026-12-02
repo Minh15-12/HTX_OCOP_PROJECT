@@ -2,9 +2,11 @@
 
 namespace Database\Seeders;
 
+use Dompdf\Dompdf;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Ocop\Evaluation\Application\Services\EvaluationConsolidationService;
 
@@ -268,12 +270,12 @@ class OcopEvidenceAndEvaluationSeeder extends Seeder
                 .'<p><strong>Loại tài liệu:</strong> '.htmlspecialchars($ev['evidence_type']).'</p>'
                 .'<p><strong>Chủ thể:</strong> Hợp tác xã Nông nghiệp Công nghệ cao Tân Tiến</p>'
                 .'<p>Tài liệu được số hóa và lưu trữ hợp lệ trong Kho Minh chứng HTX-OCOP.</p></body></html>';
-            $dompdf = new \Dompdf\Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
+            $dompdf = new Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
             $dompdf->loadHtml($html, 'UTF-8');
             $dompdf->setPaper('A4', 'portrait');
             $dompdf->render();
             $pdfBytes = $dompdf->output();
-            \Illuminate\Support\Facades\Storage::disk('local')->put($ev['file_reference'], $pdfBytes);
+            Storage::disk('local')->put($ev['file_reference'], $pdfBytes);
 
             // Insert version
             DB::table('evidence_versions')->insert([

@@ -335,7 +335,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::post('/ocop/applications/{id}/submit', [OcopApplicationController::class, 'submit'])->name('api.ocop.applications.submit');
     Route::post('/ocop/applications/{id}/sync-snapshots', [OcopApplicationController::class, 'syncSnapshots'])->name('api.ocop.applications.sync-snapshots');
     Route::patch('/ocop/applications/{id}/checklist', [OcopApplicationController::class, 'updateChecklist'])->name('api.ocop.applications.checklist');
-    Route::get('/ocop/applications/{applicationId}/documents/export', [\Modules\Report\Presentation\Http\Controllers\DocumentController::class, 'exportDocument'])->name('api.ocop.documents.export');
+    Route::get('/ocop/applications/{applicationId}/documents/export', [DocumentController::class, 'exportDocument'])->name('api.ocop.documents.export');
     Route::delete('/ocop/applications/{id}', [OcopApplicationController::class, 'destroy'])->name('api.ocop.applications.destroy');
 
     // OCOP Evidence Management APIs (Section 31 of 12_API_SPECIFICATION.md)

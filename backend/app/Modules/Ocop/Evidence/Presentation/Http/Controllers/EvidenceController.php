@@ -77,7 +77,7 @@ class EvidenceController extends BaseController
         }
 
         if ($request->filled('search')) {
-            $search = '%' . trim((string) $request->query('search')) . '%';
+            $search = '%'.trim((string) $request->query('search')).'%';
             $query->where(function ($q) use ($search) {
                 $q->where('title', 'like', $search)
                     ->orWhere('source_type', 'like', $search);
