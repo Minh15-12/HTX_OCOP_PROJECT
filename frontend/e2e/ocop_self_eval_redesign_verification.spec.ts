@@ -27,7 +27,7 @@ test('Verify OCOP Self-Evaluation Redesign: 3-Tab Streamline, Inline Evidence, E
   await page.waitForTimeout(1500);
 
   // Verify only 3 tabs exist
-  const tabButtons = page.locator('button:has-text("1. Tự đánh giá"), button:has-text("2. Kho Minh chứng"), button:has-text("3. Bộ Hồ sơ")');
+  const tabButtons = page.locator('button:has-text("1. Tự đánh giá"), button:has-text("2. Kho Minh chứng"), button:has-text("4. Bộ Hồ sơ")');
   await expect(tabButtons).toHaveCount(3);
 
   // Tab 1: "1. Tự đánh giá & Minh chứng tại chỗ"
@@ -71,8 +71,8 @@ test('Verify OCOP Self-Evaluation Redesign: 3-Tab Streamline, Inline Evidence, E
   await page.waitForTimeout(1000);
   await page.screenshot({ path: 'e2e/screenshots/redesign_04_tab2_evidence_repository.png', fullPage: false });
 
-  // 6. Switch to Tab 3: "3. Bộ Hồ sơ QĐ 148 & Tiến trình Thẩm định"
-  await page.locator('button:has-text("3. Bộ Hồ sơ")').click();
+  // 6. Switch to Tab 3: "4. Bộ Hồ sơ QĐ 148 & Xuất PDF/DOCX/ZIP"
+  await page.locator('button:has-text("4. Bộ Hồ sơ")').click();
   await page.waitForTimeout(1000);
 
   // Verify components in Tab 3

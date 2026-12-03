@@ -26,7 +26,7 @@ test.describe('OCOP System & Farmer Usability E2E Workflow', () => {
     await page.waitForLoadState('networkidle');
 
     // Verify 3-tab structure
-    const tabButtons = page.locator('button:has-text("1. Tự đánh giá"), button:has-text("2. Kho Minh chứng"), button:has-text("3. Bộ Hồ sơ")');
+    const tabButtons = page.locator('button:has-text("1. Tự đánh giá"), button:has-text("2. Kho Minh chứng"), button:has-text("4. Bộ Hồ sơ")');
     await expect(tabButtons).toHaveCount(3);
 
     // Tab 1: Self-evaluation
