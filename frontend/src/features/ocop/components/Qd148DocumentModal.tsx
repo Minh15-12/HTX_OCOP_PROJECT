@@ -105,7 +105,7 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
         ['BIỂU SỐ 02: BÁO CÁO TỰ ĐÁNH GIÁ SẢN PHẨM OCOP (QĐ 148 & QĐ 1489)'],
         ['Chủ thể', dossier.subjectName],
         ['Sản phẩm', dossier.productName],
-        ['Tổng điểm tự chấm', `${dossier.totalScore || 98.5} / 100 điểm`],
+        ['Tổng điểm tự chấm', `${dossier.totalScore ?? 0} / 100 điểm`],
         [],
         ['Mã tiêu chí', 'Nội dung chỉ tiêu', 'Điểm tự chấm', 'Căn cứ giải trình'],
         ['TC-A.1.1', 'Nguồn nguyên liệu địa phương', scores['TC-A.1.1'] ?? 10.0, explanations['TC-A.1.1'] || '100% nguyên liệu địa phương'],
@@ -128,7 +128,7 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
       const s3: any[][] = [
         ['BIỂU SỐ 03: BÁO CÁO ĐÁNH GIÁ CỦA ỦY BAN NHÂN DÂN CẤP XÃ'],
         ['UBND Cấp Xã', activeCooperative?.commune || 'Xã Cơ Sở'],
-        ['UBND Cấp Huyện đề nghị', activeCooperative?.district || 'Huyện'],
+        ['Cơ quan tiếp nhận (QĐ 1489/QĐ-TTg)', `Hội đồng OCOP ${activeCooperative?.province || 'Cấp Tỉnh'}`],
         ['Chủ thể OCOP', dossier.subjectName],
         ['Sản phẩm đánh giá', dossier.productName],
         [],

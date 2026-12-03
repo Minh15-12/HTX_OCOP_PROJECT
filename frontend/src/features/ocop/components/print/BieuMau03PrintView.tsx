@@ -147,7 +147,7 @@ export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier 
 
         {/* Conclusion / Proposal */}
         <p className="indent-8 text-justify font-bold mt-4">
-          Ủy ban nhân dân {communeName} đề nghị Ủy ban nhân dân {districtName} xem xét, đánh giá, phân hạng sản phẩm OCOP cho sản phẩm <strong>{dossier.productName}</strong> của <strong>{dossier.subjectName}</strong>.
+          Ủy ban nhân dân {communeName} đề nghị Hội đồng đánh giá, phân hạng sản phẩm OCOP cấp Tỉnh xem xét, đánh giá, phân hạng sản phẩm OCOP cho sản phẩm <strong>{dossier.productName}</strong> của <strong>{dossier.subjectName}</strong>.
         </p>
       </div>
 
@@ -157,8 +157,8 @@ export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier 
           <tr>
             <td className="w-1/2 align-top text-left p-0 text-[11pt]">
               <p className="font-bold">Nơi nhận:</p>
-              <p>- UBND {districtName} (để b/c);</p>
-              <p>- Phòng NN&PTNT huyện;</p>
+              <p>- UBND cấp Tỉnh / Hội đồng OCOP cấp Tỉnh (để b/c);</p>
+              <p>- Sở Nông nghiệp và Môi trường (cơ quan thường trực);</p>
               <p>- Chủ thể OCOP (để phối hợp);</p>
               <p>- Lưu: VT, ĐC-NN.</p>
             </td>

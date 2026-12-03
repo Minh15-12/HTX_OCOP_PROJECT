@@ -11,7 +11,7 @@ services:
     environment:
       - APP_NAME="HTX OCOP Management System"
       - APP_ENV=production
-      - APP_KEY=base64:w8O6b7rYwQ1N1r7x/wQ+N0123456789abcdefghijkl=
+      - APP_KEY=${APP_KEY:-base64:w8O6b7rYwQ1N1r7x/wQ+N0123456789abcdefghijkl=}
       - APP_DEBUG=false
       - APP_URL=http://localhost:8000
       - DB_CONNECTION=pgsql
@@ -19,7 +19,7 @@ services:
       - DB_PORT=5432
       - DB_DATABASE=htx_ocop
       - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
+      - DB_PASSWORD=${DB_PASSWORD:-postgres}
       - REDIS_HOST=redis
       - REDIS_PASSWORD=null
       - REDIS_PORT=6379
@@ -28,8 +28,8 @@ services:
       - CACHE_STORE=redis
       - FILESYSTEM_DISK=minio
       - EVIDENCE_DISK=minio
-      - AWS_ACCESS_KEY_ID=minioadmin
-      - AWS_SECRET_ACCESS_KEY=minioadmin
+      - AWS_ACCESS_KEY_ID=${MINIO_ROOT_USER:-minioadmin}
+      - AWS_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD:-minioadmin}
       - AWS_DEFAULT_REGION=us-east-1
       - AWS_BUCKET=htx-ocop-evidence
       - AWS_ENDPOINT=http://minio:9000
@@ -65,20 +65,20 @@ services:
     environment:
       - APP_NAME="HTX OCOP Management System"
       - APP_ENV=production
-      - APP_KEY=base64:w8O6b7rYwQ1N1r7x/wQ+N0123456789abcdefghijkl=
+      - APP_KEY=${APP_KEY:-base64:w8O6b7rYwQ1N1r7x/wQ+N0123456789abcdefghijkl=}
       - DB_CONNECTION=pgsql
       - DB_HOST=db
       - DB_PORT=5432
       - DB_DATABASE=htx_ocop
       - DB_USERNAME=postgres
-      - DB_PASSWORD=postgres
+      - DB_PASSWORD=${DB_PASSWORD:-postgres}
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - QUEUE_CONNECTION=redis
       - FILESYSTEM_DISK=minio
       - EVIDENCE_DISK=minio
-      - AWS_ACCESS_KEY_ID=minioadmin
-      - AWS_SECRET_ACCESS_KEY=minioadmin
+      - AWS_ACCESS_KEY_ID=${MINIO_ROOT_USER:-minioadmin}
+      - AWS_SECRET_ACCESS_KEY=${MINIO_ROOT_PASSWORD:-minioadmin}
       - AWS_DEFAULT_REGION=us-east-1
       - AWS_BUCKET=htx-ocop-evidence
       - AWS_ENDPOINT=http://minio:9000
