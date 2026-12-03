@@ -3,6 +3,7 @@
 use App\Shared\Infrastructure\Exceptions\GlobalExceptionHandler;
 use App\Shared\Presentation\Http\Middleware\IdempotencyMiddleware;
 use App\Shared\Presentation\Http\Middleware\RequestIdMiddleware;
+use App\Shared\Presentation\Http\Middleware\SecurityHeadersMiddleware;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -19,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->append(RequestIdMiddleware::class);
+        $middleware->append(SecurityHeadersMiddleware::class);
 
         $middleware->redirectGuestsTo(function (Request $request) {
             if ($request->is('api/*') || $request->expectsJson()) {
