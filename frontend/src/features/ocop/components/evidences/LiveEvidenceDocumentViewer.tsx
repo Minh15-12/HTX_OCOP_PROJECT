@@ -42,6 +42,9 @@ import { FarmPlotPucDocument } from './documents/FarmPlotPucDocument';
 import { MemberChainDocument } from './documents/MemberChainDocument';
 import { LocalLaborDocument } from './documents/LocalLaborDocument';
 import { VietgapPhiLogDocument } from './documents/VietgapPhiLogDocument';
+import { CoopRegistrationDocument } from './documents/CoopRegistrationDocument';
+import { ProductSelfDeclarationDocument } from './documents/ProductSelfDeclarationDocument';
+import { AccountingReportDocument } from './documents/AccountingReportDocument';
 
 export interface LiveEvidenceProps {
   evidence: {
@@ -1029,6 +1032,21 @@ export const LiveEvidenceDocumentViewer: React.FC<LiveEvidenceProps> = ({
             cooperativeName={activeCooperative?.legal_name}
             sha256={sha256}
           />
+        )}
+
+        {/* Case 12b: Giấy CN ĐKKD HTX */}
+        {!isProductStory && /đăng ký kinh doanh|đăng ký htx|đkkd/i.test(evidence.title || '') && (
+          <CoopRegistrationDocument title={evidence.title} />
+        )}
+
+        {/* Case 12c: Bản tự công bố sản phẩm (NĐ 15/2018) */}
+        {!isProductStory && /tự công bố|công bố chất lượng|tccs/i.test(evidence.title || '') && (
+          <ProductSelfDeclarationDocument title={evidence.title} />
+        )}
+
+        {/* Case 12d: Minh chứng Kế toán HTX (TT 71/2024) */}
+        {!isProductStory && /kế toán|báo cáo tài chính|sổ quỹ/i.test(evidence.title || '') && (
+          <AccountingReportDocument title={evidence.title} />
         )}
 
         {/* Case 13: Image View */}

@@ -243,20 +243,21 @@ export const VietgapPhiLogDocument: React.FC<VietgapPhiLogDocumentProps> = ({
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-300 text-[11px]">
                 <tr>
-                  <th className="p-2.5 text-center border-r border-slate-200 w-12">STT</th>
+                  <th className="p-2.5 text-center border-r border-slate-200 w-10">STT</th>
                   <th className="p-2.5 border-r border-slate-200">Ngày Xử Lý</th>
-                  <th className="p-2.5 border-r border-slate-200">Lô / Thửa Đất</th>
+                  <th className="p-2.5 border-r border-slate-200">Lô / Thửa Đất &amp; Diện Tích</th>
                   <th className="p-2.5 border-r border-slate-200">Hoạt Động / Vật Tư</th>
-                  <th className="p-2.5 border-r border-slate-200">Hoạt Chất / Hoạt Tính</th>
-                  <th className="p-2.5 border-r border-slate-200 text-center">PHI (Ngày)</th>
-                  <th className="p-2.5 border-r border-slate-200 text-center">Ngày Thu Hoạch An Toàn</th>
+                  <th className="p-2.5 border-r border-slate-200">Hoạt Chất &amp; Liều Lượng</th>
+                  <th className="p-2.5 border-r border-slate-200">Đối Tượng Phòng Trừ</th>
+                  <th className="p-2.5 border-r border-slate-200 text-center">PHI &amp; Ngày An Toàn</th>
+                  <th className="p-2.5 border-r border-slate-200">Người Thực Hiện</th>
                   <th className="p-2.5 text-center">Tiến Độ &amp; Kiểm Định</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 text-[11px] whitespace-normal break-words">
                 {phiLogs.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="p-8 text-center text-slate-500 italic">
+                    <td colSpan={9} className="p-8 text-center text-slate-500 italic">
                       Chưa có nhật ký canh tác ghi nhận trong kỳ
                     </td>
                   </tr>
@@ -273,7 +274,8 @@ export const VietgapPhiLogDocument: React.FC<VietgapPhiLogDocumentProps> = ({
                         {log.date}
                       </td>
                       <td className="p-2.5 border-r border-slate-200 font-bold text-slate-800">
-                        {log.plot}
+                        <div>{log.plot}</div>
+                        {log.area && <div className="text-[10px] font-normal text-slate-500">{log.area}</div>}
                       </td>
                       <td className="p-2.5 border-r border-slate-200 text-slate-900">
                         <span className="font-bold">{log.material}</span> ({log.action})
@@ -281,11 +283,15 @@ export const VietgapPhiLogDocument: React.FC<VietgapPhiLogDocumentProps> = ({
                       <td className="p-2.5 border-r border-slate-200 text-slate-700">
                         {log.activeIngredient} &bull; {log.dose}
                       </td>
-                      <td className="p-2.5 border-r border-slate-200 text-center font-mono font-bold text-amber-700">
-                        {log.phiDays} ngày
+                      <td className="p-2.5 border-r border-slate-200 text-slate-700">
+                        {log.pestTarget || 'Phòng ngừa định kỳ'}
                       </td>
-                      <td className="p-2.5 border-r border-slate-200 text-center font-mono font-bold text-emerald-800">
-                        {log.safeDate}
+                      <td className="p-2.5 border-r border-slate-200 text-center font-mono">
+                        <div className="font-bold text-amber-700">{log.phiDays} ngày</div>
+                        <div className="text-[10px] font-bold text-emerald-800">{log.safeDate}</div>
+                      </td>
+                      <td className="p-2.5 border-r border-slate-200 text-slate-700">
+                        {log.performer || 'Xã viên phụ trách'}
                       </td>
                       <td className="p-2.5 text-center">
                         <div className="flex flex-col items-center gap-1">
