@@ -12,8 +12,9 @@ import { MembersEquityReportTab } from '../components/MembersEquityReportTab';
 import { FinanceCashbookReportTab } from '../components/FinanceCashbookReportTab';
 import { CropVietgapReportTab } from '../components/CropVietgapReportTab';
 import { OcopReadinessReportTab } from '../components/OcopReadinessReportTab';
+import { FinancialStatementsReportTab } from '../components/FinancialStatementsReportTab';
 
-type ReportTab = 'members' | 'finance' | 'agriculture' | 'ocop';
+type ReportTab = 'members' | 'finance' | 'bctc' | 'agriculture' | 'ocop';
 
 export const ReportsPage: React.FC = () => {
   const { showToast } = useToast();
@@ -167,6 +168,19 @@ export const ReportsPage: React.FC = () => {
 
         <button
           type="button"
+          onClick={() => setActiveTab('bctc')}
+          className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+            activeTab === 'bctc'
+              ? 'border-emerald-700 text-emerald-800'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Receipt className="w-4 h-4 text-emerald-600" />
+          <span>BCTC (TT 71/2024)</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('agriculture')}
           className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
             activeTab === 'agriculture'
@@ -237,6 +251,8 @@ export const ReportsPage: React.FC = () => {
           isLoading={loadingMetrics}
         />
       )}
+
+      {activeTab === 'bctc' && <FinancialStatementsReportTab />}
     </div>
   );
 };

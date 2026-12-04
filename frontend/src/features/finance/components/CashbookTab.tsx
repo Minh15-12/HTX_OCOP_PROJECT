@@ -16,6 +16,7 @@ interface CashbookTabProps {
   selectedId?: string;
   onApprove?: (id: string) => void;
   onPost?: (id: string) => void;
+  onReverse?: (id: string, reason: string) => void;
   isBusy?: boolean;
 }
 
@@ -27,6 +28,7 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
   selectedId,
   onApprove,
   onPost,
+  onReverse,
   isBusy = false,
 }) => {
   const [search, setSearch] = useState('');
@@ -539,6 +541,23 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
                             className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
                           >
                             Ghi sổ
+                          </button>
+                        )}
+                        {item.status === 'POSTED' && onReverse && (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const reason = window.prompt('Nhập lý do lập bút toán đảo (tối thiểu 5 ký tự):');
+                              if (reason && reason.trim().length >= 5) {
+                                onReverse(item.id, reason.trim());
+                              }
+                            }}
+                            title="Lập bút toán đảo cho phiếu đã ghi sổ (không sửa/xóa bản gốc)"
+                            className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                          >
+                            Đảo
                           </button>
                         )}
                         <button

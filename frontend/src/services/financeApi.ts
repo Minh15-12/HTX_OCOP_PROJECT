@@ -154,6 +154,11 @@ export const financeApi = {
     return mapApiCashTransactionToFrontend(res.data?.data || res.data || res);
   },
 
+  async reverseCashTransaction(id: string, reason: string): Promise<CashTransaction> {
+    const res = await apiClient.post<any>(`/cash-transactions/${id}/reverse`, { reason });
+    return mapApiCashTransactionToFrontend(res.data?.data || res.data || res);
+  },
+
   // Receivables & Payables
   async getReceivablePayables(): Promise<ReceivablePayable[]> {
     const res = await apiClient.get<any>('/receivable-payables');

@@ -128,6 +128,17 @@ export const FinancePage: React.FC = () => {
     },
   });
 
+  const reverseCashMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => financeApi.reverseCashTransaction(id, reason),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+      showToast('Đã lập bút toán đảo phiếu thu/chi thành công!');
+    },
+    onError: (err: any) => {
+      showToast(err?.message || err?.response?.data?.message || 'Không thể lập bút toán đảo', 'danger');
+    },
+  });
+
   const settleDebtMutation = useMutation({
     mutationFn: (payload: {
       debtId: string;
@@ -305,7 +316,8 @@ export const FinancePage: React.FC = () => {
           selectedId={selectedTransaction?.id}
           onApprove={(id) => approveCashMutation.mutate(id)}
           onPost={(id) => postCashMutation.mutate(id)}
-          isBusy={approveCashMutation.isPending || postCashMutation.isPending}
+          onReverse={(id, reason) => reverseCashMutation.mutate({ id, reason })}
+          isBusy={approveCashMutation.isPending || postCashMutation.isPending || reverseCashMutation.isPending}
         />
       )}
 
