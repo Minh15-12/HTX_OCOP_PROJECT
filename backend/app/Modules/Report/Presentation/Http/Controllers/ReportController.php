@@ -361,4 +361,19 @@ class ReportController extends BaseController
 
         return $this->spreadsheetService->downloadXlsx($filename, 'Nhật ký canh tác VietGAP', $headers, $rows);
     }
+
+    public function financialStatements(Request $request, \Modules\Report\Application\Services\FinancialStatementService $service): JsonResponse
+    {
+        if (!\Illuminate\Support\Facades\Gate::allows('FINANCE.READ') && !\Illuminate\Support\Facades\Gate::allows('REPORT.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem Báo cáo Tài chính HTX', status: 403);
+        }
+
+        $year = $request->filled('year') ? (int) $request->input('year') : null;
+        $data = $service->generateStatements($year);
+
+        return ApiResponse::success(
+            data: $data,
+            message: 'Lấy Báo cáo Tài chính theo Thông tư 71/2024/TT-BTC thành công'
+        );
+    }
 }

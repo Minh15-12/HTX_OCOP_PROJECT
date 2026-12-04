@@ -379,6 +379,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
 
     // Reports & Dashboard APIs (Section 34 of 12_API_SPECIFICATION.md)
     Route::get('/reports/dashboard', [ReportController::class, 'dashboard'])->name('api.reports.dashboard');
+    Route::get('/reports/financial-statements', [ReportController::class, 'financialStatements'])->name('api.reports.financial-statements');
     Route::get('/reports/ocop-analytics', [ReportController::class, 'ocopAnalytics'])->name('api.reports.ocop-analytics');
     Route::get('/reports/ocop-readiness/{applicationId}', [ReportController::class, 'ocopReadiness'])->name('api.reports.ocop-readiness');
     Route::get('/reports/export/members', [ReportController::class, 'exportMembers'])->name('api.reports.export.members');
