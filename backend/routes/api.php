@@ -286,6 +286,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::get('/cash-transactions/{id}', [CashTransactionController::class, 'show'])->name('api.cash-transactions.show');
     Route::post('/cash-transactions/{id}/approve', [CashTransactionController::class, 'approve'])->middleware('idempotency')->name('api.cash-transactions.approve');
     Route::post('/cash-transactions/{id}/post', [CashTransactionController::class, 'post'])->middleware('idempotency')->name('api.cash-transactions.post');
+    Route::post('/cash-transactions/{id}/reverse', [CashTransactionController::class, 'reverse'])->middleware('idempotency')->name('api.cash-transactions.reverse');
 
     // Receivable / Payable APIs (Section 26 of 12_API_SPECIFICATION.md)
     Route::get('/receivable-payables/summary', [ReceivablePayableController::class, 'summary'])->name('api.receivable-payables.summary');

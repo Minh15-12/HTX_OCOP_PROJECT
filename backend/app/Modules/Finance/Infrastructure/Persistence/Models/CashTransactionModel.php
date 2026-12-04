@@ -17,8 +17,11 @@ class CashTransactionModel extends Model
 
     protected $fillable = [
         'cooperative_id',
+        'reversal_of_id',
         'voucher_number',
         'transaction_type',
+        'fund_channel',
+        'counterparty_scope',
         'amount',
         'transaction_date',
         'category',

@@ -252,4 +252,80 @@ class CashTransactionService
             return $lockedTx->fresh(['member', 'creator', 'approver']);
         });
     }
+
+    public function calculateCashBalanceBreakdown(?string $cooperativeId = null): array
+    {
+        $coopId = $cooperativeId ?: ($this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null);
+
+        $base = CashTransactionModel::query()->where('status', 'POSTED');
+        if ($coopId) {
+            $base->where('cooperative_id', $coopId);
+        }
+
+        $cashIncome = (float) (clone $base)->where('fund_channel', 'CASH_111')->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
+        $cashExpense = (float) (clone $base)->where('fund_channel', 'CASH_111')->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
+        $bankIncome = (float) (clone $base)->where('fund_channel', 'BANK_112')->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
+        $bankExpense = (float) (clone $base)->where('fund_channel', 'BANK_112')->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
+
+        $cash111 = $cashIncome - $cashExpense;
+        $bank112 = $bankIncome - $bankExpense;
+
+        return [
+            'cash_111' => $cash111,
+            'bank_112' => $bank112,
+            'total' => $cash111 + $bank112,
+        ];
+    }
+
+    public function reverseTransaction(string $id, string $reason): CashTransactionModel
+    {
+        $tx = $this->getTransactionById($id);
+        if ($tx->status !== 'POSTED') {
+            throw new DomainException('Chỉ phiếu thu/chi đã ghi sổ (POSTED) mới có thể lập bút toán đảo', 'INVALID_TRANSACTION_STATE', null, 422);
+        }
+
+        return DB::transaction(function () use ($tx, $reason) {
+            DB::table('cooperatives')->where('id', $tx->cooperative_id)->lockForUpdate()->first();
+            $lockedTx = CashTransactionModel::where('id', $tx->id)->lockForUpdate()->first();
+            if ($lockedTx->status !== 'POSTED') {
+                throw new DomainException('Phiếu thu/chi đã được đảo hoặc không ở trạng thái POSTED', 'INVALID_TRANSACTION_STATE', null, 422);
+            }
+
+            $reverseType = in_array($lockedTx->transaction_type, ['INCOME', 'RECEIPT'], true) ? 'EXPENSE' : 'INCOME';
+            $revVoucher = 'REV-'.$lockedTx->voucher_number.'-'.Str::upper(Str::random(3));
+
+            $reversal = CashTransactionModel::create([
+                'id' => (string) Str::uuid(),
+                'cooperative_id' => $lockedTx->cooperative_id,
+                'reversal_of_id' => $lockedTx->id,
+                'voucher_number' => $revVoucher,
+                'transaction_type' => $reverseType,
+                'fund_channel' => $lockedTx->fund_channel ?? 'CASH_111',
+                'counterparty_scope' => $lockedTx->counterparty_scope ?? 'INTERNAL_MEMBER',
+                'amount' => $lockedTx->amount,
+                'transaction_date' => now()->toDateString(),
+                'category' => $lockedTx->category,
+                'description' => 'Bút toán đảo chứng từ '.$lockedTx->voucher_number.': '.$reason,
+                'payer_payee' => $lockedTx->payer_payee,
+                'member_id' => $lockedTx->member_id,
+                'status' => 'POSTED',
+                'evidence_reference' => $lockedTx->evidence_reference,
+                'created_by' => auth()->id(),
+                'approved_by' => auth()->id(),
+            ]);
+
+            $lockedTx->update(['status' => 'REVERSED']);
+
+            $this->auditService->log(
+                action: 'CASH_TRANSACTION_REVERSED',
+                entityType: 'CashTransaction',
+                entityId: $lockedTx->id,
+                before: ['status' => 'POSTED'],
+                after: ['status' => 'REVERSED', 'reversal_id' => $reversal->id, 'reason' => $reason],
+                cooperativeId: $lockedTx->cooperative_id
+            );
+
+            return $reversal->fresh(['member', 'creator', 'approver']);
+        });
+    }
 }

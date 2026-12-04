@@ -195,7 +195,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
                 Mẫu số: {isIncome ? '01-TT' : '02-TT'}
               </div>
               <div className="text-[10px] text-slate-500 italic max-w-[220px] leading-tight">
-                (Ban hành theo Thông tư 24/2017/TT-BTC & TT 71/2024/TT-BTC của Bộ Tài chính)
+                (Ban hành theo Thông tư 71/2024/TT-BTC của Bộ Tài chính)
               </div>
               <div className="font-mono font-bold text-emerald-800 mt-1">
                 Số: {voucher.voucherNumber}

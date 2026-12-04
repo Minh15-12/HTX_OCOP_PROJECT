@@ -212,7 +212,7 @@ export const CapitalVoucherModal: React.FC<CapitalVoucherModalProps> = ({
 
         {/* Footer info (Hidden on print) */}
         <div className="p-3 bg-slate-50 border-t border-slate-200 flex justify-between items-center text-xs text-slate-500 shrink-0 print:hidden">
-          <span>Chứng từ hạch toán nguồn vốn Hợp tác xã theo Thông tư số 24/2024/TT-BTC &bull; Chuẩn in A4</span>
+          <span>Chứng từ hạch toán nguồn vốn Hợp tác xã theo Thông tư số 71/2024/TT-BTC &bull; Chuẩn in A4</span>
           <button
             type="button"
             onClick={onClose}

@@ -112,4 +112,22 @@ class CashTransactionController extends BaseController
             message: 'Ghi sổ quỹ tiền mặt và cập nhật số dư thành công'
         );
     }
+
+    public function reverse(string $id, Request $request): JsonResponse
+    {
+        if (!Gate::allows('FINANCE.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền lập bút toán đảo phiếu thu/chi', status: 403);
+        }
+
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        $reversal = $this->cashService->reverseTransaction($id, $validated['reason']);
+
+        return ApiResponse::success(
+            data: new CashTransactionResource($reversal),
+            message: 'Lập bút toán đảo phiếu thu/chi thành công'
+        );
+    }
 }
