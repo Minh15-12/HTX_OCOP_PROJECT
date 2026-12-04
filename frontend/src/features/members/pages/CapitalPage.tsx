@@ -145,27 +145,15 @@ export const CapitalPage: React.FC = () => {
     setSelectedCapitalMember(m);
   };
 
-  const handleApproveCapitalTx = async (txId: string) => {
-    const tx = transactions.find((t) => t.id === txId);
-    if (!tx) return;
-
-    queryClient.invalidateQueries({ queryKey: ['members'] });
-    queryClient.invalidateQueries({ queryKey: ['capital-contributions'] });
-    queryClient.invalidateQueries({ queryKey: ['capital-summary'] });
-    queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
-    queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
-
+  const handleApproveCapitalTx = async (_txId: string) => {
     triggerToast(
-      `Đã đồng bộ giao dịch góp vốn (${tx.amount.toLocaleString('vi-VN')} ₫) cho ${tx.member_name}!`,
-      'success'
+      'Giao dịch góp vốn được ghi nhận trực tiếp khi tạo; chưa hỗ trợ duyệt tách riêng.',
+      'info'
     );
   };
 
-  const handleRejectCapitalTx = (txId: string) => {
-    const tx = transactions.find((t) => t.id === txId);
-    if (!tx) return;
-    queryClient.invalidateQueries({ queryKey: ['capital-contributions'] });
-    triggerToast(`Đã từ chối giao dịch của ${tx.member_name}.`, 'danger');
+  const handleRejectCapitalTx = (_txId: string) => {
+    triggerToast('Chưa hỗ trợ từ chối giao dịch góp vốn đã ghi nhận.', 'info');
   };
 
   const handleSaveContribution = async (formData: CapitalFormData) => {

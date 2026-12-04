@@ -79,9 +79,9 @@ export const generateCashReceiptHTML = (member: Partial<Member>, tx?: Partial<Ca
   <table class="header-table">
     <tr>
       <td style="width: 50%;">
-        <div class="org-title">HỢP TÁC XÃ NÔNG NGHIỆP DỊCH VỤ OCOP MÊ LINH</div>
-        <div>Địa chỉ: Xã Mê Linh, Huyện Lâm Hà, Tỉnh Lâm Đồng</div>
-        <div>Mã số thuế: 5801489123</div>
+        <div class="org-title">${escapeHtml((window as any).__HTX_COOP_NAME__ || 'HỢP TÁC XÃ')}</div>
+        <div>Địa chỉ: ${escapeHtml((window as any).__HTX_COOP_ADDRESS__ || '---')}</div>
+        <div>Mã số thuế: ${escapeHtml((window as any).__HTX_COOP_TAX__ || '---')}</div>
         <div class="doc-code">Số: ${escapeHtml(code)}/PT-VG2026</div>
       </td>
       <td style="width: 50%; text-align: center;">
@@ -97,20 +97,20 @@ export const generateCashReceiptHTML = (member: Partial<Member>, tx?: Partial<Ca
     <p>(Kiêm Phiếu thu tiền góp vốn điều lệ đợt 1)</p>
   </div>
 
-  <p style="text-indent: 20px;">Hôm nay, ngày ${escapeHtml(day)} tháng ${escapeHtml(month)} năm ${escapeHtml(year)}, tại Văn phòng Hợp tác xã Nông nghiệp Dịch vụ OCOP Mê Linh, chúng tôi gồm có:</p>
+  <p style="text-indent: 20px;">Hôm nay, ngày ${escapeHtml(day)} tháng ${escapeHtml(month)} năm ${escapeHtml(year)}, tại Văn phòng ${escapeHtml((window as any).__HTX_COOP_NAME__ || 'Hợp tác xã')}, chúng tôi gồm có:</p>
 
   <div class="section-head">I. BÊN NỘP TIỀN (XÃ VIÊN / NGƯỜI ĐĂNG KÝ GIA NHẬP):</div>
   <div class="content-list">
-    <div>• Họ và tên: <strong>${escapeHtml(member.full_name || 'Nguyễn Thành Đạt')}</strong></div>
-    <div>• Số CCCD/Định danh: <strong>${escapeHtml(member.cccd || '049092008888')}</strong> &nbsp;&nbsp; Ngày cấp: ${escapeHtml(member.cccd_issue_date || '01/01/2021')} &nbsp;&nbsp; Nơi cấp: ${escapeHtml(member.cccd_issue_place || 'Cục CSQLHC về TTXH')}</div>
-    <div>• Số điện thoại: ${escapeHtml(member.phone || '0966778899')}</div>
-    <div>• Địa chỉ thường trú: ${escapeHtml(member.address || 'Thôn 2, Xã Mê Linh, Huyện Lâm Hà, Lâm Đồng')}</div>
+    <div>• Họ và tên: <strong>${escapeHtml(member.full_name || '---')}</strong></div>
+    <div>• Số CCCD/Định danh: <strong>${escapeHtml(member.cccd || '---')}</strong> &nbsp;&nbsp; Ngày cấp: ${escapeHtml(member.cccd_issue_date || '---')} &nbsp;&nbsp; Nơi cấp: ${escapeHtml(member.cccd_issue_place || '---')}</div>
+    <div>• Số điện thoại: ${escapeHtml(member.phone || '---')}</div>
+    <div>• Địa chỉ thường trú: ${escapeHtml(member.address || '---')}</div>
     <div>• Loại thành viên đăng ký: <strong>[X] Thành viên chính thức</strong> &nbsp;&nbsp;&nbsp;&nbsp; [ ] Thành viên liên kết góp vốn</div>
   </div>
 
   <div class="section-head">II. BÊN NHẬN TIỀN (ĐẠI DIỆN HỢP TÁC XÃ):</div>
   <div class="content-list">
-    <div>• Họ và tên người nhận: <strong>Nguyễn Văn A</strong></div>
+    <div>• Họ và tên người nhận: <strong>Đại diện Kế toán / Thủ quỹ HTX</strong></div>
     <div>• Chức vụ: Kế toán trưởng / Thủ quỹ HTX</div>
   </div>
 
@@ -120,7 +120,7 @@ export const generateCashReceiptHTML = (member: Partial<Member>, tx?: Partial<Ca
     <div>• Phương thức góp: <strong>${escapeHtml(member.contribution_method || 'Góp một lần (Nộp 100% ngay)')}</strong></div>
     <div>• Số tiền nộp đợt này: <strong style="font-size: 14pt; color: #15803d;">${amount.toLocaleString('vi-VN')} VNĐ</strong></div>
     <div>• Bằng chữ: <em>${escapeHtml(inWords)}</em></div>
-    <div>• Lý do nộp: ${escapeHtml(tx?.content || 'Nộp đủ 100% vốn điều lệ đợt 1 để hoàn tất hồ sơ đăng ký thành viên mới theo quy định của Luật HTX 2023.')}</div>
+    <div>• Lý do nộp: ${escapeHtml(tx?.content || 'Nộp vốn điều lệ theo quy định của Luật HTX 2023.')}</div>
     <div>• Tình trạng công nợ vốn sau khi nộp: <strong>0 VNĐ</strong> (Đã đủ điều kiện cấp Giấy chứng nhận phần vốn góp).</div>
   </div>
 
@@ -132,13 +132,13 @@ export const generateCashReceiptHTML = (member: Partial<Member>, tx?: Partial<Ca
         <div class="sig-title">NGƯỜI NỘP TIỀN</div>
         <div style="font-style: italic; font-size: 10pt;">(Ký và ghi rõ họ tên)</div>
         <div class="sig-space"></div>
-        <div><strong>${escapeHtml(member.full_name || 'Nguyễn Thành Đạt')}</strong></div>
+        <div><strong>${escapeHtml(member.full_name || '---')}</strong></div>
       </td>
       <td style="width: 50%;">
         <div class="sig-title">NGƯỜI THU TIỀN (KẾ TOÁN/THỦ QUỸ)</div>
         <div style="font-style: italic; font-size: 10pt;">(Ký và ghi rõ họ tên)</div>
         <div class="sig-space"></div>
-        <div><strong>Nguyễn Văn A</strong></div>
+        <div><strong>(Ký, ghi rõ họ tên)</strong></div>
       </td>
     </tr>
   </table>
@@ -205,8 +205,8 @@ export const generateBankTransferConfirmHTML = (member: Partial<Member>, tx?: Pa
 
   <div class="info-block">
     <div>1. Số tiền đã chuyển: <strong style="font-size: 13.5pt; color: #0284c7;">${amount.toLocaleString('vi-VN')} VNĐ</strong> (Bằng chữ: <em>${escapeHtml(inWords)}</em>)</div>
-    <div>2. Chuyển vào tài khoản số: <strong>1234567890</strong> tại Ngân hàng <strong>Vietcombank - CN Lâm Đồng</strong></div>
-    <div>3. Đơn vị thụ hưởng: <strong>HỢP TÁC XÃ NÔNG NGHIỆP DỊCH VỤ OCOP MÊ LINH</strong></div>
+    <div>2. Chuyển vào tài khoản số: <strong>${escapeHtml(tx?.bank_account || '---')}</strong> tại Ngân hàng <strong>${escapeHtml(tx?.bank_name || '---')}</strong></div>
+    <div>3. Đơn vị thụ hưởng: <strong>${escapeHtml((window as any).__HTX_COOP_NAME__ || 'HỢP TÁC XÃ')}</strong></div>
     <div>4. Mã giao dịch ngân hàng / Số chứng từ: <strong style="font-family: monospace; font-weight: bold;">${escapeHtml(code)}</strong></div>
     <div>5. Thời gian chuyển: 09:30 ngày ${escapeHtml(day)}/${escapeHtml(month)}/${escapeHtml(year)}</div>
     <div>6. Nội dung chuyển tiền: <em>"${escapeHtml(member.full_name)} ${escapeHtml(member.cccd)} nop tien gop von HTX dot 1"</em></div>

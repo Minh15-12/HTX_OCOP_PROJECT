@@ -70,17 +70,17 @@ export const FinancePage: React.FC = () => {
   // Queries
   const { data: cashList = [], isLoading: loadingCash } = useQuery({
     queryKey: ['cashTransactions'],
-    queryFn: () => financeApi.getCashTransactions().catch(() => []),
+    queryFn: () => financeApi.getCashTransactions(),
   });
 
   const { data: debtsList = [], isLoading: loadingDebts } = useQuery({
     queryKey: ['receivablePayables'],
-    queryFn: () => financeApi.getReceivablePayables().catch(() => []),
+    queryFn: () => financeApi.getReceivablePayables(),
   });
 
   const { data: settlements = [], isLoading: loadingSettlements } = useQuery({
     queryKey: ['harvestSettlements'],
-    queryFn: () => financeApi.getHarvestSettlements().catch(() => []),
+    queryFn: () => financeApi.getHarvestSettlements(),
   });
 
   const { data: seasons = [] } = useQuery({

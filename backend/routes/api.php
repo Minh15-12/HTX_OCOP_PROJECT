@@ -213,7 +213,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::get('/harvests', [HarvestController::class, 'index'])->name('api.harvests.index');
     Route::post('/harvests', [HarvestController::class, 'store'])->name('api.harvests.store');
     Route::get('/harvests/harvest-window', [HarvestController::class, 'harvestWindow'])->name('api.harvests.harvest-window');
-    Route::post('/harvests/settle-season', [HarvestController::class, 'settleSeason'])->name('api.harvests.settle-season');
+    Route::post('/harvests/settle-season', [HarvestController::class, 'settleSeason'])->middleware('idempotency')->name('api.harvests.settle-season');
     Route::get('/harvests/settlements', [HarvestController::class, 'listSettlements'])->name('api.harvests.settlements.index');
     Route::get('/harvests/{id}', [HarvestController::class, 'show'])->name('api.harvests.show');
     Route::patch('/harvests/{id}', [HarvestController::class, 'update'])->name('api.harvests.update');
@@ -284,8 +284,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::get('/cash-transactions', [CashTransactionController::class, 'index'])->name('api.cash-transactions.index');
     Route::post('/cash-transactions', [CashTransactionController::class, 'store'])->name('api.cash-transactions.store');
     Route::get('/cash-transactions/{id}', [CashTransactionController::class, 'show'])->name('api.cash-transactions.show');
-    Route::post('/cash-transactions/{id}/approve', [CashTransactionController::class, 'approve'])->name('api.cash-transactions.approve');
-    Route::post('/cash-transactions/{id}/post', [CashTransactionController::class, 'post'])->name('api.cash-transactions.post');
+    Route::post('/cash-transactions/{id}/approve', [CashTransactionController::class, 'approve'])->middleware('idempotency')->name('api.cash-transactions.approve');
+    Route::post('/cash-transactions/{id}/post', [CashTransactionController::class, 'post'])->middleware('idempotency')->name('api.cash-transactions.post');
 
     // Receivable / Payable APIs (Section 26 of 12_API_SPECIFICATION.md)
     Route::get('/receivable-payables/summary', [ReceivablePayableController::class, 'summary'])->name('api.receivable-payables.summary');
@@ -296,8 +296,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
 
     // Debt Settlement APIs (Section 27 of 12_API_SPECIFICATION.md)
     Route::get('/receivable-payables/{debt_id}/settlements', [ReceivablePayableController::class, 'listSettlements'])->name('api.receivable-payables.settlements.index');
-    Route::post('/receivable-payables/{debt_id}/settlements', [ReceivablePayableController::class, 'createSettlement'])->name('api.receivable-payables.settlements.store');
-    Route::post('/receivable-payables/harvest-settlements', [ReceivablePayableController::class, 'processHarvestSettlement'])->name('api.receivable-payables.harvest-settlement');
+    Route::post('/receivable-payables/{debt_id}/settlements', [ReceivablePayableController::class, 'createSettlement'])->middleware('idempotency')->name('api.receivable-payables.settlements.store');
+    Route::post('/receivable-payables/harvest-settlements', [ReceivablePayableController::class, 'processHarvestSettlement'])->middleware('idempotency')->name('api.receivable-payables.harvest-settlement');
 
     // Surplus Distribution Plan APIs (Section 28 of 12_API_SPECIFICATION.md)
     Route::get('/surplus-distribution-plans/preview', [SurplusDistributionController::class, 'preview'])->name('api.surplus.plans.preview');
@@ -305,8 +305,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::post('/surplus-distribution-plans', [SurplusDistributionController::class, 'store'])->name('api.surplus.plans.store');
     Route::get('/surplus-distribution-plans/{id}', [SurplusDistributionController::class, 'show'])->name('api.surplus.plans.show');
     Route::post('/surplus-distribution-plans/{id}/submit', [SurplusDistributionController::class, 'submit'])->name('api.surplus.plans.submit');
-    Route::post('/surplus-distribution-plans/{id}/approve', [SurplusDistributionController::class, 'approve'])->name('api.surplus.plans.approve');
-    Route::post('/surplus-distribution-plans/{id}/execute', [SurplusDistributionController::class, 'execute'])->name('api.surplus.plans.execute');
+    Route::post('/surplus-distribution-plans/{id}/approve', [SurplusDistributionController::class, 'approve'])->middleware('idempotency')->name('api.surplus.plans.approve');
+    Route::post('/surplus-distribution-plans/{id}/execute', [SurplusDistributionController::class, 'execute'])->middleware('idempotency')->name('api.surplus.plans.execute');
 
     // OCOP Criteria Engine APIs (Section 29 of 12_API_SPECIFICATION.md)
     Route::get('/ocop/council-levels', [CouncilLevelController::class, 'index'])->name('api.ocop.council-levels.index');
