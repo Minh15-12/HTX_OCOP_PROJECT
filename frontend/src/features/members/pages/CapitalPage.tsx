@@ -147,13 +147,12 @@ export const CapitalPage: React.FC = () => {
 
   const handleApproveCapitalTx = async (_txId: string) => {
     triggerToast(
-      'Giao dịch góp vốn được ghi nhận trực tiếp khi tạo; chưa hỗ trợ duyệt tách riêng.',
-      'info'
+      'Giao dịch góp vốn được ghi nhận trực tiếp khi tạo; chưa hỗ trợ duyệt tách riêng.'
     );
   };
 
   const handleRejectCapitalTx = (_txId: string) => {
-    triggerToast('Chưa hỗ trợ từ chối giao dịch góp vốn đã ghi nhận.', 'info');
+    triggerToast('Chưa hỗ trợ từ chối giao dịch góp vốn đã ghi nhận.', 'danger');
   };
 
   const handleSaveContribution = async (formData: CapitalFormData) => {

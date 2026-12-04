@@ -205,7 +205,7 @@ export const generateBankTransferConfirmHTML = (member: Partial<Member>, tx?: Pa
 
   <div class="info-block">
     <div>1. Số tiền đã chuyển: <strong style="font-size: 13.5pt; color: #0284c7;">${amount.toLocaleString('vi-VN')} VNĐ</strong> (Bằng chữ: <em>${escapeHtml(inWords)}</em>)</div>
-    <div>2. Chuyển vào tài khoản số: <strong>${escapeHtml(tx?.bank_account || '---')}</strong> tại Ngân hàng <strong>${escapeHtml(tx?.bank_name || '---')}</strong></div>
+    <div>2. Chuyển vào tài khoản số: <strong>${escapeHtml((tx as any)?.bank_account || '---')}</strong> tại Ngân hàng <strong>${escapeHtml((tx as any)?.bank_name || '---')}</strong></div>
     <div>3. Đơn vị thụ hưởng: <strong>${escapeHtml((window as any).__HTX_COOP_NAME__ || 'HỢP TÁC XÃ')}</strong></div>
     <div>4. Mã giao dịch ngân hàng / Số chứng từ: <strong style="font-family: monospace; font-weight: bold;">${escapeHtml(code)}</strong></div>
     <div>5. Thời gian chuyển: 09:30 ngày ${escapeHtml(day)}/${escapeHtml(month)}/${escapeHtml(year)}</div>
