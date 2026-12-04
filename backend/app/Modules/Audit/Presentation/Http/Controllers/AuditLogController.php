@@ -16,6 +16,10 @@ class AuditLogController extends BaseController
 
     public function index(Request $request): JsonResponse
     {
+        if (!\Illuminate\Support\Facades\Gate::allows('AUDIT.READ')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem nhật ký kiểm toán hệ thống', status: 403);
+        }
+
         $filters = $request->only([
             'entity_type',
             'entity_id',

@@ -47,8 +47,8 @@ class CashTransaction
         if ($this->status === 'POSTED') {
             return; // Idempotent
         }
-        if ($this->status !== 'APPROVED' && $this->status !== 'DRAFT') {
-            throw new DomainException('Phiếu thu/chi phải ở trạng thái APPROVED hoặc DRAFT mới có thể ghi sổ (POSTED)', 'INVALID_TRANSACTION_STATE');
+        if ($this->status !== 'APPROVED') {
+            throw new DomainException('Phiếu thu/chi phải ở trạng thái APPROVED mới có thể ghi sổ (POSTED)', 'INVALID_TRANSACTION_STATE');
         }
         $this->status = 'POSTED';
     }

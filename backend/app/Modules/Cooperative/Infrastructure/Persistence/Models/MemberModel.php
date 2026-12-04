@@ -53,4 +53,22 @@ class MemberModel extends Model
     {
         return $this->belongsTo(UserModel::class, 'user_id');
     }
+
+    public function getFullNameAttribute(): ?string
+    {
+        $info = is_array($this->identity_information) ? $this->identity_information : [];
+        return $info['full_name'] ?? $info['name'] ?? null;
+    }
+
+    public function getIdCardNumberAttribute(): ?string
+    {
+        $info = is_array($this->identity_information) ? $this->identity_information : [];
+        return $info['id_card_number'] ?? $info['cccd'] ?? $info['id_number'] ?? null;
+    }
+
+    public function getAddressAttribute(): ?string
+    {
+        $info = is_array($this->identity_information) ? $this->identity_information : [];
+        return $info['address'] ?? $info['permanent_address'] ?? null;
+    }
 }

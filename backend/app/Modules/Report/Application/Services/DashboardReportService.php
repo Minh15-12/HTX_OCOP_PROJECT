@@ -53,8 +53,8 @@ class DashboardReportService
             ->toArray();
 
         // Finance metrics
-        $totalIncome = (float) (clone $cashQuery)->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->whereIn('status', ['APPROVED', 'COMPLETED', 'POSTED'])->sum('amount');
-        $totalExpense = (float) (clone $cashQuery)->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->whereIn('status', ['APPROVED', 'COMPLETED', 'POSTED'])->sum('amount');
+        $totalIncome = (float) (clone $cashQuery)->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->where('status', 'POSTED')->sum('amount');
+        $totalExpense = (float) (clone $cashQuery)->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->where('status', 'POSTED')->sum('amount');
         $cashBalance = $totalIncome - $totalExpense;
         $totalReceivables = (float) (clone $debtsQuery)->where('debt_type', 'RECEIVABLE')->where('status', '!=', 'SETTLED')->sum('outstanding_amount');
         $totalPayables = (float) (clone $debtsQuery)->where('debt_type', 'PAYABLE')->where('status', '!=', 'SETTLED')->sum('outstanding_amount');

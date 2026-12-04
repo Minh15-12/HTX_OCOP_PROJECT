@@ -257,8 +257,8 @@ export const ProfitPage: React.FC = () => {
     external_service_surplus: unallocatedAmount,
     unallocated_common_fund_rate: totalSurplus > 0 ? Math.round((unallocatedAmount / totalSurplus) * 100) : 5,
     unallocated_common_fund_amount: unallocatedAmount,
-    reserve_fund_rate: 10,
-    reserve_fund_amount: 0,
+    reserve_fund_rate: Number(planData.reserve_fund_rate ?? (totalSurplus > 0 ? Math.round((unallocatedAmount / totalSurplus) * 100) : 5)),
+    reserve_fund_amount: unallocatedAmount,
     patronage_rebate_rate: serviceUsageWeight,
     member_share_rate: Math.round((distributableSurplus / (totalSurplus || 1)) * 100),
     member_share_amount: distributableSurplus,
@@ -344,7 +344,7 @@ export const ProfitPage: React.FC = () => {
             </button>
           )}
 
-          {planData.status === 'PENDING_APPROVAL' && (
+          {planData.status === 'SUBMITTED' && (
             <button
               onClick={() => approvePlanMutation.mutate(planData.id)}
               disabled={approvePlanMutation.isPending}

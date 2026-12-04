@@ -220,6 +220,34 @@ class AuditQueryService
                 $hasAnomaly = true;
             }
 
+            if (!empty($event->current_hash)) {
+                $recomputedPayload = json_encode([
+                    'action' => $event->action,
+                    'entity_type' => $event->entity_type,
+                    'entity_id' => $event->entity_id,
+                    'before' => $event->before_reference,
+                    'after' => $event->after_reference,
+                    'actor_id' => $event->actor_id,
+                    'cooperative_id' => $event->cooperative_id,
+                    'request_id' => $event->request_id,
+                ]);
+                $recomputedHash = hash('sha256', $recomputedPayload.($event->prev_hash ?? ''));
+                if ($event->current_hash !== $recomputedHash) {
+                    $brokenLinks[] = [
+                        'event_id' => $event->id,
+                        'action' => $event->action,
+                        'entity_type' => $event->entity_type,
+                        'index' => $index,
+                        'anomaly_type' => 'PAYLOAD_TAMPERED',
+                        'description' => 'current_hash không khớp với nội dung bản ghi kiểm toán (dấu hiệu bị sửa đổi trực tiếp trong CSDL)',
+                        'expected' => $recomputedHash,
+                        'actual' => $event->current_hash,
+                        'timestamp' => $event->created_at?->toIso8601String(),
+                    ];
+                    $hasAnomaly = true;
+                }
+            }
+
             if (!$hasAnomaly) {
                 $verifiedCount++;
             }

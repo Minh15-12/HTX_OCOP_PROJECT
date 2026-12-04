@@ -132,14 +132,16 @@ class ReportController extends BaseController
         $rows = [];
         $stt = 1;
         foreach ($transactions as $tx) {
+            $evidenceRef = is_array($tx->evidence_reference) ? $tx->evidence_reference : [];
+            $paymentMethod = $evidenceRef['payment_method'] ?? 'CASH';
             $rows[] = [
                 $stt++,
-                $tx->transaction_code,
+                $tx->voucher_number,
                 $tx->transaction_date ? $tx->transaction_date->format('Y-m-d') : '',
-                $tx->transaction_type === 'RECEIPT' ? 'Thu' : 'Chi',
+                in_array($tx->transaction_type, ['INCOME', 'RECEIPT'], true) ? 'Thu' : 'Chi',
                 $tx->category,
                 (float) $tx->amount,
-                $tx->payment_method,
+                $paymentMethod,
                 $tx->description,
                 $tx->status,
             ];
@@ -190,8 +192,8 @@ class ReportController extends BaseController
                 default => $r->counterparty_type,
             };
             $statusLabel = match ($r->status) {
-                'PAID' => 'Đã tất toán',
-                'PARTIALLY_PAID' => 'Thanh toán 1 phần',
+                'SETTLED', 'PAID' => 'Đã tất toán',
+                'PARTIALLY_SETTLED', 'PARTIALLY_PAID' => 'Thanh toán 1 phần',
                 'OVERDUE' => 'Quá hạn',
                 'CANCELLED' => 'Đã hủy',
                 default => 'Chờ thanh toán',

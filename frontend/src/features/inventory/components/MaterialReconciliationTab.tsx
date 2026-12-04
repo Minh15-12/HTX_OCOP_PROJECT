@@ -103,7 +103,7 @@ export const MaterialReconciliationTab: React.FC = () => {
   const isCompliant = bottleRate >= 90;
 
   const totalAdvanceCost = normalizedItems.reduce((s, it) => s + it.total_issued_cost, 0);
-  const settledRevenue = Number(rawData?.financials?.settled_revenue ?? (totalAdvanceCost * 2.5));
+  const settledRevenue = Number(rawData?.financials?.settled_revenue ?? 0);
   const margin = Number(rawData?.financials?.margin_after_material ?? (settledRevenue - totalAdvanceCost));
 
   // Xuất file Excel báo cáo đối soát cho Laptop

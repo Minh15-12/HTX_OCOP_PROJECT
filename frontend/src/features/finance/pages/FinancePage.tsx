@@ -99,7 +99,7 @@ export const FinancePage: React.FC = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
       setCashModalOpen(false);
-      showToast('Đã ghi sổ phiếu Thu / Chi thành công!');
+      showToast('Đã lưu phiếu Thu / Chi ở trạng thái Nháp (chờ duyệt)!');
     },
     onError: (err: any) => {
       showToast(err?.message || 'Có lỗi khi tạo phiếu thu/chi', 'danger');

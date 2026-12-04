@@ -527,7 +527,7 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
                             Duyệt
                           </button>
                         )}
-                        {(item.status === 'DRAFT' || item.status === 'APPROVED') && onPost && (
+                        {item.status === 'APPROVED' && onPost && (
                           <button
                             type="button"
                             disabled={isBusy}

@@ -93,6 +93,13 @@ class AuditAndReportTest extends TestCase
     public function test_list_and_filter_audit_logs(): void
     {
         $auth = $this->createAuthUser();
+        $auditPerm = \Modules\Identity\Infrastructure\Persistence\Models\PermissionModel::firstOrCreate(
+            ['code' => 'AUDIT.READ'],
+            ['id' => (string) Str::uuid(), 'module' => 'AUDIT', 'name' => 'Xem nhật ký kiểm toán']
+        );
+        if ($role = $auth['user']->roles()->first()) {
+            $role->permissions()->syncWithoutDetaching([$auditPerm->id]);
+        }
 
         $event1 = AuditEventModel::create([
             'id' => (string) Str::uuid(),

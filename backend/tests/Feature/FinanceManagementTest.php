@@ -64,7 +64,7 @@ class FinanceManagementTest extends TestCase
     public function test_cash_transaction_creation_posting_and_balance_calculation(): void
     {
         $coop = $this->createCooperative();
-        $user = $this->createUserWithPermissions($coop, ['FINANCE.CREATE', 'FINANCE.READ', 'FINANCE.UPDATE']);
+        $user = $this->createUserWithPermissions($coop, ['FINANCE.CREATE', 'FINANCE.READ', 'FINANCE.UPDATE', 'FINANCE.TRANSACTION.APPROVE']);
 
         // 1. Create Income Voucher (DRAFT)
         $incResp = $this->actingAs($user, 'sanctum')->postJson('/api/v1/cash-transactions', [

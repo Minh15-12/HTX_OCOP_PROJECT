@@ -176,9 +176,9 @@ class LandContributionService
 
         DB::transaction(function () use ($land) {
             $contribution = $land->contribution;
-            $land->delete();
+            $land->update(['cadastral_status' => 'REVOKED']);
             if ($contribution) {
-                $contribution->delete();
+                $contribution->update(['status' => 'REVOKED']);
             }
         });
 

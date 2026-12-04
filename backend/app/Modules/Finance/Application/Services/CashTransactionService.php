@@ -103,7 +103,9 @@ class CashTransactionService
         $prefix = $dto->transactionType === 'INCOME' ? 'PT' : 'PC';
         $voucherNumber = $dto->customVoucherNumber ?: strtoupper("{$prefix}-".now()->format('Ymd').'-'.Str::random(4));
 
-        $exists = CashTransactionModel::where('voucher_number', $voucherNumber)->exists();
+        $exists = CashTransactionModel::where('cooperative_id', $coopId)
+            ->where('voucher_number', $voucherNumber)
+            ->exists();
         if ($exists) {
             throw new DomainException("Số chứng từ [{$voucherNumber}] đã tồn tại trong hệ thống", 'DUPLICATE_VOUCHER_NUMBER', null, 409);
         }
@@ -218,13 +220,14 @@ class CashTransactionService
         $domainEntity->post();
 
         return DB::transaction(function () use ($tx, $domainEntity) {
+            DB::table('cooperatives')->where('id', $tx->cooperative_id)->lockForUpdate()->first();
             $lockedTx = CashTransactionModel::where('id', $tx->id)->lockForUpdate()->first();
             if ($lockedTx->status === 'POSTED') {
                 return $lockedTx->fresh(['member', 'creator', 'approver']);
             }
 
-            // Negative cash balance prevention: An EXPENSE cannot exceed current available cash balance
-            if ($lockedTx->transaction_type === 'EXPENSE') {
+            // Negative cash balance prevention: An EXPENSE/PAYMENT cannot exceed current available cash balance
+            if (in_array($lockedTx->transaction_type, ['EXPENSE', 'PAYMENT'], true)) {
                 $currentBalance = $this->calculateCashBalance($lockedTx->cooperative_id);
                 if ($currentBalance < (float) $lockedTx->amount) {
                     throw new DomainException(

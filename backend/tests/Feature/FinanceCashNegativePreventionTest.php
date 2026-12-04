@@ -70,7 +70,7 @@ class FinanceCashNegativePreventionTest extends TestCase
             'amount' => 10000000.0,
             'transaction_date' => '2026-09-01',
             'category' => 'OPERATING_EXPENSE',
-            'status' => 'DRAFT',
+            'status' => 'APPROVED',
             'description' => 'Chi mua bao bì đóng gói khi quỹ rỗng',
         ]);
 
@@ -108,7 +108,7 @@ class FinanceCashNegativePreventionTest extends TestCase
             'amount' => 50000000.0,
             'transaction_date' => '2026-09-01',
             'category' => 'CAPITAL_CONTRIBUTION',
-            'status' => 'DRAFT',
+            'status' => 'APPROVED',
             'description' => 'Thu tiền góp vốn của xã viên',
         ]);
         $service->postTransaction($incomeTx->id);
@@ -124,7 +124,7 @@ class FinanceCashNegativePreventionTest extends TestCase
             'amount' => 20000000.0,
             'transaction_date' => '2026-09-02',
             'category' => 'MATERIAL_PURCHASE',
-            'status' => 'DRAFT',
+            'status' => 'APPROVED',
             'description' => 'Chi tiền mặt mua khay xốp và màng bọc OCOP',
         ]);
         $postedExpense = $service->postTransaction($expenseTx->id);

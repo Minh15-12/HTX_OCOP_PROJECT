@@ -16,7 +16,10 @@ class DebtSettlementModel extends Model
     protected $table = 'debt_settlements';
 
     protected $fillable = [
+        'cooperative_id',
         'debt_id',
+        'settlement_type',
+        'status',
         'settlement_date',
         'amount',
         'payment_method',

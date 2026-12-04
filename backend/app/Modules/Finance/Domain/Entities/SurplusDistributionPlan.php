@@ -43,8 +43,8 @@ class SurplusDistributionPlan
         if ($this->status === 'APPROVED') {
             return;
         }
-        if ($this->status !== 'SUBMITTED' && $this->status !== 'DRAFT') {
-            throw new DomainException('Phương án phân phối phải ở trạng thái SUBMITTED hoặc DRAFT mới được duyệt', 'INVALID_PLAN_STATE');
+        if ($this->status !== 'SUBMITTED') {
+            throw new DomainException('Phương án phân phối phải ở trạng thái SUBMITTED mới được duyệt', 'INVALID_PLAN_STATE');
         }
         $this->status = 'APPROVED';
         $this->approvedBy = $userId;

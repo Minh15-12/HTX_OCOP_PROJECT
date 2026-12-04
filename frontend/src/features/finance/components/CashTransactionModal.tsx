@@ -233,7 +233,7 @@ export const CashTransactionModal: React.FC<CashTransactionModalProps> = ({
               disabled={isSubmitting}
               className="px-5 py-2 bg-emerald-700 text-white rounded-xl font-bold hover:bg-emerald-800 shadow-xs text-xs transition-all active:scale-98 disabled:opacity-50"
             >
-              {isSubmitting ? 'Đang lưu...' : 'Lưu & Ghi sổ'}
+              {isSubmitting ? 'Đang lưu...' : 'Lưu Phiếu Nháp'}
             </button>
           </div>
         </form>
