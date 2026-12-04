@@ -2,7 +2,7 @@
 
 namespace Modules\Report\Application\Services;
 
-use App\Shared\Domain\Ports\TenantContextPort;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CapitalContributionModel;
 use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
@@ -10,7 +10,7 @@ use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
 class FinancialStatementService
 {
     public function __construct(
-        private readonly TenantContextPort $tenantContext
+        private readonly TenantContext $tenantContext
     ) {}
 
     /**

@@ -79,12 +79,12 @@ class CashTransactionService
     {
         $tenantCoopId = $this->tenantContext->getCooperativeId() ?: $coopId;
 
-        $income = (float) CashTransactionModel::where('status', 'POSTED')
+        $income = (float) CashTransactionModel::whereIn('status', ['POSTED', 'REVERSED'])
             ->when($tenantCoopId, fn ($q) => $q->where('cooperative_id', $tenantCoopId))
             ->whereIn('transaction_type', ['INCOME', 'RECEIPT'])
             ->sum('amount');
 
-        $expense = (float) CashTransactionModel::where('status', 'POSTED')
+        $expense = (float) CashTransactionModel::whereIn('status', ['POSTED', 'REVERSED'])
             ->when($tenantCoopId, fn ($q) => $q->where('cooperative_id', $tenantCoopId))
             ->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])
             ->sum('amount');
@@ -257,7 +257,7 @@ class CashTransactionService
     {
         $coopId = $cooperativeId ?: ($this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null);
 
-        $base = CashTransactionModel::query()->where('status', 'POSTED');
+        $base = CashTransactionModel::query()->whereIn('status', ['POSTED', 'REVERSED']);
         if ($coopId) {
             $base->where('cooperative_id', $coopId);
         }
