@@ -118,8 +118,14 @@ class EvaluationConsolidationService
             // Determine Raw Star Classification
             $rawClassification = ProposedClassification::calculateRawClassification($totalScore);
 
-            // Check mandatory star-limit indicators algorithm
-            $mandatoryIndicators = IndicatorModel::where('mandatory', true)->get();
+            // Check mandatory star-limit indicators algorithm (scoped to application criteria version)
+            $versionId = $session->application?->criteria_version_id;
+            $mandatoryIndicators = IndicatorModel::query()
+                ->where('mandatory', true)
+                ->when($versionId, function ($q) use ($versionId) {
+                    $q->whereHas('criterion.group', fn ($gq) => $gq->where('criteria_version_id', $versionId));
+                })
+                ->get();
             $failedMandatory = [];
 
             foreach ($mandatoryIndicators as $mInd) {
@@ -136,8 +142,8 @@ class EvaluationConsolidationService
                 $reasons[] = 'CẢNH BÁO: Phát hiện độ lệch điểm giữa các giám khảo vượt quá 10.00 điểm (SCORE_DISCREPANCY_DETECTED).';
             }
 
-            // Apply Star-limit Downgrade Algorithm if mandatory indicator not passed and score >= 70
-            if (!empty($failedMandatory) && $totalScore >= 70.0) {
+            // Apply Star-limit Downgrade Algorithm if mandatory indicator not passed and score >= 50
+            if (!empty($failedMandatory) && $totalScore >= 50.0) {
                 if (in_array($rawClassification, ['4_STAR', '5_STAR'], true)) {
                     $proposedLevel = '3_STAR';
                     $reasons[] = 'Tự động khống chế hạ mức xếp hạng xuống 3_STAR do không đạt chỉ tiêu bắt buộc dấu sao (*): '.implode(', ', $failedMandatory);

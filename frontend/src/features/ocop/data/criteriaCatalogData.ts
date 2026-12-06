@@ -27,6 +27,8 @@ export interface CriteriaVersionItem {
   name: string;
   status: string;
   effective_date?: string;
+  effective_from?: string | null;
+  effective_to?: string | null;
   groups?: CriteriaGroupItem[];
 }
 

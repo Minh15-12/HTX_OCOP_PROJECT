@@ -74,7 +74,7 @@ export const WizardConfirmStep: React.FC<WizardConfirmStepProps> = ({
               <div>Phân nhóm: <strong>{formData.category?.split('(')[0]?.trim()}</strong> &bull; Bộ tiêu chí QĐ 148: <strong className="font-semibold">{formData.subCategory || 'Chưa chọn'}</strong></div>
               <div className="text-slate-600">
                 Lần đăng ký: <strong className="text-slate-800">{formData.registrationType === 'UPGRADE' ? 'Nâng hạng sao' : formData.registrationType === 'RE_EVALUATION' ? 'Đánh giá lại (36 tháng)' : 'Đăng ký lần đầu'}</strong>
-                {' '}&bull; Mục tiêu: <strong className="text-amber-700">{formData.targetStar || '4'} Sao</strong> ({formData.targetStar === '3' ? 'UBND Cấp Huyện' : formData.targetStar === '5' ? 'Trung ương (Bộ NN&PTNT)' : 'UBND Cấp Tỉnh'})
+                {' '}&bull; Mục tiêu: <strong className="text-amber-700">{formData.targetStar || '4'} Sao</strong> ({formData.targetStar === '5' ? 'Trung ương (Bộ NN&MT)' : 'UBND Cấp Tỉnh (QĐ 1489)'})
               </div>
               {(formData.packagingSpec || formData.qualityStandard) && (
                 <div className="text-slate-600">

@@ -347,10 +347,10 @@ class OcopEvaluationTest extends TestCase
         $consolidateResp->assertJsonPath('success', true);
         $consolidateResp->assertJsonPath('data.total_score', 75);
 
-        // Check proposed level = 3_STAR (Total score = 75)
+        // Check proposed level = 4_STAR (Total score = 75, within 70-89 range per QĐ 148/1489)
         $this->assertDatabaseHas('proposed_classifications', [
             'application_id' => $ctx['app']->id,
-            'proposed_level' => '3_STAR',
+            'proposed_level' => '4_STAR',
         ]);
 
         $this->assertDatabaseHas('audit_events', [

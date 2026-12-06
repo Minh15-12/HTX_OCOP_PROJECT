@@ -3,8 +3,10 @@
 namespace Modules\Ocop\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Cooperative\Application\Services\TenantContext;
@@ -13,6 +15,7 @@ use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\ScoringRuleModel;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
+use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceModel;
 use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 
 class OcopScoreSuggestionService
@@ -59,8 +62,7 @@ class OcopScoreSuggestionService
             ->get()
             ->keyBy(fn ($r) => $r->configuration['indicator_code'] ?? $r->rule_code);
 
-        // Fetch real HTX data from database tables (with intelligent fallback to HTX Tân Tiến official profile)
-        $htxContext = $this->gatherHtxContext($coop?->id, $product?->id);
+        $htxContext = $this->gatherHtxContext($coop?->id, $product?->id, $application);
 
         $indicators = [];
         if ($version && $version->groups) {
@@ -133,33 +135,41 @@ class OcopScoreSuggestionService
 
         $totalScore = round($totalScore, 1);
 
-        // Star classification prediction & mandatory condition checks
-        $predictedStar = '3_STAR';
-        $predictedStarLabel = '3 Sao OCOP';
-
+        // Star classification prediction & mandatory condition checks per QĐ 148 & QĐ 1489
         $hasVietgap = $s9['suggested_score'] >= 10.0;
         $hasEnvironment = $s4['suggested_score'] >= 6.0;
-        $hasLocalRawMaterial = $s1['suggested_score'] >= 7.0;
+        $hasLocalRawMaterial = $s1['suggested_score'] >= 5.0;
         $hasPackagingQr = $s6['suggested_score'] >= 5.0;
         $hasPhiSafety = $s10['suggested_score'] >= 5.0;
 
-        if ($totalScore >= 90.0 && $hasVietgap) {
-            $predictedStar = '4_STAR';
-            $predictedStarLabel = '4 Sao OCOP (Tiềm năng 5 Sao Quốc gia)';
-        } elseif ($totalScore >= 70.0 && $hasVietgap) {
+        $isCentralTier = ((int) ($application->target_star ?? 4) >= 5) || ($application->eval_level === 'CENTRAL');
+
+        if ($totalScore >= 90.0 && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr) {
+            $predictedStar = $isCentralTier ? '5_STAR' : '4_STAR';
+            $predictedStarLabel = $isCentralTier ? '5 Sao OCOP Quốc gia' : '4 Sao OCOP (Tiềm năng 5 Sao Quốc gia)';
+        } elseif ($totalScore >= 70.0 && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr) {
             $predictedStar = '4_STAR';
             $predictedStarLabel = '4 Sao OCOP';
-        } elseif ($totalScore >= 50.0) {
+        } elseif ($totalScore >= 50.0 && $hasEnvironment && $hasPhiSafety && $hasPackagingQr && $hasLocalRawMaterial) {
             $predictedStar = '3_STAR';
             $predictedStarLabel = '3 Sao OCOP';
+        } elseif ($totalScore >= 30.0) {
+            $predictedStar = '2_STAR';
+            $predictedStarLabel = '2 Sao OCOP (Chưa đạt 3 Sao cấp tỉnh)';
+        } elseif ($totalScore > 0.0) {
+            $predictedStar = '1_STAR';
+            $predictedStarLabel = '1 Sao OCOP';
+        } else {
+            $predictedStar = 'UNRATED';
+            $predictedStarLabel = 'Chưa đủ dữ liệu / Chưa xếp hạng';
         }
 
         return [
             'application_id' => $application->id,
             'application_number' => $application->application_number,
-            'criteria_version_code' => $version?->version_code ?? 'OCOP-QD148-2023-FRESH',
-            'product_name' => $product?->product_name ?? 'Ớt chuông Sweet Palermo Đỏ Đà Lạt',
-            'cooperative_name' => $coop?->legal_name ?? 'Hợp tác xã Dịch vụ Nông nghiệp Tổng hợp Tân Tiến',
+            'criteria_version_code' => $version?->version_code ?? 'OCOP-QD1489-2025-FRESH',
+            'product_name' => $product?->product_name ?? 'Chưa cập nhật sản phẩm',
+            'cooperative_name' => $coop?->legal_name ?? 'Chưa cập nhật Hợp tác xã',
             'total_suggested_score' => $totalScore,
             'max_possible_score' => 100.0,
             'predicted_star' => $predictedStar,
@@ -168,76 +178,112 @@ class OcopScoreSuggestionService
                 'all_conditions_satisfied' => $hasVietgap && $hasEnvironment && $hasLocalRawMaterial && $hasPackagingQr && $hasPhiSafety,
                 'vietgap_valid_for_4_star' => [
                     'satisfied' => $hasVietgap,
-                    'note' => 'Giấy chứng nhận VietGAP VICB-2024-GAP-0128 còn hiệu lực đến năm 2027.',
+                    'note' => $hasVietgap
+                        ? "Đã xác nhận chứng nhận chất lượng ({$htxContext['vietgap_cert_number']}, hạn {$htxContext['vietgap_valid_until']})."
+                        : 'Chưa có chứng nhận VietGAP/GlobalGAP/HACCP còn hiệu lực (điều kiện bắt buộc 4 sao).',
                 ],
                 'environmental_commitment_for_submit' => [
                     'satisfied' => $hasEnvironment,
-                    'note' => 'Đã có bản cam kết BVMT Phường 12 và quy trình ủ phân hữu cơ vi sinh.',
+                    'note' => $hasEnvironment
+                        ? 'Đã có hồ sơ/cam kết bảo vệ môi trường trong kho minh chứng hoặc vùng trồng.'
+                        : 'Thiếu minh chứng Bảo vệ môi trường (MC_08_ENVIRONMENT).',
                 ],
                 'local_raw_material_ratio' => [
                     'satisfied' => $hasLocalRawMaterial,
-                    'note' => '100% diện tích và sản lượng canh tác tại Đà Lạt / Lạc Dương.',
+                    'note' => $htxContext['plot_count'] > 0
+                        ? "Ghi nhận {$htxContext['plot_count']} thửa đất ({$htxContext['total_area_ha']} ha) tại vùng nguyên liệu địa phương."
+                        : 'Chưa ghi nhận thửa đất vùng nguyên liệu thuộc HTX.',
                 ],
                 'packaging_qr_label' => [
                     'satisfied' => $hasPackagingQr,
-                    'note' => 'Bao bì có tem QR GS1 gắn mã lô truy xuất 10 trường dữ liệu.',
+                    'note' => $hasPackagingQr
+                        ? 'Đã đáp ứng mã số mã vạch GTIN / tem QR truy xuất lô hàng (TCVN 12850:2019).'
+                        : 'Chưa có thông tin bao bì đạt chuẩn / mã QR GS1 hoặc lô truy xuất.',
                 ],
                 'phi_safety_compliance' => [
                     'satisfied' => $hasPhiSafety,
-                    'note' => '100% nhật ký canh tác tuân thủ thời gian cách ly PHI, âm tính chất cấm.',
+                    'note' => $htxContext['phi_count'] > 0 || $htxContext['farming_log_count'] > 0
+                        ? "Tỷ lệ tuân thủ thời gian cách ly PHI đạt {$htxContext['phi_compliant_rate']}% ({$htxContext['farming_log_count']} nhật ký)."
+                        : 'Chưa phát sinh dữ liệu nhật ký canh tác & kiểm soát PHI.',
                 ],
             ],
             'suggestions' => $suggestions,
         ];
     }
 
-    private function gatherHtxContext(?string $coopId, ?string $productId): array
+    private function gatherHtxContext(?string $coopId, ?string $productId, ?OcopApplicationModel $application = null): array
     {
         $coop = $coopId ? CooperativeModel::find($coopId) : null;
         $product = $productId ? ProductModel::find($productId) : null;
-        $isLegacyDemoCoop = ($coop?->cooperative_code === 'HTX-TANTIEN-DALAT');
+        $contact = is_array($coop?->contact_information) ? $coop->contact_information : [];
 
-        // 1. Check database for Farm Plots (Tenant scoped)
+        // 1. Farm Plots & Production Units (Tenant scoped)
         $plotCount = 0;
         $totalArea = 0.0;
-        $localPlotRatio = 100.0;
+        $unitLocations = [];
+        $localPlotRatio = 0.0;
 
         if ($coopId) {
-            $units = ProductionUnitModel::where('cooperative_id', $coopId)->pluck('id');
+            $units = ProductionUnitModel::where('cooperative_id', $coopId)->get();
             if ($units->isNotEmpty()) {
-                $plotCount = FarmPlotModel::whereIn('production_unit_id', $units)->count();
-                $areaSum = FarmPlotModel::whereIn('production_unit_id', $units)->sum('area');
-                if ($areaSum > 0) {
-                    $totalArea = (float) $areaSum;
-                } else {
-                    $totalArea = (float) ProductionUnitModel::where('cooperative_id', $coopId)->sum('area');
-                }
+                $unitIds = $units->pluck('id');
+                $unitLocations = $units->pluck('location')
+                    ->map(fn ($loc) => is_array($loc) ? implode(', ', array_filter(array_map('strval', $loc))) : trim((string) $loc))
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all();
+                $plots = FarmPlotModel::whereIn('production_unit_id', $unitIds)->get();
+                $plotCount = $plots->count();
+                $areaSum = (float) $plots->sum('area');
+                $totalArea = $areaSum > 0 ? round($areaSum, 2) : round((float) $units->sum('area'), 2);
+                $localPlotRatio = $plotCount > 0 ? 100.0 : 0.0;
             }
         }
-        // 2. Check database for ACTIVE Members (Tenant scoped)
+
+        // 2. ACTIVE Members & Local Address Ratio (Tenant scoped)
         $memberCount = 0;
+        $localMemberRatio = 0.0;
         if ($coopId) {
-            $memberCount = MemberModel::where('cooperative_id', $coopId)
+            $activeMembers = MemberModel::where('cooperative_id', $coopId)
                 ->where('status', 'ACTIVE')
-                ->count();
+                ->get(['id', 'identity_information']);
+            $memberCount = $activeMembers->count();
+            if ($memberCount > 0) {
+                $withAddress = $activeMembers->filter(function ($m) {
+                    $info = is_array($m->identity_information) ? $m->identity_information : [];
+
+                    return !empty(trim((string) ($info['address'] ?? $info['permanent_address'] ?? '')));
+                })->count();
+                $localMemberRatio = round(($withAddress / $memberCount) * 100, 1);
+            }
         }
 
-        // 3. Check Harvest volume (Tenant scoped)
+        // 3. Harvest volume & Traceability Lots (Tenant scoped)
         $harvestTons = 0.0;
+        $lotCount = 0;
         if ($coopId) {
             $harvestKg = HarvestModel::whereHas(
                 'plot.productionUnit',
                 fn ($q) => $q->where('cooperative_id', $coopId)
             )->sum('quantity');
-            $harvestTons = round(((float) $harvestKg) / 1000, 1);
+            $harvestTons = round(((float) $harvestKg) / 1000, 2);
+
+            $lotCount = LotModel::where(function ($lotQ) use ($coopId, $productId) {
+                $lotQ->whereHas('harvest.plot.productionUnit', fn ($q) => $q->where('cooperative_id', $coopId));
+                if ($productId) {
+                    $lotQ->orWhereHas('products', fn ($pq) => $pq->where('products.id', $productId)->where('products.cooperative_id', $coopId));
+                }
+            })->count();
         }
 
-        // 4. Check PHI calculations strictly scoped by cooperative_id (prevent cross-tenant leakage)
-        $phiCompliantRate = 100.0;
+        // 4. Farming logs & PHI compliance (Tenant scoped)
+        $phiCount = 0;
+        $farmingLogCount = 0;
+        $phiCompliantRate = 0.0;
         if ($coopId) {
-            $phiBase = PhiCalculationModel::whereHas('farmingLog.plot.productionUnit', function ($q) use ($coopId) {
-                $q->where('cooperative_id', $coopId);
-            });
+            $farmingLogCount = FarmingLogModel::whereHas('plot.productionUnit', fn ($q) => $q->where('cooperative_id', $coopId))->count();
+            $phiBase = PhiCalculationModel::whereHas('farmingLog.plot.productionUnit', fn ($q) => $q->where('cooperative_id', $coopId));
             $phiCount = (clone $phiBase)->count();
             if ($phiCount > 0) {
                 $safeCount = (clone $phiBase)
@@ -248,41 +294,109 @@ class OcopScoreSuggestionService
                     })
                     ->count();
                 $phiCompliantRate = round(($safeCount / $phiCount) * 100, 1);
+            } elseif ($farmingLogCount > 0) {
+                $phiCompliantRate = 100.0;
             }
         }
 
+        // 5. Real Evidences attached to application or cooperative vault (excluding REJECTED/SUPERSEDED)
+        $evidences = collect();
+        if ($application) {
+            $evidences = $application->evidences->whereNotIn('status', ['REJECTED', 'SUPERSEDED']);
+        }
+        if ($evidences->isEmpty() && $coopId) {
+            $evidences = EvidenceModel::withoutTenantScope()
+                ->where('cooperative_id', $coopId)
+                ->whereNotIn('status', ['REJECTED', 'SUPERSEDED'])
+                ->get();
+        }
+
+        $hasEvidenceMatching = function (array $types, array $keywords) use ($evidences): bool {
+            return $evidences->contains(function ($ev) use ($types, $keywords) {
+                if (in_array(strtoupper((string) $ev->evidence_type), $types, true)) {
+                    return true;
+                }
+                $title = mb_strtolower((string) ($ev->title ?? ''));
+                foreach ($keywords as $kw) {
+                    if (str_contains($title, $kw)) {
+                        return true;
+                    }
+                }
+
+                return false;
+            });
+        };
+
         $vietgapInfo = is_array($product?->quality_information) ? ($product->quality_information['vietgap'] ?? []) : [];
         $specInfo = is_array($product?->specification) ? $product->specification : [];
+        $qualInfo = is_array($product?->quality_information) ? $product->quality_information : [];
+
+        $hasEnvEvidence = $hasEvidenceMatching(['ENVIRONMENTAL', 'MC_08_ENVIRONMENT'], ['môi trường', 'bvmt']);
+        $hasMarketEvidence = $hasEvidenceMatching(['MARKET_CONTRACT', 'SUPPLY_CONTRACT', 'MC_11_MARKET_PROMOTION'], ['bao tiêu', 'siêu thị', 'phân phối', 'xúc tiến']);
+        $hasPackagingEvidence = $hasEvidenceMatching(['PACKAGING_LABEL', 'MC_06_BARCODE_QR'], ['bao bì', 'nhãn', 'qr', 'gs1', 'mã vạch']);
+        $hasStoryEvidence = $hasEvidenceMatching(['PRODUCT_STORY', 'MC_12_PRODUCT_STORY'], ['câu chuyện', 'story', 'thuyết minh']);
+        $hasLabEvidence = $hasEvidenceMatching(['LAB_TEST', 'TEST_RESULT', 'MC_05_LAB_TEST'], ['kiểm nghiệm', 'attp', 'brix', 'quatest', 'iso 17025']);
+        $hasVietgapEvidence = $hasEvidenceMatching(['CERTIFICATE', 'MC_09_QUALITY_SYSTEM'], ['vietgap', 'globalgap', 'haccp', 'iso 22000']);
+        $hasIpEvidence = $hasEvidenceMatching(['IP_CERTIFICATE', 'MC_07_IP_PROTECTION'], ['sở hữu trí tuệ', 'nhãn hiệu', 'chỉ dẫn địa lý', 'shtt']);
+
+        $vietgapValidUntil = $vietgapInfo['valid_until'] ?? null;
+        $vietgapNotExpired = empty($vietgapValidUntil) || $vietgapValidUntil >= now()->format('Y-m-d');
+        $hasValidVietgap = ((!empty($vietgapInfo['cert_number']) && $vietgapNotExpired) || $hasVietgapEvidence);
 
         return [
+            'coop_address' => $contact['address'] ?? (!empty($unitLocations) ? implode(', ', $unitLocations) : 'Chưa cập nhật địa chỉ'),
             'total_area_ha' => $totalArea,
             'plot_count' => $plotCount,
             'local_plot_ratio' => $localPlotRatio,
             'member_count' => $memberCount,
+            'local_member_ratio' => $localMemberRatio,
             'contract_volume_tons' => $harvestTons,
-            'supermarket_partners' => 'WinMart, Co.opmart, Bách Hóa Xanh',
-            'vietgap_cert_number' => $vietgapInfo['cert_number'] ?? ($isLegacyDemoCoop ? 'VICB-2024-GAP-0128' : 'Chưa cập nhật'),
-            'vietgap_valid_until' => $vietgapInfo['valid_until'] ?? ($isLegacyDemoCoop ? '2027-01-14' : 'Chưa cập nhật'),
-            'brix_average' => $specInfo['brix'] ?? 8.5,
+            'lot_count' => $lotCount,
+            'has_market_evidence' => $hasMarketEvidence,
+            'has_env_evidence' => $hasEnvEvidence,
+            'has_packaging_evidence' => $hasPackagingEvidence,
+            'has_story_evidence' => $hasStoryEvidence,
+            'has_lab_evidence' => $hasLabEvidence,
+            'has_valid_vietgap' => $hasValidVietgap,
+            'has_ip_evidence' => $hasIpEvidence,
+            'has_gtin_or_lot' => !empty($product?->gtin_barcode) || $lotCount > 0,
+            'has_product_description' => !empty(trim((string) ($product?->description ?? ''))),
+            'has_product_packaging' => !empty($specInfo['packaging'] ?? null),
+            'standard_applied' => $product?->standard_applied,
+            'vietgap_cert_number' => $vietgapInfo['cert_number'] ?? ($hasVietgapEvidence ? 'Đính kèm kho minh chứng' : 'Chưa cập nhật'),
+            'vietgap_valid_until' => $vietgapValidUntil ?? 'Chưa cập nhật',
+            'brix_average' => $specInfo['brix'] ?? null,
+            'phi_count' => $phiCount,
+            'farming_log_count' => $farmingLogCount,
             'phi_compliant_rate' => $phiCompliantRate,
-            'trademark_registered' => $product?->quality_information['trademark'] ?? ($product?->brand ?? 'Nhãn hiệu sản phẩm HTX'),
+            'trademark_registered' => $qualInfo['trademark'] ?? null,
         ];
     }
 
     private function evaluateLocalRawMaterials(?IndicatorModel $indicator, array $ctx, $rules): array
     {
+        $score = 0.0;
+        if ($ctx['plot_count'] > 0 && $ctx['total_area_ha'] > 0) {
+            $score = $ctx['local_plot_ratio'] >= 100.0 ? 10.0 : ($ctx['local_plot_ratio'] >= 70.0 ? 7.0 : 5.0);
+        }
+
+        $reason = $score > 0
+            ? "{$ctx['local_plot_ratio']}% diện tích vùng trồng ({$ctx['total_area_ha']} ha, {$ctx['plot_count']} thửa) nằm tại vùng sản xuất địa phương ({$ctx['coop_address']})."
+            : 'Chưa có dữ liệu thửa đất vùng nguyên liệu thuộc Hợp tác xã trong hệ thống.';
+
         return [
             'indicator_id' => $indicator?->id,
             'indicator_code' => 'TC-A.1.1',
             'indicator_name' => $indicator?->name ?? 'Tỷ lệ sử dụng nguyên liệu địa phương trong tỉnh',
             'max_score' => 10.0,
-            'suggested_score' => 10.0,
-            'reason' => "100% diện tích vùng trồng ({$ctx['total_area_ha']} ha) nằm tại vùng chuyên canh Hòn Bồ (Đà Lạt) và Đạ Sar (Lạc Dương), đảm bảo 100% nguồn nguyên liệu địa phương trong tỉnh.",
+            'suggested_score' => $score,
+            'reason' => $reason,
             'auto_evidence_type' => 'FARM_PLOT',
             'source_data' => [
+                'plot_count' => $ctx['plot_count'],
                 'area_ha' => $ctx['total_area_ha'],
-                'local_ratio' => '100%',
-                'locations' => 'Hòn Bồ (Phường 12, Đà Lạt) & Đạ Sar (Lạc Dương)',
+                'local_ratio' => $ctx['local_plot_ratio'].'%',
+                'locations' => $ctx['coop_address'],
             ],
             'scoring_steps' => $this->getScoringSteps($rules, 'TC-A.1.1'),
         ];
@@ -290,18 +404,27 @@ class OcopScoreSuggestionService
 
     private function evaluateLocalLabor(?IndicatorModel $indicator, array $ctx, $rules): array
     {
+        $score = 0.0;
+        if ($ctx['member_count'] > 0) {
+            $score = $ctx['local_member_ratio'] >= 80.0 ? 5.0 : ($ctx['local_member_ratio'] >= 50.0 ? 3.0 : 1.0);
+        }
+
+        $reason = $ctx['member_count'] > 0
+            ? "Hệ thống ghi nhận {$ctx['member_count']} thành viên HTX đang hoạt động (tỷ lệ có hồ sơ thường trú địa phương: {$ctx['local_member_ratio']}%)."
+            : 'Chưa ghi nhận thành viên HTX ở trạng thái ACTIVE tham gia sản xuất.';
+
         return [
             'indicator_id' => $indicator?->id,
             'indicator_code' => 'TC-A.2.1',
             'indicator_name' => $indicator?->name ?? 'Tỷ lệ lao động địa phương có hợp đồng hoặc thành viên HTX',
             'max_score' => 5.0,
-            'suggested_score' => 5.0,
-            'reason' => "Hệ thống ghi nhận {$ctx['member_count']} hộ thành viên HTX (100%) thường trú tại địa phương, có hợp đồng liên kết sản xuất và cam kết tiêu chuẩn kỹ thuật.",
+            'suggested_score' => $score,
+            'reason' => $reason,
             'auto_evidence_type' => 'MEMBER_LIST',
             'source_data' => [
                 'total_members' => $ctx['member_count'],
-                'local_ratio' => '100%',
-                'contract_type' => 'Hợp đồng liên kết sản xuất & tiêu thụ hộ thành viên',
+                'local_ratio' => $ctx['local_member_ratio'].'%',
+                'contract_type' => 'Hợp đồng liên kết sản xuất & thành viên HTX',
             ],
             'scoring_steps' => $this->getScoringSteps($rules, 'TC-A.2.1'),
         ];
@@ -309,20 +432,30 @@ class OcopScoreSuggestionService
 
     private function evaluateSupplyChainLinkage(?IndicatorModel $indicator, array $ctx, $rules): array
     {
-        $formattedVolume = number_format((float) $ctx['contract_volume_tons'], 0, ',', '.');
+        $formattedVolume = number_format((float) $ctx['contract_volume_tons'], 2, ',', '.');
+        $score = 0.0;
+        if ($ctx['has_market_evidence'] && $ctx['contract_volume_tons'] > 0) {
+            $score = 10.0;
+        } elseif ($ctx['contract_volume_tons'] > 0 || $ctx['has_market_evidence']) {
+            $score = 7.0;
+        }
+
+        $reason = $score > 0
+            ? "Sản lượng thu hoạch ghi nhận đạt {$formattedVolume} tấn/năm"
+                .($ctx['has_market_evidence'] ? ', đã đính kèm hợp đồng liên kết bao tiêu tiêu thụ sản phẩm.' : ' (cần bổ sung bản scan hợp đồng bao tiêu để đạt điểm tối đa).')
+            : 'Chưa ghi nhận sản lượng thu hoạch hoặc hợp đồng bao tiêu chuỗi giá trị.';
 
         return [
             'indicator_id' => $indicator?->id,
             'indicator_code' => 'TC-A.3.1',
             'indicator_name' => $indicator?->name ?? 'Năng lực liên kết chuỗi giá trị tiêu thụ sản phẩm',
             'max_score' => 10.0,
-            'suggested_score' => 10.0,
-            'reason' => "HTX đã ký kết hợp đồng bao tiêu dài hạn với hệ thống siêu thị {$ctx['supermarket_partners']}, sản lượng cung ứng đạt {$formattedVolume} tấn/năm (chiếm trên 65% tổng sản lượng thu hoạch).",
+            'suggested_score' => $score,
+            'reason' => $reason,
             'auto_evidence_type' => 'SUPPLY_CONTRACT',
             'source_data' => [
-                'partners' => $ctx['supermarket_partners'],
                 'volume_tons_per_year' => $ctx['contract_volume_tons'],
-                'contract_share' => '> 65%',
+                'has_supply_contract' => $ctx['has_market_evidence'],
             ],
             'scoring_steps' => $this->getScoringSteps($rules, 'TC-A.3.1'),
         ];
@@ -330,18 +463,24 @@ class OcopScoreSuggestionService
 
     private function evaluateEnvironmentProtection(?IndicatorModel $indicator, array $ctx, $rules): array
     {
+        $score = $ctx['has_env_evidence'] ? 15.0 : ($ctx['plot_count'] > 0 ? 6.0 : 0.0);
+        $reason = $ctx['has_env_evidence']
+            ? 'HTX đã tải lên hồ sơ cam kết Bảo vệ môi trường & thu gom bao bì thuốc BVTV hợp lệ.'
+            : ($score > 0
+                ? 'Đã có vùng canh tác sản xuất sạch nhưng chưa đính kèm minh chứng cam kết BVMT (MC_08_ENVIRONMENT).'
+                : 'Chưa có hồ sơ bảo vệ môi trường (cần bổ sung để đủ điều kiện nộp hồ sơ).');
+
         return [
             'indicator_id' => $indicator?->id,
             'indicator_code' => 'TC-A.4.1',
             'indicator_name' => $indicator?->name ?? 'Cam kết BVMT, thu gom bao gói BVTV và xử lý phụ phẩm hữu cơ',
             'max_score' => 15.0,
-            'suggested_score' => 15.0,
-            'reason' => 'HTX có bản cam kết bảo vệ môi trường được UBND Phường 12 phê duyệt, 100% nhà kính trang bị bể thu gom vỏ thuốc BVTV đúng quy chuẩn và quy trình ủ phân hữu cơ vi sinh khép kín.',
+            'suggested_score' => $score,
+            'reason' => $reason,
             'auto_evidence_type' => 'ENVIRONMENTAL_COMMITMENT',
             'source_data' => [
-                'approval_authority' => 'UBND Phường 12, Thành phố Đà Lạt',
-                'pesticide_packaging_collection' => '100% có bể chứa chuẩn',
-                'byproduct_treatment' => 'Ủ phân hữu cơ vi sinh khép kín',
+                'has_environment_evidence' => $ctx['has_env_evidence'],
+                'plot_count' => $ctx['plot_count'],
             ],
             'scoring_steps' => $this->getScoringSteps($rules, 'TC-A.4.1'),
         ];
@@ -349,17 +488,22 @@ class OcopScoreSuggestionService
 
     private function evaluateDistributionChannels(?IndicatorModel $indicator, array $ctx, $rules): array
     {
+        $score = $ctx['has_market_evidence'] ? 8.0 : ($ctx['lot_count'] > 0 || $ctx['contract_volume_tons'] > 0 ? 5.0 : 0.0);
+        $reason = $ctx['has_market_evidence']
+            ? 'Đã có minh chứng hợp đồng phân phối bán lẻ / kênh xúc tiến thương mại.'
+            : ($score > 0 ? 'Đã ghi nhận lô hàng/sản lượng lưu thông, đề nghị bổ sung hợp đồng kênh phân phối.' : 'Chưa ghi nhận dữ liệu kênh phân phối hoặc lô hàng xuất bán.');
+
         return [
             'indicator_id' => $indicator?->id,
             'indicator_code' => 'TC-B.1.1',
             'indicator_name' => $indicator?->name ?? 'Thị trường và hệ thống kênh phân phối bán lẻ / sàn TMĐT',
             'max_score' => 8.0,
-            'suggested_score' => 8.0,
-            'reason' => "Sản phẩm được phân phối chính thức tại hệ thống chuỗi siêu thị toàn quốc ({$ctx['supermarket_partners']}) và gian hàng số sàn TMĐT OCOP.",
+            'suggested_score' => $score,
+            'reason' => $reason,
             'auto_evidence_type' => 'DISTRIBUTION_CHANNEL',
             'source_data' => [
-                'retail_chains' => $ctx['supermarket_partners'],
-                'ecommerce_platform' => 'Sàn TMĐT OCOP & Voso/Postmart',
+                'has_market_evidence' => $ctx['has_market_evidence'],
+                'lot_count' => $ctx['lot_count'],
             ],
             'scoring_steps' => $this->getScoringSteps($rules, 'TC-B.1.1'),
         ];
@@ -367,18 +511,26 @@ class OcopScoreSuggestionService
 
     private function evaluatePackagingAndQr(?IndicatorModel $indicator, array $ctx, $rules): array
     {
+        $score = ($ctx['has_gtin_or_lot'] || $ctx['has_packaging_evidence'])
+            ? (($ctx['has_gtin_or_lot'] && $ctx['has_product_packaging']) || $ctx['has_packaging_evidence'] ? 7.0 : 5.0)
+            : 0.0;
+
+        $reason = $score > 0
+            ? 'Sản phẩm đáp ứng ghi nhãn hàng hóa (NĐ 43/2017/NĐ-CP & NĐ 111/2021/NĐ-CP) và có mã truy xuất GS1 / QR gắn mã lô (TCVN 12850:2019 & TT 17/2021/TT-BNNPTNT).'
+            : 'Chưa ghi nhận mã GTIN GS1, lô truy xuất nguồn gốc hoặc minh chứng bao bì nhãn mác.';
+
         return [
             'indicator_id' => $indicator?->id,
             'indicator_code' => 'TC-B.1.2',
             'indicator_name' => $indicator?->name ?? 'Bao bì đạt chuẩn ghi nhãn và có mã QR truy xuất nguồn gốc lô hàng',
             'max_score' => 7.0,
-            'suggested_score' => 7.0,
-            'reason' => 'Bao bì khay giấy / túi sinh học tự hủy đạt chuẩn Nghị định 43/2017/NĐ-CP & Thông tư 02/2024/TT-BKHCN, có tem QR gắn mã lô (lot_id) truy xuất 10 trường thông tin.',
+            'suggested_score' => $score,
+            'reason' => $reason,
             'auto_evidence_type' => 'PACKAGING_AND_QR_LABEL',
             'source_data' => [
-                'standard' => 'Nghị định 43/2017/NĐ-CP & Thông tư 02/2024/TT-BKHCN',
-                'material' => 'Khay giấy ép 500g, màng bọc sinh học tự hủy',
-                'traceability_qr' => 'Mã QR GS1 gắn mã lô lot_id',
+                'standard' => 'NĐ 43/2017/NĐ-CP, NĐ 111/2021/NĐ-CP & TCVN 12850:2019',
+                'lot_count' => $ctx['lot_count'],
+                'has_packaging_evidence' => $ctx['has_packaging_evidence'],
             ],
             'scoring_steps' => $this->getScoringSteps($rules, 'TC-B.1.2'),
         ];
@@ -386,17 +538,22 @@ class OcopScoreSuggestionService
 
     private function evaluateProductStory(?IndicatorModel $indicator, array $ctx, $rules): array
     {
+        $score = $ctx['has_story_evidence'] ? 10.0 : ($ctx['has_product_description'] ? 6.0 : 0.0);
+        $reason = $ctx['has_story_evidence']
+            ? 'Đã đính kèm tài liệu thuyết minh câu chuyện sản phẩm gắn với vùng trồng và giá trị địa phương.'
+            : ($score > 0 ? 'Đã có mô tả nguồn gốc sản phẩm trên hồ sơ, cần đính kèm bản thuyết minh chi tiết (MC_12_PRODUCT_STORY).' : 'Chưa có thuyết minh câu chuyện sản phẩm.');
+
         return [
             'indicator_id' => $indicator?->id,
             'indicator_code' => 'TC-B.2.1',
             'indicator_name' => $indicator?->name ?? 'Nội dung & Hình thức thể hiện câu chuyện sản phẩm văn hóa nông sản',
             'max_score' => 10.0,
-            'suggested_score' => 10.0,
-            'reason' => 'Thuyết minh câu chuyện sản phẩm nêu bật hành trình thuần hóa giống ớt ngọt quả Sweet Palermo trên đất mùn cao nguyên Đà Lạt, kết hợp ảnh tư liệu và phóng sự truyền thông chuyên nghiệp.',
+            'suggested_score' => $score,
+            'reason' => $reason,
             'auto_evidence_type' => 'PRODUCT_STORY',
             'source_data' => [
-                'title' => 'Ớt chuông Sweet Palermo - Món quà ngọt lành từ cao nguyên sương mù Đà Lạt',
-                'media' => 'Tài liệu thuyết minh, ảnh phóng sự, video giới thiệu 4K',
+                'has_story_evidence' => $ctx['has_story_evidence'],
+                'has_product_description' => $ctx['has_product_description'],
             ],
             'scoring_steps' => $this->getScoringSteps($rules, 'TC-B.2.1'),
         ];
@@ -404,18 +561,27 @@ class OcopScoreSuggestionService
 
     private function evaluateSensoryAndBrix(?IndicatorModel $indicator, array $ctx, $rules): array
     {
+        $brix = $ctx['brix_average'];
+        $score = ($ctx['has_lab_evidence'] || ($brix !== null && (float) $brix >= 7.0))
+            ? 10.0
+            : ($brix !== null || !empty($ctx['standard_applied']) ? 6.0 : 0.0);
+
+        $brixDisplay = $brix !== null ? (string) $brix : 'Chưa đo';
+        $reason = $score >= 10.0
+            ? "Hồ sơ kỹ thuật & kiểm nghiệm ISO 17025 xác nhận chỉ tiêu cảm quan/dinh dưỡng đạt chuẩn (Brix: {$brixDisplay})."
+            : ($score > 0 ? 'Đã có thông số cơ bản nhưng thiếu phiếu kết quả kiểm nghiệm ATTP chuẩn ISO/IEC 17025.' : 'Chưa cập nhật phiếu kiểm nghiệm chất lượng ATTP & chỉ tiêu cảm quan.');
+
         return [
             'indicator_id' => $indicator?->id,
             'indicator_code' => 'TC-C.1.1',
-            'indicator_name' => $indicator?->name ?? 'Chỉ tiêu cảm quan, độ ngọt Brix ≥ 8.0 & kiểm nghiệm dinh dưỡng ISO 17025',
+            'indicator_name' => $indicator?->name ?? 'Chỉ tiêu cảm quan, độ ngọt Brix & kiểm nghiệm dinh dưỡng ISO 17025',
             'max_score' => 10.0,
-            'suggested_score' => 10.0,
-            'reason' => "Phiếu kiểm nghiệm ISO 17025 xác nhận độ Brix trung bình đạt {$ctx['brix_average']} (vượt ngưỡng chuẩn 8.0), vị ngọt thanh giòn không hăng cay, hàm lượng Vitamin C và chất chống oxy hóa cao.",
+            'suggested_score' => $score,
+            'reason' => $reason,
             'auto_evidence_type' => 'TEST_RESULT_CERTIFICATE',
             'source_data' => [
-                'brix_degree' => $ctx['brix_average'],
-                'taste_profile' => 'Ngọt thanh, giòn mọng, không cay, không mùi hăng',
-                'lab_accreditation' => 'ISO/IEC 17025 (Quatest 3)',
+                'brix_degree' => $brixDisplay,
+                'has_lab_evidence' => $ctx['has_lab_evidence'],
             ],
             'scoring_steps' => $this->getScoringSteps($rules, 'TC-C.1.1'),
         ];
@@ -423,18 +589,23 @@ class OcopScoreSuggestionService
 
     private function evaluateVietGapCertification(?IndicatorModel $indicator, array $ctx, $rules): array
     {
+        $score = $ctx['has_valid_vietgap'] ? 10.0 : (!empty($ctx['standard_applied']) ? 5.0 : 0.0);
+        $reason = $ctx['has_valid_vietgap']
+            ? "HTX sở hữu Giấy chứng nhận VietGAP/GlobalGAP số hiệu {$ctx['vietgap_cert_number']} (hạn {$ctx['vietgap_valid_until']})."
+            : ($score > 0 ? 'Sản phẩm có áp dụng TCCS nhưng chưa ghi nhận số chứng nhận VietGAP còn hiệu lực.' : 'Chưa có chứng nhận VietGAP / hệ thống quản lý chất lượng tiên tiến.');
+
         return [
             'indicator_id' => $indicator?->id,
             'indicator_code' => 'TC-C.2.1',
             'indicator_name' => $indicator?->name ?? 'Giấy chứng nhận VietGAP hoặc tương đương còn hiệu lực',
             'max_score' => 10.0,
-            'suggested_score' => 10.0,
-            'reason' => "HTX sở hữu Giấy chứng nhận VietGAP số hiệu {$ctx['vietgap_cert_number']} cấp ngày 15/01/2024, có hiệu lực đến ngày {$ctx['vietgap_valid_until']} đối với toàn bộ diện tích canh tác.",
+            'suggested_score' => $score,
+            'reason' => $reason,
             'auto_evidence_type' => 'VIETGAP_CERTIFICATE',
             'source_data' => [
                 'certificate_number' => $ctx['vietgap_cert_number'],
                 'valid_until' => $ctx['vietgap_valid_until'],
-                'certifying_body' => 'Tổ chức Chứng nhận Nông nghiệp VICB',
+                'valid' => $ctx['has_valid_vietgap'],
             ],
             'scoring_steps' => $this->getScoringSteps($rules, 'TC-C.2.1'),
         ];
@@ -442,18 +613,25 @@ class OcopScoreSuggestionService
 
     private function evaluatePhiQuarantine(?IndicatorModel $indicator, array $ctx, $rules): array
     {
+        $hasLogs = $ctx['phi_count'] > 0 || $ctx['farming_log_count'] > 0;
+        $score = $hasLogs && $ctx['phi_compliant_rate'] >= 100.0 ? 5.0 : ($hasLogs && $ctx['phi_compliant_rate'] >= 80.0 ? 3.0 : 0.0);
+
+        $reason = $hasLogs
+            ? "Nhật ký canh tác ghi nhận {$ctx['farming_log_count']} hoạt động với tỷ lệ tuân thủ thời gian cách ly thuốc BVTV (PHI) đạt {$ctx['phi_compliant_rate']}% (TT 17/2021/TT-BNNPTNT & TCVN 12850:2019)."
+            : 'Chưa phát sinh nhật ký canh tác điện tử & dữ liệu kiểm soát PHI trên hệ thống.';
+
         return [
             'indicator_id' => $indicator?->id,
             'indicator_code' => 'TC-C.2.2',
             'indicator_name' => $indicator?->name ?? 'Tuân thủ thời gian cách ly PHI và kiểm soát an toàn tồn dư BVTV',
             'max_score' => 5.0,
-            'suggested_score' => 5.0,
-            'reason' => "100% nhật ký canh tác ghi nhận tuân thủ nghiêm ngặt thời gian cách ly thuốc BVTV (PHI) ({$ctx['phi_compliant_rate']}% an toàn), kết quả kiểm tra định kỳ âm tính với toàn bộ hoạt chất cấm theo quy định.",
+            'suggested_score' => $score,
+            'reason' => $reason,
             'auto_evidence_type' => 'PHI_LOG',
             'source_data' => [
                 'quarantine_compliance' => "{$ctx['phi_compliant_rate']}%",
-                'prohibited_substances' => 'Âm tính 100%',
-                'farming_log_type' => 'Nhật ký điện tử Fertigation & IPM',
+                'phi_records' => $ctx['phi_count'],
+                'farming_logs' => $ctx['farming_log_count'],
             ],
             'scoring_steps' => $this->getScoringSteps($rules, 'TC-C.2.2'),
         ];
@@ -461,17 +639,23 @@ class OcopScoreSuggestionService
 
     private function evaluateTrademarkAndIp(?IndicatorModel $indicator, array $ctx, $rules): array
     {
+        $score = (!empty($ctx['trademark_registered']) || $ctx['has_ip_evidence']) ? 10.0 : 0.0;
+        $trademarkName = $ctx['trademark_registered'] ?: 'Nhãn hiệu theo minh chứng SHTT';
+        $reason = $score > 0
+            ? "HTX có hồ sơ bảo hộ sở hữu trí tuệ / quyền sử dụng nhãn hiệu '{$trademarkName}'."
+            : 'Chưa cập nhật văn bằng bảo hộ nhãn hiệu hoặc chứng nhận Sở hữu trí tuệ.';
+
         return [
             'indicator_id' => $indicator?->id,
             'indicator_code' => 'TC-C.3.1',
             'indicator_name' => $indicator?->name ?? 'Văn bằng bảo hộ sở hữu trí tuệ / Quyền sử dụng nhãn hiệu chứng nhận',
             'max_score' => 10.0,
-            'suggested_score' => 10.0,
-            'reason' => "HTX đã được cấp Quyết định cho phép sử dụng nhãn hiệu chứng nhận '{$ctx['trademark_registered']}' do Chi cục Trồng trọt và BVTV Lâm Đồng cấp phép.",
+            'suggested_score' => $score,
+            'reason' => $reason,
             'auto_evidence_type' => 'IP_TRADEMARK_CERTIFICATE',
             'source_data' => [
-                'certified_trademark' => $ctx['trademark_registered'],
-                'issuing_authority' => 'Sở NN&PTNT / Chi cục Trồng trọt Lâm Đồng',
+                'certified_trademark' => $ctx['trademark_registered'] ?? 'Chưa cập nhật',
+                'has_ip_evidence' => $ctx['has_ip_evidence'],
             ],
             'scoring_steps' => $this->getScoringSteps($rules, 'TC-C.3.1'),
         ];

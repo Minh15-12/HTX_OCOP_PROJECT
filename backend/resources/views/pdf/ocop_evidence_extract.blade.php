@@ -470,6 +470,87 @@
                 </tbody>
             </table>
         @endif
+
+    @elseif($type === 'MC_10_ACCOUNTING')
+        <div class="section-heading">I. Báo cáo Tài chính HTX theo Thông tư 71/2024/TT-BTC (Niên độ {{ $summary['fiscal_year'] ?? date('Y') }})</div>
+        <div class="meta-box">
+            <strong>B01-HTX (Tình hình tài chính):</strong>
+            TK 111: <strong>{{ number_format((float) ($summary['cash_111'] ?? 0), 0, ',', '.') }} đ</strong> |
+            TK 112: <strong>{{ number_format((float) ($summary['bank_112'] ?? 0), 0, ',', '.') }} đ</strong> |
+            Tổng Tài sản: <strong>{{ number_format((float) ($summary['total_assets'] ?? 0), 0, ',', '.') }} đ</strong><br>
+            <strong>B02-HTX (Kết quả hoạt động):</strong>
+            Doanh thu Nội bộ: <strong>{{ number_format((float) ($summary['internal_revenue'] ?? 0), 0, ',', '.') }} đ</strong> |
+            Doanh thu Bên ngoài: <strong>{{ number_format((float) ($summary['external_revenue'] ?? 0), 0, ',', '.') }} đ</strong> |
+            Thặng dư: <strong>{{ number_format((float) ($summary['total_surplus'] ?? 0), 0, ',', '.') }} đ</strong>
+        </div>
+        <div class="section-heading">II. Nhật ký Bút toán Sổ cái TT 71/2024 ({{ count($rows) }} bút toán gần nhất)</div>
+        @if(empty($rows))
+            <div class="empty-note">Chưa phát sinh bút toán kế toán POSTED hoặc chứng từ thu/chi APPROVED trong niên độ.</div>
+        @else
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th style="width: 6%;" class="text-center">STT</th>
+                        <th style="width: 16%;">Số chứng từ</th>
+                        <th style="width: 14%;">Ngày ghi sổ</th>
+                        <th style="width: 36%;">Diễn giải nghiệp vụ</th>
+                        <th style="width: 14%;" class="text-right">Tổng Nợ</th>
+                        <th style="width: 14%;" class="text-right">Tổng Có</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($rows as $idx => $row)
+                        <tr>
+                            <td class="text-center">{{ $idx + 1 }}</td>
+                            <td class="mono">{{ $row['entry_number'] }}</td>
+                            <td class="mono">{{ $row['entry_date'] }}</td>
+                            <td>{{ $row['description'] }}</td>
+                            <td class="text-right">{{ $row['total_debit_formatted'] }}</td>
+                            <td class="text-right">{{ $row['total_credit_formatted'] }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+
+    @elseif($type === 'MC_06_BARCODE_QR')
+        <div class="section-heading">I. Thông tin Mã số Mã vạch GS1 &amp; Tem QR Truy xuất Nguồn gốc (TCVN 12850:2019)</div>
+        <div class="meta-box">
+            <strong>Mã sản phẩm:</strong> <span class="mono">{{ $summary['product_code'] ?? '' }}</span> |
+            <strong>Mã GTIN GS1:</strong> <span class="mono">{{ $summary['gtin_barcode'] ?? 'Chưa cập nhật' }}</span> |
+            <strong>Quy cách bao bì:</strong> {{ $summary['packaging'] ?? 'Theo TCCS công bố' }}<br>
+            <strong>Tổng số lô truy xuất:</strong> <strong>{{ $summary['lots_count'] ?? 0 }} lô</strong> |
+            <strong>Tổng sản lượng truy xuất:</strong> <strong>{{ number_format((float) ($summary['total_lot_qty_kg'] ?? 0), 1, ',', '.') }} kg</strong>
+        </div>
+        <div class="section-heading">II. Danh sách Lô sản phẩm gắn Tem QR Truy xuất nguồn gốc ({{ count($rows) }} lô)</div>
+        @if(empty($rows))
+            <div class="empty-note">Chưa phát sinh lô hàng đóng gói gắn tem QR cho sản phẩm này.</div>
+        @else
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th style="width: 6%;" class="text-center">STT</th>
+                        <th style="width: 22%;">Mã lô (Lot Code)</th>
+                        <th style="width: 14%;">Ngày thu hoạch</th>
+                        <th style="width: 14%;" class="text-right">Khối lượng (kg)</th>
+                        <th style="width: 14%;" class="text-center">Trạng thái</th>
+                        <th style="width: 30%;">Đường dẫn Truy xuất QR</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach($rows as $idx => $row)
+                        <tr>
+                            <td class="text-center">{{ $idx + 1 }}</td>
+                            <td class="mono">{{ $row['lot_code'] }}</td>
+                            <td class="mono">{{ $row['harvest_date'] }}</td>
+                            <td class="text-right">{{ $row['quantity_kg'] }}</td>
+                            <td class="text-center">{{ $row['status'] }}</td>
+                            <td class="mono">{{ $row['trace_url'] }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
     @endif
 
     <div class="signature-block">

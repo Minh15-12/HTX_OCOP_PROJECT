@@ -29,27 +29,21 @@ class CouncilLevelService
         $defaults = [
             [
                 'id' => (string) Str::uuid(),
-                'code' => 'DISTRICT',
-                'name' => 'Hội đồng đánh giá cấp Huyện/Thị xã',
-                'description' => 'Đánh giá, phân hạng sản phẩm OCOP cấp huyện (đánh giá 3 sao)',
+                'code' => 'PROVINCE',
+                'name' => 'Hội đồng OCOP cấp Tỉnh / Thành phố',
+                'description' => 'Đánh giá, phân hạng sản phẩm OCOP cấp Tỉnh (đến 4 sao) theo Quyết định 1489/QĐ-TTg',
                 'sort_order' => 1,
                 'is_active' => true,
-            ],
-            [
-                'id' => (string) Str::uuid(),
-                'code' => 'PROVINCE',
-                'name' => 'Hội đồng đánh giá cấp Tỉnh/Thành phố',
-                'description' => 'Đánh giá, phân hạng sản phẩm OCOP cấp tỉnh (đánh giá 4 sao)',
-                'sort_order' => 2,
-                'is_active' => true,
+                'valid_from' => '2025-07-06',
             ],
             [
                 'id' => (string) Str::uuid(),
                 'code' => 'CENTRAL',
-                'name' => 'Hội đồng đánh giá cấp Trung ương',
-                'description' => 'Đánh giá, công nhận sản phẩm OCOP cấp quốc gia (đánh giá 5 sao)',
-                'sort_order' => 3,
+                'name' => 'Hội đồng OCOP cấp Trung ương',
+                'description' => 'Đánh giá, phân hạng sản phẩm OCOP 5 sao cấp Trung ương theo Quyết định 1489/QĐ-TTg',
+                'sort_order' => 2,
                 'is_active' => true,
+                'valid_from' => '2025-07-06',
             ],
         ];
 

@@ -134,7 +134,11 @@ class OpenXmlSpreadsheetService
                 } elseif ($cellVal === null || $cellVal === '') {
                     $sheetXml .= '<c r="'.$colLetter.$rowIndex.'" s="0"/>';
                 } else {
-                    $strIdx = $getStringIndex((string) $cellVal);
+                    $cellStr = (string) $cellVal;
+                    if (preg_match('/^[=+\-@\t\r]/', $cellStr)) {
+                        $cellStr = "'".$cellStr;
+                    }
+                    $strIdx = $getStringIndex($cellStr);
                     $sheetXml .= '<c r="'.$colLetter.$rowIndex.'" s="0" t="s"><v>'.$strIdx.'</v></c>';
                 }
                 $colIdx++;

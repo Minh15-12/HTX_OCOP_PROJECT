@@ -397,13 +397,14 @@ class OcopApplicationService
         );
         $domainEntity->assertEditable();
 
-        $state = is_array($app->checklist_state) ? $app->checklist_state : OcopReadinessService::defaultChecklistState();
+        $defaults = OcopReadinessService::defaultChecklistState();
+        $state = array_merge($defaults, is_array($app->checklist_state) ? $app->checklist_state : []);
         foreach ($items as $code => $payload) {
-            if (!isset($state[$code])) {
+            if (!isset($defaults[$code]) && !isset($state[$code])) {
                 continue;
             }
             $state[$code] = [
-                'status' => $payload['status'] ?? $state[$code]['status'],
+                'status' => $payload['status'] ?? ($state[$code]['status'] ?? 'PENDING'),
                 'linked_evidence_id' => $payload['linked_evidence_id'] ?? $state[$code]['linked_evidence_id'] ?? null,
                 'updated_at' => now()->toIso8601String(),
             ];

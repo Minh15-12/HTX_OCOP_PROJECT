@@ -15,17 +15,21 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CapitalContributionModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
+use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
+use Modules\Finance\Infrastructure\Persistence\Models\JournalEntryModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceLinkModel;
 use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceModel;
 use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceVersionModel;
+use Modules\Report\Application\Services\FinancialStatementService;
 
 class OcopEvidenceAutoExtractionService
 {
@@ -43,6 +47,8 @@ class OcopEvidenceAutoExtractionService
         'MEMBER_CHAIN',
         'CAPITAL_EQUITY',
         'PHI_JOURNAL',
+        'MC_10_ACCOUNTING',
+        'MC_06_BARCODE_QR',
     ];
 
     public function __construct(
@@ -140,12 +146,14 @@ class OcopEvidenceAutoExtractionService
                 'member_chain' => $this->extractSingleType($application, 'MEMBER_CHAIN', $requestedBy, $scope),
                 'capital_equity' => $this->extractSingleType($application, 'CAPITAL_EQUITY', $requestedBy, $scope),
                 'phi_journal' => $this->extractSingleType($application, 'PHI_JOURNAL', $requestedBy, $scope),
+                'mc_10_accounting' => $this->extractSingleType($application, 'MC_10_ACCOUNTING', $requestedBy, $scope),
+                'mc_06_barcode_qr' => $this->extractSingleType($application, 'MC_06_BARCODE_QR', $requestedBy, $scope),
             ];
         }
 
         if (!in_array($type, self::VALID_TYPES, true)) {
             throw new DomainException(
-                "Loại trích xuất không hợp lệ: [{$extractionType}]. Chỉ chấp nhận: FARM_PLOT, MEMBER_LIST, MEMBER_CHAIN, CAPITAL_EQUITY, PHI_JOURNAL, ALL",
+                "Loại trích xuất không hợp lệ: [{$extractionType}]. Chỉ chấp nhận: FARM_PLOT, MEMBER_LIST, MEMBER_CHAIN, CAPITAL_EQUITY, PHI_JOURNAL, MC_10_ACCOUNTING, MC_06_BARCODE_QR, ALL",
                 'INVALID_EXTRACTION_TYPE',
                 null,
                 400
@@ -163,6 +171,12 @@ class OcopEvidenceAutoExtractionService
         }
         if (in_array($type, ['VIETGAP_LOG', 'PHI_COMPLIANCE'], true)) {
             return 'PHI_JOURNAL';
+        }
+        if (in_array($type, ['ACCOUNTING', 'ACCOUNTING_LEDGER', 'FINANCIAL_STATEMENT', 'TT71_ACCOUNTING', 'MC_10'], true)) {
+            return 'MC_10_ACCOUNTING';
+        }
+        if (in_array($type, ['BARCODE_QR', 'QR_TRACEABILITY', 'GS1_BARCODE', 'MC_06'], true)) {
+            return 'MC_06_BARCODE_QR';
         }
 
         return $type;
@@ -251,10 +265,15 @@ class OcopEvidenceAutoExtractionService
             'MEMBER_CHAIN' => $this->prepareMemberChainConfig($application, $scope),
             'CAPITAL_EQUITY' => $this->prepareCapitalEquityConfig($application, $scope),
             'PHI_JOURNAL' => $this->preparePhiJournalConfig($application, $scope),
+            'MC_10_ACCOUNTING' => $this->prepareAccountingLedgerConfig($application, $scope),
+            'MC_06_BARCODE_QR' => $this->prepareBarcodeQrConfig($application, $scope),
         };
 
         $indicatorCode = $overrideIndicatorCode ?: $config['target_indicator_code'];
         $extractedAt = now();
+        $legalInfo = is_array($application->cooperative?->legal_information)
+            ? $application->cooperative->legal_information
+            : [];
 
         $snapshot = [
             'schema_version' => '2.0',
@@ -266,7 +285,7 @@ class OcopEvidenceAutoExtractionService
             'cooperative' => [
                 'id' => $application->cooperative_id,
                 'legal_name' => $application->cooperative?->legal_name ?? 'Hợp tác xã Nông nghiệp',
-                'tax_code' => $application->cooperative?->tax_code ?? '',
+                'tax_code' => $legalInfo['tax_code'] ?? $application->cooperative?->cooperative_code ?? '',
                 'address' => is_array($application->cooperative?->contact_information)
                     ? ($application->cooperative->contact_information['address'] ?? '')
                     : '',
@@ -1111,6 +1130,164 @@ class OcopEvidenceAutoExtractionService
                 ['label' => 'Vốn cam kết', 'value' => number_format($totalCommittedCapital, 0, ',', '.').' đ'],
                 ['label' => 'Tỷ lệ cá nhân tối đa', 'value' => "{$maxIndividualRatio}% (<=30%)"],
                 ['label' => 'Nhóm liên kết góp vốn', 'value' => "{$associateRatio}% (<=30%)"],
+            ],
+            'rows' => $rows,
+        ];
+    }
+
+    private function prepareAccountingLedgerConfig(OcopApplicationModel $application, array $scope): array
+    {
+        $coopId = $application->cooperative_id;
+        $fiscalYear = (int) ($application->eval_year ?: now()->format('Y'));
+        if (!empty($scope['date_to'])) {
+            $fiscalYear = (int) substr((string) $scope['date_to'], 0, 4);
+        }
+
+        /** @var FinancialStatementService $statementService */
+        $statementService = app(FinancialStatementService::class);
+        $statements = $statementService->generateStatements($fiscalYear, $coopId);
+        $b01 = $statements['b01_htx'] ?? [];
+        $b02 = $statements['b02_htx'] ?? [];
+        $b03 = $statements['b03_htx'] ?? [];
+
+        $journalEntries = JournalEntryModel::withoutTenantScope()
+            ->with('lines')
+            ->where('cooperative_id', $coopId)
+            ->where('status', 'POSTED')
+            ->whereYear('posting_date', $fiscalYear)
+            ->orderByDesc('posting_date')
+            ->limit(50)
+            ->get();
+
+        $rows = [];
+        foreach ($journalEntries as $je) {
+            $debit = (float) $je->lines->sum('debit_amount');
+            $credit = (float) $je->lines->sum('credit_amount');
+            $rows[] = [
+                'entry_number' => $je->entry_number,
+                'entry_date' => $je->posting_date?->format('d/m/Y') ?? '',
+                'description' => $je->description ?? 'Bút toán kế toán TT 71/2024/TT-BTC',
+                'total_debit' => $debit,
+                'total_credit' => $credit,
+                'total_debit_formatted' => number_format($debit, 0, ',', '.').' đ',
+                'total_credit_formatted' => number_format($credit, 0, ',', '.').' đ',
+            ];
+        }
+
+        if (empty($rows)) {
+            $cashRows = CashTransactionModel::withoutTenantScope()
+                ->where('cooperative_id', $coopId)
+                ->where('status', 'POSTED')
+                ->whereYear('transaction_date', $fiscalYear)
+                ->orderByDesc('transaction_date')
+                ->limit(50)
+                ->get();
+
+            foreach ($cashRows as $tx) {
+                $amt = (float) $tx->amount;
+                $isIn = in_array(strtoupper((string) $tx->transaction_type), ['INCOME', 'RECEIPT', 'THU'], true);
+                $rows[] = [
+                    'entry_number' => $tx->voucher_number ?? substr($tx->id, 0, 8),
+                    'entry_date' => $tx->transaction_date?->format('d/m/Y') ?? '',
+                    'description' => $tx->description ?? 'Giao dịch Sổ quỹ HTX',
+                    'total_debit' => $isIn ? $amt : 0.0,
+                    'total_credit' => $isIn ? 0.0 : $amt,
+                    'total_debit_formatted' => number_format($isIn ? $amt : 0.0, 0, ',', '.').' đ',
+                    'total_credit_formatted' => number_format($isIn ? 0.0 : $amt, 0, ',', '.').' đ',
+                ];
+            }
+        }
+
+        $totalAssets = (float) ($b01['total_assets'] ?? 0);
+        $totalSurplus = (float) ($b02['total_surplus'] ?? 0);
+        $totalRevenue = (float) (($b02['internal']['revenue'] ?? 0) + ($b02['external']['revenue'] ?? 0));
+
+        return [
+            'title' => "Minh chứng MC_10: Báo cáo Tài chính & Sổ kế toán TT 71/2024/TT-BTC ({$fiscalYear})",
+            'evidence_type' => 'MC_10_ACCOUNTING',
+            'target_indicator_code' => 'TC-A.3.1',
+            'file_prefix' => 'mc10_accounting_tt71',
+            'relevance' => 'HIGH',
+            'note' => 'Trích xuất tự động Báo cáo tài chính B01/B02/B03-HTX theo TT 71/2024/TT-BTC (Tổng tài sản: '
+                .number_format($totalAssets, 0, ',', '.').' đ, Doanh thu: '
+                .number_format($totalRevenue, 0, ',', '.').' đ, Thặng dư: '
+                .number_format($totalSurplus, 0, ',', '.').' đ)',
+            'summary' => [
+                'fiscal_year' => $fiscalYear,
+                'accounting_mode' => $statements['accounting_mode'] ?? 'TT71_2024',
+                'cash_111' => $b01['cash_111'] ?? 0,
+                'bank_112' => $b01['bank_112'] ?? 0,
+                'total_assets' => $totalAssets,
+                'equity_411' => $b01['equity_411'] ?? 0,
+                'internal_revenue' => $b02['internal']['revenue'] ?? 0,
+                'external_revenue' => $b02['external']['revenue'] ?? 0,
+                'total_surplus' => $totalSurplus,
+                'net_cashflow' => $b03['net_cashflow'] ?? 0,
+                'journal_count' => count($rows),
+            ],
+            'summary_items' => [
+                ['label' => 'Niên độ TT 71/2024', 'value' => (string) $fiscalYear],
+                ['label' => 'Tổng Tài sản (B01)', 'value' => number_format($totalAssets, 0, ',', '.').' đ'],
+                ['label' => 'Tổng Doanh thu (B02)', 'value' => number_format($totalRevenue, 0, ',', '.').' đ'],
+                ['label' => 'Tổng Thặng dư (B02)', 'value' => number_format($totalSurplus, 0, ',', '.').' đ'],
+            ],
+            'rows' => $rows,
+        ];
+    }
+
+    private function prepareBarcodeQrConfig(OcopApplicationModel $application, array $scope): array
+    {
+        $coopId = $application->cooperative_id;
+        $product = $application->product;
+        $productId = $product?->id;
+        $spec = is_array($product?->specification) ? $product->specification : [];
+
+        $lots = LotModel::with(['harvest.plot.productionUnit'])
+            ->where(function ($lotQ) use ($coopId, $productId) {
+                $lotQ->whereHas('harvest.plot.productionUnit', fn ($q) => $q->where('cooperative_id', $coopId));
+                if ($productId) {
+                    $lotQ->orWhereHas('products', fn ($pq) => $pq->where('products.id', $productId)->where('products.cooperative_id', $coopId));
+                }
+            })
+            ->orderByDesc('created_at')
+            ->limit(50)
+            ->get();
+
+        $rows = [];
+        $totalQty = 0.0;
+        foreach ($lots as $lot) {
+            $qty = (float) $lot->quantity;
+            $totalQty += $qty;
+            $rows[] = [
+                'lot_code' => $lot->lot_code,
+                'harvest_date' => $lot->harvest?->harvest_date?->format('d/m/Y') ?? ($lot->created_at?->format('d/m/Y') ?? ''),
+                'quantity_kg' => number_format($qty, 1, ',', '.'),
+                'status' => $lot->status ?? 'ACTIVE',
+                'gtin' => $lot->gtin ?: ($product?->gtin_barcode ?? ''),
+                'trace_url' => url("/trace/{$lot->lot_code}"),
+            ];
+        }
+
+        return [
+            'title' => 'Minh chứng MC_06: Mã số Mã vạch GS1 & Tem QR Truy xuất Nguồn gốc (TCVN 12850:2019)',
+            'evidence_type' => 'MC_06_BARCODE_QR',
+            'target_indicator_code' => 'TC-B.1.2',
+            'file_prefix' => 'mc06_barcode_qr_trace',
+            'relevance' => 'HIGH',
+            'note' => 'Trích xuất tự động hồ sơ mã số mã vạch GS1 & '
+                .count($rows).' lô sản phẩm gắn tem QR truy xuất theo TCVN 12850:2019 & TT 17/2021/TT-BNNPTNT.',
+            'summary' => [
+                'product_code' => $product?->product_code ?? '',
+                'gtin_barcode' => $product?->gtin_barcode ?: 'Chưa cấp GTIN',
+                'packaging' => $spec['packaging'] ?? 'Theo TCCS công bố',
+                'lots_count' => count($rows),
+                'total_lot_qty_kg' => round($totalQty, 2),
+            ],
+            'summary_items' => [
+                ['label' => 'Mã GTIN GS1', 'value' => $product?->gtin_barcode ?: 'Đang cập nhật'],
+                ['label' => 'Số lô gắn mã QR', 'value' => count($rows).' lô'],
+                ['label' => 'Tổng sản lượng truy xuất', 'value' => number_format($totalQty, 1, ',', '.').' kg'],
+                ['label' => 'Tiêu chuẩn áp dụng', 'value' => 'TCVN 12850:2019'],
             ],
             'rows' => $rows,
         ];

@@ -18,12 +18,14 @@ class FinancialStatementService
     /**
      * Sinh bộ Báo cáo Tài chính theo Thông tư 71/2024/TT-BTC (B01-HTX, B02-HTX, B03-HTX).
      */
-    public function generateStatements(?int $year = null): array
+    public function generateStatements(?int $year = null, ?string $cooperativeId = null): array
     {
         $year = $year ?: (int) now()->format('Y');
-        $coopId = $this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null;
+        $coopId = $this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : $cooperativeId;
 
         $journalExistsQuery = JournalEntryModel::query()
+            ->withoutTenantScope()
+            ->where('status', 'POSTED')
             ->whereYear('posting_date', $year)
             ->when($coopId, fn ($q) => $q->where('cooperative_id', $coopId));
 

@@ -23,25 +23,25 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
   const year = currentDate.getFullYear();
   const provinceName = activeCooperative?.province || 'Tỉnh';
 
-  const getScore = (code: string, fallback: number) => scores[code] ?? fallback;
+  const getScore = (code: string) => scores[code] ?? 0;
   const getExp = (code: string, fallback: string) => explanations[code] || fallback;
 
   const partAScore =
-    getScore('TC-A.1.1', 10.0) +
-    getScore('TC-A.2.1', 5.0) +
-    getScore('TC-A.3.1', 10.0) +
-    getScore('TC-A.4.1', 15.0);
+    getScore('TC-A.1.1') +
+    getScore('TC-A.2.1') +
+    getScore('TC-A.3.1') +
+    getScore('TC-A.4.1');
 
   const partBScore =
-    getScore('TC-B.1.1', 8.0) +
-    getScore('TC-B.1.2', 7.0) +
-    getScore('TC-B.2.1', 8.5);
+    getScore('TC-B.1.1') +
+    getScore('TC-B.1.2') +
+    getScore('TC-B.2.1');
 
   const partCScore =
-    getScore('TC-C.1.1', 10.0) +
-    getScore('TC-C.2.1', 10.0) +
-    getScore('TC-C.2.2', 5.0) +
-    getScore('TC-C.3.1', 10.0);
+    getScore('TC-C.1.1') +
+    getScore('TC-C.2.1') +
+    getScore('TC-C.2.2') +
+    getScore('TC-C.3.1');
 
   const totalScore = Math.round((partAScore + partBScore + partCScore) * 10) / 10;
 
@@ -264,12 +264,12 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
             </div>
           </div>
           <p>
-            6. Ngày thành lập/đăng ký kinh doanh: {dossier.establishedDate || '12/03/2019'};&nbsp;&nbsp;&nbsp;&nbsp;Số giấy đăng ký: {dossier.cooperativeCode || '5801345678'} do UBND huyện cấp.
+            6. Ngày thành lập/đăng ký kinh doanh: {dossier.establishedDate || 'Chưa cập nhật'};&nbsp;&nbsp;&nbsp;&nbsp;Số giấy đăng ký: {dossier.cooperativeCode || activeCooperative?.cooperative_code || 'Chưa cập nhật'} do Cơ quan Đăng ký kinh doanh cấp.
           </p>
           <div>
             <p>7. Tên sản phẩm/dịch vụ, mô tả về quy cách sản phẩm, tiêu chuẩn:</p>
             <p className="pl-6 text-justify">
-              <strong>{dossier.productName}</strong>. {dossier.productCategory ? `Sản phẩm thuộc phân nhóm ${dossier.productCategory}.` : ''} Sản phẩm nông nghiệp chất lượng cao được sản xuất theo quy trình kiểm soát an toàn thực phẩm VietGAP (TCVN 11892-1:2017), đóng gói bao bì quy chuẩn có gắn mã số mã vạch và tem QR code truy xuất nguồn gốc chuẩn GS1.
+              <strong>{dossier.productName}</strong>. {dossier.productCategory ? `Sản phẩm thuộc phân nhóm ${dossier.productCategory}.` : ''} Sản phẩm nông nghiệp chất lượng cao được sản xuất theo quy trình kiểm soát an toàn thực phẩm VietGAP (TCVN 11892-1:2017), đóng gói bao bì quy chuẩn có gắn mã số mã vạch và tem QR code truy xuất nguồn gốc chuẩn GS1 (TCVN 12850:2019).
             </p>
             <p className="pl-6 italic text-[12pt] mt-1">Đánh dấu (x) vào mục tương ứng:</p>
             <div className="pl-8 space-y-1 text-[12.5pt] mt-0.5">
@@ -286,7 +286,7 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
                     - Giấy đủ điều kiện vệ sinh an toàn thực phẩm theo quy định của pháp luật cho sản xuất sản phẩm: <span className="inline-block w-3.5 h-3.5 border border-black text-center text-[9pt] leading-3.5 font-bold mr-1">X</span>
                   </p>
                   <p>
-                    - Giấy chứng nhận đủ điều kiện sản xuất bắt buộc theo quy định cho sản phẩm (VietGAP số VICB-2024-GAP-0128): <span className="inline-block w-3.5 h-3.5 border border-black text-center text-[9pt] leading-3.5 font-bold mr-1">X</span>
+                    - Giấy chứng nhận đủ điều kiện sản xuất bắt buộc theo quy định cho sản phẩm (VietGAP / GlobalGAP / HACCP): <span className="inline-block w-3.5 h-3.5 border border-black text-center text-[9pt] leading-3.5 font-bold mr-1">X</span>
                   </p>
                 </div>
               </div>

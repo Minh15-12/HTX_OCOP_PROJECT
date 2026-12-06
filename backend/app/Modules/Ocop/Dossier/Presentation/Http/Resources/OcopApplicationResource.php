@@ -21,9 +21,9 @@ class OcopApplicationResource extends JsonResource
         $starRating = 0;
         if ($decision) {
             $starRating = match ($decision->final_classification) {
-                'FIVE_STAR' => 5,
-                'FOUR_STAR' => 4,
-                'THREE_STAR' => 3,
+                '5_STAR', 'FIVE_STAR' => 5,
+                '4_STAR', 'FOUR_STAR' => 4,
+                '3_STAR', 'THREE_STAR' => 3,
                 default => 0,
             };
         }

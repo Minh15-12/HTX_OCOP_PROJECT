@@ -339,9 +339,9 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
               </label>
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { value: '3', label: '3 Sao', desc: 'UBND Cấp Huyện' },
+                  { value: '3', label: '3 Sao', desc: 'UBND Cấp Tỉnh (QĐ 1489)' },
                   { value: '4', label: '4 Sao', desc: 'UBND Cấp Tỉnh' },
-                  { value: '5', label: '5 Sao', desc: 'Trung Ương (Bộ NN)' },
+                  { value: '5', label: '5 Sao', desc: 'Trung ương (Bộ NN&MT)' },
                 ].map((star) => {
                   const isSelected = (formData.targetStar || '4') === star.value;
                   return (
@@ -352,12 +352,7 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
                         setFormData({
                           ...formData,
                           targetStar: star.value,
-                          evalLevel:
-                            star.value === '3'
-                              ? 'Cấp huyện'
-                              : star.value === '4'
-                              ? 'Cấp tỉnh'
-                              : 'Trung ương',
+                          evalLevel: star.value === '5' ? 'Trung ương' : 'Cấp tỉnh',
                         })
                       }
                       className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${

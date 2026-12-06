@@ -27,24 +27,25 @@ class FinalDecisionResource extends JsonResource
         $cooperative = $application && $application->relationLoaded('cooperative') ? $application->cooperative : null;
 
         $starRating = match ($this->final_classification) {
-            'FIVE_STAR' => 5,
-            'FOUR_STAR' => 4,
-            'THREE_STAR' => 3,
+            '5_STAR', 'FIVE_STAR' => 5,
+            '4_STAR', 'FOUR_STAR' => 4,
+            '3_STAR', 'THREE_STAR' => 3,
             default => 0,
         };
 
         $issuer = $this->authority_reference['issuer'] ?? '';
         $level = $this->authority_reference['level'] ?? (
-            str_contains(mb_strtolower($issuer), 'huyện') ? 'DISTRICT' :
-            (str_contains(mb_strtolower($issuer), 'tỉnh') ? 'PROVINCIAL' : 'CENTRAL')
+            str_contains(mb_strtolower($issuer), 'trung ương') || str_contains(mb_strtolower($issuer), 'bộ ')
+                ? 'CENTRAL'
+                : 'PROVINCIAL'
         );
 
         return [
             'id' => $this->id,
             'application_id' => $this->application_id,
-            'application_code' => $application?->application_code ?? 'OCOP-'.substr($this->application_id, 0, 8),
-            'product_name' => $product?->product_name ?? 'Ớt chuông Sweet Palermo Đỏ Đà Lạt',
-            'cooperative_name' => $cooperative?->legal_name ?? 'HTX Nông Nghiệp Tân Tiến',
+            'application_code' => $application?->application_number ?? 'OCOP-'.substr($this->application_id, 0, 8),
+            'product_name' => $product?->product_name ?? 'Chưa cập nhật',
+            'cooperative_name' => $cooperative?->legal_name ?? 'Chưa cập nhật',
             'council_level' => $level,
             'star_rating' => $starRating,
             'decision_number' => $this->decision_number,

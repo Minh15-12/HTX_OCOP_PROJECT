@@ -60,7 +60,7 @@ class EvidenceVersionService
         }
 
         $file = $dto->file;
-        $mimeType = $file->getClientMimeType() ?: $file->getMimeType();
+        $mimeType = $file->getMimeType() ?: $file->getClientMimeType();
         $fileSize = $file->getSize();
         $uploaderId = auth()->check() ? auth()->id() : null;
 

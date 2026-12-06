@@ -56,11 +56,9 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
   // Authority level according to QĐ 1489/QĐ-TTg
   const targetStar = dossier.targetStar || 4;
   const authorityLevel =
-    targetStar === 5
-      ? 'Hội đồng OCOP Quốc gia (Bộ Nông nghiệp & Phát triển Nông thôn)'
-      : targetStar === 4
-      ? 'Hội đồng OCOP Cấp Tỉnh (Ủy ban Nhân dân Tỉnh)'
-      : 'Hội đồng OCOP Cấp Huyện (Ủy ban Nhân dân Huyện / Thị xã)';
+    targetStar >= 5
+      ? 'Hội đồng OCOP Quốc gia (Bộ Nông nghiệp & Môi trường)'
+      : 'Hội đồng OCOP Cấp Tỉnh (Ủy ban Nhân dân Tỉnh - QĐ 1489/QĐ-TTg)';
 
   const readyMutation = useMutation({
     mutationFn: () => ocopServiceFull.readyForSubmission(dossier.id),
@@ -239,7 +237,7 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
               Biểu số 01: Phiếu đăng ký
             </h5>
             <p className="text-[11.5px] text-slate-500 leading-snug">
-              Phiếu đăng ký đánh giá, phân hạng sản phẩm OCOP gửi UBND Cấp Huyện / Cấp Tỉnh.
+              Phiếu đăng ký đánh giá, phân hạng sản phẩm OCOP gửi UBND Cấp Tỉnh (QĐ 1489/QĐ-TTg).
             </p>
           </div>
 

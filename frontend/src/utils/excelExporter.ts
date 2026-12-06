@@ -1,6 +1,18 @@
 import * as XLSX from 'xlsx';
 import { Member, CapitalTransaction } from '@/types/memberTypes';
 
+const sanitizeExcelCell = (val: unknown): unknown => {
+  if (typeof val !== 'string') return val;
+  const trimmed = val.trimStart();
+  if (/^[=+\-@\t\r]/.test(trimmed) && !/^-\d+(\.\d+)?$/.test(trimmed)) {
+    return `'${val}`;
+  }
+  return val;
+};
+
+const safeAoaToSheet = (rows: any[][]) =>
+  XLSX.utils.aoa_to_sheet(rows.map((row) => row.map(sanitizeExcelCell)));
+
 export interface CapitalSummaryData {
   total_committed_capital?: number;
   total_paid_capital?: number;
@@ -67,7 +79,7 @@ export const exportCapitalToExcel = (
     ];
   });
 
-  const wsMembers = XLSX.utils.aoa_to_sheet([memberHeaders, ...memberRows]);
+  const wsMembers = safeAoaToSheet([memberHeaders, ...memberRows]);
   wsMembers['!cols'] = [
     { wch: 6 },  // STT
     { wch: 14 }, // Mã xã viên
@@ -130,7 +142,7 @@ export const exportCapitalToExcel = (
     ];
   });
 
-  const wsTx = XLSX.utils.aoa_to_sheet([txHeaders, ...txRows]);
+  const wsTx = safeAoaToSheet([txHeaders, ...txRows]);
   wsTx['!cols'] = [
     { wch: 6 },  // STT
     { wch: 18 }, // Mã GD
@@ -163,7 +175,7 @@ export const exportCapitalToExcel = (
       ['Tổng số xã viên HTX', Number(summary.total_members || members.length)],
       ['Số xã viên đã tham gia góp vốn', Number(summary.contributed_member_count || 0)],
     ];
-    const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
+    const wsSummary = safeAoaToSheet(summaryRows);
     wsSummary['!cols'] = [{ wch: 35 }, { wch: 30 }];
     XLSX.utils.book_append_sheet(wb, wsSummary, 'Tong_Quan_Von');
   }
@@ -236,7 +248,7 @@ export const exportMembersToExcel = (
     ];
   });
 
-  const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+  const ws = safeAoaToSheet([headers, ...rows]);
   ws['!cols'] = [
     { wch: 6 },  // STT
     { wch: 14 }, // Mã XV
@@ -313,7 +325,7 @@ export const exportCropSeasonsToExcel = (
     ];
   });
 
-  const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
+  const ws = safeAoaToSheet([headers, ...rows]);
   ws['!cols'] = [
     { wch: 6 },  // STT
     { wch: 28 }, // Tên mùa vụ
@@ -397,7 +409,7 @@ export const exportSeasonBomToExcel = (
     '',
   ]);
 
-  const ws = XLSX.utils.aoa_to_sheet([
+  const ws = safeAoaToSheet([
     [`DỰ TOÁN ĐỊNH MỨC VẬT TƯ ĐẦU VÀO (BOM) - ${season?.name || ''}`],
     [`Cây trồng: ${season?.crop || '—'} | Vùng sản xuất: ${season?.unit_name || season?.unit_code || '—'}`],
     [''],

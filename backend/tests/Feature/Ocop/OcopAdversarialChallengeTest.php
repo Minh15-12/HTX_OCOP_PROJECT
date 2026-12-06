@@ -24,6 +24,7 @@ use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriterionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
+use Modules\Ocop\Dossier\Application\Services\OcopReadinessService;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\SelfAssessmentModel;
 use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\EvaluationSessionModel;
@@ -432,6 +433,17 @@ class OcopAdversarialChallengeTest extends TestCase
             ]);
         }
 
+        // Complete mandatory Group A checklist items before submit
+        $checklistItems = [];
+        foreach (OcopReadinessService::CHECKLIST_DEFINITIONS as $item) {
+            if ($item['group'] === 'A') {
+                $checklistItems[$item['code']] = ['status' => 'COMPLETED'];
+            }
+        }
+        $this->withHeaders($auth['headers'])
+            ->patchJson("/api/v1/ocop/applications/{$app->id}/checklist", ['items' => $checklistItems])
+            ->assertStatus(200);
+
         // Submit the application
         $submitResp = $this->withHeaders($auth['headers'])
             ->postJson("/api/v1/ocop/applications/{$app->id}/submit");
@@ -643,13 +655,12 @@ class OcopAdversarialChallengeTest extends TestCase
         $readinessResp->assertStatus(200);
         $this->assertEquals(100.0, $readinessResp->json('data.metrics.self_assessment_completion_rate'));
 
-        // Check submit behavior
+        // Check submit behavior: mandatory TC-A.4.1 = 0 must block submission
         $submitResp = $this->withHeaders($auth['headers'])
             ->postJson("/api/v1/ocop/applications/{$app->id}/submit");
 
-        // The current implementation allows submit because assertCanSubmit only checks total indicators count
-        $this->assertEquals(200, $submitResp->status());
-        $this->assertEquals('SUBMITTED', $submitResp->json('data.status'));
+        $this->assertEquals(422, $submitResp->status());
+        $submitResp->assertJsonPath('error.code', 'DOSSIER_SUBMISSION_BLOCKED');
     }
 
     // =========================================================================

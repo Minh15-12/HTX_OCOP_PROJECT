@@ -214,7 +214,7 @@ export const OcopReportsPage: React.FC = () => {
           <div className="text-2xl font-black text-sky-700">
             {metrics?.submitted_count ?? 0}
           </div>
-          <div className="text-[10px] text-sky-600 font-bold">Hội đồng Huyện/Tỉnh chấm điểm</div>
+          <div className="text-[10px] text-sky-600 font-bold">Hội đồng cấp Tỉnh / TW (QĐ 1489)</div>
         </div>
 
         {/* Card 4 */}

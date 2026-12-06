@@ -95,22 +95,9 @@ export const injectPrintToolbar = (html: string, docTitle: string, filename = 'c
     </div>
   </div>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <script>
     function downloadPdfFile() {
-      const targetEl = document.querySelector('.print-page-wrapper') || document.body;
-      const opt = {
-        margin: [10, 15, 10, 15],
-        filename: '${filename.replace(/\.html$/i, '')}.pdf',
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: { scale: 2, useCORS: true, letterRendering: true },
-        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
-      };
-      if (window.html2pdf) {
-        window.html2pdf().set(opt).from(targetEl).save();
-      } else {
-        window.print();
-      }
+      window.print();
     }
   </script>
   `;

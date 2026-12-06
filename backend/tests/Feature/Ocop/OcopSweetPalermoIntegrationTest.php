@@ -6,12 +6,23 @@ use Database\Seeders\OcopSweetPalermoCriteriaSeeder;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
+use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
+use Modules\Ocop\Dossier\Application\Services\OcopReadinessService;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceModel;
+use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceVersionModel;
 use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 use Modules\Report\Infrastructure\Persistence\Models\GeneratedDocumentModel;
 use Tests\TestCase;
@@ -89,6 +100,120 @@ class OcopSweetPalermoIntegrationTest extends TestCase
         $user->roles()->attach($role->id);
         $token = $user->createToken('test_auth_token')->plainTextToken;
 
+        // 4.5 Ensure product attributes & create real operational HTX fixtures (no silent mocking)
+        $existingQual = is_array($product->quality_information) ? $product->quality_information : [];
+        $existingVietgap = is_array($existingQual['vietgap'] ?? null) ? $existingQual['vietgap'] : [];
+        $product->update([
+            'gtin_barcode' => $product->gtin_barcode ?: '8938509988011',
+            'standard_applied' => $product->standard_applied ?: 'TCCS 01:2025/HTXTT',
+            'description' => $product->description ?: 'Ớt chuông ngọt Sweet Palermo canh tác nhà màng tại Đà Lạt.',
+            'specification' => array_merge(is_array($product->specification) ? $product->specification : [], [
+                'packaging' => 'Hộp PET 500g đạt chuẩn ghi nhãn & tem QR GS1',
+                'brix' => 8.5,
+            ]),
+            'quality_information' => array_merge($existingQual, [
+                'trademark' => $existingQual['trademark'] ?? 'Sweet Palermo Tân Tiến Đà Lạt',
+                'vietgap' => array_merge($existingVietgap, [
+                    'cert_number' => $existingVietgap['cert_number'] ?? 'VICB-2024-GAP-0128',
+                    'valid_until' => $existingVietgap['valid_until'] ?? now()->addYear()->format('Y-m-d'),
+                ]),
+            ]),
+        ]);
+
+        Storage::fake('local');
+
+        $unit = ProductionUnitModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $cooperative->id,
+            'unit_code' => 'PU-DALAT-01',
+            'name' => 'Vùng trồng nhà màng Phường 12, Đà Lạt',
+            'crop' => 'Ớt chuông Sweet Palermo',
+            'area' => 280.0,
+            'location' => ['province' => 'Lâm Đồng', 'ward' => 'Phường 12, TP Đà Lạt'],
+            'status' => 'ACTIVE',
+        ]);
+
+        $plot = FarmPlotModel::create([
+            'id' => (string) Str::uuid(),
+            'production_unit_id' => $unit->id,
+            'plot_code' => 'THUA-DL-001',
+            'land_relation' => ['owner' => 'Nguyễn Văn Tân'],
+            'area' => 280.0,
+            'status' => 'ACTIVE',
+        ]);
+
+        MemberModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $cooperative->id,
+            'member_code' => 'XV-TT-001',
+            'identity_information' => [
+                'full_name' => 'Nguyễn Văn Tân',
+                'address' => 'Phường 12, TP Đà Lạt, Lâm Đồng',
+            ],
+            'member_type' => 'OFFICIAL',
+            'status' => 'ACTIVE',
+        ]);
+
+        $season = CropSeasonModel::create([
+            'id' => (string) Str::uuid(),
+            'production_unit_id' => $unit->id,
+            'name' => 'Vụ Đông Xuân 2026',
+            'crop' => 'Ớt chuông Sweet Palermo',
+            'start_date' => now()->subMonths(3)->format('Y-m-d'),
+            'expected_end_date' => now()->addMonths(2)->format('Y-m-d'),
+            'status' => 'ACTIVE',
+        ]);
+
+        $material = MaterialModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $cooperative->id,
+            'sku' => 'VT-BIO-01',
+            'name' => 'Chế phẩm sinh học Neem Oil',
+            'category' => 'PESTICIDE',
+            'unit' => 'LITER',
+            'safety_information' => ['phi_days' => 5],
+            'status' => 'ACTIVE',
+        ]);
+
+        $farmingLog = FarmingLogModel::create([
+            'id' => (string) Str::uuid(),
+            'crop_season_id' => $season->id,
+            'plot_id' => $plot->id,
+            'activity_type' => 'SPRAYING',
+            'activity_date' => now()->subDays(14)->format('Y-m-d'),
+            'description' => 'Phun chế phẩm sinh học phòng trừ bọ trĩ',
+            'performed_by' => $user->id,
+        ]);
+
+        PhiCalculationModel::create([
+            'id' => (string) Str::uuid(),
+            'farming_log_id' => $farmingLog->id,
+            'material_id' => $material->id,
+            'application_date' => now()->subDays(14)->format('Y-m-d'),
+            'configured_phi_days' => 5,
+            'safety_date' => now()->subDays(9)->format('Y-m-d'),
+            'status' => 'SAFE',
+        ]);
+
+        $harvest = HarvestModel::create([
+            'id' => (string) Str::uuid(),
+            'crop_season_id' => $season->id,
+            'plot_id' => $plot->id,
+            'harvest_date' => now()->subDays(2)->format('Y-m-d'),
+            'quantity' => 125000.0,
+            'unit' => 'KG',
+        ]);
+
+        $lot = LotModel::create([
+            'id' => (string) Str::uuid(),
+            'lot_code' => 'LOT-PLM-2026-001',
+            'harvest_id' => $harvest->id,
+            'quantity' => 125000.0,
+            'unit' => 'KG',
+            'status' => 'ACTIVE',
+        ]);
+        $lot->products()->attach($product->id);
+
         // 5. Create Ocop Application
         $application = OcopApplicationModel::create([
             'id' => (string) Str::uuid(),
@@ -99,6 +224,51 @@ class OcopSweetPalermoIntegrationTest extends TestCase
             'application_type' => 'NEW',
             'status' => 'DRAFT',
         ]);
+
+        // 5.1 Attach real vault evidences with physical files on disk
+        $fixtureEvidences = [
+            ['type' => 'ENVIRONMENTAL', 'title' => 'Hồ sơ Cam kết Bảo vệ môi trường HTX', 'file' => 'bvmt.pdf'],
+            ['type' => 'MARKET_CONTRACT', 'title' => 'Hợp đồng bao tiêu siêu thị WinMart & Bách Hóa Xanh', 'file' => 'hop_dong_bao_tieu.pdf'],
+            ['type' => 'PRODUCT_STORY', 'title' => 'Câu chuyện sản phẩm Sweet Palermo Đà Lạt', 'file' => 'cau_chuyen_san_pham.pdf'],
+            ['type' => 'LAB_TEST', 'title' => 'Phiếu kết quả kiểm nghiệm ISO 17025 ATTP', 'file' => 'kiem_nghiem_iso17025.pdf'],
+            ['type' => 'PACKAGING_LABEL', 'title' => 'Thiết kế bao bì & Tem QR truy xuất GS1', 'file' => 'bao_bi_qr.pdf'],
+        ];
+        foreach ($fixtureEvidences as $fev) {
+            $evId = (string) Str::uuid();
+            $verId = (string) Str::uuid();
+            $fileRef = "evidences/{$cooperative->id}/{$application->id}/{$fev['file']}";
+            $pdfBytes = "%PDF-1.4\n% Fixture PDF {$fev['type']}\n";
+            Storage::disk('local')->put($fileRef, $pdfBytes);
+
+            $ev = EvidenceModel::create([
+                'id' => $evId,
+                'cooperative_id' => $cooperative->id,
+                'application_id' => $application->id,
+                'title' => $fev['title'],
+                'evidence_type' => $fev['type'],
+                'source_type' => 'UPLOAD',
+                'status' => 'ACTIVE',
+                'valid_from' => now()->subMonth()->format('Y-m-d'),
+                'valid_to' => now()->addYear()->format('Y-m-d'),
+                'uploaded_by' => $user->id,
+            ]);
+
+            EvidenceVersionModel::create([
+                'id' => $verId,
+                'evidence_id' => $evId,
+                'version_number' => 1,
+                'file_reference' => $fileRef,
+                'file_name' => $fev['file'],
+                'checksum' => hash('sha256', $pdfBytes),
+                'mime_type' => 'application/pdf',
+                'file_size' => strlen($pdfBytes),
+                'uploaded_by' => $user->id,
+                'uploaded_at' => now(),
+                'status' => 'ACTIVE',
+            ]);
+
+            $ev->update(['current_version_id' => $verId]);
+        }
 
         return [
             'version' => $version,
@@ -264,7 +434,7 @@ class OcopSweetPalermoIntegrationTest extends TestCase
         $this->assertStringContainsString('BẢNG PHỤ LỤC DANH MỤC 14 TÀI LIỆU MINH CHỨNG', $html02);
         $this->assertStringContainsString('MC01', $html02);
         $this->assertStringContainsString('MC14', $html02);
-        $this->assertStringContainsString('280 ha', $html02);
+        $this->assertStringContainsString('280,00 ha', $html02);
 
         // Form 03 Preview
         $f3Resp = $this->withHeaders($ctx['headers'])
@@ -417,6 +587,17 @@ class OcopSweetPalermoIntegrationTest extends TestCase
         $this->withHeaders($ctx['headers'])->postJson("/api/v1/documents/generate/form-01/{$appId}")->assertStatus(201);
         $this->withHeaders($ctx['headers'])->postJson("/api/v1/documents/generate/form-02/{$appId}")->assertStatus(201);
         $this->withHeaders($ctx['headers'])->postJson("/api/v1/documents/generate/form-03/{$appId}")->assertStatus(201);
+
+        // 5.5 Complete mandatory Group A checklist items before submit
+        $checklistItems = [];
+        foreach (OcopReadinessService::CHECKLIST_DEFINITIONS as $item) {
+            if ($item['group'] === 'A') {
+                $checklistItems[$item['code']] = ['status' => 'COMPLETED'];
+            }
+        }
+        $this->withHeaders($ctx['headers'])
+            ->patchJson("/api/v1/ocop/applications/{$appId}/checklist", ['items' => $checklistItems])
+            ->assertStatus(200);
 
         // 6. Submit Application
         $submitResp = $this->withHeaders($ctx['headers'])

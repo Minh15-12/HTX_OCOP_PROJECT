@@ -1,5 +1,14 @@
 import * as XLSX from 'xlsx';
 
+const sanitizeSpreadsheetCell = (value: unknown): unknown => {
+  if (typeof value !== 'string') return value;
+  const trimmed = value.trimStart();
+  if (/^[=+\-@\t\r]/.test(trimmed) && !/^-\d+(\.\d+)?$/.test(trimmed)) {
+    return `'${value}`;
+  }
+  return value;
+};
+
 /**
  * Export data array to Excel (.xlsx) file
  * @param data Array of objects to export
@@ -12,15 +21,23 @@ export const exportToExcel = (data: Record<string, any>[], filename: string, she
     return;
   }
 
-  const worksheet = XLSX.utils.json_to_sheet(data);
+  const sanitizedData = data.map((row) => {
+    const cleanRow: Record<string, any> = {};
+    for (const [key, val] of Object.entries(row)) {
+      cleanRow[key] = sanitizeSpreadsheetCell(val);
+    }
+    return cleanRow;
+  });
+
+  const worksheet = XLSX.utils.json_to_sheet(sanitizedData);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
 
   // Auto-width columns calculation
-  const maxWidths = Object.keys(data[0] || {}).map((key) => {
+  const maxWidths = Object.keys(sanitizedData[0] || {}).map((key) => {
     const maxValLength = Math.max(
       key.length,
-      ...data.map((row) => String(row[key] ?? '').length)
+      ...sanitizedData.map((row) => String(row[key] ?? '').length)
     );
     return { wch: Math.min(Math.max(maxValLength + 4, 12), 40) };
   });
@@ -44,7 +61,8 @@ export const exportToCSV = (data: Record<string, any>[], filename: string) => {
 
   for (const row of data) {
     const values = headers.map((header) => {
-      const escaped = ('' + (row[header] ?? '')).replace(/"/g, '""');
+      const safeVal = sanitizeSpreadsheetCell(row[header] ?? '');
+      const escaped = ('' + safeVal).replace(/"/g, '""');
       return `"${escaped}"`;
     });
     csvRows.push(values.join(','));

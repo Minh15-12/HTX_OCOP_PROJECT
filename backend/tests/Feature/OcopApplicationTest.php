@@ -12,6 +12,7 @@ use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriterionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
+use Modules\Ocop\Dossier\Application\Services\OcopReadinessService;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 use Tests\TestCase;
@@ -313,6 +314,17 @@ class OcopApplicationTest extends TestCase
                 'indicator_id' => $indicators[1]->id,
                 'score' => 35.0,
             ]);
+
+        // Complete Group A mandatory checklist items (Biểu 02 14 Minh chứng chuẩn docs/42)
+        $groupAItems = [];
+        foreach (OcopReadinessService::CHECKLIST_DEFINITIONS as $def) {
+            if ($def['group'] === 'A') {
+                $groupAItems[$def['code']] = ['status' => 'COMPLETED'];
+            }
+        }
+        $this->withHeaders($auth['headers'])
+            ->patchJson("/api/v1/ocop/applications/{$appId}/checklist", ['items' => $groupAItems])
+            ->assertStatus(200);
 
         // Submit attempt -> Should succeed
         $submitResp = $this->withHeaders($auth['headers'])

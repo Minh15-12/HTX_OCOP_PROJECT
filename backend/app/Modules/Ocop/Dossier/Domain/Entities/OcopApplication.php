@@ -92,17 +92,17 @@ class OcopApplication
         }
     }
 
-    public function markReadyForSubmission(int $totalIndicatorsCount, int $assessedIndicatorsCount): void
+    public function markReadyForSubmission(int $totalIndicatorsCount, int $assessedIndicatorsCount, array $blockers = []): void
     {
         $this->assertEditable();
-        $this->assertCanSubmit($totalIndicatorsCount, $assessedIndicatorsCount);
+        $this->assertCanSubmit($totalIndicatorsCount, $assessedIndicatorsCount, $blockers);
         $this->status = 'READY_FOR_SUBMISSION';
     }
 
-    public function submit(int $totalIndicatorsCount, int $assessedIndicatorsCount): void
+    public function submit(int $totalIndicatorsCount, int $assessedIndicatorsCount, array $blockers = []): void
     {
         $this->assertSubmittable();
-        $this->assertCanSubmit($totalIndicatorsCount, $assessedIndicatorsCount);
+        $this->assertCanSubmit($totalIndicatorsCount, $assessedIndicatorsCount, $blockers);
         $this->status = 'SUBMITTED';
         $this->submittedAt = now()->toIso8601String();
     }

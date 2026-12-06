@@ -422,8 +422,10 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
                     <BieuMau01PrintView dossier={dossier} />
                   </div>
 
-                  <div className="html2pdf__page-break no-print border-b-2 border-dashed border-slate-400 my-8 py-2 text-center text-xs text-slate-500 font-bold">
-                    ✂️ NGẮT TRANG IN ẤN / XUẤT PDF: CHUYỂN SANG BIỂU SỐ 02 ✂️
+                  <div className="html2pdf__page-break print:break-before-page">
+                    <div className="no-print border-b-2 border-dashed border-slate-400 my-8 py-2 text-center text-xs text-slate-500 font-bold">
+                      ✂️ NGẮT TRANG IN ẤN / XUẤT PDF: CHUYỂN SANG BIỂU SỐ 02 ✂️
+                    </div>
                   </div>
 
                   <div>
@@ -439,8 +441,10 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
                     />
                   </div>
 
-                  <div className="html2pdf__page-break no-print border-b-2 border-dashed border-slate-400 my-8 py-2 text-center text-xs text-slate-500 font-bold">
-                    ✂️ NGẮT TRANG IN ẤN / XUẤT PDF: CHUYỂN SANG BIỂU SỐ 03 ✂️
+                  <div className="html2pdf__page-break print:break-before-page">
+                    <div className="no-print border-b-2 border-dashed border-slate-400 my-8 py-2 text-center text-xs text-slate-500 font-bold">
+                      ✂️ NGẮT TRANG IN ẤN / XUẤT PDF: CHUYỂN SANG BIỂU SỐ 03 ✂️
+                    </div>
                   </div>
 
                   <div>

@@ -1,15 +1,17 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FileSpreadsheet, Printer, RefreshCw, AlertCircle, Landmark } from 'lucide-react';
+import { FileSpreadsheet, FileDown, Printer, RefreshCw, AlertCircle, Landmark } from 'lucide-react';
 import { apiClient } from '@/services/apiClient';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportToExcel } from '@/utils/exportUtils';
+import { exportPdfFromElement } from '@/utils/pdfExportUtils';
 
 const fmt = (n: number) => `${(n || 0).toLocaleString('vi-VN')} ₫`;
 
 export const FinancialStatementsReportTab: React.FC = () => {
   const { activeCooperative } = useTenantContextStore();
   const [year, setYear] = useState<number>(new Date().getFullYear());
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['financialStatements', activeCooperative?.id, year],
@@ -22,6 +24,18 @@ export const FinancialStatementsReportTab: React.FC = () => {
   const b01 = data?.b01_htx || {};
   const b02 = data?.b02_htx || {};
   const b03 = data?.b03_htx || {};
+
+  const handleExportPdf = async () => {
+    if (!data || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      await exportPdfFromElement('bctc-report-printable', `BCTC_TT71_2024_${year}.pdf`, {
+        orientation: 'landscape',
+      });
+    } finally {
+      setExportingPdf(false);
+    }
+  };
 
   const handleExportExcel = () => {
     if (!data) return;
@@ -92,10 +106,19 @@ export const FinancialStatementsReportTab: React.FC = () => {
 
           <button
             type="button"
+            onClick={handleExportPdf}
+            disabled={!data || exportingPdf}
+            className="px-3 py-2 bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            <FileDown className="w-3.5 h-3.5" /> {exportingPdf ? 'Đang tạo PDF...' : 'Tải PDF'}
+          </button>
+
+          <button
+            type="button"
             onClick={() => window.print()}
             className="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
-            <Printer className="w-3.5 h-3.5" /> In / Lưu PDF
+            <Printer className="w-3.5 h-3.5" /> In báo cáo
           </button>
         </div>
       </div>
@@ -114,7 +137,7 @@ export const FinancialStatementsReportTab: React.FC = () => {
       )}
 
       {!isLoading && !isError && data && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div id="bctc-report-printable" data-pdf-container="true" className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* B01-HTX */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
             <h3 className="text-xs font-black uppercase text-slate-800 border-b border-slate-100 pb-2">

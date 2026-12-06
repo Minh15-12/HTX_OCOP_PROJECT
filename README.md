@@ -237,17 +237,23 @@ Dự án số hóa hồ sơ OCOP yêu cầu lưu trữ và bảo quản các tà
 
 ## 🔑 Tài khoản Đăng nhập Mặc định
 
-> Mật khẩu chung cho tất cả tài khoản: **`password123`**
+> Mật khẩu chung cho tất cả tài khoản: **`password123`** *(Tenant chính: `HTX-TANTIEN-01` — HTX Nông nghiệp Tân Tiến; Tenant kiểm thử cô lập: `HTX-MELINH-02` — HTX Xanh Mê Linh)*
 
 | Tên đăng nhập | Họ tên | Vai trò | Email |
 | :--- | :--- | :--- | :--- |
-| `admin` | Nguyễn Văn A | Chủ tịch HTX (HTX_OWNER) | admin@htxphuthinh.vn |
-| `admin_htx` | Quản Trị Viên HTX | Quản trị viên (HTX_OWNER) | admin_htx@htxphuthinh.vn |
-| `ketoan01` | Trần Thị B | Kế toán (HTX_STAFF) | ketoan@htxphuthinh.vn |
-| `nvhtx01` | Lê Văn C | Nhân viên (HTX_STAFF) | nvhtx@htxphuthinh.vn |
-| `truongnhom01` | Phạm Thị D | Trưởng nhóm (HTX_STAFF) | truongnhom@htxphuthinh.vn |
-| `thanhvien01` | Hoàng Văn E | Thành viên (HTX_STAFF) | thanhvien@htxphuthinh.vn |
-| `danhgia01` | Nguyễn Văn Giám Khảo | Chuyên gia đánh giá (EVALUATOR) | danhgia@htxphuthinh.vn |
+| `sys_admin` | Hệ Thống - Quản Trị Viên Cấp Cao | Quản trị hệ thống (`SYSTEM_ADMIN`) | sysadmin@ocopvietnam.gov.vn |
+| `admin_htx` | Mai Văn Tân | Chủ tịch HTX (`HTX_OWNER`) | admin_htx@htxtantien.vn |
+| `admin` | Quản Trị Viên HTX Tân Tiến | Chủ tịch / Quản trị (`HTX_OWNER`) | admin@htxtantien.vn |
+| `giamdoc01` | Trần Văn Giám Đốc | Giám đốc HTX (`HTX_DIRECTOR`) | giamdoc@htxtantien.vn |
+| `kiemsoat01` | Vũ Thị Thanh Tra | Ban Kiểm Soát (`HTX_SUPERVISOR`) | kiemsoat@htxtantien.vn |
+| `ketoan01` | Trần Thị Thu Cúc | Kế toán trưởng (`ACCOUNTANT`) | ketoan@htxtantien.vn |
+| `thukho01` | Đặng Văn Kho | Thủ kho vật tư (`STOREKEEPER`) | thukho@htxtantien.vn |
+| `canbo_nongnghiep01` | Lê Kỹ Thuật | Kỹ sư canh tác (`AGRICULTURE_OFFICER`) | kythuat@htxtantien.vn |
+| `chuyenvien_ocop01` | Hoàng Lan Anh | Chuyên viên hồ sơ OCOP (`OCOP_PREPARER`) | ocop_hoso@htxtantien.vn |
+| `danhgia01` | Nguyễn Văn Giám Khảo | Chuyên gia đánh giá (`EVALUATOR`) | danhgia@htxtantien.vn |
+| `nvhtx01` | Lê Văn Chung | Nhân viên nghiệp vụ (`HTX_STAFF`) | nvhtx@htxtantien.vn |
+| `xavien01` / `thanhvien01` | Nguyễn Văn A / Hoàng Văn E | Xã viên sản xuất (`HTX_MEMBER`) | xavien@htxtantien.vn / thanhvien@htxtantien.vn |
+| `admin_melinh` | Nguyễn Minh Khang | Chủ tịch HTX Mê Linh (`HTX_OWNER`) | admin@htxmelinh.vn |
 
 ---
 
@@ -255,38 +261,38 @@ Dự án số hóa hồ sơ OCOP yêu cầu lưu trữ và bảo quản các tà
 
 ### 🏢 Quản lý HTX
 - **Hồ sơ Hợp tác xã** — Thông tin pháp lý, đăng ký kinh doanh, điều lệ HTX
-- **Quản lý Xã viên** — Hồ sơ thành viên, duyệt gia nhập, chuyển trạng thái, thống kê
-- **Quản lý Vốn góp** — Góp vốn bằng tiền mặt/chuyển khoản/quyền sử dụng đất, xuất Giấy chứng nhận vốn góp có mã QR
-- **Phân chia Lợi nhuận** — Lập kế hoạch phân chia thặng dư theo vốn góp và mức sử dụng dịch vụ (Patronage Rebate)
+- **Quản lý Xã viên** — Hồ sơ thành viên, vòng đời FSM 5 trạng thái (`PROSPECTIVE` → `ACTIVE` ↔ `SUSPENDED` → `LEAVING` → `TERMINATED`), xóa mềm bảo toàn lịch sử
+- **Quản lý Vốn góp** — Góp vốn bằng tiền mặt/chuyển khoản/quyền sử dụng đất, kiểm soát trần 30% vốn điều lệ, xuất Giấy chứng nhận vốn góp có mã QR
+- **Đại hội & Biểu quyết** — Nguyên tắc 1 thành viên 1 phiếu, ngưỡng thông qua ≥50% (thường) và ≥75% (trọng yếu) theo Luật HTX 2023
 
 ### 🌱 Quản lý Sản xuất Nông nghiệp
-- **Vùng trồng & Thửa ruộng** — Đơn vị sản xuất, thửa đất, phân công xã viên canh tác
-- **Mùa vụ** — Kế hoạch mùa vụ, mở/đóng vụ, theo dõi tiến độ
-- **Nhật ký Canh tác** — Ghi nhận hoạt động sản xuất, vật tư sử dụng, tính toán PHI (Pre-Harvest Interval)
-- **Thu hoạch & Truy xuất Nguồn gốc** — Ghi nhận sản lượng, tạo lô hàng, mã QR truy xuất nguồn gốc
+- **Vùng trồng & Thửa ruộng** — Đơn vị sản xuất, bản đồ WebGIS GeoJSON, thửa đất, phân công xã viên canh tác
+- **Mùa vụ & Định mức sinh thái** — Kế hoạch mùa vụ, mở/đóng vụ, đối soát sản lượng thực tế và phần tạm giữ (`withheld_excess_kg`)
+- **Nhật ký Canh tác** — Ghi nhận hoạt động sản xuất theo TCVN 12850:2019 & TT 17/2021/TT-BNNPTNT, tự động tính PHI (Pre-Harvest Interval)
+- **Thu hoạch & Truy xuất Nguồn gốc** — Kiểm tra KCS 3 cấp, tạo lô hàng GS1, trang công khai mã QR truy xuất nguồn gốc (`/traceability/{lotCode}`)
 
 ### 📦 Quản lý Kho & Vật tư
-- **Danh mục Vật tư** — Quản lý danh mục phân bón, thuốc BVTV, nông cụ
-- **Nhập/Xuất kho** — Phiếu nhập kho, phiếu xuất kho với quy trình duyệt
+- **Danh mục Vật tư** — Quản lý danh mục phân bón, thuốc BVTV, nông cụ, thời gian cách ly PHI
+- **Nhập/Xuất kho (Mẫu 02-VT)** — Phiếu nhập kho, phiếu xuất kho vật tư trả chậm theo nguyên tắc FEFO/FIFO, khóa dòng chống tồn kho âm
 - **Kiểm kê** — Kiểm kê tồn kho định kỳ, đối chiếu chênh lệch
 
-### 💰 Quản lý Tài chính
-- **Sổ quỹ Thu - Chi** — Ghi nhận giao dịch tiền mặt, quy trình duyệt & ghi sổ
-- **Quản lý Công nợ** — Theo dõi khoản phải thu/phải trả, thanh toán từng phần
-- **Phương án Phân chia Thặng dư** — Lập, trình duyệt kế hoạch phân chia kết dư cuối kỳ
+### 💰 Quản lý Tài chính & Kế toán (Thông tư 71/2024/TT-BTC)
+- **Sổ quỹ Thu - Chi & Kế toán kép** — Giao dịch tiền mặt/ngân hàng (TK 111/112), định khoản Nợ/Có tự động, đảo bút toán chuẩn mực (không sửa/xóa)
+- **Khóa kỳ kế toán & BCTC** — Đóng/mở kỳ tài chính, xuất Bảng cân đối kế toán (B01-HTX), Kết quả hoạt động (B02-HTX), Lưu chuyển tiền tệ (B03-HTX)
+- **Quản lý Công nợ & Quyết toán mùa vụ** — Phân kỳ 5 nhóm tuổi nợ, thanh toán từng phần, cấn trừ nợ thu hoạch & thu hộ phí dịch vụ
+- **Phương án Phân chia Thặng dư** — Trích quỹ chung không chia ≥5%, phân phối tối thiểu 51% theo mức độ sử dụng dịch vụ
 
-### ⭐ Hồ sơ & Đánh giá OCOP
-- **Bộ Tiêu chí** — Cấu hình linh hoạt bộ tiêu chí đánh giá phân hạng OCOP theo QĐ 148, nhóm tiêu chí, chỉ tiêu, thang điểm
-- **Hồ sơ OCOP** — Đăng ký sản phẩm tham gia OCOP, tự đánh giá điểm
-- **Kho Minh chứng Số** — Upload, quản lý, liên kết file minh chứng với từng chỉ tiêu, versioning
-- **Hội đồng Đánh giá** — Tạo phiên chấm, phân công giám khảo, nhập điểm, khóa sổ, tổng hợp kết quả
-- **Quyết định & Chứng nhận** — Phê duyệt/từ chối hồ sơ, xuất Hồ sơ OCOP chuẩn & Giấy chứng nhận tự động
+### ⭐ Hồ sơ & Đánh giá OCOP (QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg)
+- **Bộ Tiêu chí động** — Phiên bản tiêu chí `OCOP-QD148-2023-FRESH` và `OCOP-QD1489-2025-FRESH` (thang 100 điểm: 40/25/35, phân hạng 1–5 sao: 30/50/70/90)
+- **Hồ sơ OCOP & Tự đánh giá** — Gợi ý điểm theo dữ liệu vận hành thực tế, kiểm tra tính sẵn sàng (`OcopReadinessService`), khóa chỉ đọc khi `SUBMITTED`
+- **Kho Minh chứng Số (14 mục Biểu 02)** — Lưu trữ an toàn kèm SHA-256 versioning, trích xuất tự động dữ liệu HTX (bao gồm `MC_10_ACCOUNTING` TT 71/2024 & `MC_06_BARCODE_QR` TCVN 12850:2019)
+- **Xuất Hồ sơ & Biểu mẫu 01/02/03** — Xem trước, in trực tiếp, tải PDF / DOCX / ZIP theo quy trình 2 cấp (Tỉnh / Trung ương) của QĐ 1489/QĐ-TTg
 
-### 🛡️ Quản trị Hệ thống
-- **Quản lý Tài khoản** — CRUD người dùng, kích hoạt/vô hiệu hóa
-- **Phân quyền RBAC** — Vai trò, quyền hạn, ma trận phân quyền
-- **Nhật ký Kiểm toán** — Ghi lại mọi thao tác thay đổi dữ liệu, truy vết theo hồ sơ OCOP
-- **Báo cáo & Dashboard** — Thống kê tổng hợp KPI, tiến độ OCOP, tài chính
+### 🛡️ Quản trị Hệ thống & Phê duyệt
+- **Quy trình Phê duyệt 4 cấp & Thông báo** — Động cơ phê duyệt đa bước tách bạch nhiệm vụ (SoD), thông báo & tác vụ nền định kỳ
+- **Quản lý Tài khoản & RBAC** — CRUD người dùng, vai trò, ma trận phân quyền, đổi mật khẩu/khôi phục mật khẩu
+- **Nhật ký Kiểm toán (SHA-256 Hash Chain)** — Bất biến, kiểm tra toàn vẹn chuỗi băm và xuất đối soát
+- **Sao lưu & Khôi phục (Backup/Restore)** — Sao lưu CSDL kèm kiểm chứng SHA-256 dành riêng cho `SYSTEM_ADMIN`
 
 ---
 
@@ -299,20 +305,19 @@ Tất cả API endpoints đều có prefix `/api/v1`. Xác thực bằng Bearer 
 | Nhóm | Prefix | Mô tả |
 | :--- | :--- | :--- |
 | Health | `/health` | Kiểm tra trạng thái hệ thống |
-| Auth | `/auth/*` | Đăng nhập, đăng xuất, thông tin user |
-| Users | `/users/*` | CRUD tài khoản người dùng |
-| Roles & Permissions | `/roles/*`, `/permissions` | Quản lý vai trò & phân quyền |
-| Cooperative | `/cooperatives/*` | Hồ sơ HTX |
-| Members | `/members/*` | Xã viên & vốn góp |
-| Agriculture | `/production-units/*`, `/farm-plots/*`, `/crop-seasons/*`, `/farming-logs/*` | Sản xuất nông nghiệp |
-| Harvest & Lots | `/harvests/*`, `/lots/*` | Thu hoạch & truy xuất nguồn gốc |
+| Auth | `/auth/*` | Đăng nhập, đăng xuất, hồ sơ, khôi phục mật khẩu |
+| Users & System | `/users/*`, `/system-settings/*`, `/backups/*` | Tài khoản, cấu hình HTX, sao lưu & khôi phục |
+| Roles & Permissions | `/roles/*`, `/permissions` | Quản lý vai trò & phân quyền RBAC |
+| Workflows & Notifications | `/workflows/*`, `/notifications/*` | Phê duyệt 4 cấp & thông báo tự động |
+| Cooperative | `/cooperatives/*`, `/members/*`, `/meetings/*` | Hồ sơ HTX, xã viên, vốn góp, đại hội biểu quyết |
+| Agriculture | `/production-units/*`, `/farm-plots/*`, `/crop-seasons/*`, `/farming-logs/*` | Vùng trồng, mùa vụ, nhật ký canh tác & PHI |
+| Harvest & Traceability | `/harvests/*`, `/lots/*`, `/traceability/{lotCode}` | Thu hoạch, KCS, lô hàng & truy xuất QR công khai |
 | Products | `/products/*` | Sản phẩm OCOP |
-| Inventory | `/materials/*`, `/stock-receipts/*`, `/stock-issues/*`, `/stock-counts/*` | Kho & vật tư |
-| Finance | `/cash-transactions/*`, `/receivable-payables/*`, `/surplus-distribution-plans/*` | Tài chính |
-| OCOP | `/ocop/*` | Tiêu chí, hồ sơ, minh chứng, đánh giá, quyết định |
-| Audit | `/audit-logs/*` | Nhật ký kiểm toán |
-| Reports | `/reports/*` | Báo cáo & dashboard |
-| Documents | `/documents/*` | Xuất hồ sơ & giấy chứng nhận |
+| Inventory | `/materials/*`, `/stock-receipts/*`, `/stock-issues/*`, `/stock-counts/*` | Kho vật tư, nhập/xuất FEFO & kiểm kê |
+| Finance & Accounting | `/cash-transactions/*`, `/receivable-payables/*`, `/harvest-settlements/*`, `/accounting/*`, `/surplus-distribution-plans/*` | Sổ quỹ, công nợ, quyết toán, kế toán TT 71/2024 & thặng dư |
+| OCOP | `/ocop/*` | Tiêu chí QĐ 148/1489, hồ sơ, minh chứng 14 mục, đánh giá & quyết định |
+| Audit & Reports | `/audit-logs/*`, `/reports/*` | Nhật ký kiểm toán SHA-256, BCTC & dashboard |
+| Documents | `/documents/*`, `/ocop/applications/{id}/documents/export` | Xuất Biểu 01/02/03 (PDF, DOCX, ZIP) & chứng nhận |
 
 ---
 

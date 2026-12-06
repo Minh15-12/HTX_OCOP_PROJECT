@@ -303,17 +303,23 @@ docker-compose down                 # Dừng tất cả containers
 
 ## 9. Tài khoản Test mặc định
 
-Mật khẩu chung: `password123`
+Mật khẩu chung: `password123` (Tenant 1: `HTX-TANTIEN-01`; Tenant 2 cô lập đa người thuê: `HTX-MELINH-02`)
 
 | Username | Vai trò | Email |
 | :--- | :--- | :--- |
-| `admin` | HTX_OWNER | admin@htxphuthinh.vn |
-| `admin_htx` | HTX_OWNER | admin_htx@htxphuthinh.vn |
-| `ketoan01` | HTX_STAFF | ketoan@htxphuthinh.vn |
-| `nvhtx01` | HTX_STAFF | nvhtx@htxphuthinh.vn |
-| `truongnhom01` | HTX_STAFF | truongnhom@htxphuthinh.vn |
-| `thanhvien01` | HTX_STAFF | thanhvien@htxphuthinh.vn |
-| `danhgia01` | EVALUATOR | danhgia@htxphuthinh.vn |
+| `sys_admin` | SYSTEM_ADMIN | sysadmin@ocopvietnam.gov.vn |
+| `admin_htx` | HTX_OWNER | admin_htx@htxtantien.vn |
+| `admin` | HTX_OWNER | admin@htxtantien.vn |
+| `giamdoc01` | HTX_DIRECTOR | giamdoc@htxtantien.vn |
+| `kiemsoat01` | HTX_SUPERVISOR | kiemsoat@htxtantien.vn |
+| `ketoan01` | ACCOUNTANT | ketoan@htxtantien.vn |
+| `thukho01` | STOREKEEPER | thukho@htxtantien.vn |
+| `canbo_nongnghiep01` | AGRICULTURE_OFFICER | kythuat@htxtantien.vn |
+| `chuyenvien_ocop01` | OCOP_PREPARER | ocop_hoso@htxtantien.vn |
+| `danhgia01` | EVALUATOR | danhgia@htxtantien.vn |
+| `xavien01` / `thanhvien01` | HTX_MEMBER | xavien@htxtantien.vn / thanhvien@htxtantien.vn |
+| `nvhtx01` | HTX_STAFF | nvhtx@htxtantien.vn |
+| `admin_melinh` | HTX_OWNER (HTX-MELINH-02) | admin@htxmelinh.vn |
 
 ---
 

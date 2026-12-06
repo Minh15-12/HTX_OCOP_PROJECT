@@ -17,7 +17,7 @@ export const BangTongHopHoiDongPrintView: React.FC<BangTongHopHoiDongPrintViewPr
     { stt: 3, name: 'KS. Trần Minh Tuấn', role: 'Trưởng phòng Kỹ thuật - Sở Khoa học & Công nghệ', score: 99.0, vote: 'Đồng ý 4 sao' },
     { stt: 4, name: 'ThS. Phạm Quốc Bảo', role: 'Phó Phòng Xúc tiến Thương mại - Sở Công Thương', score: 98.5, vote: 'Đồng ý 4 sao' },
     { stt: 5, name: 'Bà Đặng Thị Mai', role: 'Chuyên viên Chi cục Bảo vệ Môi trường - Sở TN&MT', score: 98.0, vote: 'Đồng ý 4 sao' },
-    { stt: 6, name: 'Ông Vũ Đình Nam', role: 'Phó Trưởng phòng NN&PTNT Huyện', score: 99.0, vote: 'Đồng ý 4 sao' },
+    { stt: 6, name: 'Ông Vũ Đình Nam', role: 'Đại diện Liên minh Hợp tác xã Tỉnh', score: 99.0, vote: 'Đồng ý 4 sao' },
     { stt: 7, name: 'TS. Trịnh Xuân Hòa', role: 'Viện Nghiên cứu Nông nghiệp', score: 98.5, vote: 'Đồng ý 4 sao' },
   ];
 
