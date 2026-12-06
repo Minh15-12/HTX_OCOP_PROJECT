@@ -24,7 +24,7 @@ class OcopEvidenceAndEvaluationSeeder extends Seeder
         $evaluators = [
             [
                 'username' => 'danhgia01',
-                'email' => 'danhgia@htxphuthinh.vn',
+                'email' => 'danhgia@htxtantien.vn',
                 'full_name' => 'Nguyễn Văn Giám Khảo',
                 'phone' => '0987654327',
                 'title' => 'Chuyên viên Chi cục Phát triển Nông thôn Lâm Đồng',

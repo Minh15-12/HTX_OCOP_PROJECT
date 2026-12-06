@@ -6,7 +6,7 @@ export interface OcopDossierItem {
   code: string;
   productName: string;
   productImage?: string;
-  subjectName: string; // Chủ thể (HTX Tân Tiến / HTX Nông nghiệp Xanh Phú Thịnh)
+  subjectName: string; // Chủ thể HTX (lấy từ hồ sơ HTX đang đăng nhập)
   productCategory: string; // Nhóm sản phẩm (Thực phẩm, Đồ uống, Thảo dược...)
   targetStar: 3 | 4 | 5;
   evalLevel: string;

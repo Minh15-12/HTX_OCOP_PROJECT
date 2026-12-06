@@ -25,7 +25,7 @@ class AuditEventListener implements ShouldQueue
 
         try {
             $directors = UserModel::whereHas('roles', function ($q) {
-                $q->where('code', 'DIRECTOR');
+                $q->whereIn('code', ['HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'SYSTEM_ADMIN']);
             })->where('cooperative_id', $audit->cooperative_id)->get();
 
             $title = $triggerActions[$audit->action];

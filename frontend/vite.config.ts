@@ -37,6 +37,15 @@ export default defineConfig({
             if (id.includes('@tanstack')) {
               return 'vendor-query';
             }
+            if (id.includes('leaflet')) {
+              return 'vendor-maps';
+            }
+            if (id.includes('jspdf')) {
+              return 'vendor-jspdf';
+            }
+            if (id.includes('html2canvas') || id.includes('html2pdf')) {
+              return 'vendor-html2pdf';
+            }
             return 'vendor-framework';
           }
         },

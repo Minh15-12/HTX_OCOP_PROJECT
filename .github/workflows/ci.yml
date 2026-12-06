@@ -8,8 +8,23 @@ on:
 
 jobs:
   backend-tests:
-    name: Backend Accounting & API Tests (PHPUnit)
+    name: Backend Pint & Full Suite (PostgreSQL 16)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: htx_ocop_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
     defaults:
       run:
         working-directory: backend
@@ -22,7 +37,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mbstring, xml, ctype, iconv, intl, pdo_sqlite, sqlite3
+          extensions: mbstring, xml, ctype, iconv, intl, pdo_pgsql, pgsql, pdo_sqlite, sqlite3, bcmath, gd, zip
           coverage: none
 
       - name: Install Composer dependencies
@@ -33,22 +48,22 @@ jobs:
           cp -n .env.example .env || true
           php artisan key:generate --force || true
 
-      - name: Run Accounting State Transition, Decision Table & BVA Tests
-        run: |
-          php artisan test \
-            tests/Feature/AccountingStateTransitionAndDecisionTableTest.php \
-            tests/Feature/FinanceManagementTest.php \
-            tests/Feature/FinanceCashNegativePreventionTest.php \
-            tests/Feature/FinanceCashPostingAndSurplusTest.php \
-            tests/Feature/SurplusReconciliationTest.php \
-            tests/Feature/CapitalContributionTest.php \
-            tests/Feature/CooperativeFinancialCircleE2ETest.php \
-            tests/Feature/InventoryManagementTest.php \
-            tests/Feature/InventoryWorkflowSyncTest.php \
-            tests/Feature/AuditAndReportTest.php
+      - name: Check Laravel Pint Style
+        run: php vendor/bin/pint --test
+
+      - name: Run Full PHPUnit Suite on PostgreSQL 16
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: htx_ocop_test
+          DB_USERNAME: postgres
+          DB_PASSWORD: postgres
+        run: php artisan test --exclude-group=legacy-skip
 
   frontend-build:
-    name: Frontend TypeScript & Vite Build
+    name: Frontend TypeScript, ESLint & Vite Build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -64,7 +79,12 @@ jobs:
           node-version: '20'
 
       - name: Install dependencies
-        run: rm -f package-lock.json && npm install --no-audit --no-fund
+        run: npm ci || npm install --no-audit --no-fund
 
-      - name: TypeScript & Production Build
+      - name: TypeScript & ESLint Check
+        run: |
+          npx tsc --noEmit
+          npm run lint
+
+      - name: Production Vite Build
         run: npm run build

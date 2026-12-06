@@ -32,10 +32,20 @@ class CouncilLevelSeeder extends Seeder
         ];
 
         foreach ($levels as $level) {
-            DB::table('council_levels')->updateOrInsert(
-                ['code' => $level['code']],
-                [
+            $existing = DB::table('council_levels')->where('code', $level['code'])->first();
+            if ($existing) {
+                DB::table('council_levels')->where('id', $existing->id)->update([
+                    'name' => $level['name'],
+                    'description' => $level['description'],
+                    'sort_order' => $level['sort_order'],
+                    'is_active' => $level['is_active'],
+                    'valid_from' => $level['valid_from'],
+                    'updated_at' => now(),
+                ]);
+            } else {
+                DB::table('council_levels')->insert([
                     'id' => $level['id'],
+                    'code' => $level['code'],
                     'name' => $level['name'],
                     'description' => $level['description'],
                     'sort_order' => $level['sort_order'],
@@ -43,8 +53,8 @@ class CouncilLevelSeeder extends Seeder
                     'valid_from' => $level['valid_from'],
                     'created_at' => now(),
                     'updated_at' => now(),
-                ]
-            );
+                ]);
+            }
         }
     }
 }

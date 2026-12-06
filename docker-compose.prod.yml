@@ -139,10 +139,10 @@ services:
       - htx-network
 
   # ============================================================================
-  # POSTGRESQL 15 DATABASE (ENTERPRISE ENGINES & DATA INTEGRITY)
+  # POSTGRESQL 16 DATABASE (ENTERPRISE ENGINES & DATA INTEGRITY)
   # ============================================================================
   db:
-    image: postgres:15-alpine
+    image: postgres:16-alpine
     container_name: htx-ocop-db
     restart: unless-stopped
     environment:

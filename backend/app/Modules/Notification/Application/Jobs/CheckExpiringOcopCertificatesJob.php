@@ -22,7 +22,8 @@ class CheckExpiringOcopCertificatesJob implements ShouldQueue
         $thirtyThreeMonthsAgo = now()->subMonths(33)->format('Y-m-d H:i:s');
         $thirtySixMonthsAgo = now()->subMonths(36)->format('Y-m-d H:i:s');
 
-        $applications = OcopApplicationModel::where('status', 'CERTIFIED')
+        $applications = OcopApplicationModel::withoutTenantScope()
+            ->whereIn('status', ['APPROVED', 'CERTIFIED'])
             ->whereNotNull('completed_at')
             ->where('completed_at', '<=', $thirtyThreeMonthsAgo)
             ->where('completed_at', '>=', $thirtySixMonthsAgo)
@@ -30,7 +31,7 @@ class CheckExpiringOcopCertificatesJob implements ShouldQueue
 
         foreach ($applications as $app) {
             $directors = UserModel::whereHas('roles', function ($q) {
-                $q->where('code', 'DIRECTOR');
+                $q->whereIn('code', ['HTX_OWNER', 'HTX_DIRECTOR', 'OCOP_PREPARER']);
             })->where('cooperative_id', $app->cooperative_id)->get();
 
             foreach ($directors as $director) {

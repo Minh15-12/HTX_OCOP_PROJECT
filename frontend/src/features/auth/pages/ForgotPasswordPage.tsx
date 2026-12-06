@@ -81,7 +81,7 @@ export const ForgotPasswordPage: React.FC = () => {
           <Input
             label="Tên đăng nhập hoặc Email"
             requiredAsterisk
-            placeholder="VD: nvhtx01 hoặc user@htxphuthinh.vn"
+            placeholder="VD: nvhtx01 hoặc user@htxtantien.vn"
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
             leftIcon={<Mail className="w-4 h-4" />}

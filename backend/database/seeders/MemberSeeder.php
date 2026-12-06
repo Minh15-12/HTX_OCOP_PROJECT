@@ -13,15 +13,17 @@ class MemberSeeder extends Seeder
 {
     public function run(): void
     {
-        $coop = CooperativeModel::firstOrCreate(
-            ['cooperative_code' => 'HTX-PHUTHINH-01'],
-            [
-                'id' => (string) Str::uuid(),
-                'legal_name' => 'HTX Nông nghiệp Xanh Phú Thịnh',
-                'display_name' => 'HTX Phú Thịnh',
-                'status' => 'ACTIVE',
-            ]
-        );
+        $coop = CooperativeModel::where('id', 'a60ccf85-7301-43f7-b6d3-b25f72c75b78')
+            ->orWhere('cooperative_code', 'HTX-TANTIEN-01')
+            ->firstOrCreate(
+                ['cooperative_code' => 'HTX-TANTIEN-01'],
+                [
+                    'id' => 'a60ccf85-7301-43f7-b6d3-b25f72c75b78',
+                    'legal_name' => 'Hợp tác xã Nông nghiệp Tân Tiến',
+                    'display_name' => 'HTX Nông nghiệp Tân Tiến',
+                    'status' => 'ACTIVE',
+                ]
+            );
 
         $membersData = [
             [
@@ -38,7 +40,7 @@ class MemberSeeder extends Seeder
                     'cccd_issue_date' => '2021-05-10',
                     'cccd_issue_place' => 'Cục Cảnh sát QLHC về trật tự xã hội',
                     'phone_number' => '0987654321',
-                    'email' => 'nguyenvana@htxphuthinh.vn',
+                    'email' => 'nguyenvana@htxtantien.vn',
                     'province' => 'Lâm Đồng',
                     'district' => 'Huyện Lâm Hà',
                     'ward' => 'Xã Mê Linh',
@@ -69,7 +71,7 @@ class MemberSeeder extends Seeder
                     'cccd_issue_date' => '2020-11-15',
                     'cccd_issue_place' => 'Cục Cảnh sát QLHC về trật tự xã hội',
                     'phone_number' => '0976543210',
-                    'email' => 'tranthib@htxphuthinh.vn',
+                    'email' => 'tranthib@htxtantien.vn',
                     'province' => 'Lâm Đồng',
                     'district' => 'Huyện Lâm Hà',
                     'ward' => 'Xã Tân Hà',
@@ -100,7 +102,7 @@ class MemberSeeder extends Seeder
                     'cccd_issue_date' => '2021-08-12',
                     'cccd_issue_place' => 'Cục Cảnh sát QLHC về trật tự xã hội',
                     'phone_number' => '0912345678',
-                    'email' => 'levanc@htxphuthinh.vn',
+                    'email' => 'levanc@htxtantien.vn',
                     'province' => 'Lâm Đồng',
                     'district' => 'Huyện Lâm Hà',
                     'ward' => 'Xã Mê Linh',
@@ -141,7 +143,7 @@ class MemberSeeder extends Seeder
                     'cccd_issue_date' => '2022-01-20',
                     'cccd_issue_place' => 'Cục Cảnh sát QLHC về trật tự xã hội',
                     'phone_number' => '0934567890',
-                    'email' => 'phamthid@htxphuthinh.vn',
+                    'email' => 'phamthid@htxtantien.vn',
                     'province' => 'Lâm Đồng',
                     'district' => 'Huyện Lâm Hà',
                     'ward' => 'Xã Gia Lâm',
@@ -172,7 +174,7 @@ class MemberSeeder extends Seeder
                     'cccd_issue_date' => '2021-03-15',
                     'cccd_issue_place' => 'Cục Cảnh sát QLHC về trật tự xã hội',
                     'phone_number' => '0945678901',
-                    'email' => 'hoangvane@htxphuthinh.vn',
+                    'email' => 'hoangvane@htxtantien.vn',
                     'province' => 'Lâm Đồng',
                     'district' => 'Huyện Lâm Hà',
                     'ward' => 'Xã Tân Văn',

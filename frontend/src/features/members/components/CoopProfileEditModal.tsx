@@ -187,7 +187,7 @@ export const CoopProfileEditModal: React.FC<CoopProfileEditModalProps> = ({
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="VD: info@htxphuthinh.vn"
+                placeholder="VD: info@htxtantien.vn"
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
               />
             </div>

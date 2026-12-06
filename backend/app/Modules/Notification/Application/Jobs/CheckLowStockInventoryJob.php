@@ -18,7 +18,7 @@ class CheckLowStockInventoryJob implements ShouldQueue
 
     public function handle(): void
     {
-        $materials = MaterialModel::where('status', 'ACTIVE')->get();
+        $materials = MaterialModel::withoutTenantScope()->where('status', 'ACTIVE')->get();
 
         foreach ($materials as $material) {
             if (!$material->reorder_threshold) {
@@ -26,15 +26,16 @@ class CheckLowStockInventoryJob implements ShouldQueue
             }
 
             $currentStock = DB::table('material_batches')
+                ->where('cooperative_id', $material->cooperative_id)
                 ->where('material_id', $material->id)
                 ->where('status', 'AVAILABLE')
                 ->whereNull('deleted_at')
                 ->sum('quantity');
 
             if ($currentStock < $material->reorder_threshold) {
-                // Notify warehouse keepers and directors
+                // Notify warehouse keepers, directors, and owners within exact tenant
                 $staff = UserModel::whereHas('roles', function ($q) {
-                    $q->whereIn('code', ['DIRECTOR', 'WAREHOUSE']);
+                    $q->whereIn('code', ['HTX_OWNER', 'HTX_DIRECTOR', 'STOREKEEPER']);
                 })->where('cooperative_id', $material->cooperative_id)->get();
 
                 foreach ($staff as $user) {

@@ -95,6 +95,38 @@ services:
     networks:
       - htx-network
 
+  scheduler:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: htx-ocop-backend
+    container_name: htx-ocop-scheduler
+    restart: unless-stopped
+    command: /bin/sh -c "while true; do php /var/www/html/artisan schedule:run --verbose --no-interaction & sleep 60; done"
+    environment:
+      - APP_NAME="HTX OCOP Management System"
+      - APP_ENV=production
+      - APP_KEY=${APP_KEY:-base64:w8O6b7rYwQ1N1r7x/wQ+N0123456789abcdefghijkl=}
+      - DB_CONNECTION=pgsql
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_DATABASE=htx_ocop
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=${DB_PASSWORD:-postgres}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - QUEUE_CONNECTION=redis
+    depends_on:
+      - db
+      - redis
+    volumes:
+      - ./backend:/var/www/html
+      - /var/www/html/vendor
+      - /var/www/html/bootstrap/cache
+      - ./backend/.env.production:/var/www/html/.env
+    networks:
+      - htx-network
+
   frontend:
     build:
       context: ./frontend

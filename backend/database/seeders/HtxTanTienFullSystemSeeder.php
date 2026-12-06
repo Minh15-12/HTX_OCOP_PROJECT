@@ -4,7 +4,10 @@ namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Modules\Finance\Application\Services\JournalPostingService;
+use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 
 class HtxTanTienFullSystemSeeder extends Seeder
 {
@@ -51,27 +54,100 @@ class HtxTanTienFullSystemSeeder extends Seeder
             DB::table('cooperatives')->insert($coopData);
         }
 
-        // Clean tear-down in reverse foreign-key order
-        DB::table('product_lots')->delete();
-        DB::table('final_decisions')->delete();
-        DB::table('evaluation_sessions')->delete();
-        DB::table('ocop_applications')->delete();
-        DB::table('lots')->delete();
-        DB::table('harvests')->delete();
-        DB::table('farming_logs')->delete();
-        DB::table('debt_settlements')->delete();
-        DB::table('stock_issue_lines')->delete();
-        DB::table('stock_issues')->delete();
-        DB::table('stock_receipt_lines')->delete();
-        DB::table('stock_receipts')->delete();
+        // Clean tear-down in strict reverse foreign-key order (scoped safely where applicable)
+        $coopAppIds = DB::table('ocop_applications')->where('cooperative_id', $coopId)->pluck('id');
+        if ($coopAppIds->isNotEmpty()) {
+            $sessIds = DB::table('evaluation_sessions')->whereIn('application_id', $coopAppIds)->pluck('id');
+            if ($sessIds->isNotEmpty()) {
+                $consIds = DB::table('consolidated_results')->whereIn('evaluation_session_id', $sessIds)->pluck('id');
+                if ($consIds->isNotEmpty()) {
+                    DB::table('proposed_classifications')->whereIn('result_id', $consIds)->delete();
+                    DB::table('consolidated_results')->whereIn('id', $consIds)->delete();
+                }
+                $assignIds = DB::table('evaluator_assignments')->whereIn('evaluation_session_id', $sessIds)->pluck('id');
+                if ($assignIds->isNotEmpty()) {
+                    DB::table('evaluator_scores')->whereIn('assignment_id', $assignIds)->delete();
+                    DB::table('evaluator_assignments')->whereIn('id', $assignIds)->delete();
+                }
+                DB::table('evaluation_sessions')->whereIn('id', $sessIds)->delete();
+            }
+            $evIds = DB::table('evidences')->whereIn('application_id', $coopAppIds)->pluck('id');
+            if ($evIds->isNotEmpty()) {
+                DB::table('evidence_links')->whereIn('evidence_id', $evIds)->delete();
+                DB::table('evidence_versions')->whereIn('evidence_id', $evIds)->delete();
+                DB::table('evidences')->whereIn('id', $evIds)->delete();
+            }
+            DB::table('self_assessments')->whereIn('application_id', $coopAppIds)->delete();
+            DB::table('final_decisions')->whereIn('application_id', $coopAppIds)->delete();
+            DB::table('ocop_applications')->whereIn('id', $coopAppIds)->delete();
+        }
+
+        $unitIds = DB::table('production_units')->where('cooperative_id', $coopId)->pluck('id');
+        if ($unitIds->isNotEmpty()) {
+            $seasonIds = DB::table('crop_seasons')->whereIn('production_unit_id', $unitIds)->pluck('id');
+            $plotIds = DB::table('farm_plots')->whereIn('production_unit_id', $unitIds)->pluck('id');
+            if ($seasonIds->isNotEmpty()) {
+                $logIds = DB::table('farming_logs')->whereIn('crop_season_id', $seasonIds)->pluck('id');
+                if ($logIds->isNotEmpty()) {
+                    DB::table('phi_calculations')->whereIn('farming_log_id', $logIds)->delete();
+                    DB::table('farming_log_items')->whereIn('farming_log_id', $logIds)->delete();
+                    DB::table('material_usages')->whereIn('farming_log_id', $logIds)->delete();
+                    DB::table('farming_logs')->whereIn('id', $logIds)->delete();
+                }
+                $harvestIds = DB::table('harvests')->whereIn('crop_season_id', $seasonIds)->pluck('id');
+                $lotIds = DB::table('lots')
+                    ->whereIn('harvest_id', $harvestIds->isNotEmpty() ? $harvestIds : ['00000000-0000-0000-0000-000000000000'])
+                    ->orWhere('lot_code', 'like', 'LOT-TT-%')
+                    ->pluck('id');
+                if ($lotIds->isNotEmpty()) {
+                    if (Schema::hasTable('lot_transformations')) {
+                        DB::table('lot_transformations')->whereIn('parent_lot_id', $lotIds)->orWhereIn('child_lot_id', $lotIds)->delete();
+                    }
+                    DB::table('product_lots')->whereIn('lot_id', $lotIds)->delete();
+                    DB::table('lots')->whereIn('id', $lotIds)->delete();
+                }
+                if ($harvestIds->isNotEmpty()) {
+                    DB::table('harvests')->whereIn('id', $harvestIds)->delete();
+                }
+                DB::table('crop_season_boms')->whereIn('crop_season_id', $seasonIds)->delete();
+                DB::table('crop_season_plots')->whereIn('crop_season_id', $seasonIds)->delete();
+                DB::table('season_material_reconciliations')->whereIn('crop_season_id', $seasonIds)->delete();
+                DB::table('crop_seasons')->whereIn('id', $seasonIds)->delete();
+            }
+            if ($plotIds->isNotEmpty()) {
+                DB::table('member_plot_assignments')->whereIn('plot_id', $plotIds)->delete();
+                DB::table('farm_plots')->whereIn('id', $plotIds)->delete();
+            }
+        }
+
+        DB::table('debt_settlements')->where('cooperative_id', $coopId)->delete();
+        DB::table('material_batches')->where('cooperative_id', $coopId)->delete();
+        DB::table('member_tool_trackings')->where('cooperative_id', $coopId)->delete();
+        $scIds = DB::table('stock_counts')->where('cooperative_id', $coopId)->pluck('id');
+        if ($scIds->isNotEmpty()) {
+            DB::table('stock_count_lines')->whereIn('stock_count_id', $scIds)->delete();
+            DB::table('stock_counts')->whereIn('id', $scIds)->delete();
+        }
+        $issueIds = DB::table('stock_issues')->where('cooperative_id', $coopId)->pluck('id');
+        if ($issueIds->isNotEmpty()) {
+            DB::table('stock_issue_lines')->whereIn('stock_issue_id', $issueIds)->delete();
+            DB::table('stock_issues')->whereIn('id', $issueIds)->delete();
+        }
+        $receiptIds = DB::table('stock_receipts')->where('cooperative_id', $coopId)->pluck('id');
+        if ($receiptIds->isNotEmpty()) {
+            DB::table('stock_receipt_lines')->whereIn('stock_receipt_id', $receiptIds)->delete();
+            DB::table('stock_receipts')->whereIn('id', $receiptIds)->delete();
+        }
         DB::table('receivable_payables')->where('cooperative_id', $coopId)->delete();
+        $jeIds = DB::table('journal_entries')->where('cooperative_id', $coopId)->pluck('id');
+        if ($jeIds->isNotEmpty()) {
+            DB::table('journal_lines')->whereIn('journal_entry_id', $jeIds)->delete();
+            DB::table('journal_entries')->whereIn('id', $jeIds)->delete();
+        }
         DB::table('cash_transactions')->where('cooperative_id', $coopId)->delete();
         DB::table('materials')->where('cooperative_id', $coopId)->delete();
         DB::table('products')->where('cooperative_id', $coopId)->delete();
-        DB::table('member_plot_assignments')->delete();
-        DB::table('crop_seasons')->delete();
-        DB::table('farm_plots')->delete();
-        DB::table('capital_contributions')->delete();
+        DB::table('capital_contributions')->whereIn('member_id', DB::table('members')->where('cooperative_id', $coopId)->pluck('id'))->delete();
         DB::table('production_units')->where('cooperative_id', $coopId)->delete();
         DB::table('warehouses')->where('cooperative_id', $coopId)->delete();
 
@@ -666,7 +742,7 @@ class HtxTanTienFullSystemSeeder extends Seeder
         $cvId = $criteriaVersion ? $criteriaVersion->id : '3ebdcd43-f84f-4309-8642-1f1e563deed7';
 
         $apps = [
-            ['OCOP-2026-DALAT-001', 'PRD-PALERMO-RED', 'QĐ-UBND-2026-089', '2026-01-15', 'FOUR_STAR', 'UBND Tỉnh Lâm Đồng'],
+            ['OCOP-2026-DALAT-001', 'PRD-PALERMO-RED', 'QĐ-UBND-2026-089', '2026-01-15', '4_STAR', 'UBND Tỉnh Lâm Đồng'],
         ];
 
         foreach ($apps as $a) {
@@ -704,28 +780,56 @@ class HtxTanTienFullSystemSeeder extends Seeder
             ]);
         }
 
-        // 15. Cash Transactions (15 Giao dịch Sổ Quỹ Thu - Chi thực tế qua ngân hàng & tiền mặt)
+        // 15. Seed Open Accounting Periods (2025-Q4 & 2026) + Cash Transactions + TT 71/2024 Double-Entry Journals
+        $entryIds = DB::table('journal_entries')->where('cooperative_id', $coopId)->pluck('id');
+        if ($entryIds->isNotEmpty()) {
+            DB::table('journal_lines')->whereIn('journal_entry_id', $entryIds)->delete();
+            DB::table('journal_entries')->whereIn('id', $entryIds)->delete();
+        }
+        DB::table('accounting_periods')->where('cooperative_id', $coopId)->delete();
+
+        foreach ([
+            ['2025-Q4', '2025-10-01', '2025-12-31', 'OPEN'],
+            ['2026-Q1', '2026-01-01', '2026-03-31', 'OPEN'],
+            ['2026-Q2', '2026-04-01', '2026-06-30', 'OPEN'],
+            ['2026-Q3', '2026-07-01', '2026-09-30', 'OPEN'],
+            ['2026-Q4', '2026-10-01', '2026-12-31', 'OPEN'],
+        ] as [$pCode, $pStart, $pEnd, $pStatus]) {
+            DB::table('accounting_periods')->insert([
+                'id' => (string) Str::uuid(),
+                'cooperative_id' => $coopId,
+                'period_code' => $pCode,
+                'start_date' => $pStart,
+                'end_date' => $pEnd,
+                'status' => $pStatus,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+
         $txSettleId = (string) Str::uuid();
         $transactions = [
-            ['PT-2025-001', 'TXN-2025-001', 'INCOME', 50000000, '2025-10-01', 'GOP_VON', 'Thu tiền mặt góp vốn điều lệ đợt 1 từ xã viên Nguyễn Văn A (TV001)', 'Nguyễn Văn A', 'TV001'],
-            ['PT-2025-002', 'TXN-2025-002', 'INCOME', 40000000, '2025-10-05', 'GOP_VON', 'Thu chuyển khoản Agribank góp vốn điều lệ từ xã viên Trần Thị B (TV002)', 'Trần Thị B', 'TV002'],
-            ['PT-2025-003', 'TXN-2025-003', 'INCOME', 25000000, '2025-10-10', 'GOP_VON', 'Thu tiền góp vốn thành viên liên kết từ xã viên Phạm Thị D (TV004)', 'Phạm Thị D', 'TV004'],
-            ['PT-2025-004', 'TXN-2025-004', 'INCOME', 60000000, '2025-10-15', 'GOP_VON', 'Thu nộp vốn điều lệ thành viên chính thức từ xã viên Vũ Đình Trọng (TV007)', 'Vũ Đình Trọng', 'TV007'],
-            ['PC-2025-001', 'TXN-2025-005', 'EXPENSE', 25000000, '2025-10-25', 'MUA_VAT_TU', 'Thanh toán tạm ứng 50% tiền phân bón Bio-Grow cho nhà cung cấp', 'Công ty TNHH Bio-Grow', null],
-            ['PC-2025-002', 'TXN-2025-006', 'EXPENSE', 31000000, '2025-11-05', 'MUA_VAT_TU', 'Thanh toán tiền phân bón Haifa Cal-Mag Israel nhập kho PNK-2025-002', 'Công ty CP CNC Israel Việt Nam', null],
-            ['PC-2025-003', 'TXN-2025-007', 'EXPENSE', 22500000, '2025-11-12', 'MUA_VAT_TU', 'Thanh toán tiền hạt giống ớt chuông Sweet Palermo F1 Rijk Zwaan', 'Công ty TNHH Rijk Zwaan', null],
-            ['PT-2026-001', 'TXN-2026-001', 'INCOME', 43750000, '2026-01-12', 'BAN_NONG_SAN', 'Thu tiền bán 1.250kg Ớt chuông Sweet Palermo Đỏ Grade A cho Hệ thống WinMart', 'Tập đoàn WinCommerce', null],
-            ['PT-2026-002', 'TXN-2026-002', 'INCOME', 35000000, '2026-01-16', 'BAN_NONG_SAN', 'Thu tiền bán 1.000kg Ớt chuông Sweet Palermo Vàng Grade A cho Siêu thị Big C', 'Tập đoàn Central Retail', null],
-            ['PT-2026-003', 'TXN-2026-003', 'INCOME', 28000000, '2026-01-19', 'BAN_NONG_SAN', 'Thu tiền bán 800kg Ớt chuông Sweet Palermo Cam cho Chuỗi An Nam Gourmet', 'An Nam Gourmet Market', null],
-            ['PT-2026-004', 'TXN-2026-004', 'INCOME', 66000000, '2026-01-22', 'BAN_NONG_SAN', 'Thu tiền bán 1.100kg Ớt chuông Sweet Palermo Đỏ xuất khẩu sang Singapore', 'Công ty XNK Nông Sản Xanh Singapore', null],
-            ['PC-2026-001', 'TXN-2026-005', 'EXPENSE', 35156250, '2026-01-15', 'QUYET_TOAN_MUA_VU', 'Thanh toán tiền thu mua ớt chuông đợt 1 cho xã viên Nguyễn Văn A (sau khi cấn trừ 7.500.000đ nợ vật tư và 2.5% phí dịch vụ HTX)', 'Nguyễn Văn A', 'TV001'],
-            ['PT-2026-005', 'TXN-2026-006', 'INCOME', 1093750, '2026-01-15', 'PHI_DICH_VU_HTX', 'Thu phí dịch vụ hỗ trợ tiêu thụ 2.5% từ đợt quyết toán thu mua ớt chuông (43.750.000đ * 2.5%)', 'Quỹ điều hành HTX Tân Tiến', null],
-            ['PC-2026-002', 'TXN-2026-007', 'EXPENSE', 4500000, '2026-01-18', 'CHI_PHI_VAN_HANH', 'Chi bảo dưỡng định kỳ hệ thống tưới nhỏ giọt bù áp Israel nhà kính Hòn Bồ', 'Công ty Dịch vụ Kỹ thuật Nông nghiệp Xanh', null],
-            ['PC-2026-003', 'TXN-2026-008', 'EXPENSE', 8200000, '2026-01-25', 'CHI_PHI_VAN_HANH', 'Chi phí xét nghiệm mẫu đất, nước và kiểm nghiệm dư lượng KCS tại Trung tâm Kiểm nghiệm Đà Lạt', 'Trung tâm Kỹ thuật Tiêu chuẩn Đo lường Chất lượng', null],
+            ['PT-2025-001', 'TXN-2025-001', 'INCOME', 50000000, '2025-10-01', 'GOP_VON', 'Thu tiền mặt góp vốn điều lệ đợt 1 từ xã viên Nguyễn Văn A (TV001)', 'Nguyễn Văn A', 'TV001', 'CASH_111'],
+            ['PT-2025-002', 'TXN-2025-002', 'INCOME', 40000000, '2025-10-05', 'GOP_VON', 'Thu chuyển khoản Agribank góp vốn điều lệ từ xã viên Trần Thị B (TV002)', 'Trần Thị B', 'TV002', 'BANK_112'],
+            ['PT-2025-003', 'TXN-2025-003', 'INCOME', 25000000, '2025-10-10', 'GOP_VON', 'Thu tiền góp vốn thành viên liên kết từ xã viên Phạm Thị D (TV004)', 'Phạm Thị D', 'TV004', 'CASH_111'],
+            ['PT-2025-004', 'TXN-2025-004', 'INCOME', 60000000, '2025-10-15', 'GOP_VON', 'Thu nộp vốn điều lệ thành viên chính thức từ xã viên Vũ Đình Trọng (TV007)', 'Vũ Đình Trọng', 'TV007', 'BANK_112'],
+            ['PC-2025-001', 'TXN-2025-005', 'EXPENSE', 25000000, '2025-10-25', 'MUA_VAT_TU', 'Thanh toán tạm ứng 50% tiền phân bón Bio-Grow cho nhà cung cấp', 'Công ty TNHH Bio-Grow', null, 'BANK_112'],
+            ['PC-2025-002', 'TXN-2025-006', 'EXPENSE', 31000000, '2025-11-05', 'MUA_VAT_TU', 'Thanh toán tiền phân bón Haifa Cal-Mag Israel nhập kho PNK-2025-002', 'Công ty CP CNC Israel Việt Nam', null, 'BANK_112'],
+            ['PC-2025-003', 'TXN-2025-007', 'EXPENSE', 22500000, '2025-11-12', 'MUA_VAT_TU', 'Thanh toán tiền hạt giống ớt chuông Sweet Palermo F1 Rijk Zwaan', 'Công ty TNHH Rijk Zwaan', null, 'CASH_111'],
+            ['PT-2026-001', 'TXN-2026-001', 'INCOME', 43750000, '2026-01-12', 'BAN_NONG_SAN', 'Thu tiền bán 1.250kg Ớt chuông Sweet Palermo Đỏ Grade A cho Hệ thống WinMart', 'Tập đoàn WinCommerce', null, 'BANK_112'],
+            ['PT-2026-002', 'TXN-2026-002', 'INCOME', 35000000, '2026-01-16', 'BAN_NONG_SAN', 'Thu tiền bán 1.000kg Ớt chuông Sweet Palermo Vàng Grade A cho Siêu thị Big C', 'Tập đoàn Central Retail', null, 'BANK_112'],
+            ['PT-2026-003', 'TXN-2026-003', 'INCOME', 28000000, '2026-01-19', 'BAN_NONG_SAN', 'Thu tiền bán 800kg Ớt chuông Sweet Palermo Cam cho Chuỗi An Nam Gourmet', 'An Nam Gourmet Market', null, 'BANK_112'],
+            ['PT-2026-004', 'TXN-2026-004', 'INCOME', 66000000, '2026-01-22', 'BAN_NONG_SAN', 'Thu tiền bán 1.100kg Ớt chuông Sweet Palermo Đỏ xuất khẩu sang Singapore', 'Công ty XNK Nông Sản Xanh Singapore', null, 'BANK_112'],
+            ['PC-2026-001', 'TXN-2026-005', 'EXPENSE', 35156250, '2026-01-15', 'QUYET_TOAN_MUA_VU', 'Thanh toán tiền thu mua ớt chuông đợt 1 cho xã viên Nguyễn Văn A (sau khi cấn trừ 7.500.000đ nợ vật tư và 2.5% phí dịch vụ HTX)', 'Nguyễn Văn A', 'TV001', 'CASH_111'],
+            ['PT-2026-005', 'TXN-2026-006', 'INCOME', 1093750, '2026-01-15', 'PHI_DICH_VU_HTX', 'Thu phí dịch vụ hỗ trợ tiêu thụ 2.5% từ đợt quyết toán thu mua ớt chuông (43.750.000đ * 2.5%)', 'Quỹ điều hành HTX Tân Tiến', null, 'CASH_111'],
+            ['PC-2026-002', 'TXN-2026-007', 'EXPENSE', 4500000, '2026-01-18', 'CHI_PHI_VAN_HANH', 'Chi bảo dưỡng định kỳ hệ thống tưới nhỏ giọt bù áp Israel nhà kính Hòn Bồ', 'Công ty Dịch vụ Kỹ thuật Nông nghiệp Xanh', null, 'CASH_111'],
+            ['PC-2026-003', 'TXN-2026-008', 'EXPENSE', 8200000, '2026-01-25', 'CHI_PHI_VAN_HANH', 'Chi phí xét nghiệm mẫu đất, nước và kiểm nghiệm dư lượng KCS tại Trung tâm Kiểm nghiệm Đà Lạt', 'Trung tâm Kỹ thuật Tiêu chuẩn Đo lường Chất lượng', null, 'CASH_111'],
         ];
 
-        foreach ($transactions as $idx => $t) {
+        $journalService = app(JournalPostingService::class);
+        foreach ($transactions as $t) {
             $tId = ($t[0] === 'PC-2026-001') ? $txSettleId : (string) Str::uuid();
+            $memberId = $t[8] ? $memberIdMap[$t[8]] : null;
             DB::table('cash_transactions')->insert([
                 'id' => $tId,
                 'cooperative_id' => $coopId,
@@ -735,13 +839,20 @@ class HtxTanTienFullSystemSeeder extends Seeder
                 'amount' => $t[3],
                 'transaction_date' => $t[4],
                 'category' => $t[5],
+                'fund_channel' => $t[9],
+                'counterparty_scope' => $memberId ? 'INTERNAL_MEMBER' : 'EXTERNAL_NON_MEMBER',
                 'description' => $t[6],
                 'payer_payee' => $t[7],
-                'member_id' => $t[8] ? $memberIdMap[$t[8]] : null,
+                'member_id' => $memberId,
                 'status' => 'POSTED',
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
+
+            $cashModel = CashTransactionModel::withoutTenantScope()->find($tId);
+            if ($cashModel) {
+                $journalService->postCashTransaction($cashModel);
+            }
         }
 
         // 16. Debt Settlement Record (Lịch sử quyết toán cấn trừ nợ mùa vụ)

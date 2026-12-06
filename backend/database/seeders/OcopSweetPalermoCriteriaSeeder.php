@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Ocop\Criteria\Application\Services\CriteriaVersionService;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
@@ -18,10 +19,34 @@ class OcopSweetPalermoCriteriaSeeder extends Seeder
 
     public function run(): void
     {
-        // 1. Check if criteria version already exists. If yes, cleanly remove it to allow re-seeding safely.
+        // 1. Check if criteria version already exists. Only wipe if unreferenced; otherwise sanitize rule labels in-place.
         $existing = CriteriaVersionModel::where('version_code', self::VERSION_CODE)->first();
         if ($existing) {
-            // Delete child groups, criteria, indicators, rules, conditions
+            $isReferenced = DB::table('ocop_applications')
+                ->where('criteria_version_id', $existing->id)
+                ->exists();
+
+            if ($isReferenced) {
+                foreach ($existing->scoringRules as $rule) {
+                    $cfg = $rule->configuration ?? [];
+                    if (is_array($cfg) && isset($cfg['levels']) && is_array($cfg['levels'])) {
+                        $changed = false;
+                        foreach ($cfg['levels'] as &$lvl) {
+                            if (isset($lvl['label']) && is_string($lvl['label']) && str_contains($lvl['label'], 'TT 02/2024')) {
+                                $lvl['label'] = str_replace('TT 02/2024', 'TT 17/2021/TT-BNNPTNT / TCVN 12850:2019', $lvl['label']);
+                                $changed = true;
+                            }
+                        }
+                        if ($changed) {
+                            $rule->update(['configuration' => $cfg]);
+                        }
+                    }
+                }
+
+                return;
+            }
+
+            // Unreferenced version: cleanly remove children to allow fresh re-seeding
             $existing->mandatoryConditions()->delete();
             $existing->scoringRules()->delete();
             foreach ($existing->groups as $grp) {
@@ -230,7 +255,7 @@ class OcopSweetPalermoCriteriaSeeder extends Seeder
                                 'description' => 'Mẫu bao bì túi sinh học / khay giấy, tem nhãn GS1 có mã QR liên kết mã lô lot_id',
                             ],
                             'scoring_rules' => [
-                                ['score' => 7.0, 'label' => 'Bao bì chuẩn NĐ 43/2017 & TT 02/2024, có tem QR gắn mã lô (lot_id) truy xuất 10 trường dữ liệu'],
+                                ['score' => 7.0, 'label' => 'Bao bì chuẩn NĐ 43/2017 & TT 17/2021/TT-BNNPTNT / TCVN 12850:2019, có tem QR gắn mã lô (lot_id) truy xuất 10 trường dữ liệu'],
                                 ['score' => 5.0, 'label' => 'Bao bì đạt chuẩn ghi nhãn, có tem QR thông tin cơ bản'],
                                 ['score' => 2.0, 'label' => 'Bao bì có nhãn hàng hóa thông thường, chưa có mã QR truy xuất'],
                                 ['score' => 0.0, 'label' => 'Bao bì thô sơ không có nhãn mác đúng quy định'],

@@ -28,47 +28,51 @@ class AuditService
 
             // Append-only audit record creation (scoped by cooperative_id and concurrency-locked)
             if (Schema::hasTable('audit_events')) {
-                $query = AuditEventModel::query();
-                if ($currentCoopId) {
-                    $query->where('cooperative_id', $currentCoopId);
-                }
+                $persistAudit = function () use ($action, $entityType, $entityId, $before, $after, $currentActorId, $currentCoopId, $requestId, $ipAddress) {
+                    if (DB::connection()->getDriverName() === 'pgsql') {
+                        DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', [$currentCoopId ?: 'GLOBAL_AUDIT_CHAIN']);
+                    }
 
-                // Lock for update if inside transaction to prevent hash-chaining forks
-                if (DB::transactionLevel() > 0) {
+                    $query = AuditEventModel::query();
+                    if ($currentCoopId) {
+                        $query->where('cooperative_id', $currentCoopId);
+                    }
+
                     $lastEvent = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')->lockForUpdate()->first();
-                } else {
-                    $lastEvent = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')->first();
-                }
+                    $prevHash = $lastEvent?->current_hash ?: str_repeat('0', 64);
 
-                $prevHash = $lastEvent?->current_hash ?: str_repeat('0', 64);
+                    $payloadData = [
+                        'action' => $action,
+                        'entity_type' => $entityType,
+                        'entity_id' => $entityId,
+                        'before' => $before,
+                        'after' => $after,
+                        'actor_id' => $currentActorId,
+                        'cooperative_id' => $currentCoopId,
+                        'request_id' => $requestId,
+                    ];
 
-                $payload = json_encode([
-                    'action' => $action,
-                    'entity_type' => $entityType,
-                    'entity_id' => $entityId,
-                    'before' => $before,
-                    'after' => $after,
-                    'actor_id' => $currentActorId,
-                    'cooperative_id' => $currentCoopId,
-                    'request_id' => $requestId,
-                ]);
+                    $currentHash = self::computeEventHash($payloadData, $prevHash);
 
-                $currentHash = hash('sha256', $payload.$prevHash);
+                    return AuditEventModel::create([
+                        'actor_id' => $currentActorId,
+                        'action' => $action,
+                        'entity_type' => $entityType,
+                        'entity_id' => $entityId,
+                        'before_reference' => $before,
+                        'after_reference' => $after,
+                        'cooperative_id' => $currentCoopId,
+                        'ip_address' => $ipAddress,
+                        'request_id' => $requestId,
+                        'prev_hash' => $prevHash,
+                        'current_hash' => $currentHash,
+                        'created_at' => now(),
+                    ]);
+                };
 
-                $event = AuditEventModel::create([
-                    'actor_id' => $currentActorId,
-                    'action' => $action,
-                    'entity_type' => $entityType,
-                    'entity_id' => $entityId,
-                    'before_reference' => $before,
-                    'after_reference' => $after,
-                    'cooperative_id' => $currentCoopId,
-                    'ip_address' => $ipAddress,
-                    'request_id' => $requestId,
-                    'prev_hash' => $prevHash,
-                    'current_hash' => $currentHash,
-                    'created_at' => now(),
-                ]);
+                $event = DB::transactionLevel() > 0
+                    ? $persistAudit()
+                    : DB::transaction($persistAudit);
 
                 event(new AuditEventCreated($event));
             }
@@ -94,5 +98,31 @@ class AuditService
                 throw $e;
             }
         }
+    }
+
+    public static function computeEventHash(array $payloadData, string $prevHash): string
+    {
+        $canonical = self::canonicalizeValue($payloadData);
+        $encoded = json_encode($canonical, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return hash('sha256', ($encoded ?: '{}').$prevHash);
+    }
+
+    private static function canonicalizeValue(mixed $value): mixed
+    {
+        if (!is_array($value)) {
+            return $value;
+        }
+
+        if (array_is_list($value)) {
+            return array_map(fn ($item) => self::canonicalizeValue($item), $value);
+        }
+
+        ksort($value);
+        foreach ($value as $k => $v) {
+            $value[$k] = self::canonicalizeValue($v);
+        }
+
+        return $value;
     }
 }

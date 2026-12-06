@@ -221,7 +221,7 @@ class AuditQueryService
             }
 
             if (!empty($event->current_hash)) {
-                $recomputedPayload = json_encode([
+                $recomputedHash = AuditService::computeEventHash([
                     'action' => $event->action,
                     'entity_type' => $event->entity_type,
                     'entity_id' => $event->entity_id,
@@ -230,8 +230,7 @@ class AuditQueryService
                     'actor_id' => $event->actor_id,
                     'cooperative_id' => $event->cooperative_id,
                     'request_id' => $event->request_id,
-                ]);
-                $recomputedHash = hash('sha256', $recomputedPayload.($event->prev_hash ?? ''));
+                ], $event->prev_hash ?? '');
                 if ($event->current_hash !== $recomputedHash) {
                     $brokenLinks[] = [
                         'event_id' => $event->id,

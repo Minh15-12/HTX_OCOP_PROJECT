@@ -23,6 +23,7 @@ class DatabaseSeeder extends Seeder
             FarmingLogFieldOperationsSeeder::class,
             DurableToolAndInventorySeeder::class,
             OcopRealDossierAnalyticsSeeder::class,
+            EnrichWebGisPolygonsSeeder::class,
         ]);
     }
 }

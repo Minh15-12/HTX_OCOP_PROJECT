@@ -19,6 +19,7 @@ use Modules\Cooperative\Presentation\Http\Controllers\CooperativeController;
 use Modules\Cooperative\Presentation\Http\Controllers\LandContributionController;
 use Modules\Cooperative\Presentation\Http\Controllers\MeetingController;
 use Modules\Cooperative\Presentation\Http\Controllers\MemberController;
+use Modules\Cooperative\Presentation\Http\Controllers\WorkflowController;
 use Modules\Finance\Presentation\Http\Controllers\AccountingController;
 use Modules\Finance\Presentation\Http\Controllers\CashTransactionController;
 use Modules\Finance\Presentation\Http\Controllers\ReceivablePayableController;
@@ -26,6 +27,7 @@ use Modules\Finance\Presentation\Http\Controllers\SurplusDistributionController;
 use Modules\Identity\Presentation\Http\Controllers\AuthController;
 use Modules\Identity\Presentation\Http\Controllers\PermissionController;
 use Modules\Identity\Presentation\Http\Controllers\RoleController;
+use Modules\Identity\Presentation\Http\Controllers\SystemBackupController;
 use Modules\Identity\Presentation\Http\Controllers\SystemSettingController;
 use Modules\Identity\Presentation\Http\Controllers\UserController;
 use Modules\Inventory\Presentation\Http\Controllers\MaterialController;
@@ -112,6 +114,18 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     // System Settings & Security APIs
     Route::get('/system-settings', [SystemSettingController::class, 'show'])->name('api.system-settings.show');
     Route::put('/system-settings', [SystemSettingController::class, 'update'])->name('api.system-settings.update');
+
+    // System Backup & Restore APIs (SYSTEM_ADMIN only)
+    Route::get('/system/backups', [SystemBackupController::class, 'index'])->name('api.system.backups.index');
+    Route::post('/system/backups', [SystemBackupController::class, 'store'])->name('api.system.backups.store');
+    Route::get('/system/backups/{filename}/download', [SystemBackupController::class, 'download'])->name('api.system.backups.download');
+    Route::post('/system/backups/{filename}/restore', [SystemBackupController::class, 'restore'])->name('api.system.backups.restore');
+
+    // 4-Level Approval Workflow Engine APIs
+    Route::get('/workflows', [WorkflowController::class, 'index'])->name('api.workflows.index');
+    Route::get('/workflows/{entityType}/{entityId}', [WorkflowController::class, 'show'])->name('api.workflows.show');
+    Route::post('/workflows/advance', [WorkflowController::class, 'advance'])->middleware('idempotency')->name('api.workflows.advance');
+    Route::post('/workflows/reject', [WorkflowController::class, 'reject'])->middleware('idempotency')->name('api.workflows.reject');
 
     // Cooperative Master Data Management
     Route::get('/cooperatives/my-cooperative', [CooperativeController::class, 'showMyCooperative'])->name('api.cooperative.show');
