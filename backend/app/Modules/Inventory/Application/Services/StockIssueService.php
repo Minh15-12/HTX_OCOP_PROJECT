@@ -11,6 +11,8 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonBomModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
+use Modules\Finance\Application\Services\AccountingPeriodService;
+use Modules\Finance\Application\Services\JournalPostingService;
 use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
 use Modules\Inventory\Application\DTOs\CreateStockIssueDTO;
@@ -26,7 +28,9 @@ class StockIssueService
     public function __construct(
         private readonly TenantContext $tenantContext,
         private readonly MaterialService $materialService,
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly AccountingPeriodService $accountingPeriodService,
+        private readonly JournalPostingService $journalPostingService
     ) {}
 
     public function listIssues(array $filters = [], int $perPage = 15, string $sort = '-issue_date'): LengthAwarePaginator
@@ -204,15 +208,17 @@ class StockIssueService
         $domainEntity->approve($approverId ?: 'SYSTEM');
 
         return DB::transaction(function () use ($issue, $domainEntity, $approverId) {
-            $lockedIssue = StockIssueModel::where('id', $issue->id)->lockForUpdate()->first();
+            $lockedIssue = StockIssueModel::with(['lines.material', 'member', 'cropSeason'])->where('id', $issue->id)->lockForUpdate()->first();
             if (!$lockedIssue || $lockedIssue->status === 'APPROVED') {
                 return $lockedIssue ?: $issue;
             }
 
-            // Check member credit limit if issued on credit
+            $postingDate = $lockedIssue->issue_date?->format('Y-m-d') ?? now()->toDateString();
+            $this->accountingPeriodService->assertPostingDateOpen($lockedIssue->cooperative_id, $postingDate);
+
+            // Check member credit limit if issued on credit (strictly block when credit_limit <= 0!)
             if ($lockedIssue->is_credit && $lockedIssue->member_id) {
                 $member = MemberModel::find($lockedIssue->member_id);
-                // Calculate actual current outstanding credit debt from ReceivablePayableModel
                 $existingCreditDebt = (float) ReceivablePayableModel::where(function ($q) use ($lockedIssue) {
                     $q->where('counterparty_id', $lockedIssue->member_id)
                         ->orWhere('member_id', $lockedIssue->member_id);
@@ -224,7 +230,7 @@ class StockIssueService
 
                 $newTotal = $existingCreditDebt + (float) $lockedIssue->total_amount;
                 $creditLimit = (float) ($member->credit_limit ?? 0);
-                if ($creditLimit > 0 && $newTotal > $creditLimit) {
+                if ($newTotal > $creditLimit) {
                     throw new DomainException(
                         "Giá trị xuất nợ [{$lockedIssue->total_amount}] làm tổng nợ [{$newTotal}] vượt quá trần tín dụng [{$creditLimit}] của xã viên",
                         'ERR_MEMBER_CREDIT_LIMIT_EXCEEDED',
@@ -234,7 +240,9 @@ class StockIssueService
                 }
             }
 
-            // Lock materials for update to prevent concurrent stock depletion
+            $cogsTotal = 0.0;
+
+            // Lock materials & warehouse-scoped FEFO batches to prevent concurrent stock depletion
             foreach ($lockedIssue->lines as $line) {
                 $mat = MaterialModel::where('id', $line->material_id)->lockForUpdate()->first();
 
@@ -248,11 +256,16 @@ class StockIssueService
                     );
                 }
 
-                // FEFO Batch stock deduction with row-level locks
                 $needed = (float) $line->quantity;
                 $batchQuery = MaterialBatchModel::where('material_id', $line->material_id)
                     ->where('cooperative_id', $lockedIssue->cooperative_id)
-                    ->where('quantity', '>', 0);
+                    ->where('quantity', '>', 0)
+                    ->when($lockedIssue->warehouse_id, function ($q) use ($lockedIssue) {
+                        $q->where(function ($sub) use ($lockedIssue) {
+                            $sub->where('warehouse_id', $lockedIssue->warehouse_id)
+                                ->orWhereNull('warehouse_id');
+                        });
+                    });
 
                 if (!empty($line->batch_code)) {
                     $batchQuery->where('batch_number', $line->batch_code);
@@ -262,25 +275,52 @@ class StockIssueService
                 }
 
                 $batches = $batchQuery->lockForUpdate()->get();
+                $lineDeductedCost = 0.0;
+                $sawExpiredBatch = false;
 
                 foreach ($batches as $batch) {
                     if ($needed <= 0) {
                         break;
                     }
 
-                    if ($batch->expired_at && Carbon::parse($batch->expired_at)->isPast()) {
-                        throw new DomainException(
-                            "Lô vật tư [{$batch->batch_number}] của [{$mat->name}] đã hết hạn vào ngày ".Carbon::parse($batch->expired_at)->format('d/m/Y').', bị khóa xuất kho theo quy chuẩn an toàn VietGAP!',
-                            'MATERIAL_BATCH_EXPIRED',
-                            null,
-                            400
-                        );
+                    $isExpired = $batch->expired_at && Carbon::parse($batch->expired_at)->isPast();
+                    if ($isExpired) {
+                        if (!empty($line->batch_code)) {
+                            throw new DomainException(
+                                "Lô vật tư [{$batch->batch_number}] của [{$mat->name}] đã hết hạn vào ngày ".Carbon::parse($batch->expired_at)->format('d/m/Y').', bị khóa xuất kho theo quy chuẩn an toàn VietGAP!',
+                                'MATERIAL_BATCH_EXPIRED',
+                                null,
+                                400
+                            );
+                        }
+                        // FEFO auto-pick skips expired batches and picks valid batches instead
+                        $sawExpiredBatch = true;
+                        continue;
                     }
 
                     $deduct = min((float) $batch->quantity, $needed);
                     $batch->decrement('quantity', $deduct);
                     $needed -= $deduct;
+                    $unitCost = (float) ($batch->unit_cost > 0 ? $batch->unit_cost : $line->unit_price);
+                    $lineDeductedCost += $deduct * $unitCost;
                 }
+
+                if ($needed > 0 && $sawExpiredBatch) {
+                    throw new DomainException(
+                        "Tồn kho khả dụng chưa hết hạn của [{$mat->name}] không đủ để xuất theo quy chuẩn an toàn VietGAP (các lô còn lại đã hết hạn)!",
+                        'MATERIAL_BATCH_EXPIRED',
+                        null,
+                        400
+                    );
+                }
+
+                if ($batches->isEmpty()) {
+                    $lineDeductedCost = (float) $line->quantity * (float) $line->unit_price;
+                } elseif ($needed > 0) {
+                    $lineDeductedCost += $needed * (float) $line->unit_price;
+                }
+
+                $cogsTotal += $lineDeductedCost;
 
                 // Auto-create off-balance Account 005 record if issuing durable tools
                 if ($mat->is_durable_tool && $lockedIssue->member_id) {
@@ -330,7 +370,7 @@ class StockIssueService
 
             $lockedIssue->update($updateData);
 
-            // GAP-FIN-01 & BR-LOG-005: Auto-create Receivable Debt when issued on credit
+            // Auto-create Receivable Debt when issued on credit
             if ($lockedIssue->is_credit && $lockedIssue->member_id && (float) $lockedIssue->total_amount > 0) {
                 $member = $lockedIssue->member;
                 $memberName = $member?->identity_information['full_name'] ?? $member?->member_code ?? 'Xã viên HTX';
@@ -354,15 +394,17 @@ class StockIssueService
                     'description' => "Nợ vật tư trả chậm theo Phiếu xuất [{$lockedIssue->issue_number}]".($lockedIssue->cropSeason ? " - Vụ: {$lockedIssue->cropSeason->name}" : ''),
                 ]);
             } elseif (!$lockedIssue->is_credit && (float) $lockedIssue->total_amount > 0) {
-                // GAP-FIN-02: Auto-record Cash Transaction (Income) when sold for immediate cash
+                // Auto-record Cash Transaction (Income) when sold for immediate cash
                 $voucherNumber = strtoupper('PT-XK-'.now()->format('Ymd').'-'.Str::random(4));
                 CashTransactionModel::create([
                     'id' => (string) Str::uuid(),
                     'cooperative_id' => $lockedIssue->cooperative_id,
                     'voucher_number' => $voucherNumber,
                     'transaction_type' => 'INCOME',
+                    'fund_channel' => 'CASH_111',
+                    'counterparty_scope' => $lockedIssue->member_id ? 'INTERNAL_MEMBER' : 'EXTERNAL_NON_MEMBER',
                     'amount' => (float) $lockedIssue->total_amount,
-                    'transaction_date' => $lockedIssue->issue_date->format('Y-m-d'),
+                    'transaction_date' => $postingDate,
                     'category' => 'BAN_VAT_TU_NONG_NGHIEP',
                     'description' => "Thu tiền bán vật tư nông nghiệp theo Phiếu xuất kho [{$lockedIssue->issue_number}]",
                     'payer_payee' => $lockedIssue->member?->identity_information['full_name'] ?? $lockedIssue->member?->member_code ?? 'Xã viên/Khách hàng mua vật tư',
@@ -371,6 +413,12 @@ class StockIssueService
                     'created_by' => $approverId,
                 ]);
             }
+
+            $this->journalPostingService->postStockIssue(
+                issue: $lockedIssue,
+                cogsTotal: round($cogsTotal, 2),
+                receivableTotal: $lockedIssue->is_credit ? (float) $lockedIssue->total_amount : 0.0
+            );
 
             $this->auditService->log(
                 action: 'STOCK_ISSUE_APPROVED',

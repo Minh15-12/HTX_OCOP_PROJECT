@@ -23,7 +23,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { useToast } from '@/components/ui/ToastNotification';
 import type { FarmingLog, FarmingLogPayload } from '@/types/agriculture';
 import { ACTIVITY_TYPES_META } from '@/types/agriculture';
-import { getOfflineQueue, syncOfflineQueue } from '../utils/offlineLogStorage';
+import { getOfflineQueueAsync, syncOfflineQueue } from '../utils/offlineLogStorage';
 import { Wifi, WifiOff, RefreshCw } from 'lucide-react';
 
 export const FieldLogEntryPage: React.FC = () => {
@@ -39,17 +39,20 @@ export const FieldLogEntryPage: React.FC = () => {
   const [isSyncingOffline, setIsSyncingOffline] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
 
-  // Monitor network status & offline queue
+  // Monitor network status & IndexedDB offline queue
   useEffect(() => {
-    const updateStatus = () => {
+    const updateStatus = async () => {
       setIsOnline(navigator.onLine);
-      setOfflineCount(getOfflineQueue().length);
+      const q = await getOfflineQueueAsync();
+      setOfflineCount(q.length);
     };
-    updateStatus();
+    void updateStatus();
 
     window.addEventListener('online', updateStatus);
     window.addEventListener('offline', updateStatus);
-    const interval = setInterval(updateStatus, 3000);
+    const interval = setInterval(() => {
+      void updateStatus();
+    }, 3000);
     return () => {
       window.removeEventListener('online', updateStatus);
       window.removeEventListener('offline', updateStatus);
@@ -65,7 +68,8 @@ export const FieldLogEntryPage: React.FC = () => {
     setIsSyncingOffline(true);
     try {
       const count = await syncOfflineQueue();
-      setOfflineCount(getOfflineQueue().length);
+      const q = await getOfflineQueueAsync();
+      setOfflineCount(q.length);
       showToast(`Đồng bộ thành công ${count} bản ghi nhật ký ngoại tuyến lên máy chủ HTX!`, 'success');
       queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
       refetchLogs();

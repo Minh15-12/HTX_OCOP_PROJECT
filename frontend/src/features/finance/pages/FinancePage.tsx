@@ -83,6 +83,11 @@ export const FinancePage: React.FC = () => {
     queryFn: () => financeApi.getHarvestSettlements(),
   });
 
+  const { data: financeKpis } = useQuery({
+    queryKey: ['financeKpis'],
+    queryFn: () => financeApi.getFinanceKpis(),
+  });
+
   const { data: seasons = [] } = useQuery({
     queryKey: ['cropSeasons'],
     queryFn: () => fetchCropSeasons().catch(() => []),
@@ -98,6 +103,7 @@ export const FinancePage: React.FC = () => {
     mutationFn: (payload: any) => financeApi.createCashTransaction(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+      queryClient.invalidateQueries({ queryKey: ['financeKpis'] });
       setCashModalOpen(false);
       showToast('Đã lưu phiếu Thu / Chi ở trạng thái Nháp (chờ duyệt)!');
     },
@@ -110,6 +116,7 @@ export const FinancePage: React.FC = () => {
     mutationFn: (id: string) => financeApi.approveCashTransaction(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+      queryClient.invalidateQueries({ queryKey: ['financeKpis'] });
       showToast('Đã duyệt phiếu Thu / Chi thành công! Bước tiếp theo: Bấm "Ghi sổ quỹ" để cập nhật số dư.');
     },
     onError: (err: any) => {
@@ -121,6 +128,7 @@ export const FinancePage: React.FC = () => {
     mutationFn: (id: string) => financeApi.postCashTransaction(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+      queryClient.invalidateQueries({ queryKey: ['financeKpis'] });
       showToast('Đã ghi sổ quỹ (POSTED) và cập nhật số dư thực tế thành công!');
     },
     onError: (err: any) => {
@@ -132,6 +140,7 @@ export const FinancePage: React.FC = () => {
     mutationFn: ({ id, reason }: { id: string; reason: string }) => financeApi.reverseCashTransaction(id, reason),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+      queryClient.invalidateQueries({ queryKey: ['financeKpis'] });
       showToast('Đã lập bút toán đảo phiếu thu/chi thành công!');
     },
     onError: (err: any) => {
@@ -154,6 +163,7 @@ export const FinancePage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
       queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
       queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
+      queryClient.invalidateQueries({ queryKey: ['financeKpis'] });
       setSettleDebtTarget(null);
       showToast('Đã thu hồi / cấn trừ công nợ thành công!');
     },
@@ -169,6 +179,7 @@ export const FinancePage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
       queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
       queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
+      queryClient.invalidateQueries({ queryKey: ['financeKpis'] });
       setSettlementModalOpen(false);
       showToast(`Chốt quyết toán thành công! Thực nhận: ${money(res?.net_payout || 0)}`);
     },
@@ -177,23 +188,25 @@ export const FinancePage: React.FC = () => {
     },
   });
 
-  // KPI Calculations (Chỉ tính các phiếu ĐÃ GHI SỔ POSTED theo TT 24/2017 & TT 71/2024)
+  // KPI Calculations (Server-authoritative from Cashbook + Receivables, excluding REVERSED pairs)
+  const pendingCashCount = cashList.filter((c) => !['POSTED', 'REVERSED'].includes(c.status)).length;
   const postedCashList = cashList.filter((c) => c.status === 'POSTED');
-  const pendingCashCount = cashList.filter((c) => c.status !== 'POSTED').length;
 
-  const totalIncome = postedCashList
-    .filter((c) => c.transactionType === 'INCOME')
-    .reduce((sum, c) => sum + (c.amount || 0), 0);
+  const totalIncome = financeKpis
+    ? Number(financeKpis.total_income ?? 0)
+    : postedCashList.filter((c) => c.transactionType === 'INCOME').reduce((sum, c) => sum + (c.amount || 0), 0);
 
-  const totalExpense = postedCashList
-    .filter((c) => c.transactionType === 'EXPENSE')
-    .reduce((sum, c) => sum + (c.amount || 0), 0);
+  const totalExpense = financeKpis
+    ? Number(financeKpis.total_expense ?? 0)
+    : postedCashList.filter((c) => c.transactionType === 'EXPENSE').reduce((sum, c) => sum + (c.amount || 0), 0);
 
-  const netBalance = totalIncome - totalExpense;
+  const netBalance = financeKpis
+    ? Number(financeKpis.net_balance ?? totalIncome - totalExpense)
+    : totalIncome - totalExpense;
 
-  const totalReceivables = debtsList
-    .filter((d) => d.debtType === 'RECEIVABLE' && d.status !== 'SETTLED')
-    .reduce((sum, d) => sum + (d.remainingAmount || 0), 0);
+  const totalReceivables = financeKpis
+    ? Number(financeKpis.total_receivables ?? 0)
+    : debtsList.filter((d) => d.debtType === 'RECEIVABLE' && d.status !== 'SETTLED').reduce((sum, d) => sum + (d.remainingAmount || 0), 0);
 
   return (
     <div className="space-y-5 pb-16 animate-fade-in text-slate-800">

@@ -20,23 +20,23 @@ class CheckOverdueCapitalJob implements ShouldQueue
     {
         $today = now()->format('Y-m-d');
 
-        $members = MemberModel::where('status', 'DANG_HOAT_DONG')
+        $members = MemberModel::withoutTenantScope()
+            ->where('status', 'ACTIVE')
             ->whereNotNull('commitment_deadline')
             ->whereDate('commitment_deadline', '<', $today)
             ->get();
 
         foreach ($members as $member) {
-            $totalContributed = DB::table('capital_contributions')
+            $totalContributed = (float) DB::table('capital_contributions')
                 ->where('member_id', $member->id)
-                ->where('status', 'APPROVED')
+                ->whereIn('status', ['PAID', 'APPROVED', 'COMPLETED'])
                 ->sum('amount');
 
-            $deficit = $member->committed_capital - $totalContributed;
+            $deficit = (float) $member->committed_capital - $totalContributed;
 
             if ($deficit > 0) {
-                // Notify directors of the cooperative
                 $directors = UserModel::whereHas('roles', function ($q) {
-                    $q->where('code', 'DIRECTOR');
+                    $q->whereIn('code', ['HTX_DIRECTOR', 'HTX_OWNER', 'ACCOUNTANT']);
                 })->where('cooperative_id', $member->cooperative_id)->get();
 
                 foreach ($directors as $director) {

@@ -118,6 +118,7 @@ class InventoryManagementTest extends TestCase
     {
         $coop = $this->createCooperative();
         $user = $this->createUserWithPermissions($coop, ['INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE']);
+        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE']);
 
         $material = MaterialModel::create([
             'id' => (string) Str::uuid(),
@@ -148,9 +149,9 @@ class InventoryManagementTest extends TestCase
         $matResponse = $this->actingAs($user, 'sanctum')->getJson("/api/v1/materials/{$material->id}");
         $matResponse->assertJsonPath('data.available_stock', 0);
 
-        // 2. Submit & Approve Receipt
-        $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-receipts/{$receiptId}/submit");
-        $approveResponse = $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-receipts/{$receiptId}/approve");
+        // 2. Submit & Approve Receipt by independent approver (SoD)
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-receipts/{$receiptId}/submit")->assertStatus(200);
+        $approveResponse = $this->actingAs($approver, 'sanctum')->postJson("/api/v1/stock-receipts/{$receiptId}/approve");
 
         $approveResponse->assertStatus(200);
         $approveResponse->assertJsonPath('data.status', 'APPROVED');
@@ -160,7 +161,7 @@ class InventoryManagementTest extends TestCase
         $matResponseAfter->assertJsonPath('data.available_stock', 100);
 
         // 3. Idempotency test: Re-approve should NOT double stock
-        $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-receipts/{$receiptId}/approve");
+        $this->actingAs($approver, 'sanctum')->postJson("/api/v1/stock-receipts/{$receiptId}/approve")->assertStatus(200);
         $matResponseDouble = $this->actingAs($user, 'sanctum')->getJson("/api/v1/materials/{$material->id}");
         $matResponseDouble->assertJsonPath('data.available_stock', 100);
     }
@@ -302,9 +303,10 @@ class InventoryManagementTest extends TestCase
 
         $countId = $countResponse->json('data.id');
 
-        // Complete & Approve Stock Count
-        $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-counts/{$countId}/complete");
-        $approveCountResp = $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-counts/{$countId}/approve");
+        // Complete & Approve Stock Count by independent approver (SoD)
+        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE']);
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-counts/{$countId}/complete")->assertStatus(200);
+        $approveCountResp = $this->actingAs($approver, 'sanctum')->postJson("/api/v1/stock-counts/{$countId}/approve");
         $approveCountResp->assertStatus(200);
         $approveCountResp->assertJsonPath('data.status', 'APPROVED');
     }
@@ -377,13 +379,16 @@ class InventoryManagementTest extends TestCase
             ],
         ]);
         $receiptId = $receipt->json('data.id');
-        $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-receipts/{$receiptId}/approve");
+        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE']);
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-receipts/{$receiptId}/submit")->assertStatus(200);
+        $this->actingAs($approver, 'sanctum')->postJson("/api/v1/stock-receipts/{$receiptId}/approve")->assertStatus(200);
 
-        // Verify batch was created
+        // Verify batch was created with cost
         $this->assertDatabaseHas('material_batches', [
             'material_id' => $material->id,
             'batch_number' => 'LOT-PALERMO-2026A',
             'quantity' => 50.0,
+            'unit_cost' => 200000.0,
         ]);
     }
 

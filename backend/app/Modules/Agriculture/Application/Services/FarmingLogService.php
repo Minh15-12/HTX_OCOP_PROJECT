@@ -170,6 +170,10 @@ class FarmingLogService
 
         $season = $this->seasonService->getSeasonById($dto->cropSeasonId);
 
+        if ($season->logbook_status === 'FROZEN_ARCHIVED') {
+            throw new DomainException('Sổ nhật ký mùa vụ này đã khóa đóng băng (FROZEN_ARCHIVED), không thể ghi thêm nhật ký mới!', 'LOGBOOK_FROZEN', null, 403);
+        }
+
         if ($season->status === 'COMPLETED' || $season->status === 'CANCELLED') {
             throw new DomainException('Không thể ghi nhật ký canh tác cho mùa vụ đã kết thúc', 'SEASON_CLOSED', null, 400);
         }
@@ -389,6 +393,10 @@ class FarmingLogService
     {
         $log = $this->getLogById($id);
 
+        if ($log->cropSeason->logbook_status === 'FROZEN_ARCHIVED') {
+            throw new DomainException('Sổ nhật ký mùa vụ này đã khóa đóng băng (FROZEN_ARCHIVED), không thể chỉnh sửa nhật ký!', 'LOGBOOK_FROZEN', null, 403);
+        }
+
         if ($log->cropSeason->status === 'COMPLETED' || $log->cropSeason->status === 'CANCELLED') {
             throw new DomainException('Không thể cập nhật nhật ký canh tác của mùa vụ đã đóng', 'SEASON_CLOSED', null, 400);
         }
@@ -491,6 +499,10 @@ class FarmingLogService
     {
         $log = $this->getLogById($id);
 
+        if ($log->cropSeason->logbook_status === 'FROZEN_ARCHIVED') {
+            throw new DomainException('Sổ nhật ký mùa vụ này đã khóa đóng băng (FROZEN_ARCHIVED), không thể xóa nhật ký!', 'LOGBOOK_FROZEN', null, 403);
+        }
+
         if (in_array($log->cropSeason->status, ['COMPLETED', 'CANCELLED'], true)) {
             throw new DomainException('Không thể xóa nhật ký canh tác của mùa vụ đã đóng hoặc hủy', 'SEASON_CLOSED', null, 400);
         }
@@ -536,6 +548,10 @@ class FarmingLogService
     public function verifyLog(string $id, ?string $verifierId, ?string $notes = null): FarmingLogModel
     {
         $log = $this->getLogById($id);
+
+        if ($log->cropSeason->logbook_status === 'FROZEN_ARCHIVED') {
+            throw new DomainException('Sổ nhật ký mùa vụ này đã khóa đóng băng (FROZEN_ARCHIVED), không thể thay đổi thẩm định!', 'LOGBOOK_FROZEN', null, 403);
+        }
 
         $log->update([
             'status' => 'VERIFIED',
@@ -759,7 +775,7 @@ class FarmingLogService
             return ['distance' => null, 'verified' => true];
         }
 
-        $boundary = $plot->boundary_coordinates;
+        $boundary = $this->extractPlotPolygon($plot);
         if (is_array($boundary) && count($boundary) >= 3) {
             // Tầng 1: Point-in-Polygon
             if ($this->isPointInPolygon($lat, $lon, $boundary)) {
@@ -789,6 +805,52 @@ class FarmingLogService
         }
 
         return ['distance' => null, 'verified' => true];
+    }
+
+    private function extractPlotPolygon(FarmPlotModel $plot): ?array
+    {
+        $boundary = $plot->boundary_coordinates;
+        if (is_array($boundary) && count($boundary) >= 3) {
+            return $boundary;
+        }
+
+        $geojson = $plot->geometry_geojson;
+        if (is_string($geojson)) {
+            $decoded = json_decode($geojson, true);
+            $geojson = is_array($decoded) ? $decoded : null;
+        }
+        if (!is_array($geojson)) {
+            return null;
+        }
+
+        $geometry = ($geojson['type'] ?? null) === 'Feature'
+            ? ($geojson['geometry'] ?? null)
+            : $geojson;
+
+        if (!is_array($geometry) || empty($geometry['coordinates'])) {
+            return null;
+        }
+
+        $type = $geometry['type'] ?? '';
+        $ring = match ($type) {
+            'Polygon' => $geometry['coordinates'][0] ?? null,
+            'MultiPolygon' => $geometry['coordinates'][0][0] ?? null,
+            default => null,
+        };
+
+        if (!is_array($ring) || count($ring) < 3) {
+            return null;
+        }
+
+        // GeoJSON coordinates are [lng, lat]; normalize to [lat, lng]
+        $converted = [];
+        foreach ($ring as $pt) {
+            if (is_array($pt) && isset($pt[0], $pt[1])) {
+                $converted[] = [(float) $pt[1], (float) $pt[0]];
+            }
+        }
+
+        return count($converted) >= 3 ? $converted : null;
     }
 
     private function isPointInPolygon(float $lat, float $lon, array $polygon): bool

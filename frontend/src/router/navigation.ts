@@ -136,7 +136,7 @@ export const navigationConfig: NavGroup[] = [
         title: 'Tác nghiệp ngoài đồng',
         path: '/agriculture/field-entry',
         icon: Smartphone,
-        roles: ['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_STAFF', 'AGRICULTURE_OFFICER'],
+        roles: ['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_STAFF', 'AGRICULTURE_OFFICER', 'HTX_MEMBER'],
       },
       {
         title: 'Hậu kiểm nhật ký & PHI',

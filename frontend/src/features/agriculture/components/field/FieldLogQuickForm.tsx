@@ -29,7 +29,7 @@ import { inventoryApi } from '@/services/inventoryApi';
 import { useQuery } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/ToastNotification';
 import { useAuthStore } from '@/stores/authStore';
-import { saveOfflineLog, getOfflineQueue } from '../../utils/offlineLogStorage';
+import { saveOfflineLogAsync, getOfflineQueue } from '../../utils/offlineLogStorage';
 import { PESTICIDE_PHI_DICTIONARY } from '../../data/pesticidePhiDictionary';
 
 function getLocalTodayDate(): string {
@@ -402,8 +402,8 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
     try {
       // Kiểm tra kết nối mạng (Offline Resilience)
       if (!navigator.onLine) {
-        saveOfflineLog(payload);
-        showToast('Mất sóng Internet! Đã lưu tạm an toàn vào Bộ nhớ máy. Sẽ tự đồng bộ khi có mạng.', 'info');
+        await saveOfflineLogAsync(payload);
+        showToast('Mất sóng Internet! Đã lưu tạm an toàn vào IndexedDB trên máy. Sẽ tự đồng bộ khi có mạng.', 'info');
         setDescription('');
         setPhotos([]);
         onSuccess();
@@ -417,8 +417,8 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
     } catch (err: any) {
       // Fallback offline queue khi lỗi mạng
       if (err?.message?.includes('Network') || err?.message?.includes('Failed to fetch')) {
-        saveOfflineLog(payload);
-        showToast('Lỗi mạng truyền dẫn! Đã lưu bản ghi vào Bộ nhớ tạm ngoại tuyến.', 'info');
+        await saveOfflineLogAsync(payload);
+        showToast('Lỗi mạng truyền dẫn! Đã lưu bản ghi vào hàng đợi ngoại tuyến IndexedDB.', 'info');
         onSuccess();
         return;
       }

@@ -56,6 +56,10 @@ class SurplusReconciliationService
                 'status' => $tx->status,
             ];
 
+            if ($tx->status === 'REVERSED' || $tx->reversal_of_id !== null) {
+                continue;
+            }
+
             if ($tx->status !== 'POSTED') {
                 $unpostedCount++;
                 if ($normalizedType === 'INCOME') {

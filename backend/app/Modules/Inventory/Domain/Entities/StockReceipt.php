@@ -32,8 +32,8 @@ class StockReceipt
         if ($this->status === 'APPROVED') {
             return; // Idempotent approval
         }
-        if ($this->status !== 'SUBMITTED' && $this->status !== 'DRAFT') {
-            throw new DomainException('Trạng thái phiếu nhập kho không hợp lệ để duyệt', 'INVALID_RECEIPT_STATE');
+        if ($this->status !== 'SUBMITTED') {
+            throw new DomainException('Phiếu nhập kho phải được gửi duyệt (SUBMITTED) trước khi phê duyệt', 'INVALID_RECEIPT_STATE', null, 422);
         }
         $this->status = 'APPROVED';
         $this->approvedBy = $userId;

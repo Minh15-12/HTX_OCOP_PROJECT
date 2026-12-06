@@ -3,11 +3,14 @@
 namespace Modules\Inventory\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Finance\Application\Services\AccountingPeriodService;
+use Modules\Finance\Application\Services\JournalPostingService;
 use Modules\Inventory\Application\DTOs\CreateStockReceiptDTO;
 use Modules\Inventory\Domain\Entities\StockReceipt;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialBatchModel;
@@ -19,7 +22,9 @@ class StockReceiptService
 {
     public function __construct(
         private readonly TenantContext $tenantContext,
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly AccountingPeriodService $accountingPeriodService,
+        private readonly JournalPostingService $journalPostingService
     ) {}
 
     public function listReceipts(array $filters = [], int $perPage = 15, string $sort = '-receipt_date'): LengthAwarePaginator
@@ -81,6 +86,8 @@ class StockReceiptService
         if (empty($dto->lines)) {
             throw new DomainException('Phiếu nhập kho phải chứa ít nhất 1 dòng vật tư', 'EMPTY_RECEIPT_LINES', null, 400);
         }
+
+        $this->accountingPeriodService->assertPostingDateOpen($coopId, $dto->receiptDate);
 
         $receiptNumber = $dto->customReceiptNumber ?: strtoupper('PNK-'.now()->format('Ymd').'-'.Str::random(4));
 
@@ -184,6 +191,26 @@ class StockReceiptService
             return $receipt; // Idempotent approval
         }
 
+        $approverId = auth()->check() ? auth()->id() : null;
+        if ($approverId && $receipt->created_by && $approverId === $receipt->created_by) {
+            throw new DomainException(
+                'Vi phạm nguyên tắc Bất kiêm nhiệm (SoD): Người lập phiếu nhập kho không được tự phê duyệt phiếu của chính mình!',
+                'SEPARATION_OF_DUTIES_VIOLATION',
+                null,
+                403
+            );
+        }
+
+        $evRef = is_array($receipt->evidence_reference) ? $receipt->evidence_reference : [];
+        if (($evRef['kcs_status'] ?? null) === 'REJECTED' || ($evRef['kcs_passed'] ?? null) === false) {
+            throw new DomainException(
+                'KCS vật tư đầu vào KHÔNG ĐẠT (REJECTED). Không được phép nhập lô hàng kém chất lượng vào kho HTX!',
+                'KCS_MATERIAL_INSPECTION_FAILED',
+                null,
+                422
+            );
+        }
+
         $domainEntity = new StockReceipt(
             id: $receipt->id,
             cooperativeId: $receipt->cooperative_id,
@@ -192,42 +219,64 @@ class StockReceiptService
             status: $receipt->status
         );
 
-        $approverId = auth()->check() ? auth()->id() : null;
         $domainEntity->approve($approverId ?: 'SYSTEM');
 
         return DB::transaction(function () use ($receipt, $domainEntity, $approverId) {
-            $receipt->update([
+            $lockedReceipt = StockReceiptModel::with('lines')->where('id', $receipt->id)->lockForUpdate()->first();
+            if ($lockedReceipt->status === 'APPROVED') {
+                return $lockedReceipt->fresh(['lines.material', 'creator', 'approver']);
+            }
+
+            $postingDate = $lockedReceipt->receipt_date?->format('Y-m-d') ?? now()->toDateString();
+            $this->accountingPeriodService->assertPostingDateOpen($lockedReceipt->cooperative_id, $postingDate);
+
+            foreach ($lockedReceipt->lines as $line) {
+                if ($line->expiry_date && Carbon::parse($line->expiry_date)->startOfDay()->isPast()) {
+                    throw new DomainException(
+                        "KCS đầu vào phát hiện lô vật tư [{$line->batch_code}] đã hết hạn sử dụng ({$line->expiry_date}), từ chối nhập kho!",
+                        'KCS_EXPIRED_MATERIAL_REJECTED',
+                        null,
+                        422
+                    );
+                }
+            }
+
+            $lockedReceipt->update([
                 'status' => $domainEntity->status,
                 'approved_by' => $approverId,
             ]);
 
-            // Create material batch records for FEFO tracking
-            foreach ($receipt->lines as $line) {
+            // Create material batch records with warehouse_id and unit_cost for scoped FEFO & COGS tracking
+            foreach ($lockedReceipt->lines as $line) {
                 $existsBatch = MaterialBatchModel::where('stock_receipt_line_id', $line->id)->exists();
                 if (!$existsBatch) {
                     MaterialBatchModel::create([
                         'id' => (string) Str::uuid(),
-                        'cooperative_id' => $receipt->cooperative_id,
+                        'cooperative_id' => $lockedReceipt->cooperative_id,
+                        'warehouse_id' => $lockedReceipt->warehouse_id,
                         'material_id' => $line->material_id,
                         'stock_receipt_line_id' => $line->id,
                         'batch_number' => $line->batch_code ?: ('BATCH-'.strtoupper(Str::random(6))),
                         'quantity' => $line->quantity,
                         'initial_quantity' => $line->quantity,
+                        'unit_cost' => (float) $line->unit_price,
                         'expired_at' => $line->expiry_date,
                         'status' => 'ACTIVE',
                     ]);
                 }
             }
 
+            $this->journalPostingService->postStockReceipt($lockedReceipt, (float) $lockedReceipt->total_amount);
+
             $this->auditService->log(
                 action: 'STOCK_RECEIPT_APPROVED',
                 entityType: 'StockReceipt',
-                entityId: $receipt->id,
-                after: $receipt->toArray(),
-                cooperativeId: $receipt->cooperative_id
+                entityId: $lockedReceipt->id,
+                after: $lockedReceipt->toArray(),
+                cooperativeId: $lockedReceipt->cooperative_id
             );
 
-            return $receipt->fresh(['lines.material', 'creator', 'approver']);
+            return $lockedReceipt->fresh(['lines.material', 'creator', 'approver']);
         });
     }
 }

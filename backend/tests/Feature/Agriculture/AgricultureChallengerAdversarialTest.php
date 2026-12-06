@@ -599,6 +599,7 @@ class AgricultureChallengerAdversarialTest extends TestCase
             'harvest_date' => '2026-10-01',
             'quantity' => 600.0,
             'unit' => 'KG',
+            'kcs_status' => 'GATE_PASSED',
         ]);
 
         // Quick Lab records REJECTION (prohibited pesticide residue)

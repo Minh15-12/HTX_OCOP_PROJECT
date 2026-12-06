@@ -24,6 +24,8 @@ class CreateCashTransactionRequest extends FormRequest
             'evidence_reference' => ['nullable', 'array'],
             'custom_voucher_number' => ['nullable', 'string', 'max:100'],
             'payment_method' => ['nullable', 'string', 'in:CASH,BANK_TRANSFER'],
+            'fund_channel' => ['nullable', 'string', 'in:CASH_111,BANK_112'],
+            'counterparty_scope' => ['nullable', 'string', 'in:INTERNAL_MEMBER,EXTERNAL_NON_MEMBER'],
         ];
     }
 

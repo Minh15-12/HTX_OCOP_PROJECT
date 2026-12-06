@@ -16,7 +16,9 @@ class CashTransactionService
 {
     public function __construct(
         private readonly TenantContext $tenantContext,
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly AccountingPeriodService $accountingPeriodService,
+        private readonly JournalPostingService $journalPostingService
     ) {}
 
     public function listTransactions(array $filters = [], int $perPage = 15, string $sort = '-transaction_date'): LengthAwarePaginator
@@ -37,6 +39,10 @@ class CashTransactionService
 
         if (!empty($filters['category'])) {
             $query->where('category', $filters['category']);
+        }
+
+        if (!empty($filters['fund_channel'])) {
+            $query->where('fund_channel', $filters['fund_channel']);
         }
 
         if (!empty($filters['search'])) {
@@ -77,19 +83,9 @@ class CashTransactionService
 
     public function calculateCashBalance(?string $coopId = null): float
     {
-        $tenantCoopId = $this->tenantContext->getCooperativeId() ?: $coopId;
+        $breakdown = $this->calculateCashBalanceBreakdown($coopId);
 
-        $income = (float) CashTransactionModel::whereIn('status', ['POSTED', 'REVERSED'])
-            ->when($tenantCoopId, fn ($q) => $q->where('cooperative_id', $tenantCoopId))
-            ->whereIn('transaction_type', ['INCOME', 'RECEIPT'])
-            ->sum('amount');
-
-        $expense = (float) CashTransactionModel::whereIn('status', ['POSTED', 'REVERSED'])
-            ->when($tenantCoopId, fn ($q) => $q->where('cooperative_id', $tenantCoopId))
-            ->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])
-            ->sum('amount');
-
-        return $income - $expense;
+        return $breakdown['total'];
     }
 
     public function createTransaction(CreateCashTransactionDTO $dto): CashTransactionModel
@@ -99,6 +95,8 @@ class CashTransactionService
         if (empty($coopId)) {
             throw new DomainException('Cần xác định Hợp tác xã trước khi tạo phiếu thu/chi', 'TENANT_REQUIRED', null, 400);
         }
+
+        $this->accountingPeriodService->assertPostingDateOpen($coopId, $dto->transactionDate);
 
         $prefix = $dto->transactionType === 'INCOME' ? 'PT' : 'PC';
         $voucherNumber = $dto->customVoucherNumber ?: strtoupper("{$prefix}-".now()->format('Ymd').'-'.Str::random(4));
@@ -110,12 +108,19 @@ class CashTransactionService
             throw new DomainException("Số chứng từ [{$voucherNumber}] đã tồn tại trong hệ thống", 'DUPLICATE_VOUCHER_NUMBER', null, 409);
         }
 
+        $fundChannel = $dto->fundChannel
+            ?: (strtoupper((string) $dto->paymentMethod) === 'BANK_TRANSFER' ? 'BANK_112' : 'CASH_111');
+        $resolvedPaymentMethod = $dto->paymentMethod
+            ? strtoupper($dto->paymentMethod)
+            : ($fundChannel === 'BANK_112' ? 'BANK_TRANSFER' : 'CASH');
+
         $mergedEvidenceRef = $dto->evidenceReference ?? [];
-        if ($dto->paymentMethod && empty($mergedEvidenceRef['payment_method'])) {
-            $mergedEvidenceRef['payment_method'] = strtoupper($dto->paymentMethod);
-        } elseif (empty($mergedEvidenceRef['payment_method'])) {
-            $mergedEvidenceRef['payment_method'] = 'CASH';
+        if (empty($mergedEvidenceRef['payment_method'])) {
+            $mergedEvidenceRef['payment_method'] = $resolvedPaymentMethod;
         }
+
+        $counterpartyScope = $dto->counterpartyScope
+            ?: (!empty($dto->memberId) ? 'INTERNAL_MEMBER' : 'EXTERNAL_NON_MEMBER');
 
         $domainEntity = new CashTransaction(
             id: (string) Str::uuid(),
@@ -138,6 +143,8 @@ class CashTransactionService
             'cooperative_id' => $domainEntity->cooperativeId,
             'voucher_number' => $domainEntity->voucherNumber,
             'transaction_type' => $domainEntity->transactionType,
+            'fund_channel' => $fundChannel,
+            'counterparty_scope' => $counterpartyScope,
             'amount' => $domainEntity->amount,
             'transaction_date' => $domainEntity->transactionDate,
             'category' => $domainEntity->category,
@@ -167,6 +174,11 @@ class CashTransactionService
         if ($tx->status === 'APPROVED' || $tx->status === 'POSTED') {
             return $tx;
         }
+
+        $this->accountingPeriodService->assertPostingDateOpen(
+            $tx->cooperative_id,
+            $tx->transaction_date?->format('Y-m-d') ?? now()->toDateString()
+        );
 
         $domainEntity = new CashTransaction(
             id: $tx->id,
@@ -226,12 +238,20 @@ class CashTransactionService
                 return $lockedTx->fresh(['member', 'creator', 'approver']);
             }
 
-            // Negative cash balance prevention: An EXPENSE/PAYMENT cannot exceed current available cash balance
+            $this->accountingPeriodService->assertPostingDateOpen(
+                $lockedTx->cooperative_id,
+                $lockedTx->transaction_date?->format('Y-m-d') ?? now()->toDateString()
+            );
+
+            // Negative cash balance prevention per channel (CASH_111 vs BANK_112)
             if (in_array($lockedTx->transaction_type, ['EXPENSE', 'PAYMENT'], true)) {
-                $currentBalance = $this->calculateCashBalance($lockedTx->cooperative_id);
-                if ($currentBalance < (float) $lockedTx->amount) {
+                $channel = $lockedTx->fund_channel ?: 'CASH_111';
+                $breakdown = $this->calculateCashBalanceBreakdown($lockedTx->cooperative_id);
+                $currentChannelBalance = $channel === 'BANK_112' ? $breakdown['bank_112'] : $breakdown['cash_111'];
+                if ($currentChannelBalance < (float) $lockedTx->amount) {
+                    $channelLabel = $channel === 'BANK_112' ? 'tài khoản ngân hàng (TK 112)' : 'quỹ tiền mặt (TK 111)';
                     throw new DomainException(
-                        'Số dư quỹ tiền mặt hiện tại ('.number_format($currentBalance, 0, ',', '.').' đ) không đủ để chi ('.number_format((float) $lockedTx->amount, 0, ',', '.').' đ). Quỹ tiền mặt không được phép âm theo Luật Kế toán & Thông tư 71/2024/TT-BTC!',
+                        "Số dư {$channelLabel} hiện tại (".number_format($currentChannelBalance, 0, ',', '.').' đ) không đủ để chi ('.number_format((float) $lockedTx->amount, 0, ',', '.').' đ). Quỹ không được phép âm theo Luật Kế toán & Thông tư 71/2024/TT-BTC!',
                         'INSUFFICIENT_CASH_BALANCE',
                         null,
                         422
@@ -240,6 +260,7 @@ class CashTransactionService
             }
 
             $lockedTx->update(['status' => $domainEntity->status]);
+            $this->journalPostingService->postCashTransaction($lockedTx);
 
             $this->auditService->log(
                 action: 'CASH_TRANSACTION_POSTED',
@@ -257,23 +278,30 @@ class CashTransactionService
     {
         $coopId = $cooperativeId ?: ($this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null);
 
-        $base = CashTransactionModel::query()->whereIn('status', ['POSTED', 'REVERSED']);
+        // Exclude REVERSED originals and their REV counter-entries consistently
+        $base = CashTransactionModel::query()
+            ->where('status', 'POSTED')
+            ->whereNull('reversal_of_id');
         if ($coopId) {
             $base->where('cooperative_id', $coopId);
         }
 
-        $cashIncome = (float) (clone $base)->where('fund_channel', 'CASH_111')->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
-        $cashExpense = (float) (clone $base)->where('fund_channel', 'CASH_111')->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
+        $cashIncome = (float) (clone $base)->where(function ($q) {
+            $q->where('fund_channel', 'CASH_111')->orWhereNull('fund_channel');
+        })->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
+        $cashExpense = (float) (clone $base)->where(function ($q) {
+            $q->where('fund_channel', 'CASH_111')->orWhereNull('fund_channel');
+        })->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
         $bankIncome = (float) (clone $base)->where('fund_channel', 'BANK_112')->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
         $bankExpense = (float) (clone $base)->where('fund_channel', 'BANK_112')->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
 
-        $cash111 = $cashIncome - $cashExpense;
-        $bank112 = $bankIncome - $bankExpense;
+        $cash111 = round($cashIncome - $cashExpense, 2);
+        $bank112 = round($bankIncome - $bankExpense, 2);
 
         return [
             'cash_111' => $cash111,
             'bank_112' => $bank112,
-            'total' => $cash111 + $bank112,
+            'total' => round($cash111 + $bank112, 2),
         ];
     }
 
@@ -291,7 +319,25 @@ class CashTransactionService
                 throw new DomainException('Phiếu thu/chi đã được đảo hoặc không ở trạng thái POSTED', 'INVALID_TRANSACTION_STATE', null, 422);
             }
 
+            $postingDate = now()->toDateString();
+            $this->accountingPeriodService->assertPostingDateOpen($lockedTx->cooperative_id, $postingDate);
+
             $reverseType = in_array($lockedTx->transaction_type, ['INCOME', 'RECEIPT'], true) ? 'EXPENSE' : 'INCOME';
+            $channel = $lockedTx->fund_channel ?? 'CASH_111';
+
+            if ($reverseType === 'EXPENSE') {
+                $breakdown = $this->calculateCashBalanceBreakdown($lockedTx->cooperative_id);
+                $currentChannelBalance = $channel === 'BANK_112' ? $breakdown['bank_112'] : $breakdown['cash_111'];
+                if ($currentChannelBalance < (float) $lockedTx->amount) {
+                    throw new DomainException(
+                        'Không thể đảo phiếu thu đã chi dùng dẫn đến âm quỹ tiền mặt/ngân hàng!',
+                        'INSUFFICIENT_CASH_BALANCE',
+                        null,
+                        422
+                    );
+                }
+            }
+
             $revVoucher = 'REV-'.$lockedTx->voucher_number.'-'.Str::upper(Str::random(3));
 
             $reversal = CashTransactionModel::create([
@@ -300,10 +346,10 @@ class CashTransactionService
                 'reversal_of_id' => $lockedTx->id,
                 'voucher_number' => $revVoucher,
                 'transaction_type' => $reverseType,
-                'fund_channel' => $lockedTx->fund_channel ?? 'CASH_111',
+                'fund_channel' => $channel,
                 'counterparty_scope' => $lockedTx->counterparty_scope ?? 'INTERNAL_MEMBER',
                 'amount' => $lockedTx->amount,
-                'transaction_date' => now()->toDateString(),
+                'transaction_date' => $postingDate,
                 'category' => $lockedTx->category,
                 'description' => 'Bút toán đảo chứng từ '.$lockedTx->voucher_number.': '.$reason,
                 'payer_payee' => $lockedTx->payer_payee,
@@ -315,6 +361,7 @@ class CashTransactionService
             ]);
 
             $lockedTx->update(['status' => 'REVERSED']);
+            $this->journalPostingService->reverseCashTransaction($lockedTx, $reversal);
 
             $this->auditService->log(
                 action: 'CASH_TRANSACTION_REVERSED',

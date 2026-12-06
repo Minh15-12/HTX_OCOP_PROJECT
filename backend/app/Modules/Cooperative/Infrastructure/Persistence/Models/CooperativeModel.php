@@ -24,4 +24,11 @@ class CooperativeModel extends Model
         'legal_information' => 'array',
         'contact_information' => 'array',
     ];
+
+    public function getCharterCapitalAttribute(): ?float
+    {
+        $legal = is_array($this->legal_information) ? $this->legal_information : [];
+
+        return isset($legal['charter_capital']) ? (float) $legal['charter_capital'] : null;
+    }
 }

@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Search, Bell, HelpCircle, LogOut, ChevronDown, Calendar, Check, ArrowRight, Wallet, FileText, Sprout, Users, AlertCircle, KeyRound, Award, Coins, ShieldAlert, RefreshCw } from 'lucide-react';
+import { Search, Bell, HelpCircle, LogOut, ChevronDown, Calendar, Check, ArrowRight, Wallet, FileText, Sprout, Users, AlertCircle, KeyRound, Award, Coins, ShieldAlert, RefreshCw, Menu } from 'lucide-react';
 import { useAuthStore } from '@/stores/authStore';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { notificationService } from '@/services/notificationService';
@@ -12,7 +12,11 @@ import { fetchCropSeasons, CropSeason } from '@/services/cropSeasonApi';
 import { apiClient } from '@/services/apiClient';
 import { PLAIN_LANGUAGE_GLOSSARY } from '@/utils/plainLanguageGlossary';
 
-export const Header: React.FC = () => {
+interface HeaderProps {
+  onToggleSidebar?: () => void;
+}
+
+export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
   const { user, logout } = useAuthStore();
   const navigate = useNavigate();
   const { selectedSeasonId, setSelectedSeasonId } = useCropSeasonContextStore();
@@ -258,12 +262,22 @@ export const Header: React.FC = () => {
   };
 
   return (
-    <header className="sticky top-0 z-30 h-14 w-full bg-white border-b border-[#e7e9ec] px-4 sm:px-6 flex items-center justify-between">
-      {/* Search Bar */}
-      <div className="flex items-center gap-3 flex-1 max-w-md">
+    <header className="sticky top-0 z-30 h-14 w-full bg-white border-b border-[#e7e9ec] px-3 sm:px-6 flex items-center justify-between gap-2">
+      {/* Mobile Drawer Toggle + Search Bar */}
+      <div className="flex items-center gap-2 sm:gap-3 flex-1 max-w-md min-w-0">
+        {onToggleSidebar && (
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            aria-label="Mở menu điều hướng"
+            className="lg:hidden min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 shrink-0 cursor-pointer"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+        )}
         <div
           onClick={() => setIsSearchModalOpen(true)}
-          className="relative w-full cursor-pointer group"
+          className="relative w-full cursor-pointer group min-w-0"
         >
           <Search className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition-colors absolute left-3 top-1/2 -translate-y-1/2" />
           <input

@@ -22,12 +22,12 @@ class CashTransactionController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem sổ quỹ tiền mặt', status: 403);
         }
 
-        $filters = $request->only(['transaction_type', 'status', 'category', 'search']);
+        $filters = $request->only(['transaction_type', 'status', 'category', 'fund_channel', 'search']);
         $perPage = (int) $request->input('per_page', 15);
         $sort = (string) $request->input('sort', '-transaction_date');
 
         $paginator = $this->cashService->listTransactions($filters, $perPage, $sort);
-        $cashBalance = $this->cashService->calculateCashBalance();
+        $breakdown = $this->cashService->calculateCashBalanceBreakdown();
 
         return ApiResponse::success(
             data: CashTransactionResource::collection($paginator->items()),
@@ -37,7 +37,8 @@ class CashTransactionController extends BaseController
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
                 'last_page' => $paginator->lastPage(),
-                'current_cash_balance' => $cashBalance,
+                'current_cash_balance' => $breakdown['total'],
+                'cash_breakdown' => $breakdown,
             ]
         );
     }
@@ -73,7 +74,9 @@ class CashTransactionController extends BaseController
             evidenceReference: $request->input('evidence_reference'),
             customVoucherNumber: $request->input('custom_voucher_number'),
             cooperativeId: $request->input('cooperative_id'),
-            paymentMethod: $request->input('payment_method')
+            paymentMethod: $request->input('payment_method'),
+            fundChannel: $request->input('fund_channel'),
+            counterpartyScope: $request->input('counterparty_scope')
         );
 
         $tx = $this->cashService->createTransaction($dto);

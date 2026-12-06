@@ -159,9 +159,41 @@ export const financeApi = {
     return mapApiCashTransactionToFrontend(res.data?.data || res.data || res);
   },
 
+  async getCashTransactionsWithMeta(params?: { per_page?: number }): Promise<{
+    items: CashTransaction[];
+    cashBreakdown: { cash_111: number; bank_112: number; total: number } | null;
+  }> {
+    const res = await apiClient.get<any>('/cash-transactions', {
+      params: { per_page: params?.per_page ?? 100 },
+    });
+    const payload = res.data || res;
+    const rawList = Array.isArray(payload) ? payload : (payload.data || []);
+    const meta = payload.meta || res.data?.meta || {};
+    return {
+      items: rawList.map(mapApiCashTransactionToFrontend),
+      cashBreakdown: meta.cash_breakdown || (meta.current_cash_balance !== undefined ? {
+        cash_111: Number(meta.current_cash_balance || 0),
+        bank_112: 0,
+        total: Number(meta.current_cash_balance || 0),
+      } : null),
+    };
+  },
+
+  async getFinanceKpis(): Promise<{
+    total_income: number;
+    total_expense: number;
+    net_balance: number;
+    total_receivables: number;
+    total_payables: number;
+  } | null> {
+    const res = await apiClient.get<any>('/reports/dashboard');
+    const data = res.data?.data || res.data || res;
+    return data?.finance || null;
+  },
+
   // Receivables & Payables
   async getReceivablePayables(): Promise<ReceivablePayable[]> {
-    const res = await apiClient.get<any>('/receivable-payables');
+    const res = await apiClient.get<any>('/receivable-payables', { params: { per_page: 200 } });
     const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
     return data.map((item: any) => ({
       id: item.id,
@@ -232,11 +264,17 @@ export const financeApi = {
       id: item.id,
       settlement_date: item.settlement_date || new Date().toISOString().slice(0, 10),
       amount: Number(item.amount || 0),
+      gross_amount: item.gross_amount !== undefined ? Number(item.gross_amount) : undefined,
+      debt_offset: item.debt_offset !== undefined ? Number(item.debt_offset) : undefined,
+      service_fee: item.service_fee !== undefined ? Number(item.service_fee) : undefined,
+      net_payout: item.net_payout !== undefined ? Number(item.net_payout) : undefined,
       payment_method: item.payment_method || 'HARVEST_OFFSET',
       note: item.note || '',
       debt_code: item.debt_code || 'CN-001',
       member_id: item.member_id,
       member_name: item.member_name || 'Xã viên HTX',
+      bank_name: item.bank_name ?? null,
+      bank_account: item.bank_account ?? null,
       voucher_number: item.voucher_number || 'PC-QT-001',
       status: item.status || 'POSTED',
     }));

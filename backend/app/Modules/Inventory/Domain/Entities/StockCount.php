@@ -31,8 +31,8 @@ class StockCount
         if ($this->status === 'APPROVED') {
             return; // Idempotent approval
         }
-        if ($this->status !== 'COMPLETED' && $this->status !== 'DRAFT') {
-            throw new DomainException('Trạng thái phiếu kiểm kê không hợp lệ để duyệt', 'INVALID_COUNT_STATE');
+        if ($this->status !== 'COMPLETED') {
+            throw new DomainException('Phiếu kiểm kê phải được hoàn thành kiểm đếm (COMPLETED) trước khi phê duyệt', 'INVALID_COUNT_STATE', null, 422);
         }
         $this->status = 'APPROVED';
         $this->approvedBy = $userId;

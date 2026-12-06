@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Finance\Application\Services\AccountingPeriodService;
 use Modules\Inventory\Application\DTOs\CreateStockCountDTO;
 use Modules\Inventory\Domain\Entities\StockCount;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialBatchModel;
@@ -20,7 +21,8 @@ class StockCountService
     public function __construct(
         private readonly TenantContext $tenantContext,
         private readonly MaterialService $materialService,
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly AccountingPeriodService $accountingPeriodService
     ) {}
 
     public function listCounts(array $filters = [], int $perPage = 15, string $sort = '-count_date'): LengthAwarePaginator
@@ -181,6 +183,16 @@ class StockCountService
             return $count;
         }
 
+        $approverId = auth()->check() ? auth()->id() : null;
+        if ($approverId && $count->created_by && $approverId === $count->created_by) {
+            throw new DomainException(
+                'Vi phạm nguyên tắc Bất kiêm nhiệm (SoD): Người lập phiếu kiểm kê không được tự phê duyệt chốt sổ kiểm kê!',
+                'SEPARATION_OF_DUTIES_VIOLATION',
+                null,
+                403
+            );
+        }
+
         $domainEntity = new StockCount(
             id: $count->id,
             cooperativeId: $count->cooperative_id,
@@ -189,10 +201,14 @@ class StockCountService
             status: $count->status
         );
 
-        $approverId = auth()->check() ? auth()->id() : null;
         $domainEntity->approve($approverId ?: 'SYSTEM');
 
         return DB::transaction(function () use ($count, $domainEntity, $approverId) {
+            $this->accountingPeriodService->assertPostingDateOpen(
+                $count->cooperative_id,
+                $count->count_date?->format('Y-m-d') ?? now()->toDateString()
+            );
+
             $count->loadMissing('lines');
 
             foreach ($count->lines as $line) {

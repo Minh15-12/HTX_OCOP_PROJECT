@@ -21,6 +21,10 @@ class ProductionUnitResource extends JsonResource
             'status' => $this->status,
             'registration_information' => $this->registration_information,
             'plots_count' => $this->plots ? $this->plots->count() : 0,
+            'total_plots_area' => $this->plots ? round((float) $this->plots->sum('area'), 2) : (float) $this->area,
+            'puc_area_warning' => (float) $this->area < 10.0
+                ? 'Diện tích vùng trồng dưới 10 ha; khuyến nghị liên kết bổ sung thửa đất để đáp ứng tiêu chuẩn cấp Mã số vùng trồng (PUC) xuất khẩu theo hướng dẫn Bộ NN&PTNT.'
+                : null,
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];

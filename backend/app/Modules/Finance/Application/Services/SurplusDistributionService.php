@@ -11,6 +11,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\MemberPlotAssignmentMo
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CapitalContributionModel;
+use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Finance\Application\DTOs\CreateSurplusDistributionPlanDTO;
 use Modules\Finance\Domain\Entities\SurplusDistributionPlan;
@@ -24,7 +25,9 @@ class SurplusDistributionService
     public function __construct(
         private readonly TenantContext $tenantContext,
         private readonly AuditService $auditService,
-        private readonly SurplusReconciliationService $reconciliationService
+        private readonly SurplusReconciliationService $reconciliationService,
+        private readonly AccountingPeriodService $accountingPeriodService,
+        private readonly JournalPostingService $journalPostingService
     ) {}
 
     public function listPlans(array $filters = [], int $perPage = 15, string $sort = '-financial_year'): LengthAwarePaginator
@@ -204,7 +207,18 @@ class SurplusDistributionService
                         if (!empty($h->quality_information['settled_gross_value'])) {
                             $produceSvc += (float) $h->quality_information['settled_gross_value'];
                         } else {
-                            $produceSvc += ((float) $h->grade_a_kg * 65000.0) + ((float) $h->grade_b_kg * 45000.0);
+                            $hGradeA = (float) $h->grade_a_kg;
+                            $hGradeB = (float) $h->grade_b_kg;
+                            if ($h->is_over_quota && in_array($h->quota_audit_status, ['NEEDS_RECONCILIATION', 'REJECTED'], true)) {
+                                $excess = max(0.0, (float) ($h->quota_excess_kg ?? 0));
+                                $fromB = min($hGradeB, $excess);
+                                $hGradeB -= $fromB;
+                                $rem = $excess - $fromB;
+                                if ($rem > 0) {
+                                    $hGradeA = max(0.0, $hGradeA - $rem);
+                                }
+                            }
+                            $produceSvc += ($hGradeA * 35000.0) + ($hGradeB * 25000.0);
                         }
                     }
                 }
@@ -349,6 +363,12 @@ class SurplusDistributionService
                 return $lockedPlan->fresh(['allocations.member', 'creator', 'approver']);
             }
 
+            $postingDate = now()->toDateString();
+            $this->accountingPeriodService->assertPostingDateOpen($lockedPlan->cooperative_id, $postingDate);
+
+            $coop = CooperativeModel::where('id', $lockedPlan->cooperative_id)->lockForUpdate()->first();
+            $charterCapital = (float) ($coop?->charter_capital ?? 0);
+
             $allocations = $lockedPlan->allocations;
 
             // Pre-calculate total cash payout required to prevent negative cash balance (TT 71/2024/TT-BTC)
@@ -373,10 +393,12 @@ class SurplusDistributionService
             if ($totalCashPayout > 0) {
                 $income = (float) CashTransactionModel::where('cooperative_id', $lockedPlan->cooperative_id)
                     ->where('status', 'POSTED')
+                    ->whereNull('reversal_of_id')
                     ->whereIn('transaction_type', ['INCOME', 'RECEIPT'])
                     ->sum('amount');
                 $expense = (float) CashTransactionModel::where('cooperative_id', $lockedPlan->cooperative_id)
                     ->where('status', 'POSTED')
+                    ->whereNull('reversal_of_id')
                     ->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])
                     ->sum('amount');
                 $currentCashBalance = $income - $expense;
@@ -390,6 +412,12 @@ class SurplusDistributionService
                     );
                 }
             }
+
+            $existingCoopPaidCapital = (float) CapitalContributionModel::whereHas('member', function ($q) use ($lockedPlan) {
+                $q->where('cooperative_id', $lockedPlan->cooperative_id);
+            })->where('status', 'PAID')->sum('amount');
+
+            $reinvestTotal = 0.0;
 
             foreach ($allocations as $alloc) {
                 $member = $alloc->member;
@@ -412,6 +440,25 @@ class SurplusDistributionService
                 }
 
                 if ($reinvest) {
+                    $memberCurrentPaid = (float) CapitalContributionModel::where('member_id', $member->id)
+                        ->where('status', 'PAID')
+                        ->sum('amount');
+                    $projectedMemberPaid = $memberCurrentPaid + $payoutAmount;
+                    $projectedCoopPaid = $existingCoopPaidCapital + $reinvestTotal + $payoutAmount;
+                    $capDenominator = $charterCapital > 0
+                        ? max($charterCapital, $projectedCoopPaid)
+                        : $projectedCoopPaid;
+
+                    if ($capDenominator > 0 && $projectedCoopPaid > $projectedMemberPaid && (($projectedMemberPaid / $capDenominator) * 100.0) > 30.0) {
+                        $ratio = round(($projectedMemberPaid / $capDenominator) * 100, 2);
+                        throw new DomainException(
+                            "Tái đầu tư thặng dư làm tỷ lệ vốn góp của xã viên [{$member->member_code}] đạt {$ratio}%, vượt trần 30% theo Điều 74 Luật HTX 2023!",
+                            'ERR_CAPITAL_EXCEED_LIMIT',
+                            ['member_id' => $member->id, 'projected_ratio' => $ratio],
+                            422
+                        );
+                    }
+
                     // Option A: REINVEST AS CAPITAL CONTRIBUTION -> Closes circle back to Stage 1!
                     $certCode = 'GCN-'.date('Y').'-'.strtoupper(Str::random(6));
                     CapitalContributionModel::create([
@@ -421,14 +468,16 @@ class SurplusDistributionService
                         'amount' => $payoutAmount,
                         'actual_amount' => $payoutAmount,
                         'committed_amount' => $member->committed_capital ?: $payoutAmount,
-                        'transaction_date' => now()->toDateString(),
+                        'transaction_date' => $postingDate,
                         'value_description' => "Tái đầu tư thặng dư năm {$plan->financial_year} vào vốn điều lệ HTX",
                         'status' => 'PAID',
                         'certificate_code' => $certCode,
-                        'certificate_issue_date' => now()->toDateString(),
+                        'certificate_issue_date' => $postingDate,
                         'issue_count' => 1,
                         'qr_code_url' => 'https://htx.ocop.gov.vn/verify-certificate?code='.$certCode,
                     ]);
+
+                    $reinvestTotal += $payoutAmount;
 
                     // Increase member credit limit by 50% of reinvested capital
                     $newCreditLimit = (float) ($member->credit_limit ?? 0) + ($payoutAmount * 0.5);
@@ -446,8 +495,10 @@ class SurplusDistributionService
                         'cooperative_id' => $plan->cooperative_id,
                         'voucher_number' => $voucherNo,
                         'transaction_type' => 'EXPENSE',
+                        'fund_channel' => 'CASH_111',
+                        'counterparty_scope' => 'INTERNAL_MEMBER',
                         'amount' => $payoutAmount,
-                        'transaction_date' => now()->toDateString(),
+                        'transaction_date' => $postingDate,
                         'category' => 'PROFIT_DISTRIBUTION',
                         'description' => "Chi trả thặng dư năm {$plan->financial_year} cho xã viên [{$member->member_code}]",
                         'payer_payee' => $member->identity_information['full_name'] ?? $member->member_code,
@@ -463,17 +514,26 @@ class SurplusDistributionService
                 }
             }
 
-            $plan->update(['status' => 'EXECUTED']);
+            $reserveAmount = max(0.0, round((float) $lockedPlan->total_surplus - (float) $lockedPlan->distributable_surplus, 2));
+            $this->journalPostingService->postSurplusDistribution(
+                plan: $lockedPlan,
+                reserveAmount: $reserveAmount,
+                cashPayoutTotal: round($totalCashPayout, 2),
+                reinvestTotal: round($reinvestTotal, 2),
+                fundChannel: 'CASH_111'
+            );
+
+            $lockedPlan->update(['status' => 'EXECUTED']);
 
             $this->auditService->log(
                 action: 'SURPLUS_PLAN_EXECUTED',
                 entityType: 'SurplusDistributionPlan',
-                entityId: $plan->id,
-                after: $plan->toArray(),
-                cooperativeId: $plan->cooperative_id
+                entityId: $lockedPlan->id,
+                after: $lockedPlan->toArray(),
+                cooperativeId: $lockedPlan->cooperative_id
             );
 
-            return $plan->fresh(['allocations.member', 'creator', 'approver']);
+            return $lockedPlan->fresh(['allocations.member', 'creator', 'approver']);
         });
     }
 }

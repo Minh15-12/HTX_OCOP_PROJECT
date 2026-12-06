@@ -3,6 +3,7 @@
 namespace Modules\Cooperative\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -116,6 +117,17 @@ class MemberService
             throw new DomainException("Mã xã viên [{$dto->memberCode}] đã tồn tại trong Hợp tác xã", 'DUPLICATE_MEMBER_CODE', null, 409);
         }
 
+        $citizenId = $this->extractCitizenId($dto->identityInformation);
+        if ($citizenId !== null) {
+            $this->assertUniqueCitizenId($cooperativeId, $citizenId);
+        }
+
+        $admissionDate = $dto->admissionDate ?: now()->toDateString();
+        $committedCapital = $dto->committedCapital ?? 0;
+        $commitmentDeadline = $committedCapital > 0
+            ? Carbon::parse($admissionDate)->addMonths(6)->toDateString()
+            : null;
+
         $member = MemberModel::create([
             'id' => (string) Str::uuid(),
             'cooperative_id' => $cooperativeId,
@@ -124,8 +136,9 @@ class MemberService
             'member_type' => $dto->memberType,
             'status' => 'DRAFT',
             'user_id' => $dto->userId,
-            'admission_date' => $dto->admissionDate ?: now()->toDateString(),
-            'committed_capital' => $dto->committedCapital ?? 0,
+            'admission_date' => $admissionDate,
+            'committed_capital' => $committedCapital,
+            'commitment_deadline' => $commitmentDeadline,
             'credit_limit' => $dto->creditLimit ?? 0,
         ]);
 
@@ -143,11 +156,26 @@ class MemberService
     public function updateMember(string $memberId, UpdateMemberDTO $dto): MemberModel
     {
         $member = $this->getMemberById($memberId);
+
+        if ($member->status === 'TERMINATED') {
+            throw new DomainException(
+                'Xã viên đã chấm dứt tư cách (TERMINATED), hồ sơ đã bị khóa chỉ đọc để bảo toàn dữ liệu lịch sử!',
+                'ERR_MEMBER_TERMINATED_LOCKED',
+                null,
+                422
+            );
+        }
+
         $before = $member->toArray();
 
         $updates = [];
         if ($dto->identityInformation !== null) {
-            $updates['identity_information'] = array_merge($member->identity_information ?? [], $dto->identityInformation);
+            $mergedIdentity = array_merge($member->identity_information ?? [], $dto->identityInformation);
+            $citizenId = $this->extractCitizenId($mergedIdentity);
+            if ($citizenId !== null) {
+                $this->assertUniqueCitizenId($member->cooperative_id, $citizenId, $member->id);
+            }
+            $updates['identity_information'] = $mergedIdentity;
         }
         if ($dto->memberType !== null) {
             $updates['member_type'] = $dto->memberType;
@@ -163,6 +191,10 @@ class MemberService
         }
         if ($dto->committedCapital !== null) {
             $updates['committed_capital'] = $dto->committedCapital;
+            if ((float) $dto->committedCapital > 0 && empty($member->commitment_deadline)) {
+                $baseDate = $dto->admissionDate ?: ($member->admission_date?->toDateString() ?? now()->toDateString());
+                $updates['commitment_deadline'] = Carbon::parse($baseDate)->addMonths(6)->toDateString();
+            }
         }
 
         if (!empty($updates)) {
@@ -179,6 +211,37 @@ class MemberService
         }
 
         return $member->fresh(['cooperative', 'user']);
+    }
+
+    private function extractCitizenId(?array $identityInfo): ?string
+    {
+        if (!is_array($identityInfo)) {
+            return null;
+        }
+
+        $raw = $identityInfo['citizen_id'] ?? $identityInfo['id_card_number'] ?? $identityInfo['cccd'] ?? $identityInfo['id_number'] ?? null;
+        $trimmed = is_string($raw) ? trim($raw) : (is_numeric($raw) ? (string) $raw : '');
+
+        return $trimmed !== '' ? $trimmed : null;
+    }
+
+    private function assertUniqueCitizenId(string $cooperativeId, string $citizenId, ?string $ignoreMemberId = null): void
+    {
+        $members = MemberModel::where('cooperative_id', $cooperativeId)
+            ->when($ignoreMemberId, fn ($q) => $q->where('id', '!=', $ignoreMemberId))
+            ->get(['id', 'member_code', 'identity_information']);
+
+        foreach ($members as $existing) {
+            $existingId = $this->extractCitizenId($existing->identity_information);
+            if ($existingId !== null && strcasecmp($existingId, $citizenId) === 0) {
+                throw new DomainException(
+                    "Số CCCD/CMND [{$citizenId}] đã được đăng ký cho xã viên [{$existing->member_code}] trong Hợp tác xã!",
+                    'DUPLICATE_CITIZEN_ID',
+                    null,
+                    409
+                );
+            }
+        }
     }
 
     public function assertCanTerminateMember(MemberModel $member): void
@@ -277,9 +340,14 @@ class MemberService
         $before = $memberModel->toArray();
         $domainEntity->approve();
 
-        $memberModel->update([
+        $updatePayload = [
             'status' => $domainEntity->status,
-        ]);
+        ];
+        if ((float) ($memberModel->committed_capital ?? 0) > 0 && empty($memberModel->commitment_deadline)) {
+            $updatePayload['commitment_deadline'] = Carbon::parse($memberModel->admission_date ?? now())->addMonths(6)->toDateString();
+        }
+
+        $memberModel->update($updatePayload);
 
         $this->auditService->log(
             action: 'MEMBER_APPROVED',

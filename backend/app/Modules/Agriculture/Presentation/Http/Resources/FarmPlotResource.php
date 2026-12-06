@@ -29,8 +29,12 @@ class FarmPlotResource extends JsonResource
             'max_harvest_quota_kg' => $this->calculateHarvestQuota(),
             'land_contract_expired_at' => $this->land_contract_expired_at?->format('Y-m-d'),
             'is_contract_expired' => $this->land_contract_expired_at ? now()->greaterThan($this->land_contract_expired_at) : false,
-            'status' => $this->status,
-            'quarantine_until' => $this->quarantine_until?->format('Y-m-d'),
+            'status' => ($this->status === 'IN_QUARANTINE' && $this->quarantine_until && $this->quarantine_until->lt(now()->startOfDay()))
+                ? 'ACTIVE'
+                : $this->status,
+            'quarantine_until' => ($this->quarantine_until && $this->quarantine_until->lt(now()->startOfDay()))
+                ? null
+                : $this->quarantine_until?->format('Y-m-d'),
             'is_in_quarantine' => $this->isInQuarantine(),
             'assignments' => MemberPlotAssignmentResource::collection($this->whenLoaded('assignments')),
             'created_at' => $this->created_at?->toIso8601String(),

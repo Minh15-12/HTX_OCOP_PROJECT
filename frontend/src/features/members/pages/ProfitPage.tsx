@@ -225,6 +225,10 @@ export const ProfitPage: React.FC = () => {
 
   // Map real allocations from API
   const rawAllocations: any[] = planData.allocations || [];
+  const totalCoopSnapshotCapital = rawAllocations.reduce(
+    (sum: number, alloc: any) => sum + Number(alloc.capital_contribution_snapshot || 0),
+    0
+  );
   const surplusItems: SurplusDistributionItem[] = rawAllocations.map((alloc: any) => ({
     id: alloc.id,
     plan_id: planData.id,
@@ -234,7 +238,10 @@ export const ProfitPage: React.FC = () => {
     member_type: alloc.member?.member_type === 'ASSOCIATED' ? 'LIEN_KET' : 'CHINH_THUC',
     shares_held: Math.floor(Number(alloc.capital_contribution_snapshot || 0) / 100000),
     capital_contributed: Number(alloc.capital_contribution_snapshot || 0),
-    share_percentage: totalSurplus > 0 ? (Number(alloc.capital_contribution_snapshot || 0) / totalSurplus) * 100 : 0,
+    share_percentage:
+      totalCoopSnapshotCapital > 0
+        ? (Number(alloc.capital_contribution_snapshot || 0) / totalCoopSnapshotCapital) * 100
+        : 0,
     capital_share_amount: Number(alloc.capital_share_amount || 0),
     service_usage_output_kg: Number(alloc.service_usage_snapshot || 0),
     service_share_amount: Number(alloc.service_share_amount || 0),

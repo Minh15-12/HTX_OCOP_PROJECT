@@ -404,6 +404,18 @@ class HarvestService
         $harvest = $this->getHarvestById($id);
         $before = $harvest->toArray();
 
+        $gatePassed = in_array($harvest->kcs_status, ['GATE_PASSED', 'LAB_PASSED', 'LAB_REJECTED', 'GRADED'], true)
+            || (($harvest->kcs_gate_check['passed'] ?? false) === true);
+
+        if (!$gatePassed) {
+            throw new DomainException(
+                'Biên bản thu hoạch phải vượt qua Kiểm tra cổng (Gate Check) trước khi thực hiện Kiểm nghiệm nhanh (Quick Lab)',
+                'INVALID_KCS_SEQUENCE',
+                null,
+                422
+            );
+        }
+
         $status = strtoupper($params['status'] ?? $params['test_result'] ?? 'LAB_PASSED');
         $testKit = $params['test_kit'] ?? $params['kit_code'] ?? 'KIT-AGRO-2026';
         $ppm = isset($params['ppm']) ? (float) $params['ppm'] : (isset($params['residue_ppm']) ? (float) $params['residue_ppm'] : 0.001);
@@ -454,6 +466,18 @@ class HarvestService
     {
         $harvest = $this->getHarvestById($id);
         $before = $harvest->toArray();
+
+        $labRecorded = in_array($harvest->kcs_status, ['LAB_PASSED', 'LAB_REJECTED', 'GRADED'], true)
+            || !empty($harvest->kcs_quick_lab);
+
+        if (!$labRecorded) {
+            throw new DomainException(
+                'Biên bản thu hoạch phải hoàn tất Kiểm nghiệm nhanh (Quick Lab) trước khi thực hiện Phân loại (Grading)',
+                'INVALID_KCS_SEQUENCE',
+                null,
+                422
+            );
+        }
 
         $brixLevel = isset($params['brix_level']) ? (float) $params['brix_level'] : 0.0;
         $uniformityRate = isset($params['uniformity_rate']) ? (float) $params['uniformity_rate'] : 0.0;
@@ -514,17 +538,13 @@ class HarvestService
 
     private function verifyPhiSafety(string $seasonId, string $plotId, string $harvestDate): void
     {
-        $logIds = FarmingLogModel::where('crop_season_id', $seasonId)
-            ->where('plot_id', $plotId)
-            ->pluck('id');
-
-        if ($logIds->isEmpty()) {
-            return;
-        }
-
-        $activeIsolation = PhiCalculationModel::whereIn('farming_log_id', $logIds)
-            ->whereIn('status', ['ISOLATED', 'ACTIVE'])
+        $activeIsolation = PhiCalculationModel::whereIn('status', ['ISOLATED', 'ACTIVE'])
             ->where('safety_date', '>', $harvestDate)
+            ->whereHas('farmingLog', function ($q) use ($plotId, $harvestDate) {
+                $q->where('plot_id', $plotId)
+                    ->where('status', '!=', 'REJECTED')
+                    ->whereDate('activity_date', '<=', $harvestDate);
+            })
             ->orderBy('safety_date', 'desc')
             ->first();
 

@@ -10,15 +10,20 @@ use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\DTOs\CreateCapitalContributionDTO;
 use Modules\Cooperative\Domain\Entities\CapitalContribution;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CapitalContributionModel;
+use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\LandContributionModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
+use Modules\Finance\Application\Services\AccountingPeriodService;
+use Modules\Finance\Application\Services\JournalPostingService;
 use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 
 class CapitalContributionService
 {
     public function __construct(
         private readonly TenantContext $tenantContext,
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly AccountingPeriodService $accountingPeriodService,
+        private readonly JournalPostingService $journalPostingService
     ) {}
 
     public function listAllContributions(array $filters = [], int $perPage = 15): LengthAwarePaginator
@@ -139,12 +144,44 @@ class CapitalContributionService
     {
         $member = $this->getVerifiedMember($dto->memberId);
 
-        // 1. Validate Law 2023 Rules: Personal 30% Limit (BR-COOP-004)
+        if ($member->status === 'TERMINATED') {
+            throw new DomainException(
+                'Xã viên đã chấm dứt tư cách (TERMINATED), không thể phát sinh giao dịch góp vốn mới!',
+                'ERR_MEMBER_TERMINATED_LOCKED',
+                null,
+                422
+            );
+        }
+
+        $this->accountingPeriodService->assertPostingDateOpen($member->cooperative_id, $dto->transactionDate);
+
+        if (!empty($dto->landCertificateNo)) {
+            $dupSoDo = LandContributionModel::where('land_certificate_no', $dto->landCertificateNo)
+                ->where(fn ($q) => $q->whereNull('cadastral_status')->orWhere('cadastral_status', '!=', 'REVOKED'))
+                ->whereHas('contribution.member', fn ($q) => $q->where('cooperative_id', $member->cooperative_id))
+                ->exists();
+            if ($dupSoDo) {
+                throw new DomainException(
+                    "Số Giấy chứng nhận QSDĐ (Sổ đỏ) [{$dto->landCertificateNo}] đã được đăng ký góp vốn trong Hợp tác xã!",
+                    'DUPLICATE_LAND_CERTIFICATE',
+                    null,
+                    409
+                );
+            }
+        }
+
+        $coop = CooperativeModel::find($member->cooperative_id);
+        $charterCapital = (float) ($coop?->charter_capital ?? 0);
+
+        // 1. Validate Law 2023 Rules: Personal 30% Limit (BR-COOP-004, Điều 74 Luật HTX 2023)
         $existingTotalCoopCapital = (float) CapitalContributionModel::whereHas('member', function ($q) use ($member) {
             $q->where('cooperative_id', $member->cooperative_id);
         })->where('status', 'PAID')->sum('amount');
 
         $newCoopTotalCapital = $existingTotalCoopCapital + $dto->amount;
+        $capDenominator = $charterCapital > 0
+            ? max($charterCapital, $newCoopTotalCapital)
+            : $newCoopTotalCapital;
 
         $existingMemberCapital = (float) CapitalContributionModel::where('member_id', $member->id)
             ->where('status', 'PAID')
@@ -152,9 +189,10 @@ class CapitalContributionService
 
         $newMemberCapital = $existingMemberCapital + $dto->amount;
 
-        if ($newCoopTotalCapital > 0) {
-            $newOwnershipRatio = ($newMemberCapital / $newCoopTotalCapital) * 100;
-            if ($member->member_type === 'OFFICIAL' && $newOwnershipRatio > 30.0) {
+        if ($capDenominator > 0) {
+            $newOwnershipRatio = ($newMemberCapital / $capDenominator) * 100;
+            $shouldCheckIndividual = ($charterCapital > 0) || ($existingTotalCoopCapital > 0 && $capDenominator > $newMemberCapital);
+            if ($shouldCheckIndividual && $member->member_type === 'OFFICIAL' && $newOwnershipRatio > 30.0) {
                 throw new DomainException(
                     'Giao dịch góp vốn làm tỷ lệ sở hữu của thành viên chính thức vượt trần 30% vốn điều lệ (dự kiến: '.round($newOwnershipRatio, 2).'%). Vi phạm Điều 74 Luật HTX 2023.',
                     'ERR_CAPITAL_EXCEED_LIMIT',
@@ -164,15 +202,17 @@ class CapitalContributionService
             }
         }
 
-        // 2. Validate Law 2023 Rules: Capital Associate Group 30% Limit (BR-COOP-005)
-        if ($member->member_type === 'CAPITAL_ASSOCIATE' || $member->member_type === 'LIEN_KET_GOP_VON') {
-            $existingAssociateCapital = (float) CapitalContributionModel::whereHas('member', function ($q) use ($member) {
+        // 2. Validate Law 2023 Rules: Associate Member Group 30% Limit (BR-COOP-005)
+        $associateTypes = ['ASSOCIATED', 'CAPITAL_ASSOCIATE', 'LIEN_KET_GOP_VON'];
+        if (in_array($member->member_type, $associateTypes, true)) {
+            $existingAssociateCapital = (float) CapitalContributionModel::whereHas('member', function ($q) use ($member, $associateTypes) {
                 $q->where('cooperative_id', $member->cooperative_id)
-                    ->whereIn('member_type', ['CAPITAL_ASSOCIATE', 'LIEN_KET_GOP_VON']);
+                    ->whereIn('member_type', $associateTypes);
             })->where('status', 'PAID')->sum('amount');
 
             $newAssociateTotal = $existingAssociateCapital + $dto->amount;
-            if ($newCoopTotalCapital > 0 && ($newAssociateTotal / $newCoopTotalCapital) * 100 > 30.0) {
+            $shouldCheckAssociate = ($charterCapital > 0) || ($existingTotalCoopCapital > 0 && $capDenominator > $newAssociateTotal);
+            if ($shouldCheckAssociate && $capDenominator > 0 && (($newAssociateTotal / $capDenominator) * 100) > 30.0) {
                 throw new DomainException(
                     'Tổng vốn góp của nhóm Thành viên liên kết vượt trần 30% vốn điều lệ HTX. Vi phạm Luật HTX 2023.',
                     'ERR_ASSOCIATE_GROUP_CAPITAL_EXCEED_LIMIT',
@@ -202,7 +242,7 @@ class CapitalContributionService
             'amount' => $domainEntity->amount,
             'actual_amount' => $domainEntity->amount,
             'committed_amount' => $member->committed_capital ?: $domainEntity->amount,
-            'ownership_ratio' => $newCoopTotalCapital > 0 ? round(($newMemberCapital / $newCoopTotalCapital) * 100, 2) : 0,
+            'ownership_ratio' => $capDenominator > 0 ? round(($newMemberCapital / $capDenominator) * 100, 2) : 0,
             'transaction_date' => $domainEntity->transactionDate,
             'value_description' => $domainEntity->valueDescription,
             'evidence_reference' => $domainEntity->evidenceReference,
@@ -230,12 +270,17 @@ class CapitalContributionService
         }
 
         // Synchronize with HTX Cashbook if contribution is cash or bank transfer
+        $fundChannel = in_array($domainEntity->contributionType, ['CHUYEN_KHOAN', 'BANK_TRANSFER'], true)
+            ? 'BANK_112'
+            : 'CASH_111';
         if (in_array($domainEntity->contributionType, ['INITIAL', 'ADDITIONAL', 'TIEN_MAT', 'CHUYEN_KHOAN'])) {
             CashTransactionModel::create([
                 'id' => (string) Str::uuid(),
                 'cooperative_id' => $member->cooperative_id,
                 'voucher_number' => 'PT-'.date('Ymd').'-'.strtoupper(Str::random(4)),
                 'transaction_type' => 'INCOME',
+                'fund_channel' => $fundChannel,
+                'counterparty_scope' => 'INTERNAL_MEMBER',
                 'amount' => $domainEntity->amount,
                 'transaction_date' => $domainEntity->transactionDate,
                 'category' => 'CAPITAL_CONTRIBUTION',
@@ -247,6 +292,8 @@ class CapitalContributionService
                 'created_by' => auth()->id() ?? $member->user_id,
             ]);
         }
+
+        $this->journalPostingService->postCapitalContribution($contribution, $member, $fundChannel);
 
         // Auto-assign / adjust member credit limit if not yet set
         if (($member->credit_limit === null || (float) $member->credit_limit <= 0) && $newMemberCapital > 0) {

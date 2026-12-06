@@ -24,8 +24,10 @@ class DebtSettlementModel extends Model
         'amount',
         'payment_method',
         'cash_transaction_id',
+        'settlement_batch_id',
         'reference_number',
         'note',
+        'reference',
         'created_by',
         'created_at',
     ];
@@ -33,6 +35,7 @@ class DebtSettlementModel extends Model
     protected $casts = [
         'settlement_date' => 'date:Y-m-d',
         'amount' => 'decimal:2',
+        'reference' => 'array',
         'created_at' => 'datetime',
     ];
 

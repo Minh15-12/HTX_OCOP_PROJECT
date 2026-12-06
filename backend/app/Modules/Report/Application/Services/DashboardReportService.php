@@ -61,9 +61,10 @@ class DashboardReportService
             ->pluck('count', 'status')
             ->toArray();
 
-        // Finance metrics
-        $totalIncome = (float) (clone $cashQuery)->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->where('status', 'POSTED')->sum('amount');
-        $totalExpense = (float) (clone $cashQuery)->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->where('status', 'POSTED')->sum('amount');
+        // Finance metrics (exclude REVERSED originals and their REV counter-entries)
+        $activeCashQuery = (clone $cashQuery)->where('status', 'POSTED')->whereNull('reversal_of_id');
+        $totalIncome = (float) (clone $activeCashQuery)->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
+        $totalExpense = (float) (clone $activeCashQuery)->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
         $cashBalance = $totalIncome - $totalExpense;
         $totalReceivables = (float) (clone $debtsQuery)->where('debt_type', 'RECEIVABLE')->where('status', '!=', 'SETTLED')->sum('outstanding_amount');
         $totalPayables = (float) (clone $debtsQuery)->where('debt_type', 'PAYABLE')->where('status', '!=', 'SETTLED')->sum('outstanding_amount');
@@ -428,10 +429,11 @@ class DashboardReportService
                 ->values();
         $gapAnalysis = $gapRows->all();
 
-        // 7. Ocop Products Revenue (from Cash Income)
+        // 7. Ocop Products Revenue (from Cash Income, excluding reversed pairs)
         $cashIncome = (float) DB::table('cash_transactions')
             ->where('transaction_type', 'INCOME')
-            ->whereIn('status', ['APPROVED', 'COMPLETED', 'POSTED'])
+            ->where('status', 'POSTED')
+            ->whereNull('reversal_of_id')
             ->when($coopId, fn ($q) => $q->where('cooperative_id', $coopId))
             ->sum('amount');
 

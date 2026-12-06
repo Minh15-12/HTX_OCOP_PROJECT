@@ -264,6 +264,7 @@ class AgricultureNewFeaturesTest extends TestCase
             'harvest_date' => '2026-10-01',
             'quantity' => 1500.0,
             'unit' => 'KG',
+            'kcs_status' => 'GATE_PASSED',
         ]);
 
         // 1. Record LAB_PASSED
@@ -288,6 +289,7 @@ class AgricultureNewFeaturesTest extends TestCase
             'harvest_date' => '2026-10-02',
             'quantity' => 800.0,
             'unit' => 'KG',
+            'kcs_status' => 'GATE_PASSED',
         ]);
 
         $rejectRes = $this->actingAs($user, 'sanctum')->postJson("/api/v1/harvests/{$harvestReject->id}/kcs/quick-lab", [

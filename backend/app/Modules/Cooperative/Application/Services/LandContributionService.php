@@ -8,14 +8,19 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CapitalContributionModel;
+use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\LandContributionModel;
+use Modules\Finance\Application\Services\AccountingPeriodService;
+use Modules\Finance\Application\Services\JournalPostingService;
 
 class LandContributionService
 {
     public function __construct(
         private readonly TenantContext $tenantContext,
         private readonly MemberService $memberService,
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly AccountingPeriodService $accountingPeriodService,
+        private readonly JournalPostingService $journalPostingService
     ) {}
 
     public function listAllLandContributions(): Collection
@@ -66,18 +71,51 @@ class LandContributionService
     {
         $member = $this->memberService->getMemberById($memberId);
 
+        if ($member->status === 'TERMINATED') {
+            throw new DomainException(
+                'Xã viên đã chấm dứt tư cách (TERMINATED), không thể phát sinh góp vốn quyền sử dụng đất mới!',
+                'ERR_MEMBER_TERMINATED_LOCKED',
+                null,
+                422
+            );
+        }
+
+        $postingDate = now()->format('Y-m-d');
+        $this->accountingPeriodService->assertPostingDateOpen($member->cooperative_id, $postingDate);
+
+        if (!empty($data['land_certificate_no'])) {
+            $dupSoDo = LandContributionModel::where('land_certificate_no', $data['land_certificate_no'])
+                ->where(fn ($q) => $q->whereNull('cadastral_status')->orWhere('cadastral_status', '!=', 'REVOKED'))
+                ->whereHas('contribution.member', fn ($q) => $q->where('cooperative_id', $member->cooperative_id))
+                ->exists();
+            if ($dupSoDo) {
+                throw new DomainException(
+                    "Số Giấy chứng nhận QSDĐ (Sổ đỏ) [{$data['land_certificate_no']}] đã tồn tại trong Hợp tác xã!",
+                    'DUPLICATE_LAND_CERTIFICATE',
+                    null,
+                    409
+                );
+            }
+        }
+
         $area = (float) $data['land_area_sqm'];
         $unitPrice = (float) $data['appraised_unit_price'];
         $totalValue = isset($data['total_land_value']) && (float) $data['total_land_value'] > 0
             ? (float) $data['total_land_value']
             : round($area * $unitPrice, 2);
 
-        return DB::transaction(function () use ($member, $data, $area, $unitPrice, $totalValue) {
+        return DB::transaction(function () use ($member, $data, $area, $unitPrice, $totalValue, $postingDate) {
+            $coop = CooperativeModel::find($member->cooperative_id);
+            $charterCapital = (float) ($coop?->charter_capital ?? 0);
+
             $existingTotalCoopCapital = (float) CapitalContributionModel::whereHas('member', function ($q) use ($member) {
                 $q->where('cooperative_id', $member->cooperative_id);
             })->where('status', 'PAID')->sum('amount');
 
             $newCoopTotalCapital = $existingTotalCoopCapital + $totalValue;
+            $capDenominator = $charterCapital > 0
+                ? max($charterCapital, $newCoopTotalCapital)
+                : $newCoopTotalCapital;
 
             $existingMemberCapital = (float) CapitalContributionModel::where('member_id', $member->id)
                 ->where('status', 'PAID')
@@ -85,8 +123,9 @@ class LandContributionService
 
             $newMemberCapital = $existingMemberCapital + $totalValue;
 
-            if ($existingTotalCoopCapital > 0 && $newCoopTotalCapital > 0) {
-                $newOwnershipRatio = ($newMemberCapital / $newCoopTotalCapital) * 100;
+            $shouldCheck = ($charterCapital > 0) || ($existingTotalCoopCapital > 0 && $capDenominator > $newMemberCapital);
+            if ($shouldCheck && $capDenominator > 0) {
+                $newOwnershipRatio = ($newMemberCapital / $capDenominator) * 100;
                 if ($member->member_type === 'OFFICIAL' && $newOwnershipRatio > 30.0) {
                     throw new DomainException(
                         'Giao dịch góp vốn quyền sử dụng đất làm tỷ lệ sở hữu của thành viên chính thức vượt trần 30% vốn điều lệ (dự kiến: '.round($newOwnershipRatio, 2).'%). Vi phạm Điều 74 Luật HTX 2023.',
@@ -96,13 +135,14 @@ class LandContributionService
                     );
                 }
 
-                if (in_array($member->member_type, ['CAPITAL_ASSOCIATE', 'LIEN_KET_GOP_VON'], true)) {
-                    $existingAssociateCapital = (float) CapitalContributionModel::whereHas('member', function ($q) use ($member) {
+                $associateTypes = ['ASSOCIATED', 'CAPITAL_ASSOCIATE', 'LIEN_KET_GOP_VON'];
+                if (in_array($member->member_type, $associateTypes, true)) {
+                    $existingAssociateCapital = (float) CapitalContributionModel::whereHas('member', function ($q) use ($member, $associateTypes) {
                         $q->where('cooperative_id', $member->cooperative_id)
-                            ->whereIn('member_type', ['CAPITAL_ASSOCIATE', 'LIEN_KET_GOP_VON']);
+                            ->whereIn('member_type', $associateTypes);
                     })->where('status', 'PAID')->sum('amount');
 
-                    if ((($existingAssociateCapital + $totalValue) / $newCoopTotalCapital) * 100 > 30.0) {
+                    if ((($existingAssociateCapital + $totalValue) / $capDenominator) * 100 > 30.0) {
                         throw new DomainException(
                             'Tổng vốn góp của nhóm Thành viên liên kết vượt trần 30% vốn điều lệ HTX. Vi phạm Luật HTX 2023.',
                             'ERR_ASSOCIATE_GROUP_CAPITAL_EXCEED_LIMIT',
@@ -123,11 +163,11 @@ class LandContributionService
                 'amount' => $totalValue,
                 'actual_amount' => $totalValue,
                 'committed_amount' => $member->committed_capital ?: $totalValue,
-                'ownership_ratio' => $newCoopTotalCapital > 0 ? round(($newMemberCapital / $newCoopTotalCapital) * 100, 2) : 0,
-                'transaction_date' => now()->format('Y-m-d'),
+                'ownership_ratio' => $capDenominator > 0 ? round(($newMemberCapital / $capDenominator) * 100, 2) : 0,
+                'transaction_date' => $postingDate,
                 'status' => 'PAID',
                 'certificate_code' => $certificateCode,
-                'certificate_issue_date' => date('Y-m-d'),
+                'certificate_issue_date' => $postingDate,
                 'issue_count' => 1,
                 'qr_code_url' => 'https://htx.ocop.gov.vn/verify-certificate?code='.$certificateCode,
                 'value_description' => "Góp vốn quyền sử dụng đất: Thửa {$data['plot_number']}, TBĐ {$data['map_sheet_number']}, GCN {$data['land_certificate_no']}",
@@ -146,6 +186,8 @@ class LandContributionService
                 'total_land_value' => $totalValue,
                 'cadastral_status' => $data['cadastral_status'] ?? 'PENDING',
             ]);
+
+            $this->journalPostingService->postCapitalContribution($capitalContribution, $member);
 
             // Update credit limit based on land area (15M VND / ha)
             if ($area > 0) {

@@ -19,6 +19,7 @@ use Modules\Cooperative\Presentation\Http\Controllers\CooperativeController;
 use Modules\Cooperative\Presentation\Http\Controllers\LandContributionController;
 use Modules\Cooperative\Presentation\Http\Controllers\MeetingController;
 use Modules\Cooperative\Presentation\Http\Controllers\MemberController;
+use Modules\Finance\Presentation\Http\Controllers\AccountingController;
 use Modules\Finance\Presentation\Http\Controllers\CashTransactionController;
 use Modules\Finance\Presentation\Http\Controllers\ReceivablePayableController;
 use Modules\Finance\Presentation\Http\Controllers\SurplusDistributionController;
@@ -224,6 +225,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::post('/harvests/{id}/kcs/quick-lab', [HarvestController::class, 'quickLab'])->name('api.harvests.quick-lab');
     Route::post('/harvests/{id}/kcs/grading', [HarvestController::class, 'grading'])->name('api.harvests.grading');
     Route::post('/harvests/{id}/audit-quota', [HarvestController::class, 'auditQuota'])->name('api.harvests.audit-quota');
+    Route::post('/harvests/{id}/settle-supplemental', [HarvestController::class, 'settleSupplemental'])->middleware('idempotency')->name('api.harvests.settle-supplemental');
 
     Route::get('/lots', [LotController::class, 'index'])->name('api.lots.index');
     Route::post('/lots', [LotController::class, 'store'])->name('api.lots.store');
@@ -290,6 +292,12 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::post('/cash-transactions/{id}/approve', [CashTransactionController::class, 'approve'])->middleware('idempotency')->name('api.cash-transactions.approve');
     Route::post('/cash-transactions/{id}/post', [CashTransactionController::class, 'post'])->middleware('idempotency')->name('api.cash-transactions.post');
     Route::post('/cash-transactions/{id}/reverse', [CashTransactionController::class, 'reverse'])->middleware('idempotency')->name('api.cash-transactions.reverse');
+
+    // TT 71/2024 Accounting Periods & Double-Entry General Journal APIs
+    Route::get('/accounting-periods', [AccountingController::class, 'listPeriods'])->name('api.accounting-periods.index');
+    Route::post('/accounting-periods', [AccountingController::class, 'storePeriod'])->name('api.accounting-periods.store');
+    Route::post('/accounting-periods/{id}/close', [AccountingController::class, 'closePeriod'])->middleware('idempotency')->name('api.accounting-periods.close');
+    Route::get('/journal-entries', [AccountingController::class, 'listJournalEntries'])->name('api.journal-entries.index');
 
     // Receivable / Payable APIs (Section 26 of 12_API_SPECIFICATION.md)
     Route::get('/receivable-payables/summary', [ReceivablePayableController::class, 'summary'])->name('api.receivable-payables.summary');

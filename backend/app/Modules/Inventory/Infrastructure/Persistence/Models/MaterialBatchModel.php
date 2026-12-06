@@ -17,11 +17,13 @@ class MaterialBatchModel extends Model
 
     protected $fillable = [
         'cooperative_id',
+        'warehouse_id',
         'material_id',
         'stock_receipt_line_id',
         'batch_number',
         'quantity',
         'initial_quantity',
+        'unit_cost',
         'manufactured_at',
         'expired_at',
         'status',
@@ -30,6 +32,7 @@ class MaterialBatchModel extends Model
     protected $casts = [
         'quantity' => 'decimal:4',
         'initial_quantity' => 'decimal:4',
+        'unit_cost' => 'decimal:2',
         'manufactured_at' => 'date',
         'expired_at' => 'date',
     ];
@@ -37,6 +40,11 @@ class MaterialBatchModel extends Model
     public function cooperative(): BelongsTo
     {
         return $this->belongsTo(CooperativeModel::class, 'cooperative_id');
+    }
+
+    public function warehouse(): BelongsTo
+    {
+        return $this->belongsTo(WarehouseModel::class, 'warehouse_id');
     }
 
     public function material(): BelongsTo

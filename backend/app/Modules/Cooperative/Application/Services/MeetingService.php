@@ -178,7 +178,7 @@ class MeetingService
             'resolution_code' => $resolutionCode,
             'resolution_type' => $resType,
             'choice' => $choice,
-            'weight' => $data['weight'] ?? 1.0000,
+            'weight' => 1.0000,
             'created_at' => now(),
         ]);
 

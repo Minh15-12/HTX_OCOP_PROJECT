@@ -241,6 +241,31 @@ class HarvestController extends BaseController
         );
     }
 
+    public function settleSupplemental(string $id, Request $request, HarvestSettlementService $settlementService): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.UPDATE') && !Gate::allows('FINANCE.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền quyết toán bổ sung sản lượng vượt trần', status: 403);
+        }
+
+        $request->validate([
+            'grade_a_price' => ['nullable', 'numeric', 'min:0'],
+            'grade_b_price' => ['nullable', 'numeric', 'min:0'],
+            'service_fee_rate' => ['nullable', 'numeric', 'between:0,1'],
+        ]);
+
+        $result = $settlementService->settleSupplementalWithheldHarvest(
+            harvestId: $id,
+            gradeAPrice: $request->filled('grade_a_price') ? (float) $request->input('grade_a_price') : null,
+            gradeBPrice: $request->filled('grade_b_price') ? (float) $request->input('grade_b_price') : null,
+            serviceFeeRate: $request->filled('service_fee_rate') ? (float) $request->input('service_fee_rate') : 0.025
+        );
+
+        return ApiResponse::success(
+            data: $result,
+            message: 'Quyết toán bổ sung sản lượng vượt trần sau khi BKS phê duyệt thành công'
+        );
+    }
+
     public function harvestWindow(Request $request): JsonResponse
     {
         if (!Gate::allows('AGRICULTURE.READ')) {

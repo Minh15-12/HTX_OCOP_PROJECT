@@ -218,6 +218,19 @@ class ProductService
             $updates['status'] = $dto->status;
         }
 
+        $effectiveOcopStatus = $dto->ocopStatus ?? $product->ocop_status;
+        $effectiveDecisionNumber = $dto->decisionNumber !== null ? $dto->decisionNumber : $product->decision_number;
+        $effectiveDecisionDate = $dto->decisionDate !== null ? $dto->decisionDate : ($product->decision_date?->format('Y-m-d') ?? $product->decision_date);
+
+        if ($effectiveOcopStatus === 'CERTIFIED' && (empty($effectiveDecisionNumber) || empty($effectiveDecisionDate))) {
+            throw new DomainException(
+                'Không thể chuyển sản phẩm sang trạng thái Đã chứng nhận (CERTIFIED) khi chưa có Số Quyết định và Ngày công nhận.',
+                'CERTIFIED_REQUIRES_DECISION',
+                null,
+                422
+            );
+        }
+
         if (!empty($updates)) {
             $product->update($updates);
 
