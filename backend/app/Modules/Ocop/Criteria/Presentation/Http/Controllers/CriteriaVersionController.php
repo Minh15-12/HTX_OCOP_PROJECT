@@ -5,6 +5,7 @@ namespace Modules\Ocop\Criteria\Presentation\Http\Controllers;
 use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Modules\Ocop\Criteria\Application\DTOs\CreateCriteriaVersionDTO;
 use Modules\Ocop\Criteria\Application\DTOs\UpdateCriteriaVersionDTO;
 use Modules\Ocop\Criteria\Application\Services\CriteriaVersionService;
@@ -20,6 +21,10 @@ class CriteriaVersionController extends BaseController
 
     public function index(Request $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_CRITERIA.READ') && !Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem bộ tiêu chí OCOP', status: 403);
+        }
+
         $filters = $request->only(['status', 'search']);
         $perPage = (int) $request->get('per_page', 15);
         $sort = (string) $request->get('sort', '-created_at');
@@ -44,6 +49,10 @@ class CriteriaVersionController extends BaseController
 
     public function store(CreateCriteriaVersionRequest $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền tạo phiên bản bộ tiêu chí OCOP', status: 403);
+        }
+
         $dto = CreateCriteriaVersionDTO::fromArray($request->validated());
         $version = $this->versionService->createVersion($dto);
 
@@ -56,6 +65,10 @@ class CriteriaVersionController extends BaseController
 
     public function show(string $id): JsonResponse
     {
+        if (!Gate::allows('OCOP_CRITERIA.READ') && !Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem chi tiết bộ tiêu chí OCOP', status: 403);
+        }
+
         $version = $this->versionService->getVersionById($id);
 
         return $this->success(
@@ -66,6 +79,10 @@ class CriteriaVersionController extends BaseController
 
     public function update(string $id, UpdateCriteriaVersionRequest $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền cập nhật bộ tiêu chí OCOP', status: 403);
+        }
+
         $dto = UpdateCriteriaVersionDTO::fromArray($request->validated());
         $version = $this->versionService->updateVersion($id, $dto);
 
@@ -77,6 +94,10 @@ class CriteriaVersionController extends BaseController
 
     public function publish(string $id): JsonResponse
     {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền phát hành bộ tiêu chí OCOP', status: 403);
+        }
+
         $version = $this->versionService->publishVersion($id);
 
         return $this->success(

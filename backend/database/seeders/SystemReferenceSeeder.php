@@ -15,14 +15,18 @@ class SystemReferenceSeeder extends Seeder
         $roles = [
             ['code' => 'SYSTEM_ADMIN', 'name' => 'Quản trị viên kỹ thuật hệ thống', 'description' => 'Quản trị kỹ thuật, tài khoản, cấu hình, sao lưu.'],
             ['code' => 'HTX_OWNER', 'name' => 'Đại diện HTX / Chủ thể OCOP', 'description' => 'Toàn quyền điều hành HTX, lập hồ sơ OCOP, tự đánh giá, nộp hồ sơ.'],
+            ['code' => 'HTX_DIRECTOR', 'name' => 'Giám đốc điều hành HTX', 'description' => 'Điều hành sản xuất, kho vận, tài chính nội bộ và ký trình hồ sơ OCOP.'],
+            ['code' => 'HTX_SUPERVISOR', 'name' => 'Ban kiểm soát HTX', 'description' => 'Kiểm tra, giám sát hoạt động tài chính, kiểm toán nội bộ và tuân thủ HTX.'],
             ['code' => 'ACCOUNTANT', 'name' => 'Kế toán HTX', 'description' => 'Quản lý thu chi, công nợ, giao dịch vốn góp, phân chia lợi nhuận và sổ sách tài chính.'],
             ['code' => 'STOREKEEPER', 'name' => 'Thủ kho HTX', 'description' => 'Quản lý xuất nhập tồn vật tư nông nghiệp, kiểm kê kho và lô hàng.'],
             ['code' => 'AGRICULTURE_OFFICER', 'name' => 'Cán bộ Kỹ thuật Nông nghiệp', 'description' => 'Quản lý vùng trồng, thửa đất, nhật ký canh tác điện tử và mùa vụ.'],
             ['code' => 'HTX_STAFF', 'name' => 'Cán bộ HTX', 'description' => 'Cán bộ nghiệp vụ quản lý xã viên, mùa vụ, kho vật tư.'],
+            ['code' => 'HTX_MEMBER', 'name' => 'Xã viên HTX', 'description' => 'Xã viên trực tiếp ghi nhận nhật ký canh tác trên thửa đất được giao và tra cứu công nợ/vốn góp cá nhân.'],
             ['code' => 'OCOP_PREPARER', 'name' => 'Chuyên viên số hóa OCOP', 'description' => 'Phụ trách số hóa hồ sơ OCOP, nhập liệu thuyết minh, gắn minh chứng.'],
             ['code' => 'RECEIVING_REVIEWER', 'name' => 'Cán bộ tiếp nhận/thẩm tra', 'description' => 'Kiểm tra tính đầy đủ hồ sơ OCOP, yêu cầu bổ sung.'],
             ['code' => 'EVIDENCE_REVIEWER', 'name' => 'Chuyên viên thẩm định minh chứng', 'description' => 'Thẩm định tính hợp lệ/pháp lý của minh chứng.'],
             ['code' => 'EVALUATOR', 'name' => 'Giám khảo OCOP', 'description' => 'Chấm điểm độc lập hồ sơ OCOP trên các chỉ tiêu.'],
+            ['code' => 'COUNCIL_CHAIR', 'name' => 'Chủ tịch Hội đồng OCOP', 'description' => 'Chủ trì phiên đánh giá, tổng hợp kết quả và phê duyệt đề xuất Hội đồng OCOP.'],
             ['code' => 'COUNCIL_MEMBER', 'name' => 'Thành viên Hội đồng OCOP', 'description' => 'Thành viên hội đồng chấm điểm độc lập.'],
             ['code' => 'COUNCIL_SECRETARY', 'name' => 'Thư ký Hội đồng OCOP', 'description' => 'Tổng hợp điểm, kiểm tra độ lệch điểm, lập biên bản họp.'],
             ['code' => 'AUTHORITY', 'name' => 'Cấp có thẩm quyền', 'description' => 'Quyết định công nhận kết quả phân hạng OCOP chính thức.'],
@@ -91,6 +95,7 @@ class SystemReferenceSeeder extends Seeder
             ['code' => 'INVENTORY.READ', 'name' => 'Xem kho & tồn kho vật tư', 'module' => 'Inventory'],
             ['code' => 'INVENTORY.CREATE', 'name' => 'Tạo vật tư mới', 'module' => 'Inventory'],
             ['code' => 'INVENTORY.UPDATE', 'name' => 'Cập nhật vật tư', 'module' => 'Inventory'],
+            ['code' => 'INVENTORY.DELETE', 'name' => 'Xóa kho / vật tư', 'module' => 'Inventory'],
             ['code' => 'INVENTORY.RECEIPT.CREATE', 'name' => 'Tạo phiếu nhập kho', 'module' => 'Inventory'],
             ['code' => 'INVENTORY.ISSUE.CREATE', 'name' => 'Tạo phiếu xuất kho', 'module' => 'Inventory'],
             ['code' => 'INVENTORY.COUNT.CREATE', 'name' => 'Tạo phiếu kiểm kê kho', 'module' => 'Inventory'],
@@ -103,6 +108,7 @@ class SystemReferenceSeeder extends Seeder
             ['code' => 'FINANCE.READ', 'name' => 'Xem sổ sách & giao dịch tài chính', 'module' => 'Finance'],
             ['code' => 'FINANCE.CREATE', 'name' => 'Tạo giao dịch thu / chi', 'module' => 'Finance'],
             ['code' => 'FINANCE.UPDATE', 'name' => 'Sửa giao dịch thu / chi', 'module' => 'Finance'],
+            ['code' => 'FINANCE.POST', 'name' => 'Ghi sổ giao dịch thu / chi', 'module' => 'Finance'],
             ['code' => 'FINANCE.TRANSACTION.CREATE', 'name' => 'Lập phiếu thu / chi', 'module' => 'Finance'],
             ['code' => 'FINANCE.TRANSACTION.UPDATE', 'name' => 'Cập nhật phiếu thu / chi', 'module' => 'Finance'],
             ['code' => 'FINANCE.TRANSACTION.APPROVE', 'name' => 'Duyệt phiếu thu / chi', 'module' => 'Finance'],
@@ -170,12 +176,40 @@ class SystemReferenceSeeder extends Seeder
                 'FARMING_LOG.READ', 'FARMING_LOG.CREATE', 'FARMING_LOG.UPDATE',
                 'HARVEST.READ', 'HARVEST.CREATE', 'HARVEST.UPDATE',
                 'PRODUCT.READ', 'PRODUCT.CREATE', 'PRODUCT.UPDATE', 'PRODUCT.DELETE',
-                'INVENTORY.READ', 'INVENTORY.CREATE', 'INVENTORY.UPDATE',
+                'INVENTORY.READ', 'INVENTORY.CREATE', 'INVENTORY.UPDATE', 'INVENTORY.DELETE',
                 'STOCK.READ', 'STOCK.CREATE', 'STOCK.UPDATE', 'STOCK.APPROVE',
-                'FINANCE.READ', 'FINANCE.CREATE', 'FINANCE.UPDATE', 'FINANCE.TRANSACTION.CREATE', 'FINANCE.TRANSACTION.APPROVE',
+                'FINANCE.READ', 'FINANCE.CREATE', 'FINANCE.UPDATE', 'FINANCE.POST', 'FINANCE.TRANSACTION.CREATE', 'FINANCE.TRANSACTION.APPROVE',
+                'OCOP_APPLICATION.READ', 'OCOP_APPLICATION.CREATE', 'OCOP_APPLICATION.UPDATE', 'OCOP_APPLICATION.SUBMIT',
+                'OCOP_EVIDENCE.READ', 'OCOP_EVIDENCE.UPLOAD', 'OCOP_EVIDENCE.REPLACE', 'OCOP_EVIDENCE.DOWNLOAD',
+                'OCOP_CRITERIA.READ', 'REPORT.READ', 'REPORT.EXPORT', 'AUDIT.READ',
+            ],
+
+            // HTX_DIRECTOR: Executive director managing daily operations and dossier submission
+            'HTX_DIRECTOR' => [
+                'COOPERATIVE.READ', 'COOPERATIVE.UPDATE', 'COOP.READ', 'COOP.UPDATE',
+                'MEMBER.READ', 'MEMBER.CREATE', 'MEMBER.UPDATE', 'MEMBER.APPROVE',
+                'CAPITAL.READ', 'CAPITAL.MANAGE', 'CAPITAL.CREATE', 'CAPITAL.APPROVE',
+                'AGRICULTURE.READ', 'AGRICULTURE.CREATE', 'AGRICULTURE.UPDATE', 'AGRICULTURE.DELETE',
+                'FARMING_LOG.READ', 'FARMING_LOG.CREATE', 'FARMING_LOG.UPDATE',
+                'HARVEST.READ', 'HARVEST.CREATE', 'HARVEST.UPDATE',
+                'PRODUCT.READ', 'PRODUCT.CREATE', 'PRODUCT.UPDATE',
+                'INVENTORY.READ', 'INVENTORY.CREATE', 'INVENTORY.UPDATE', 'INVENTORY.DELETE',
+                'STOCK.READ', 'STOCK.CREATE', 'STOCK.UPDATE', 'STOCK.APPROVE',
+                'FINANCE.READ', 'FINANCE.CREATE', 'FINANCE.UPDATE', 'FINANCE.POST', 'FINANCE.TRANSACTION.CREATE', 'FINANCE.TRANSACTION.APPROVE',
                 'OCOP_APPLICATION.READ', 'OCOP_APPLICATION.CREATE', 'OCOP_APPLICATION.UPDATE', 'OCOP_APPLICATION.SUBMIT',
                 'OCOP_EVIDENCE.READ', 'OCOP_EVIDENCE.UPLOAD', 'OCOP_EVIDENCE.REPLACE', 'OCOP_EVIDENCE.DOWNLOAD',
                 'OCOP_CRITERIA.READ', 'REPORT.READ', 'REPORT.EXPORT',
+            ],
+
+            // HTX_SUPERVISOR: Internal supervisory board monitoring compliance and audit trail
+            'HTX_SUPERVISOR' => [
+                'COOPERATIVE.READ', 'COOP.READ',
+                'MEMBER.READ', 'CAPITAL.READ',
+                'AGRICULTURE.READ', 'FARMING_LOG.READ', 'HARVEST.READ',
+                'PRODUCT.READ', 'INVENTORY.READ', 'STOCK.READ',
+                'FINANCE.READ',
+                'OCOP_CRITERIA.READ', 'OCOP_APPLICATION.READ', 'OCOP_EVIDENCE.READ', 'OCOP_EVIDENCE.DOWNLOAD',
+                'REPORT.READ', 'REPORT.EXPORT', 'AUDIT.READ',
             ],
 
             // ACCOUNTANT: Financial accounting & capital ledger (No self-approval for expenses - SoD)
@@ -183,7 +217,7 @@ class SystemReferenceSeeder extends Seeder
                 'COOPERATIVE.READ', 'COOP.READ',
                 'MEMBER.READ',
                 'CAPITAL.READ', 'CAPITAL.MANAGE', 'CAPITAL.CREATE',
-                'FINANCE.READ', 'FINANCE.CREATE', 'FINANCE.UPDATE', 'FINANCE.TRANSACTION.CREATE', 'FINANCE.TRANSACTION.UPDATE',
+                'FINANCE.READ', 'FINANCE.CREATE', 'FINANCE.UPDATE', 'FINANCE.POST', 'FINANCE.TRANSACTION.CREATE', 'FINANCE.TRANSACTION.UPDATE',
                 'INVENTORY.READ', 'STOCK.READ',
                 'REPORT.READ', 'REPORT.EXPORT',
             ],
@@ -192,7 +226,7 @@ class SystemReferenceSeeder extends Seeder
             'STOREKEEPER' => [
                 'COOPERATIVE.READ', 'COOP.READ',
                 'PRODUCT.READ',
-                'INVENTORY.READ', 'INVENTORY.CREATE', 'INVENTORY.UPDATE',
+                'INVENTORY.READ', 'INVENTORY.CREATE', 'INVENTORY.UPDATE', 'INVENTORY.DELETE',
                 'INVENTORY.RECEIPT.CREATE', 'INVENTORY.ISSUE.CREATE', 'INVENTORY.COUNT.CREATE',
                 'STOCK.READ', 'STOCK.CREATE', 'STOCK.UPDATE', 'STOCK.APPROVE',
             ],
@@ -206,6 +240,7 @@ class SystemReferenceSeeder extends Seeder
                 'HARVEST.READ', 'HARVEST.CREATE', 'HARVEST.UPDATE',
                 'PRODUCT.READ',
                 'INVENTORY.READ', 'STOCK.READ',
+                'REPORT.READ',
             ],
 
             // HTX_STAFF: General support staff
@@ -213,18 +248,29 @@ class SystemReferenceSeeder extends Seeder
                 'COOPERATIVE.READ', 'COOP.READ',
                 'MEMBER.READ', 'MEMBER.CREATE', 'MEMBER.UPDATE',
                 'AGRICULTURE.READ', 'AGRICULTURE.CREATE',
+                'FARMING_LOG.READ', 'FARMING_LOG.CREATE',
+                'HARVEST.READ', 'PRODUCT.READ',
                 'INVENTORY.READ', 'INVENTORY.RECEIPT.CREATE', 'INVENTORY.ISSUE.CREATE',
+                'OCOP_APPLICATION.READ', 'OCOP_EVIDENCE.READ',
                 'REPORT.READ',
             ],
 
-            // OCOP_PREPARER: Digitizing application & uploading evidence
+            // HTX_MEMBER: Field farmer recording logs and viewing own/cooperative catalog
+            'HTX_MEMBER' => [
+                'COOPERATIVE.READ', 'COOP.READ',
+                'AGRICULTURE.READ', 'FARMING_LOG.READ', 'FARMING_LOG.CREATE', 'HARVEST.READ',
+                'PRODUCT.READ', 'OCOP_CRITERIA.READ',
+            ],
+
+            // OCOP_PREPARER: Digitizing application & uploading evidence (SoD: legal submission belongs to HTX_OWNER/HTX_DIRECTOR)
             'OCOP_PREPARER' => [
                 'COOPERATIVE.READ', 'COOP.READ',
                 'PRODUCT.READ',
                 'AGRICULTURE.READ', 'FARMING_LOG.READ', 'HARVEST.READ',
                 'OCOP_CRITERIA.READ',
-                'OCOP_APPLICATION.READ', 'OCOP_APPLICATION.CREATE', 'OCOP_APPLICATION.UPDATE', 'OCOP_APPLICATION.SUBMIT',
+                'OCOP_APPLICATION.READ', 'OCOP_APPLICATION.CREATE', 'OCOP_APPLICATION.UPDATE',
                 'OCOP_EVIDENCE.READ', 'OCOP_EVIDENCE.UPLOAD', 'OCOP_EVIDENCE.REPLACE', 'OCOP_EVIDENCE.DOWNLOAD',
+                'REPORT.READ', 'REPORT.EXPORT',
             ],
 
             // RECEIVING_REVIEWER: Review completeness & return dossier
@@ -247,6 +293,16 @@ class SystemReferenceSeeder extends Seeder
                 'OCOP_APPLICATION.READ',
                 'OCOP_EVIDENCE.READ', 'OCOP_EVIDENCE.DOWNLOAD',
                 'OCOP_EVALUATION.READ', 'OCOP_EVALUATION.SCORE', 'OCOP_EVALUATION.LOCK',
+            ],
+
+            // COUNCIL_CHAIR: Chairing OCOP evaluation council & approving final decision
+            'COUNCIL_CHAIR' => [
+                'OCOP_CRITERIA.READ',
+                'OCOP_APPLICATION.READ',
+                'OCOP_EVIDENCE.READ', 'OCOP_EVIDENCE.DOWNLOAD',
+                'OCOP_EVALUATION.READ', 'OCOP_EVALUATION.SCORE', 'OCOP_EVALUATION.LOCK', 'OCOP_EVALUATION.CONSOLIDATE',
+                'OCOP_DECISION.READ', 'OCOP_DECISION.RECORD', 'OCOP_DECISION.APPROVE',
+                'REPORT.READ', 'REPORT.EXPORT',
             ],
 
             // COUNCIL_MEMBER: Council members scoring & consolidating

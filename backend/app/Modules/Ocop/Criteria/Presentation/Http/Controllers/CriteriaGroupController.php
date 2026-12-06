@@ -4,6 +4,7 @@ namespace Modules\Ocop\Criteria\Presentation\Http\Controllers;
 
 use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Gate;
 use Modules\Ocop\Criteria\Application\DTOs\CreateCriteriaGroupDTO;
 use Modules\Ocop\Criteria\Application\Services\CriteriaTreeService;
 use Modules\Ocop\Criteria\Presentation\Http\Requests\CreateCriteriaGroupRequest;
@@ -17,6 +18,10 @@ class CriteriaGroupController extends BaseController
 
     public function indexByVersion(string $versionId): JsonResponse
     {
+        if (!Gate::allows('OCOP_CRITERIA.READ') && !Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem nhóm tiêu chí OCOP', status: 403);
+        }
+
         $groups = $this->treeService->listGroupsByVersion($versionId);
 
         return $this->success(
@@ -27,6 +32,10 @@ class CriteriaGroupController extends BaseController
 
     public function storeInVersion(string $versionId, CreateCriteriaGroupRequest $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền cấu hình nhóm tiêu chí OCOP', status: 403);
+        }
+
         $payload = array_merge($request->validated(), ['criteria_version_id' => $versionId]);
         $dto = CreateCriteriaGroupDTO::fromArray($payload);
         $group = $this->treeService->createGroup($dto);

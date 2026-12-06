@@ -37,6 +37,17 @@ export function useAuthStore() {
     window.dispatchEvent(new CustomEvent('auth-user-updated'));
   };
 
+  const hasRole = (roles: string[]): boolean => {
+    if (!user?.roles || !Array.isArray(user.roles)) {
+      return false;
+    }
+    const userRoleCodes = user.roles
+      .map((r: unknown) => (typeof r === 'string' ? r : (r as { code?: string })?.code))
+      .filter((code): code is string => Boolean(code));
+
+    return roles.some((role) => userRoleCodes.includes(role));
+  };
+
   return {
     user,
     token,
@@ -44,5 +55,6 @@ export function useAuthStore() {
     setAuth,
     updateUser,
     logout,
+    hasRole,
   };
 }

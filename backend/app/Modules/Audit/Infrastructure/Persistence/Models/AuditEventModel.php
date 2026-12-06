@@ -4,10 +4,11 @@ namespace Modules\Audit\Infrastructure\Persistence\Models;
 
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Modules\Cooperative\Application\Traits\BelongsToTenant;
 
 class AuditEventModel extends Model
 {
-    use HasUuids;
+    use BelongsToTenant, HasUuids;
 
     protected $table = 'audit_events';
 

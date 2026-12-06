@@ -5,6 +5,7 @@ namespace Modules\Cooperative\Presentation\Http\Middleware;
 use App\Shared\Application\Responses\ApiResponse;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
@@ -48,7 +49,7 @@ class EnforceTenantScope
             if ($isGlobalAdmin) {
                 if (!empty($requestedTenantId)) {
                     // Validate that the requested tenant UUID actually exists
-                    if (strlen($requestedTenantId) === 36 && CooperativeModel::where('id', $requestedTenantId)->exists()) {
+                    if (Str::isUuid($requestedTenantId) && CooperativeModel::where('id', $requestedTenantId)->exists()) {
                         $this->tenantContext->setCooperativeId($requestedTenantId);
                     } else {
                         return ApiResponse::error(

@@ -20,4 +20,16 @@ class TenantContext
     {
         return !empty($this->cooperativeId);
     }
+
+    public function runAsTenant(?string $cooperativeId, callable $callback): mixed
+    {
+        $previous = $this->cooperativeId;
+        $this->cooperativeId = $cooperativeId;
+
+        try {
+            return $callback();
+        } finally {
+            $this->cooperativeId = $previous;
+        }
+    }
 }

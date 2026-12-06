@@ -118,14 +118,17 @@ class CapitalContributionService
 
     public function getContributionById(string $id): CapitalContributionModel
     {
-        $contribution = CapitalContributionModel::with(['member.cooperative', 'landContribution'])->find($id);
+        $contribution = CapitalContributionModel::with([
+            'member' => fn ($q) => $q->withoutTenantScope()->with('cooperative'),
+            'landContribution',
+        ])->find($id);
 
         if (!$contribution) {
             throw new DomainException('Lịch sử góp vốn không tồn tại trong hệ thống', 'CONTRIBUTION_NOT_FOUND', null, 404);
         }
 
         // Verify Tenant Scope
-        if ($this->tenantContext->hasTenant() && $contribution->member->cooperative_id !== $this->tenantContext->getCooperativeId()) {
+        if ($this->tenantContext->hasTenant() && $contribution->member?->cooperative_id !== $this->tenantContext->getCooperativeId()) {
             throw new DomainException('Bạn không có quyền truy cập dữ liệu góp vốn của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
         }
 

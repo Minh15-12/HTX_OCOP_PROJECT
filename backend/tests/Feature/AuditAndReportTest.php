@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Audit\Infrastructure\Persistence\Models\AuditEventModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
+use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
@@ -30,6 +31,29 @@ class AuditAndReportTest extends TestCase
             ['name' => $roleName],
             ['id' => (string) Str::uuid(), 'code' => $roleName, 'display_name' => $roleName, 'description' => $roleName]
         );
+
+        $permCodes = [
+            'AUDIT.READ',
+            'REPORT.READ',
+            'REPORT.EXPORT',
+            'OCOP_APPLICATION.READ',
+            'OCOP_APPLICATION.CREATE',
+            'OCOP_APPLICATION.UPDATE',
+            'OCOP_EVIDENCE.READ',
+            'OCOP_EVIDENCE.DOWNLOAD',
+            'OCOP_DECISION.READ',
+            'OCOP_DECISION.APPROVE',
+            'FINANCE.READ',
+        ];
+        $permIds = [];
+        foreach ($permCodes as $code) {
+            $perm = PermissionModel::firstOrCreate(
+                ['code' => $code],
+                ['id' => (string) Str::uuid(), 'name' => $code, 'module' => 'Audit']
+            );
+            $permIds[] = $perm->id;
+        }
+        $role->permissions()->syncWithoutDetaching($permIds);
 
         $user = UserModel::create([
             'id' => (string) Str::uuid(),

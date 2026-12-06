@@ -61,7 +61,9 @@ class OcopEvidenceAutoExtractionService
         ?string $productionUnitId = null,
         array $scopeInput = []
     ): EvidenceModel|array {
-        $application = OcopApplicationModel::with(['cooperative', 'product', 'criteriaVersion'])->find($applicationId);
+        $application = OcopApplicationModel::withoutTenantScope()
+            ->with(['cooperative', 'product', 'criteriaVersion'])
+            ->find($applicationId);
 
         if (!$application) {
             throw new DomainException(
@@ -175,7 +177,7 @@ class OcopEvidenceAutoExtractionService
         $plotIds = !empty($scopeInput['plot_ids']) && is_array($scopeInput['plot_ids']) ? array_values(array_unique($scopeInput['plot_ids'])) : [];
 
         if ($productionUnitId) {
-            $unit = ProductionUnitModel::find($productionUnitId);
+            $unit = ProductionUnitModel::withoutTenantScope()->find($productionUnitId);
             if (!$unit) {
                 throw new DomainException('Không tìm thấy vùng sản xuất được chọn', 'PRODUCTION_UNIT_NOT_FOUND', null, 404);
             }
@@ -186,7 +188,9 @@ class OcopEvidenceAutoExtractionService
 
         $cropSeasonName = null;
         if ($cropSeasonId) {
-            $season = CropSeasonModel::with('productionUnit')->find($cropSeasonId);
+            $season = CropSeasonModel::with([
+                'productionUnit' => fn ($q) => $q->withoutTenantScope(),
+            ])->find($cropSeasonId);
             if (!$season) {
                 throw new DomainException('Không tìm thấy mùa vụ được chọn', 'CROP_SEASON_NOT_FOUND', null, 404);
             }

@@ -5,6 +5,7 @@ namespace Modules\Ocop\Evaluation\Presentation\Http\Controllers;
 use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Modules\Ocop\Evaluation\Application\DTOs\AssignEvaluatorsDTO;
 use Modules\Ocop\Evaluation\Application\DTOs\CreateEvaluationSessionDTO;
 use Modules\Ocop\Evaluation\Application\Services\EvaluationSessionService;
@@ -20,6 +21,10 @@ class EvaluationSessionController extends BaseController
 
     public function index(Request $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_EVALUATION.READ') && !Gate::allows('OCOP_DECISION.READ')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem phiên đánh giá OCOP', status: 403);
+        }
+
         $filters = $request->only(['application_id', 'council_level_id', 'status']);
         $perPage = (int) $request->get('per_page', 15);
 
@@ -41,6 +46,10 @@ class EvaluationSessionController extends BaseController
 
     public function store(CreateEvaluationSessionRequest $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_EVALUATION.CONSOLIDATE') && !Gate::allows('OCOP_DECISION.RECORD') && !Gate::allows('OCOP_DECISION.APPROVE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền mở phiên đánh giá OCOP', status: 403);
+        }
+
         $dto = CreateEvaluationSessionDTO::fromArray($request->validated());
         $session = $this->sessionService->createSession($dto);
 
@@ -53,6 +62,10 @@ class EvaluationSessionController extends BaseController
 
     public function show(string $id): JsonResponse
     {
+        if (!Gate::allows('OCOP_EVALUATION.READ') && !Gate::allows('OCOP_DECISION.READ')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem chi tiết phiên đánh giá OCOP', status: 403);
+        }
+
         $session = $this->sessionService->getSession($id);
 
         return $this->success(
@@ -63,6 +76,10 @@ class EvaluationSessionController extends BaseController
 
     public function update(string $id, Request $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_EVALUATION.CONSOLIDATE') && !Gate::allows('OCOP_DECISION.RECORD') && !Gate::allows('OCOP_DECISION.APPROVE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền cập nhật phiên đánh giá OCOP', status: 403);
+        }
+
         $session = $this->sessionService->updateSession($id, $request->only(['status']));
 
         return $this->success(
@@ -73,6 +90,10 @@ class EvaluationSessionController extends BaseController
 
     public function assignEvaluators(string $id, AssignEvaluatorsRequest $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_EVALUATION.CONSOLIDATE') && !Gate::allows('OCOP_DECISION.RECORD') && !Gate::allows('OCOP_DECISION.APPROVE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền phân công giám khảo OCOP', status: 403);
+        }
+
         $dto = AssignEvaluatorsDTO::fromArray($request->validated());
         $session = $this->sessionService->assignEvaluators($id, $dto);
 

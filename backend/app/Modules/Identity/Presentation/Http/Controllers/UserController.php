@@ -51,6 +51,9 @@ class UserController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền tạo mới người dùng', status: 403);
         }
 
+        $actor = auth()->user();
+        $isSystemAdmin = $actor instanceof UserModel && $actor->hasRole('SYSTEM_ADMIN');
+
         $validated = $request->validate([
             'username' => 'required|string|max:100|unique:users,username',
             'email' => 'required|email|max:255|unique:users,email',
@@ -58,9 +61,21 @@ class UserController extends BaseController
             'full_name' => 'required|string|max:255',
             'phone_number' => 'nullable|string|max:30',
             'role_code' => 'required|string|exists:roles,code',
+            'cooperative_id' => 'nullable|uuid|exists:cooperatives,id',
         ]);
 
-        $cooperativeId = $this->tenantContext->getCooperativeId() ?: $request->input('cooperative_id');
+        if (!$isSystemAdmin && strtoupper($validated['role_code']) === 'SYSTEM_ADMIN') {
+            return ApiResponse::error('FORBIDDEN_PRIVILEGE_ESCALATION', 'Bạn không có quyền cấp vai trò Quản trị viên hệ thống', status: 403);
+        }
+
+        $scopedCoopId = $this->tenantContext->getCooperativeId() ?: $actor?->cooperative_id;
+        if (!$isSystemAdmin && !empty($validated['cooperative_id']) && $scopedCoopId && $validated['cooperative_id'] !== $scopedCoopId) {
+            return ApiResponse::error('UNAUTHORIZED_TENANT_ACCESS', 'Bạn không có quyền tạo tài khoản cho Hợp tác xã khác', status: 403);
+        }
+
+        $cooperativeId = $isSystemAdmin
+            ? ($validated['cooperative_id'] ?? $this->tenantContext->getCooperativeId())
+            : $scopedCoopId;
 
         $user = UserModel::create([
             'id' => (string) Str::uuid(),
@@ -95,9 +110,19 @@ class UserController extends BaseController
 
     public function update(Request $request, string $id): JsonResponse
     {
-        $user = UserModel::find($id);
+        if (!Gate::allows('USER.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền cập nhật người dùng', status: 403);
+        }
+
+        $user = UserModel::with('roles')->find($id);
         if (!$user) {
             return ApiResponse::error('NOT_FOUND', 'Không tìm thấy người dùng', status: 404);
+        }
+
+        $actor = auth()->user();
+        $isSystemAdmin = $actor instanceof UserModel && $actor->hasRole('SYSTEM_ADMIN');
+        if ($this->tenantContext->hasTenant() && $user->cooperative_id !== $this->tenantContext->getCooperativeId()) {
+            return ApiResponse::error('UNAUTHORIZED_TENANT_ACCESS', 'Bạn không có quyền cập nhật người dùng của Hợp tác xã khác', status: 403);
         }
 
         $validated = $request->validate([
@@ -107,6 +132,10 @@ class UserController extends BaseController
             'role_code' => 'nullable|string|exists:roles,code',
             'status' => 'nullable|string|in:ACTIVE,LOCKED,DISABLED',
         ]);
+
+        if (!$isSystemAdmin && ($user->hasRole('SYSTEM_ADMIN') || (!empty($validated['role_code']) && strtoupper($validated['role_code']) === 'SYSTEM_ADMIN'))) {
+            return ApiResponse::error('FORBIDDEN_PRIVILEGE_ESCALATION', 'Bạn không có quyền gán hoặc chỉnh sửa vai trò Quản trị viên hệ thống', status: 403);
+        }
 
         $user->update(array_filter([
             'full_name' => $validated['full_name'] ?? null,
@@ -122,11 +151,16 @@ class UserController extends BaseController
             }
         }
 
+        if (isset($validated['status']) && $validated['status'] !== 'ACTIVE') {
+            $user->tokens()->delete();
+        }
+
         $this->auditService->log(
             action: 'USER_UPDATED',
             entityType: 'User',
             entityId: $user->id,
-            after: $validated
+            after: $validated,
+            cooperativeId: $user->cooperative_id
         );
 
         return ApiResponse::success(
@@ -137,19 +171,42 @@ class UserController extends BaseController
 
     public function toggleStatus(Request $request, string $id): JsonResponse
     {
-        $user = UserModel::find($id);
+        if (!Gate::allows('USER.LOCK') && !Gate::allows('USER.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền khóa/mở khóa tài khoản người dùng', status: 403);
+        }
+
+        $user = UserModel::with('roles')->find($id);
         if (!$user) {
             return ApiResponse::error('NOT_FOUND', 'Không tìm thấy người dùng', status: 404);
+        }
+
+        $actor = auth()->user();
+        $isSystemAdmin = $actor instanceof UserModel && $actor->hasRole('SYSTEM_ADMIN');
+        if ($this->tenantContext->hasTenant() && $user->cooperative_id !== $this->tenantContext->getCooperativeId()) {
+            return ApiResponse::error('UNAUTHORIZED_TENANT_ACCESS', 'Bạn không có quyền thay đổi trạng thái người dùng của Hợp tác xã khác', status: 403);
+        }
+
+        if (!$isSystemAdmin && $user->hasRole('SYSTEM_ADMIN')) {
+            return ApiResponse::error('FORBIDDEN_PRIVILEGE_ESCALATION', 'Bạn không có quyền khóa tài khoản Quản trị viên hệ thống', status: 403);
+        }
+
+        if ($actor && $user->id === $actor->id) {
+            return ApiResponse::error('CANNOT_LOCK_SELF', 'Bạn không thể tự khóa tài khoản đang đăng nhập', status: 422);
         }
 
         $newStatus = $user->status === 'ACTIVE' ? 'LOCKED' : 'ACTIVE';
         $user->update(['status' => $newStatus]);
 
+        if ($newStatus !== 'ACTIVE') {
+            $user->tokens()->delete();
+        }
+
         $this->auditService->log(
             action: 'USER_STATUS_TOGGLED',
             entityType: 'User',
             entityId: $user->id,
-            after: ['status' => $newStatus]
+            after: ['status' => $newStatus],
+            cooperativeId: $user->cooperative_id
         );
 
         return ApiResponse::success(

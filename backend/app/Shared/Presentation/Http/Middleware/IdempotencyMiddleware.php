@@ -7,15 +7,12 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Symfony\Component\HttpFoundation\Response;
 
 class IdempotencyMiddleware
 {
-    /**
-     * Handle an incoming request.
-     *
-     * @param  Closure(Request): (Response)  $next
-     */
     public function handle(Request $request, Closure $next): Response
     {
         $idempotencyKey = $request->header('Idempotency-Key') ?? $request->header('X-Idempotency-Key');
@@ -24,60 +21,82 @@ class IdempotencyMiddleware
             return $next($request);
         }
 
-        // Check if key exists
-        // Using pessimistic lock to prevent race condition if two requests come exactly at the same time
+        $user = $request->user();
+        $tenantId = app()->bound(TenantContext::class)
+            ? app(TenantContext::class)->getCooperativeId()
+            : $user?->cooperative_id;
+        $userId = $user?->id;
+
+        $scopeKey = hash('sha256', implode('|', [
+            $tenantId ?? 'global',
+            $userId ?? 'anon',
+            strtoupper($request->method()),
+            $request->path(),
+        ]));
+
         DB::beginTransaction();
 
         try {
-            $record = IdempotencyKeyModel::where('idempotency_key', $idempotencyKey)
+            $record = IdempotencyKeyModel::where('scope_key', $scopeKey)
+                ->where('idempotency_key', $idempotencyKey)
                 ->lockForUpdate()
                 ->first();
 
             if ($record) {
-                // If it's still processing (no response_code yet)
-                if (is_null($record->response_code)) {
+                if ($record->expires_at && $record->expires_at->isPast()) {
+                    $record->delete();
+                } elseif (is_null($record->response_code)) {
                     DB::rollBack();
 
                     return response()->json([
                         'error' => 'ERR_CONCURRENT_MODIFICATION',
                         'message' => 'Request is already being processed.',
                     ], 409);
+                } else {
+                    DB::rollBack();
+
+                    return response()->json($record->response_body, $record->response_code);
                 }
-
-                // If already processed and successful (2xx), return cached response
-                DB::rollBack();
-
-                return response()->json($record->response_body, $record->response_code);
             }
 
-            // Create new record
             IdempotencyKeyModel::create([
+                'id' => (string) Str::uuid(),
+                'scope_key' => $scopeKey,
                 'idempotency_key' => $idempotencyKey,
+                'cooperative_id' => $tenantId,
+                'user_id' => $userId,
+                'request_method' => strtoupper($request->method()),
                 'request_path' => $request->path(),
                 'expires_at' => Carbon::now()->addHours(24),
             ]);
 
             DB::commit();
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             DB::rollBack();
             throw $e;
         }
 
-        // Process request
-        $response = $next($request);
+        try {
+            $response = $next($request);
+        } catch (\Throwable $e) {
+            IdempotencyKeyModel::where('scope_key', $scopeKey)
+                ->where('idempotency_key', $idempotencyKey)
+                ->delete();
+            throw $e;
+        }
 
-        // Save response if it's successful (2xx) or specific business logic errors that are considered "done" (e.g. 400, 422).
-        // We shouldn't cache 500s because we want the client to retry.
         $statusCode = $response->getStatusCode();
         if ($statusCode >= 200 && $statusCode < 500) {
-            IdempotencyKeyModel::where('idempotency_key', $idempotencyKey)
+            IdempotencyKeyModel::where('scope_key', $scopeKey)
+                ->where('idempotency_key', $idempotencyKey)
                 ->update([
                     'response_code' => $statusCode,
                     'response_body' => json_decode($response->getContent(), true) ?? $response->getContent(),
                 ]);
         } else {
-            // Delete key so it can be retried on 5xx errors
-            IdempotencyKeyModel::where('idempotency_key', $idempotencyKey)->delete();
+            IdempotencyKeyModel::where('scope_key', $scopeKey)
+                ->where('idempotency_key', $idempotencyKey)
+                ->delete();
         }
 
         return $response;

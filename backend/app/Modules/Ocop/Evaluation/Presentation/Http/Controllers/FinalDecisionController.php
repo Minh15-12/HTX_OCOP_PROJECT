@@ -22,6 +22,10 @@ class FinalDecisionController extends BaseController
 
     public function index(Request $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_DECISION.READ') && !Gate::allows('OCOP_APPLICATION.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem danh sách quyết định OCOP', status: 403);
+        }
+
         $decisions = $this->decisionService->listDecisions($request->all());
 
         return $this->success(
@@ -32,6 +36,10 @@ class FinalDecisionController extends BaseController
 
     public function show(string $applicationId): JsonResponse
     {
+        if (!Gate::allows('OCOP_DECISION.READ') && !Gate::allows('OCOP_APPLICATION.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem quyết định công nhận OCOP', status: 403);
+        }
+
         $decision = $this->decisionService->getDecision($applicationId);
 
         return $this->success(
@@ -58,6 +66,10 @@ class FinalDecisionController extends BaseController
 
     public function reject(string $applicationId, RejectApplicationRequest $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_DECISION.APPROVE') && !Gate::allows('OCOP_APPLICATION.RETURN')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền từ chối quyết định công nhận OCOP', status: 403);
+        }
+
         $dto = RejectApplicationDTO::fromArray($request->validated());
         $decision = $this->decisionService->reject($applicationId, $dto);
 

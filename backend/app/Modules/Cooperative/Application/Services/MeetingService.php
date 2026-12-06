@@ -49,7 +49,7 @@ class MeetingService
 
     public function getMeetingById(string $id): MeetingModel
     {
-        $meeting = MeetingModel::with('cooperative')
+        $meeting = MeetingModel::withoutTenantScope()->with('cooperative')
             ->withCount('votes')
             ->find($id);
 

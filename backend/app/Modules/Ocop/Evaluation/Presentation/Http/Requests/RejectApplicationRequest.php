@@ -3,12 +3,13 @@
 namespace Modules\Ocop\Evaluation\Presentation\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\Gate;
 
 class RejectApplicationRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        return Gate::allows('OCOP_DECISION.APPROVE') || Gate::allows('OCOP_APPLICATION.RETURN');
     }
 
     public function rules(): array

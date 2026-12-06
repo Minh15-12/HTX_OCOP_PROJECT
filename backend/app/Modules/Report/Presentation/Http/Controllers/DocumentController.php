@@ -5,6 +5,7 @@ namespace Modules\Report\Presentation\Http\Controllers;
 use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Modules\Report\Application\Services\OcopDocumentService;
 use Modules\Report\Presentation\Http\Resources\GeneratedDocumentResource;
 
@@ -16,6 +17,10 @@ class DocumentController extends BaseController
 
     public function generateDossier(string $applicationId, Request $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_APPLICATION.UPDATE') && !Gate::allows('OCOP_APPLICATION.CREATE') && !Gate::allows('REPORT.EXPORT')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền kết xuất bộ hồ sơ OCOP', status: 403);
+        }
+
         $requestedBy = auth()->id() ?: 'SYSTEM';
         $document = $this->documentService->generateOcopDossierPdf($applicationId, $requestedBy);
 
@@ -28,6 +33,10 @@ class DocumentController extends BaseController
 
     public function generateCertificate(string $applicationId, Request $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_DECISION.APPROVE') && !Gate::allows('OCOP_DECISION.RECORD') && !Gate::allows('REPORT.EXPORT')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền kết xuất Giấy chứng nhận OCOP', status: 403);
+        }
+
         $requestedBy = auth()->id() ?: 'SYSTEM';
         $document = $this->documentService->generateCertificatePdf($applicationId, $requestedBy);
 
@@ -40,6 +49,10 @@ class DocumentController extends BaseController
 
     public function generateForm01(string $applicationId, Request $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_APPLICATION.UPDATE') && !Gate::allows('OCOP_APPLICATION.CREATE') && !Gate::allows('REPORT.EXPORT')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền kết xuất Biểu số 01', status: 403);
+        }
+
         $requestedBy = auth()->id() ?: 'SYSTEM';
         $document = $this->documentService->generateForm01Html($applicationId, $requestedBy);
 
@@ -52,6 +65,10 @@ class DocumentController extends BaseController
 
     public function generateForm02(string $applicationId, Request $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_APPLICATION.UPDATE') && !Gate::allows('OCOP_APPLICATION.CREATE') && !Gate::allows('REPORT.EXPORT')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền kết xuất Biểu số 02', status: 403);
+        }
+
         $requestedBy = auth()->id() ?: 'SYSTEM';
         $document = $this->documentService->generateForm02Html($applicationId, $requestedBy);
 
@@ -64,6 +81,10 @@ class DocumentController extends BaseController
 
     public function generateForm03(string $applicationId, Request $request): JsonResponse
     {
+        if (!Gate::allows('OCOP_APPLICATION.UPDATE') && !Gate::allows('OCOP_APPLICATION.CREATE') && !Gate::allows('REPORT.EXPORT')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền kết xuất Biểu số 03', status: 403);
+        }
+
         $requestedBy = auth()->id() ?: 'SYSTEM';
         $document = $this->documentService->generateForm03Html($applicationId, $requestedBy);
 
@@ -76,6 +97,10 @@ class DocumentController extends BaseController
 
     public function previewForm01(string $applicationId, Request $request)
     {
+        if (!Gate::allows('OCOP_APPLICATION.READ') && !Gate::allows('OCOP_EVIDENCE.READ') && !Gate::allows('REPORT.READ')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem trước Biểu số 01', status: 403);
+        }
+
         $html = $this->documentService->getForm01PreviewHtml($applicationId);
 
         if ($request->wantsJson() && !$request->has('raw')) {
@@ -90,6 +115,10 @@ class DocumentController extends BaseController
 
     public function previewForm02(string $applicationId, Request $request)
     {
+        if (!Gate::allows('OCOP_APPLICATION.READ') && !Gate::allows('OCOP_EVIDENCE.READ') && !Gate::allows('REPORT.READ')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem trước Biểu số 02', status: 403);
+        }
+
         $html = $this->documentService->getForm02PreviewHtml($applicationId);
 
         if ($request->wantsJson() && !$request->has('raw')) {
@@ -104,6 +133,10 @@ class DocumentController extends BaseController
 
     public function previewForm03(string $applicationId, Request $request)
     {
+        if (!Gate::allows('OCOP_APPLICATION.READ') && !Gate::allows('OCOP_EVIDENCE.READ') && !Gate::allows('REPORT.READ')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem trước Biểu số 03', status: 403);
+        }
+
         $html = $this->documentService->getForm03PreviewHtml($applicationId);
 
         if ($request->wantsJson() && !$request->has('raw')) {
@@ -118,6 +151,10 @@ class DocumentController extends BaseController
 
     public function download(string $id)
     {
+        if (!Gate::allows('OCOP_APPLICATION.READ') && !Gate::allows('OCOP_EVIDENCE.DOWNLOAD') && !Gate::allows('REPORT.READ') && !Gate::allows('REPORT.EXPORT')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền tải xuống tài liệu OCOP', status: 403);
+        }
+
         $fileInfo = $this->documentService->downloadDocument($id);
 
         return response($fileInfo['content'], 200, [
@@ -128,6 +165,10 @@ class DocumentController extends BaseController
 
     public function exportDocument(string $applicationId, Request $request)
     {
+        if (!Gate::allows('OCOP_EVIDENCE.DOWNLOAD') && !Gate::allows('REPORT.EXPORT') && !Gate::allows('OCOP_APPLICATION.UPDATE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xuất bộ tài liệu OCOP', status: 403);
+        }
+
         $validated = $request->validate([
             'type' => ['nullable', 'string', 'in:FORM_01,FORM_02,FORM_03,SELF_ASSESSMENT,FULL_BUNDLE'],
             'format' => ['nullable', 'string', 'in:pdf,docx,zip'],

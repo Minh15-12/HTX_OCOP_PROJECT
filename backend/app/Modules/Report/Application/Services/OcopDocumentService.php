@@ -99,7 +99,9 @@ class OcopDocumentService
 
     public function generateCertificatePdf(string $applicationId, string $requestedBy = 'SYSTEM'): GeneratedDocumentModel
     {
-        $application = OcopApplicationModel::with(['product', 'cooperative'])->find($applicationId);
+        $application = OcopApplicationModel::withoutTenantScope()
+            ->with(['product', 'cooperative'])
+            ->find($applicationId);
 
         if (!$application) {
             throw new DomainException(
@@ -109,6 +111,8 @@ class OcopDocumentService
                 404
             );
         }
+
+        $this->assertTenantAccess($application->cooperative_id);
 
         $decision = FinalDecisionModel::where('application_id', $applicationId)
             ->latest('decision_date')
@@ -174,6 +178,11 @@ class OcopDocumentService
             );
         }
 
+        $ownerCooperativeId = $this->resolveDocumentCooperativeId($document);
+        if ($ownerCooperativeId !== null) {
+            $this->assertTenantAccess($ownerCooperativeId);
+        }
+
         $disk = config('filesystems.evidence_disk', 'local');
         if (!Storage::disk($disk)->exists($document->file_reference)) {
             if (Storage::disk('local')->exists($document->file_reference)) {
@@ -202,7 +211,7 @@ class OcopDocumentService
 
     private function getApplicationWithRelations(string $applicationId): OcopApplicationModel
     {
-        $application = OcopApplicationModel::with([
+        $application = OcopApplicationModel::withoutTenantScope()->with([
             'product',
             'cooperative',
             'criteriaVersion.groups.criteria.indicators',
@@ -219,7 +228,41 @@ class OcopDocumentService
             );
         }
 
+        $this->assertTenantAccess($application->cooperative_id);
+
         return $application;
+    }
+
+    private function assertTenantAccess(?string $cooperativeId): void
+    {
+        $tenantContext = app(TenantContext::class);
+        if ($tenantContext->hasTenant() && $cooperativeId !== $tenantContext->getCooperativeId()) {
+            throw new DomainException(
+                'Bạn không có quyền truy cập tài liệu của Hợp tác xã khác',
+                'UNAUTHORIZED_TENANT_ACCESS',
+                null,
+                403
+            );
+        }
+    }
+
+    private function resolveDocumentCooperativeId(GeneratedDocumentModel $document): ?string
+    {
+        if ($document->source_entity_type === 'OcopApplication') {
+            return OcopApplicationModel::withoutTenantScope()
+                ->where('id', $document->source_entity_id)
+                ->value('cooperative_id');
+        }
+
+        if ($document->source_entity_type === 'FinalDecision') {
+            $decision = FinalDecisionModel::with([
+                'application' => fn ($q) => $q->withoutTenantScope(),
+            ])->find($document->source_entity_id);
+
+            return $decision?->application?->cooperative_id;
+        }
+
+        return null;
     }
 
     private function storeGeneratedDocument(
@@ -813,7 +856,7 @@ HTML;
 
     public function exportDossierArtifact(string $applicationId, string $type = 'FORM_01', string $format = 'pdf'): array
     {
-        $app = OcopApplicationModel::with([
+        $app = OcopApplicationModel::withoutTenantScope()->with([
             'cooperative',
             'product',
             'selfAssessments.indicator',

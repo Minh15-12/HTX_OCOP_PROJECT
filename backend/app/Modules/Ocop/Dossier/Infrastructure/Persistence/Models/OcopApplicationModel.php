@@ -6,14 +6,18 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Modules\Cooperative\Application\Traits\BelongsToTenant;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
+use Modules\Ocop\Dossier\Domain\Entities\OcopApplication;
 use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\FinalDecisionModel;
 use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceModel;
 use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 
 class OcopApplicationModel extends Model
 {
+    use BelongsToTenant;
+
     protected $table = 'ocop_applications';
 
     public $incrementing = false;
@@ -91,5 +95,20 @@ class OcopApplicationModel extends Model
     public function finalDecision(): HasOne
     {
         return $this->hasOne(FinalDecisionModel::class, 'application_id');
+    }
+
+    public function toDomainEntity(): OcopApplication
+    {
+        return new OcopApplication(
+            id: $this->id,
+            cooperativeId: $this->cooperative_id,
+            productId: $this->product_id,
+            criteriaVersionId: $this->criteria_version_id,
+            applicationNumber: $this->application_number,
+            applicationType: $this->application_type ?? 'NEW',
+            status: $this->status ?? 'DRAFT',
+            submittedAt: $this->submitted_at?->toIso8601String(),
+            completedAt: $this->completed_at?->toIso8601String()
+        );
     }
 }

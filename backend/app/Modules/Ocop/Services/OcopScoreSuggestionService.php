@@ -7,6 +7,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
@@ -17,12 +18,12 @@ use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 class OcopScoreSuggestionService
 {
     /**
-     * Analyze HTX Tân Tiến real data and criteria scoring rules to provide
+     * Analyze HTX real data and criteria scoring rules to provide
      * intelligent score suggestions with clear rationale for an OCOP application.
      */
     public function getScoreSuggestions(string $applicationId): array
     {
-        $application = OcopApplicationModel::with([
+        $application = OcopApplicationModel::withoutTenantScope()->with([
             'cooperative',
             'product',
             'criteriaVersion.groups.criteria.indicators',
@@ -36,6 +37,16 @@ class OcopScoreSuggestionService
                 'APPLICATION_NOT_FOUND',
                 null,
                 404
+            );
+        }
+
+        $tenantContext = app(TenantContext::class);
+        if ($tenantContext->hasTenant() && $application->cooperative_id !== $tenantContext->getCooperativeId()) {
+            throw new DomainException(
+                'Bạn không có quyền truy cập gợi ý điểm cho hồ sơ OCOP của Hợp tác xã khác',
+                'UNAUTHORIZED_TENANT_ACCESS',
+                null,
+                403
             );
         }
 

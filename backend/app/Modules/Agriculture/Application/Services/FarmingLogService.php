@@ -155,7 +155,14 @@ class FarmingLogService
     {
         // 1. Kiểm tra Idempotency cho đồng bộ ngoại tuyến (Offline PWA)
         if ($dto->clientUuid) {
-            $existing = FarmingLogModel::where('client_uuid', $dto->clientUuid)->first();
+            $existingQuery = FarmingLogModel::where('client_uuid', $dto->clientUuid);
+            if ($this->tenantContext->hasTenant()) {
+                $coopId = $this->tenantContext->getCooperativeId();
+                $existingQuery->whereHas('cropSeason.productionUnit', function ($q) use ($coopId) {
+                    $q->where('cooperative_id', $coopId);
+                });
+            }
+            $existing = $existingQuery->first();
             if ($existing) {
                 return $existing->load(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'phiCalculations']);
             }

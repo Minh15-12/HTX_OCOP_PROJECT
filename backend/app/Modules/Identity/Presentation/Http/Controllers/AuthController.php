@@ -61,6 +61,20 @@ class AuthController extends BaseController
         );
     }
 
+    public function refresh(Request $request): JsonResponse
+    {
+        $result = $this->authService->refresh($request->user());
+
+        return ApiResponse::success(
+            data: [
+                'token' => $result['token'],
+                'token_type' => $result['token_type'],
+                'user' => new UserResource($result['user']),
+            ],
+            message: 'Gia hạn phiên đăng nhập thành công'
+        );
+    }
+
     public function changePassword(ChangePasswordRequest $request): JsonResponse
     {
         $this->authService->changePassword(

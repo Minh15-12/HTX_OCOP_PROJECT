@@ -79,13 +79,16 @@ class CropSeasonService
 
     public function getSeasonById(string $id): CropSeasonModel
     {
-        $season = CropSeasonModel::with(['productionUnit.cooperative', 'farmingLogs'])->find($id);
+        $season = CropSeasonModel::with([
+            'productionUnit' => fn ($q) => $q->withoutTenantScope()->with('cooperative'),
+            'farmingLogs',
+        ])->find($id);
 
         if (!$season) {
             throw new DomainException('Mùa vụ sản xuất không tồn tại', 'CROP_SEASON_NOT_FOUND', null, 404);
         }
 
-        if ($this->tenantContext->hasTenant() && $season->productionUnit->cooperative_id !== $this->tenantContext->getCooperativeId()) {
+        if ($this->tenantContext->hasTenant() && $season->productionUnit?->cooperative_id !== $this->tenantContext->getCooperativeId()) {
             throw new DomainException('Mùa vụ sản xuất không tồn tại', 'CROP_SEASON_NOT_FOUND', null, 404);
         }
 
@@ -465,7 +468,7 @@ class CropSeasonService
             throw new DomainException('Danh sách thửa đất phân bổ không được rỗng', 'EMPTY_PLOT_IDS', null, 400);
         }
 
-        $plots = FarmPlotModel::with('landRelation')
+        $plots = FarmPlotModel::with('assignments')
             ->whereIn('id', $plotIds)
             ->get();
 
@@ -495,7 +498,10 @@ class CropSeasonService
                 $areaM2 = $areaNum < 100 ? $areaNum * 10000 : $areaNum;
                 $targetYield = round($areaM2 * (float) ($plot->max_yield_rate_per_sqm ?? 4.5), 2);
 
-                $memberId = $commonData['member_id'] ?? $plot->landRelation?->member_id;
+                $landRelation = is_array($plot->land_relation) ? $plot->land_relation : [];
+                $memberId = $commonData['member_id']
+                    ?? ($landRelation['member_id'] ?? null)
+                    ?? $plot->assignments->first()?->member_id;
 
                 $allocation = CropSeasonPlotModel::updateOrCreate(
                     [

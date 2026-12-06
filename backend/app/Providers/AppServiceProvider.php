@@ -31,13 +31,45 @@ class AppServiceProvider extends ServiceProvider
         Schema::defaultStringLength(191);
 
         Gate::define('viewApiDocs', function ($user = null) {
-            return true;
+            if (app()->environment('local', 'testing')) {
+                return true;
+            }
+
+            return $user !== null && method_exists($user, 'hasRole') && $user->hasRole('SYSTEM_ADMIN');
         });
 
         Event::listen(
             AuditEventCreated::class,
             AuditEventListener::class
         );
+
+        RateLimiter::for('public-trace', function (Request $request) {
+            return Limit::perMinute(60)->by($request->ip())->response(function () {
+                return response()->json([
+                    'success' => false,
+                    'error' => [
+                        'code' => 'TOO_MANY_REQUESTS',
+                        'message' => 'Bạn đã truy vấn truy xuất nguồn gốc quá nhanh. Vui lòng thử lại sau 1 phút.',
+                    ],
+                    'data' => null,
+                ], 429);
+            });
+        });
+
+        RateLimiter::for('exports', function (Request $request) {
+            $key = $request->user()?->id ? ('user:'.$request->user()->id) : ('ip:'.$request->ip());
+
+            return Limit::perMinute(20)->by($key)->response(function () {
+                return response()->json([
+                    'success' => false,
+                    'error' => [
+                        'code' => 'TOO_MANY_EXPORT_REQUESTS',
+                        'message' => 'Bạn đã gửi quá nhiều yêu cầu kết xuất báo cáo/tài liệu. Vui lòng đợi 1 phút.',
+                    ],
+                    'data' => null,
+                ], 429);
+            });
+        });
 
         // Enterprise rate limiting for login attempts
         RateLimiter::for('login', function (Request $request) {

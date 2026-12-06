@@ -153,7 +153,7 @@ class EvidenceUploadService
         );
         $domainApp->assertEditable();
 
-        $source = EvidenceModel::with(['currentVersion', 'indicators'])->find($sourceEvidenceId);
+        $source = EvidenceModel::withoutTenantScope()->with(['currentVersion', 'indicators'])->find($sourceEvidenceId);
         if (!$source) {
             throw new DomainException('Tài liệu nguồn trong Kho minh chứng không tồn tại', 'EVIDENCE_NOT_FOUND', null, 404);
         }

@@ -17,12 +17,18 @@ class MaterialReconciliationService
 
     public function reconcileSeasonMaterials(string $cropSeasonId): array
     {
-        $coopId = $this->tenantContext->getCooperativeId();
-
-        $season = CropSeasonModel::with(['productionUnit.cooperative'])->where('id', $cropSeasonId)->first();
+        $season = CropSeasonModel::with([
+            'productionUnit' => fn ($q) => $q->withoutTenantScope()->with('cooperative'),
+        ])->where('id', $cropSeasonId)->first();
         if (!$season) {
             throw new DomainException('Mùa vụ canh tác không tồn tại', 'SEASON_NOT_FOUND', null, 404);
         }
+
+        if ($this->tenantContext->hasTenant() && $season->productionUnit?->cooperative_id !== $this->tenantContext->getCooperativeId()) {
+            throw new DomainException('Bạn không có quyền đối soát vật tư mùa vụ của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+        }
+
+        $coopId = $this->tenantContext->getCooperativeId() ?: $season->productionUnit?->cooperative_id;
 
         // 1. Get all approved stock issues linked to this season or member plots in this season
         $plotIds = DB::table('farm_plots')

@@ -6,6 +6,7 @@ use App\Shared\Infrastructure\Export\OpenXmlSpreadsheetService;
 use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
@@ -13,6 +14,7 @@ use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 use Modules\Report\Application\Services\DashboardReportService;
+use Modules\Report\Application\Services\FinancialStatementService;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportController extends BaseController
@@ -25,7 +27,17 @@ class ReportController extends BaseController
 
     public function dashboard(Request $request): JsonResponse
     {
-        $cooperativeId = $request->get('cooperative_id');
+        if (!Gate::allows('REPORT.READ')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem báo cáo tổng quan Dashboard', status: 403);
+        }
+
+        $cooperativeId = $this->tenantContext->hasTenant()
+            ? $this->tenantContext->getCooperativeId()
+            : $request->get('cooperative_id');
+        if ($this->tenantContext->hasTenant() && $request->filled('cooperative_id') && $request->get('cooperative_id') !== $cooperativeId) {
+            return $this->error('UNAUTHORIZED_TENANT_ACCESS', 'Bạn không có quyền xem báo cáo của Hợp tác xã khác', status: 403);
+        }
+
         $summary = $this->dashboardReportService->getDashboardSummary($cooperativeId);
 
         return $this->success(
@@ -36,6 +48,10 @@ class ReportController extends BaseController
 
     public function ocopReadiness(string $applicationId): JsonResponse
     {
+        if (!Gate::allows('REPORT.READ') && !Gate::allows('OCOP_APPLICATION.READ')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem báo cáo mức độ sẵn sàng OCOP', status: 403);
+        }
+
         $readiness = $this->dashboardReportService->getOcopReadiness($applicationId);
 
         return $this->success(
@@ -46,7 +62,17 @@ class ReportController extends BaseController
 
     public function ocopAnalytics(Request $request): JsonResponse
     {
-        $cooperativeId = $request->get('cooperative_id');
+        if (!Gate::allows('REPORT.READ') && !Gate::allows('OCOP_APPLICATION.READ')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem báo cáo phân tích OCOP', status: 403);
+        }
+
+        $cooperativeId = $this->tenantContext->hasTenant()
+            ? $this->tenantContext->getCooperativeId()
+            : $request->get('cooperative_id');
+        if ($this->tenantContext->hasTenant() && $request->filled('cooperative_id') && $request->get('cooperative_id') !== $cooperativeId) {
+            return $this->error('UNAUTHORIZED_TENANT_ACCESS', 'Bạn không có quyền xem báo cáo của Hợp tác xã khác', status: 403);
+        }
+
         $analytics = $this->dashboardReportService->getOcopAnalyticsSummary($cooperativeId);
 
         return $this->success(
@@ -55,8 +81,12 @@ class ReportController extends BaseController
         );
     }
 
-    public function exportMembers(Request $request): StreamedResponse
+    public function exportMembers(Request $request): StreamedResponse|JsonResponse
     {
+        if (!Gate::allows('REPORT.EXPORT')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền kết xuất danh bạ xã viên', status: 403);
+        }
+
         $query = MemberModel::query();
         if ($this->tenantContext->hasTenant()) {
             $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
@@ -101,8 +131,12 @@ class ReportController extends BaseController
         return $this->spreadsheetService->downloadXlsx($filename, 'Danh bạ xã viên', $headers, $rows);
     }
 
-    public function exportCashBook(Request $request): StreamedResponse
+    public function exportCashBook(Request $request): StreamedResponse|JsonResponse
     {
+        if (!Gate::allows('REPORT.EXPORT')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền kết xuất sổ quỹ tiền mặt', status: 403);
+        }
+
         $query = CashTransactionModel::query();
         if ($this->tenantContext->hasTenant()) {
             $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
@@ -152,8 +186,12 @@ class ReportController extends BaseController
         return $this->spreadsheetService->downloadXlsx($filename, 'Sổ quỹ tiền mặt', $headers, $rows);
     }
 
-    public function exportReceivablesPayables(Request $request): StreamedResponse
+    public function exportReceivablesPayables(Request $request): StreamedResponse|JsonResponse
     {
+        if (!Gate::allows('REPORT.EXPORT')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền kết xuất sổ theo dõi công nợ', status: 403);
+        }
+
         $query = ReceivablePayableModel::query();
         if ($this->tenantContext->hasTenant()) {
             $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
@@ -218,8 +256,12 @@ class ReportController extends BaseController
         return $this->spreadsheetService->downloadXlsx($filename, 'Sổ theo dõi công nợ', $headers, $rows);
     }
 
-    public function exportInventoryStock(Request $request): StreamedResponse
+    public function exportInventoryStock(Request $request): StreamedResponse|JsonResponse
     {
+        if (!Gate::allows('REPORT.EXPORT')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền kết xuất tồn kho vật tư', status: 403);
+        }
+
         $query = MaterialModel::with('batches');
         if ($this->tenantContext->hasTenant()) {
             $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
@@ -288,8 +330,12 @@ class ReportController extends BaseController
         return $this->spreadsheetService->downloadXlsx($filename, 'Tồn kho & Cảnh báo FEFO', $headers, $rows);
     }
 
-    public function exportFarmingLogs(Request $request): StreamedResponse
+    public function exportFarmingLogs(Request $request): StreamedResponse|JsonResponse
     {
+        if (!Gate::allows('REPORT.EXPORT')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền kết xuất nhật ký canh tác', status: 403);
+        }
+
         $query = FarmingLogModel::with(['cropSeason', 'plot.productionUnit', 'performer', 'material']);
 
         if ($this->tenantContext->hasTenant()) {
@@ -362,9 +408,9 @@ class ReportController extends BaseController
         return $this->spreadsheetService->downloadXlsx($filename, 'Nhật ký canh tác VietGAP', $headers, $rows);
     }
 
-    public function financialStatements(Request $request, \Modules\Report\Application\Services\FinancialStatementService $service): JsonResponse
+    public function financialStatements(Request $request, FinancialStatementService $service): JsonResponse
     {
-        if (!\Illuminate\Support\Facades\Gate::allows('FINANCE.READ') && !\Illuminate\Support\Facades\Gate::allows('REPORT.READ')) {
+        if (!Gate::allows('FINANCE.READ') && !Gate::allows('REPORT.READ')) {
             return $this->error('FORBIDDEN', 'Bạn không có quyền xem Báo cáo Tài chính HTX', status: 403);
         }
 

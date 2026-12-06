@@ -5,11 +5,12 @@ namespace Modules\Identity\Infrastructure\Persistence\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Modules\Cooperative\Application\Traits\BelongsToTenant;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 
 class PasswordResetRequestModel extends Model
 {
-    use HasUuids;
+    use BelongsToTenant, HasUuids;
 
     protected $table = 'password_reset_requests';
 

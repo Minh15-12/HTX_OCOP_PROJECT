@@ -22,7 +22,7 @@ class EvidenceVersionService
 
     public function getEvidenceById(string $id): EvidenceModel
     {
-        $evidence = EvidenceModel::with(['application', 'currentVersion', 'versions.uploader', 'indicators', 'verifiedUser'])->find($id);
+        $evidence = EvidenceModel::withoutTenantScope()->with(['application', 'currentVersion', 'versions.uploader', 'indicators', 'verifiedUser'])->find($id);
 
         if (!$evidence) {
             throw new DomainException('Minh chứng không tồn tại trong hệ thống', 'EVIDENCE_NOT_FOUND', null, 404);

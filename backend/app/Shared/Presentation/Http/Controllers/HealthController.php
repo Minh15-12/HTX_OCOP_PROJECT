@@ -18,8 +18,8 @@ class HealthController extends BaseController
             $start = microtime(true);
             DB::connection()->getPdo();
             $dbLatency = round((microtime(true) - $start) * 1000, 2).'ms';
-        } catch (Throwable $e) {
-            $dbStatus = 'FAIL: '.$e->getMessage();
+        } catch (Throwable) {
+            $dbStatus = 'ERROR';
         }
 
         $redisStatus = 'OK';
@@ -28,8 +28,8 @@ class HealthController extends BaseController
             $start = microtime(true);
             Redis::connection()->ping();
             $redisLatency = round((microtime(true) - $start) * 1000, 2).'ms';
-        } catch (Throwable $e) {
-            $redisStatus = 'FAIL: '.$e->getMessage();
+        } catch (Throwable) {
+            $redisStatus = 'ERROR';
         }
 
         $allOk = ($dbStatus === 'OK');
@@ -39,7 +39,6 @@ class HealthController extends BaseController
                 'status' => $allOk ? 'HEALTHY' : 'DEGRADED',
                 'services' => [
                     'database' => [
-                        'connection' => config('database.default'),
                         'status' => $dbStatus,
                         'latency' => $dbLatency,
                     ],
@@ -51,11 +50,9 @@ class HealthController extends BaseController
                 'environment' => [
                     'name' => config('app.env'),
                     'timezone' => config('app.timezone'),
-                    'php_version' => PHP_VERSION,
-                    'laravel_version' => app()->version(),
                 ],
             ],
-            message: 'Hệ thống đang hoạt động bình thường',
+            message: $allOk ? 'Hệ thống đang hoạt động bình thường' : 'Hệ thống đang gặp sự cố kết nối dịch vụ lõi',
             status: $allOk ? 200 : 503
         );
     }

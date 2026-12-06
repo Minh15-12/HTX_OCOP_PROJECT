@@ -69,26 +69,38 @@ export const AppRoutes: React.FC = () => {
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
             <Route path="/dashboard" element={<DashboardPage />} />
-            
+
             {/* QUẢN LÝ HTX Module */}
-            <Route path="/cooperative" element={<CoopProfilePage />} />
-            <Route path="/members" element={<MembersPage />} />
-            <Route path="/meetings" element={<MeetingsPage />} />
-            <Route path="/capital" element={<CapitalPage />} />
-            <Route path="/profit-distribution" element={<ProfitPage />} />
-            <Route path="/profit" element={<ProfitPage />} />
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_BOARD_MEMBER']} />}>
+              <Route path="/cooperative" element={<CoopProfilePage />} />
+              <Route path="/meetings" element={<MeetingsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_STAFF', 'ACCOUNTANT']} />}>
+              <Route path="/members" element={<MembersPage />} />
+            </Route>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'ACCOUNTANT']} />}>
+              <Route path="/capital" element={<CapitalPage />} />
+              <Route path="/profit-distribution" element={<ProfitPage />} />
+              <Route path="/profit" element={<ProfitPage />} />
+              <Route path="/finance" element={<FinancePage />} />
+              <Route path="/finance/*" element={<FinancePage />} />
+            </Route>
 
             {/* Agriculture Production Module */}
-            <Route path="/agriculture/plots" element={<FarmPlotsPage />} />
-            <Route path="/agriculture/seasons" element={<CropSeasonsPage />} />
-            <Route path="/agriculture/logs" element={<FarmingLogsPage />} />
-            <Route path="/agriculture/field-entry" element={<FieldLogEntryPage />} />
-            <Route path="/agriculture/harvests" element={<HarvestsPage />} />
-            <Route path="/agriculture/lots/:id/traceability" element={<LotTraceabilityPage />} />
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_STAFF', 'AGRICULTURE_OFFICER', 'HTX_MEMBER', 'OCOP_PREPARER']} />}>
+              <Route path="/agriculture/plots" element={<FarmPlotsPage />} />
+              <Route path="/agriculture/seasons" element={<CropSeasonsPage />} />
+              <Route path="/agriculture/logs" element={<FarmingLogsPage />} />
+              <Route path="/agriculture/field-entry" element={<FieldLogEntryPage />} />
+              <Route path="/agriculture/harvests" element={<HarvestsPage />} />
+              <Route path="/agriculture/lots/:id/traceability" element={<LotTraceabilityPage />} />
+            </Route>
 
             {/* Inventory & Products Module */}
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_STAFF', 'STOREKEEPER', 'AGRICULTURE_OFFICER']} />}>
+              <Route path="/inventory/materials" element={<MaterialsPage />} />
+            </Route>
             <Route path="/inventory/products" element={<ProductsPage />} />
-            <Route path="/inventory/materials" element={<MaterialsPage />} />
 
             {/* OCOP Digital Suite Module */}
             <Route path="/ocop/criteria" element={<CriteriaPage />} />
@@ -97,18 +109,22 @@ export const AppRoutes: React.FC = () => {
             <Route path="/ocop/dossiers/create" element={<CreateDossierWizardPage />} />
             <Route path="/ocop/dossiers/:id" element={<DossierDetailPage />} />
             <Route path="/ocop/evidences" element={<EvidencesPage />} />
-            <Route path="/ocop/evaluation" element={<EvaluationsPage />} />
-            <Route path="/ocop/decisions" element={<DecisionsPage />} />
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'CHAIRMAN', 'COUNCIL_CHAIR', 'COUNCIL_MEMBER', 'EVALUATOR']} />}>
+              <Route path="/ocop/evaluation" element={<EvaluationsPage />} />
+              <Route path="/ocop/decisions" element={<DecisionsPage />} />
+            </Route>
             <Route path="/ocop/reports" element={<OcopReportsPage />} />
 
-            {/* Finance & System modules */}
-            <Route path="/finance" element={<FinancePage />} />
-            <Route path="/finance/*" element={<FinancePage />} />
+            {/* System & Audit Modules */}
             <Route path="/reports" element={<ReportsPage />} />
-            <Route path="/audit" element={<AuditPage />} />
-            <Route path="/system/audit" element={<AuditPage />} />
-            <Route path="/system/settings" element={<SystemSettingsPage />} />
-            <Route path="/settings" element={<Navigate to="/system/settings" replace />} />
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_SUPERVISOR', 'AUDITOR']} />}>
+              <Route path="/audit" element={<AuditPage />} />
+              <Route path="/system/audit" element={<AuditPage />} />
+            </Route>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER']} />}>
+              <Route path="/system/settings" element={<SystemSettingsPage />} />
+              <Route path="/settings" element={<Navigate to="/system/settings" replace />} />
+            </Route>
           </Route>
         </Route>
 

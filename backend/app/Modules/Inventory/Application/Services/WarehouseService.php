@@ -55,7 +55,7 @@ class WarehouseService
 
     public function getWarehouseById(string $id): WarehouseModel
     {
-        $warehouse = WarehouseModel::with(['cooperative', 'manager'])
+        $warehouse = WarehouseModel::withoutTenantScope()->with(['cooperative', 'manager'])
             ->withCount(['stockReceipts', 'stockIssues'])
             ->find($id);
 

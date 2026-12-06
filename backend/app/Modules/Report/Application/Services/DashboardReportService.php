@@ -6,6 +6,7 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Ocop\Dossier\Application\Services\OcopReadinessService;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 
@@ -13,9 +14,17 @@ class DashboardReportService
 {
     public function getDashboardSummary(?string $cooperativeId = null): array
     {
-        // Default to active cooperative if omitted
+        $tenantContext = app(TenantContext::class);
         $user = auth()->user();
-        $coopId = $cooperativeId ?: ($user ? $user->cooperative_id : null);
+        if ($tenantContext->hasTenant()) {
+            $scopedCoopId = $tenantContext->getCooperativeId();
+            if ($cooperativeId && $cooperativeId !== $scopedCoopId) {
+                throw new DomainException('Bạn không có quyền truy cập báo cáo của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
+            $coopId = $scopedCoopId;
+        } else {
+            $coopId = $cooperativeId ?: ($user ? $user->cooperative_id : null);
+        }
 
         // Members stats
         $membersQuery = DB::table('members');
@@ -149,6 +158,16 @@ class DashboardReportService
             );
         }
 
+        $tenantContext = app(TenantContext::class);
+        if ($tenantContext->hasTenant() && $app->cooperative_id !== $tenantContext->getCooperativeId()) {
+            throw new DomainException(
+                'Bạn không có quyền xem mức độ sẵn sàng hồ sơ OCOP của Hợp tác xã khác',
+                'UNAUTHORIZED_TENANT_ACCESS',
+                null,
+                403
+            );
+        }
+
         // Get total indicators count in criteria version
         $totalIndicators = DB::table('indicators')
             ->join('criteria', 'indicators.criterion_id', '=', 'criteria.id')
@@ -219,11 +238,20 @@ class DashboardReportService
 
     public function getOcopAnalyticsSummary(?string $cooperativeId = null): array
     {
+        $tenantContext = app(TenantContext::class);
         $user = auth()->user();
-        $coopId = $cooperativeId ?: ($user ? $user->cooperative_id : null);
+        if ($tenantContext->hasTenant()) {
+            $scopedCoopId = $tenantContext->getCooperativeId();
+            if ($cooperativeId && $cooperativeId !== $scopedCoopId) {
+                throw new DomainException('Bạn không có quyền truy cập phân tích OCOP của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
+            $coopId = $scopedCoopId;
+        } else {
+            $coopId = $cooperativeId ?: ($user ? $user->cooperative_id : null);
+        }
 
         $coop = $coopId ? DB::table('cooperatives')->where('id', $coopId)->first() : null;
-        $cooperativeName = $coop?->legal_name ?? 'Hợp tác xã Nông nghiệp Tân Tiến';
+        $cooperativeName = $coop?->legal_name ?? 'Chưa xác định Hợp tác xã';
 
         // 1. Fetch Applications for Cooperative
         $appsQuery = DB::table('ocop_applications')

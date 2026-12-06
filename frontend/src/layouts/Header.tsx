@@ -9,6 +9,7 @@ import { CommandPaletteModal } from './CommandPaletteModal';
 import { ChangePasswordModal } from '@/features/auth/components/ChangePasswordModal';
 import { useNavigate } from 'react-router-dom';
 import { fetchCropSeasons, CropSeason } from '@/services/cropSeasonApi';
+import { apiClient } from '@/services/apiClient';
 import { PLAIN_LANGUAGE_GLOSSARY } from '@/utils/plainLanguageGlossary';
 
 export const Header: React.FC = () => {
@@ -485,9 +486,15 @@ export const Header: React.FC = () => {
                 <span>Đổi mật khẩu</span>
               </button>
               <button
-                onClick={() => {
-                  logout();
-                  window.location.href = '/auth/login';
+                onClick={async () => {
+                  try {
+                    await apiClient.post('/auth/logout');
+                  } catch {
+                    // Best-effort server token revocation before clearing local session
+                  } finally {
+                    logout();
+                    window.location.href = '/auth/login';
+                  }
                 }}
                 className="w-full flex items-center gap-2 px-4 py-2 text-[12.5px] font-medium text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
               >

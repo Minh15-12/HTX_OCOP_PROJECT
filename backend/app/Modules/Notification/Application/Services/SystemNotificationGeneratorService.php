@@ -49,6 +49,11 @@ class SystemNotificationGeneratorService
         try {
             $plotQuery = FarmPlotModel::whereNotNull('quarantine_until')
                 ->where('quarantine_until', '>=', $today);
+            if ($cooperativeId) {
+                $plotQuery->whereHas('productionUnit', function ($q) use ($cooperativeId) {
+                    $q->withoutTenantScope()->where('cooperative_id', $cooperativeId);
+                });
+            }
 
             $quarantinePlots = $plotQuery->get();
 

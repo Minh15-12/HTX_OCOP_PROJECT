@@ -125,7 +125,7 @@ class OcopEdgeCasesTest extends TestCase
     /** @test */
     public function edge_case_1_submit_fails_when_mandatory_indicators_incomplete()
     {
-        $auth = $this->createAuthUser();
+        $auth = $this->createAuthUser(null, 'HTX_OWNER');
         $ctx = $this->setupEdgeContext($auth['cooperative']->id);
 
         $app = OcopApplicationModel::create([

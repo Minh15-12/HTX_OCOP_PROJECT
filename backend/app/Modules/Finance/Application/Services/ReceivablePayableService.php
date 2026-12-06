@@ -178,7 +178,7 @@ class ReceivablePayableService
     {
         return DB::transaction(function () use ($dto) {
             // Lock debt record for update to prevent concurrent over-settlement
-            $debtModel = ReceivablePayableModel::where('id', $dto->debtId)->lockForUpdate()->first();
+            $debtModel = ReceivablePayableModel::withoutTenantScope()->where('id', $dto->debtId)->lockForUpdate()->first();
 
             if (!$debtModel) {
                 throw new DomainException('Bản ghi công nợ không tồn tại', 'DEBT_NOT_FOUND', null, 404);

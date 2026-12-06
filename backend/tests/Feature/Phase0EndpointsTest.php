@@ -37,7 +37,7 @@ class Phase0EndpointsTest extends TestCase
             'name' => 'Admin Role Phase 0',
         ]);
 
-        $permissions = ['AGRICULTURE.READ', 'AGRICULTURE.CREATE', 'AGRICULTURE.UPDATE', 'AGRICULTURE.DELETE', 'FINANCE.READ', 'OCOP.READ', 'OCOP.EVALUATION.READ'];
+        $permissions = ['AGRICULTURE.READ', 'AGRICULTURE.CREATE', 'AGRICULTURE.UPDATE', 'AGRICULTURE.DELETE', 'FINANCE.READ', 'OCOP.READ', 'OCOP.EVALUATION.READ', 'OCOP_DECISION.READ', 'OCOP_APPLICATION.READ'];
         foreach ($permissions as $pCode) {
             $permission = PermissionModel::firstOrCreate(
                 ['code' => $pCode],

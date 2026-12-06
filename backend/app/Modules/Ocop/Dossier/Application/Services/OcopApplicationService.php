@@ -72,7 +72,7 @@ class OcopApplicationService
 
     public function getApplicationById(string $id): OcopApplicationModel
     {
-        $app = OcopApplicationModel::with([
+        $app = OcopApplicationModel::withoutTenantScope()->with([
             'cooperative',
             'product',
             'criteriaVersion.groups.criteria.indicators',

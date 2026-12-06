@@ -47,7 +47,7 @@ class BackendExtendedFeaturesTest extends TestCase
             'MEMBER.READ', 'MEMBER.CREATE', 'MEMBER.UPDATE', 'MEMBER.DELETE',
             'INVENTORY.READ', 'INVENTORY.CREATE', 'INVENTORY.UPDATE', 'INVENTORY.DELETE',
             'FINANCE.READ', 'FINANCE.CREATE', 'FINANCE.UPDATE',
-            'REPORT.READ',
+            'REPORT.READ', 'REPORT.EXPORT',
             'AUDIT.READ',
         ];
 

@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
+use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Ocop\Criteria\Application\DTOs\CreateCriteriaGroupDTO;
@@ -36,7 +37,7 @@ use Tests\TestCase;
 
 class OcopAdversarialChallengeTest extends TestCase
 {
-    private function createAuthContext(string $roleName = 'HTX_STAFF'): array
+    private function createAuthContext(string $roleName = 'HTX_OWNER'): array
     {
         $cooperative = CooperativeModel::create([
             'id' => (string) Str::uuid(),
@@ -49,6 +50,22 @@ class OcopAdversarialChallengeTest extends TestCase
             ['name' => $roleName],
             ['id' => (string) Str::uuid(), 'code' => $roleName, 'display_name' => $roleName, 'description' => $roleName]
         );
+
+        if ($roleName === 'HTX_OWNER') {
+            $permCodes = [
+                'OCOP_APPLICATION.READ', 'OCOP_APPLICATION.CREATE', 'OCOP_APPLICATION.UPDATE', 'OCOP_APPLICATION.SUBMIT',
+                'OCOP_CRITERIA.READ', 'OCOP_EVIDENCE.READ', 'OCOP_EVIDENCE.UPLOAD', 'REPORT.READ', 'REPORT.EXPORT',
+            ];
+            $permIds = [];
+            foreach ($permCodes as $code) {
+                $perm = PermissionModel::firstOrCreate(
+                    ['code' => $code],
+                    ['id' => (string) Str::uuid(), 'name' => $code, 'module' => 'OCOP']
+                );
+                $permIds[] = $perm->id;
+            }
+            $role->permissions()->syncWithoutDetaching($permIds);
+        }
 
         $user = UserModel::create([
             'id' => (string) Str::uuid(),

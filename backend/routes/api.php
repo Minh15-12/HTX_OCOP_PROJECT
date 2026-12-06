@@ -63,9 +63,11 @@ use Modules\Report\Presentation\Http\Controllers\ReportController;
 Route::get('/health', [HealthController::class, 'check'])->name('api.health');
 
 // Public Traceability Routes (Public, outside auth:sanctum)
-Route::get('/public/trace/{lotId}', [PublicTraceabilityController::class, 'show'])->name('api.public.trace');
-Route::get('/trace/{lotId}', [PublicTraceabilityController::class, 'show'])->name('api.trace');
-Route::get('/crops', [CropController::class, 'index'])->name('api.crops.public-index');
+Route::middleware('throttle:public-trace')->group(function () {
+    Route::get('/public/trace/{lotId}', [PublicTraceabilityController::class, 'show'])->name('api.public.trace');
+    Route::get('/trace/{lotId}', [PublicTraceabilityController::class, 'show'])->name('api.trace');
+    Route::get('/crops', [CropController::class, 'index'])->name('api.crops.public-index');
+});
 
 // Cryptographically Signed Evidence File Streaming (Protected via HMAC signature and expiration timestamp)
 Route::get('/ocop/evidences/{id}/file-stream', [EvidenceController::class, 'fileStream'])
@@ -81,12 +83,13 @@ Route::prefix('auth')->group(function () {
     Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
         Route::get('/me', [AuthController::class, 'me'])->name('api.auth.me');
         Route::post('/logout', [AuthController::class, 'logout'])->name('api.auth.logout');
+        Route::post('/refresh', [AuthController::class, 'refresh'])->name('api.auth.refresh');
         Route::post('/change-password', [AuthController::class, 'changePassword'])->name('api.auth.change-password');
     });
 });
 
 // Protected Business Routes
-Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
+Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(function () {
     // Identity & User Management
     Route::get('/users', [UserController::class, 'index'])->name('api.users.index');
     Route::post('/users', [UserController::class, 'store'])->name('api.users.store');
@@ -336,7 +339,9 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::post('/ocop/applications/{id}/submit', [OcopApplicationController::class, 'submit'])->name('api.ocop.applications.submit');
     Route::post('/ocop/applications/{id}/sync-snapshots', [OcopApplicationController::class, 'syncSnapshots'])->name('api.ocop.applications.sync-snapshots');
     Route::patch('/ocop/applications/{id}/checklist', [OcopApplicationController::class, 'updateChecklist'])->name('api.ocop.applications.checklist');
-    Route::get('/ocop/applications/{applicationId}/documents/export', [DocumentController::class, 'exportDocument'])->name('api.ocop.documents.export');
+    Route::get('/ocop/applications/{applicationId}/documents/export', [DocumentController::class, 'exportDocument'])
+        ->middleware('throttle:exports')
+        ->name('api.ocop.documents.export');
     Route::delete('/ocop/applications/{id}', [OcopApplicationController::class, 'destroy'])->name('api.ocop.applications.destroy');
 
     // OCOP Evidence Management APIs (Section 31 of 12_API_SPECIFICATION.md)
@@ -382,24 +387,24 @@ Route::middleware(['auth:sanctum', 'tenant.scope'])->group(function () {
     Route::get('/reports/financial-statements', [ReportController::class, 'financialStatements'])->name('api.reports.financial-statements');
     Route::get('/reports/ocop-analytics', [ReportController::class, 'ocopAnalytics'])->name('api.reports.ocop-analytics');
     Route::get('/reports/ocop-readiness/{applicationId}', [ReportController::class, 'ocopReadiness'])->name('api.reports.ocop-readiness');
-    Route::get('/reports/export/members', [ReportController::class, 'exportMembers'])->name('api.reports.export.members');
-    Route::get('/reports/export/cash-book', [ReportController::class, 'exportCashBook'])->name('api.reports.export.cash-book');
-    Route::get('/reports/export/receivables-payables', [ReportController::class, 'exportReceivablesPayables'])->name('api.reports.export.receivables-payables');
-    Route::get('/reports/export/inventory-stock', [ReportController::class, 'exportInventoryStock'])->name('api.reports.export.inventory-stock');
-    Route::get('/reports/export/farming-logs', [ReportController::class, 'exportFarmingLogs'])->name('api.reports.export.farming-logs');
+    Route::middleware('throttle:exports')->group(function () {
+        Route::get('/reports/export/members', [ReportController::class, 'exportMembers'])->name('api.reports.export.members');
+        Route::get('/reports/export/cash-book', [ReportController::class, 'exportCashBook'])->name('api.reports.export.cash-book');
+        Route::get('/reports/export/receivables-payables', [ReportController::class, 'exportReceivablesPayables'])->name('api.reports.export.receivables-payables');
+        Route::get('/reports/export/inventory-stock', [ReportController::class, 'exportInventoryStock'])->name('api.reports.export.inventory-stock');
+        Route::get('/reports/export/farming-logs', [ReportController::class, 'exportFarmingLogs'])->name('api.reports.export.farming-logs');
 
-    // Document Generation & Certificate APIs (Section 35 of 12_API_SPECIFICATION.md)
-    Route::post('/documents/generate/ocop-dossier/{applicationId}', [DocumentController::class, 'generateDossier'])->name('api.documents.generate.dossier');
-    Route::post('/documents/generate/certificate/{applicationId}', [DocumentController::class, 'generateCertificate'])->name('api.documents.generate.certificate');
+        // Document Generation & Certificate APIs (Section 35 of 12_API_SPECIFICATION.md)
+        Route::post('/documents/generate/ocop-dossier/{applicationId}', [DocumentController::class, 'generateDossier'])->name('api.documents.generate.dossier');
+        Route::post('/documents/generate/certificate/{applicationId}', [DocumentController::class, 'generateCertificate'])->name('api.documents.generate.certificate');
+        Route::post('/documents/generate/form-01/{applicationId}', [DocumentController::class, 'generateForm01'])->name('api.documents.generate.form-01');
+        Route::post('/documents/generate/form-02/{applicationId}', [DocumentController::class, 'generateForm02'])->name('api.documents.generate.form-02');
+        Route::post('/documents/generate/form-03/{applicationId}', [DocumentController::class, 'generateForm03'])->name('api.documents.generate.form-03');
+    });
+
     Route::get('/documents/preview/form-01/{applicationId}', [DocumentController::class, 'previewForm01'])->name('api.documents.preview.form-01');
     Route::get('/documents/preview/form-02/{applicationId}', [DocumentController::class, 'previewForm02'])->name('api.documents.preview.form-02');
     Route::get('/documents/preview/form-03/{applicationId}', [DocumentController::class, 'previewForm03'])->name('api.documents.preview.form-03');
-    Route::post('/documents/generate/form-01/{applicationId}', [DocumentController::class, 'generateForm01'])->name('api.documents.generate.form-01');
-    Route::post('/documents/generate/form-02/{applicationId}', [DocumentController::class, 'generateForm02'])->name('api.documents.generate.form-02');
-    Route::post('/documents/generate/form-03/{applicationId}', [DocumentController::class, 'generateForm03'])->name('api.documents.generate.form-03');
-    Route::get('/documents/generate/form-01/{applicationId}', [DocumentController::class, 'generateForm01'])->name('api.documents.generate.form-01.get');
-    Route::get('/documents/generate/form-02/{applicationId}', [DocumentController::class, 'generateForm02'])->name('api.documents.generate.form-02.get');
-    Route::get('/documents/generate/form-03/{applicationId}', [DocumentController::class, 'generateForm03'])->name('api.documents.generate.form-03.get');
     Route::get('/documents/{id}/download', [DocumentController::class, 'download'])->name('api.documents.download');
 
     // Notifications

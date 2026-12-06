@@ -12,6 +12,7 @@ use Modules\Agriculture\Domain\Entities\Lot;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\LotTransformationModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 

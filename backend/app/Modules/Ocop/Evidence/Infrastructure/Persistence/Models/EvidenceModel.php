@@ -2,10 +2,12 @@
 
 namespace Modules\Ocop\Evidence\Infrastructure\Persistence\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
@@ -14,6 +16,44 @@ use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 class EvidenceModel extends Model
 {
     protected $table = 'evidences';
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope('tenant', function (Builder $builder): void {
+            if (!app()->bound(TenantContext::class)) {
+                return;
+            }
+            $tenantContext = app(TenantContext::class);
+            if ($tenantContext->hasTenant()) {
+                $tenantId = $tenantContext->getCooperativeId();
+                $builder->where(function (Builder $q) use ($tenantId): void {
+                    $q->where('evidences.cooperative_id', $tenantId)
+                        ->orWhere(function (Builder $sub) use ($tenantId): void {
+                            $sub->whereNull('evidences.cooperative_id')
+                                ->whereHas('application', fn (Builder $aq) => $aq->withoutGlobalScope('tenant')->where('cooperative_id', $tenantId));
+                        });
+                });
+            }
+        });
+
+        static::creating(function (self $model): void {
+            if (empty($model->cooperative_id)) {
+                if (!empty($model->application_id)) {
+                    $model->cooperative_id = OcopApplicationModel::withoutGlobalScope('tenant')
+                        ->where('id', $model->application_id)
+                        ->value('cooperative_id');
+                }
+                if (empty($model->cooperative_id) && app()->bound(TenantContext::class)) {
+                    $model->cooperative_id = app(TenantContext::class)->getCooperativeId();
+                }
+            }
+        });
+    }
+
+    public function scopeWithoutTenantScope(Builder $query): Builder
+    {
+        return $query->withoutGlobalScope('tenant');
+    }
 
     public $incrementing = false;
 

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
+use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
@@ -30,6 +31,25 @@ class OcopApplicationTest extends TestCase
             ['name' => $roleName],
             ['id' => (string) Str::uuid(), 'code' => $roleName, 'display_name' => $roleName, 'description' => $roleName]
         );
+
+        $permCodes = [
+            'OCOP_APPLICATION.READ',
+            'OCOP_APPLICATION.CREATE',
+            'OCOP_APPLICATION.UPDATE',
+            'OCOP_APPLICATION.SUBMIT',
+            'OCOP_CRITERIA.READ',
+            'OCOP_EVIDENCE.READ',
+            'PRODUCT.READ',
+        ];
+        $permIds = [];
+        foreach ($permCodes as $code) {
+            $perm = PermissionModel::firstOrCreate(
+                ['code' => $code],
+                ['id' => (string) Str::uuid(), 'name' => $code, 'module' => 'OCOP']
+            );
+            $permIds[] = $perm->id;
+        }
+        $role->permissions()->syncWithoutDetaching($permIds);
 
         $user = UserModel::create([
             'id' => (string) Str::uuid(),

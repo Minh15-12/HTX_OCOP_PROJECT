@@ -47,114 +47,131 @@ class AuthServiceProvider extends ServiceProvider
                     return true;
                 }
 
-                // HTX_OWNER (Cooperative Executive / Legal Representative)
-                if ($user->hasRole('HTX_OWNER')) {
-                    $htxOwnerAbilities = [
-                        'FINANCE.CREATE',
-                        'FINANCE.READ',
-                        'FINANCE.UPDATE',
-                        'FINANCE.DELETE',
-                        'FINANCE.TRANSACTION.CREATE',
-                        'FINANCE.TRANSACTION.APPROVE',
-                        'FINANCE.POST',
-                        'DEBT.CREATE',
-                        'DEBT.SETTLE',
-                        'AGRICULTURE.CREATE',
-                        'AGRICULTURE.READ',
-                        'AGRICULTURE.UPDATE',
-                        'AGRICULTURE.DELETE',
-                        'AGRICULTURE.LOG.CREATE',
-                        'AGRICULTURE.LOG.UPDATE',
-                        'AGRICULTURE.LOG.DELETE',
-                        'AGRICULTURE.LOG.READ',
-                        'AGRICULTURE.PLOT.CREATE',
-                        'AGRICULTURE.PLOT.READ',
-                        'AGRICULTURE.PLOT.UPDATE',
-                        'AGRICULTURE.SEASON.CREATE',
-                        'AGRICULTURE.SEASON.READ',
-                        'AGRICULTURE.SEASON.UPDATE',
-                        'PRODUCT.CREATE',
-                        'PRODUCT.READ',
-                        'PRODUCT.UPDATE',
-                        'PRODUCT.DELETE',
-                        'OCOP.CREATE',
-                        'OCOP.READ',
-                        'OCOP.UPDATE',
-                        'OCOP.DELETE',
-                        'OCOP_APPLICATION.READ',
-                        'OCOP_APPLICATION.CREATE',
-                        'OCOP_APPLICATION.UPDATE',
-                        'OCOP_APPLICATION.SUBMIT',
-                        'ROLE.READ',
-                    ];
-                    if (in_array($ability, $htxOwnerAbilities, true)) {
-                        return true;
-                    }
-                }
+                // When roles have DB permissions configured, rely on authoritative DB role_permissions in Gate::after
+                $useHardcodedFallback = !$user->roles->contains(fn ($r) => $r->permissions->isNotEmpty());
 
-                // CHAIRMAN / COUNCIL_CHAIR / ADMIN (OCOP Council Authority)
-                if ($user->hasRole('CHAIRMAN') || $user->hasRole('COUNCIL_CHAIR') || $user->hasRole('ADMIN')) {
-                    $chairAbilities = [
-                        'OCOP_DECISION.APPROVE',
-                        'OCOP_DECISION.RECORD',
-                        'OCOP_DECISION.READ',
-                        'OCOP_EVALUATION.SCORE',
-                        'OCOP_EVALUATION.LOCK',
-                        'OCOP_EVALUATION.CONSOLIDATE',
-                        'OCOP_EVALUATION.READ',
-                        'OCOP_APPLICATION.READ',
-                        'OCOP.APPLICATION.VIEW',
-                    ];
-                    if (in_array($ability, $chairAbilities, true)) {
-                        return true;
+                if ($useHardcodedFallback) {
+                    // HTX_OWNER (Cooperative Executive / Legal Representative)
+                    if ($user->hasRole('HTX_OWNER')) {
+                        $htxOwnerAbilities = [
+                            'FINANCE.CREATE',
+                            'FINANCE.READ',
+                            'FINANCE.UPDATE',
+                            'FINANCE.DELETE',
+                            'FINANCE.TRANSACTION.CREATE',
+                            'FINANCE.TRANSACTION.APPROVE',
+                            'FINANCE.POST',
+                            'DEBT.CREATE',
+                            'DEBT.SETTLE',
+                            'AGRICULTURE.CREATE',
+                            'AGRICULTURE.READ',
+                            'AGRICULTURE.UPDATE',
+                            'AGRICULTURE.DELETE',
+                            'AGRICULTURE.LOG.CREATE',
+                            'AGRICULTURE.LOG.UPDATE',
+                            'AGRICULTURE.LOG.DELETE',
+                            'AGRICULTURE.LOG.READ',
+                            'AGRICULTURE.PLOT.CREATE',
+                            'AGRICULTURE.PLOT.READ',
+                            'AGRICULTURE.PLOT.UPDATE',
+                            'AGRICULTURE.SEASON.CREATE',
+                            'AGRICULTURE.SEASON.READ',
+                            'AGRICULTURE.SEASON.UPDATE',
+                            'PRODUCT.CREATE',
+                            'PRODUCT.READ',
+                            'PRODUCT.UPDATE',
+                            'PRODUCT.DELETE',
+                            'INVENTORY.DELETE',
+                            'OCOP.CREATE',
+                            'OCOP.READ',
+                            'OCOP.UPDATE',
+                            'OCOP.DELETE',
+                            'OCOP_APPLICATION.READ',
+                            'OCOP_APPLICATION.CREATE',
+                            'OCOP_APPLICATION.UPDATE',
+                            'OCOP_APPLICATION.SUBMIT',
+                            'OCOP_EVIDENCE.READ',
+                            'OCOP_EVIDENCE.UPLOAD',
+                            'OCOP_EVIDENCE.REPLACE',
+                            'OCOP_EVIDENCE.DOWNLOAD',
+                            'OCOP_CRITERIA.READ',
+                            'REPORT.READ',
+                            'REPORT.EXPORT',
+                            'AUDIT.READ',
+                            'ROLE.READ',
+                        ];
+                        if (in_array($ability, $htxOwnerAbilities, true)) {
+                            return true;
+                        }
                     }
-                }
 
-                // EVALUATOR / COUNCIL_MEMBER (Independent OCOP Reviewer)
-                if ($user->hasRole('EVALUATOR') || $user->hasRole('COUNCIL_MEMBER')) {
-                    $evaluatorAbilities = [
-                        'OCOP_EVALUATION.SCORE',
-                        'OCOP_EVALUATION.LOCK',
-                        'OCOP_EVALUATION.READ',
-                        'OCOP_APPLICATION.READ',
-                        'OCOP.APPLICATION.VIEW',
-                    ];
-                    if (in_array($ability, $evaluatorAbilities, true)) {
-                        return true;
+                    // CHAIRMAN / COUNCIL_CHAIR / ADMIN (OCOP Council Authority)
+                    if ($user->hasRole('CHAIRMAN') || $user->hasRole('COUNCIL_CHAIR') || $user->hasRole('ADMIN')) {
+                        $chairAbilities = [
+                            'OCOP_DECISION.APPROVE',
+                            'OCOP_DECISION.RECORD',
+                            'OCOP_DECISION.READ',
+                            'OCOP_EVALUATION.SCORE',
+                            'OCOP_EVALUATION.LOCK',
+                            'OCOP_EVALUATION.CONSOLIDATE',
+                            'OCOP_EVALUATION.READ',
+                            'OCOP_APPLICATION.READ',
+                            'OCOP.APPLICATION.VIEW',
+                        ];
+                        if (in_array($ability, $chairAbilities, true)) {
+                            return true;
+                        }
                     }
-                }
 
-                // ACCOUNTANT (HTX Finance Manager - SoD: No self-approval, no OCOP scoring)
-                if ($user->hasRole('ACCOUNTANT')) {
-                    $accountantAbilities = [
-                        'FINANCE.READ',
-                        'FINANCE.VIEW',
-                        'FINANCE.CREATE',
-                        'FINANCE.TRANSACTION.CREATE',
-                        'FINANCE.TRANSACTION.UPDATE',
-                        'FINANCE.POST',
-                        'CAPITAL.READ',
-                        'CAPITAL.CREATE',
-                    ];
-                    if (in_array($ability, $accountantAbilities, true)) {
-                        return true;
+                    // EVALUATOR / COUNCIL_MEMBER (Independent OCOP Reviewer)
+                    if ($user->hasRole('EVALUATOR') || $user->hasRole('COUNCIL_MEMBER')) {
+                        $evaluatorAbilities = [
+                            'OCOP_EVALUATION.SCORE',
+                            'OCOP_EVALUATION.LOCK',
+                            'OCOP_EVALUATION.READ',
+                            'OCOP_APPLICATION.READ',
+                            'OCOP.APPLICATION.VIEW',
+                        ];
+                        if (in_array($ability, $evaluatorAbilities, true)) {
+                            return true;
+                        }
                     }
-                }
 
-                // STOREKEEPER (HTX Inventory Manager - SoD: No financial disbursements)
-                if ($user->hasRole('STOREKEEPER')) {
-                    $storekeeperAbilities = [
-                        'INVENTORY.READ',
-                        'INVENTORY.VIEW',
-                        'INVENTORY.CREATE',
-                        'INVENTORY.UPDATE',
-                        'STOCK.READ',
-                        'STOCK.CREATE',
-                        'STOCK.UPDATE',
-                        'STOCK.APPROVE',
-                    ];
-                    if (in_array($ability, $storekeeperAbilities, true)) {
-                        return true;
+                    // ACCOUNTANT (HTX Finance Manager - SoD: No self-approval, no OCOP scoring)
+                    if ($user->hasRole('ACCOUNTANT')) {
+                        $accountantAbilities = [
+                            'FINANCE.READ',
+                            'FINANCE.VIEW',
+                            'FINANCE.CREATE',
+                            'FINANCE.TRANSACTION.CREATE',
+                            'FINANCE.TRANSACTION.UPDATE',
+                            'FINANCE.POST',
+                            'CAPITAL.READ',
+                            'CAPITAL.CREATE',
+                            'REPORT.READ',
+                            'REPORT.EXPORT',
+                        ];
+                        if (in_array($ability, $accountantAbilities, true)) {
+                            return true;
+                        }
+                    }
+
+                    // STOREKEEPER (HTX Inventory Manager - SoD: No financial disbursements)
+                    if ($user->hasRole('STOREKEEPER')) {
+                        $storekeeperAbilities = [
+                            'INVENTORY.READ',
+                            'INVENTORY.VIEW',
+                            'INVENTORY.CREATE',
+                            'INVENTORY.UPDATE',
+                            'INVENTORY.DELETE',
+                            'STOCK.READ',
+                            'STOCK.CREATE',
+                            'STOCK.UPDATE',
+                            'STOCK.APPROVE',
+                        ];
+                        if (in_array($ability, $storekeeperAbilities, true)) {
+                            return true;
+                        }
                     }
                 }
             }

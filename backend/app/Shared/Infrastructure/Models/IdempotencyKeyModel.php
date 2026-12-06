@@ -2,20 +2,22 @@
 
 namespace App\Shared\Infrastructure\Models;
 
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
 class IdempotencyKeyModel extends Model
 {
+    use HasUuids;
+
     protected $table = 'idempotency_keys';
 
-    protected $primaryKey = 'idempotency_key';
-
-    public $incrementing = false;
-
-    protected $keyType = 'string';
-
     protected $fillable = [
+        'id',
+        'scope_key',
         'idempotency_key',
+        'cooperative_id',
+        'user_id',
+        'request_method',
         'request_path',
         'response_code',
         'response_body',

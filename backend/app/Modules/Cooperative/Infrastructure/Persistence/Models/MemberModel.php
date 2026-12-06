@@ -6,11 +6,12 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Modules\Cooperative\Application\Traits\BelongsToTenant;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 
 class MemberModel extends Model
 {
-    use HasUuids, SoftDeletes;
+    use BelongsToTenant, HasUuids, SoftDeletes;
 
     protected $table = 'members';
 
@@ -57,18 +58,21 @@ class MemberModel extends Model
     public function getFullNameAttribute(): ?string
     {
         $info = is_array($this->identity_information) ? $this->identity_information : [];
+
         return $info['full_name'] ?? $info['name'] ?? null;
     }
 
     public function getIdCardNumberAttribute(): ?string
     {
         $info = is_array($this->identity_information) ? $this->identity_information : [];
+
         return $info['id_card_number'] ?? $info['cccd'] ?? $info['id_number'] ?? null;
     }
 
     public function getAddressAttribute(): ?string
     {
         $info = is_array($this->identity_information) ? $this->identity_information : [];
+
         return $info['address'] ?? $info['permanent_address'] ?? null;
     }
 }

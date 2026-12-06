@@ -79,7 +79,7 @@ class AuthenticationService
 
     public function logout(UserModel $user): void
     {
-        $user->currentAccessToken()->delete();
+        $user->currentAccessToken()?->delete();
 
         $this->auditService->log(
             action: 'AUTH_LOGOUT',
@@ -88,6 +88,25 @@ class AuthenticationService
             actorId: $user->id,
             cooperativeId: $user->cooperative_id
         );
+    }
+
+    public function refresh(UserModel $user): array
+    {
+        if ($user->status !== 'ACTIVE') {
+            throw new DomainException('Tài khoản đã bị khóa hoặc ngưng hoạt động', 'ACCOUNT_DISABLED', null, 403);
+        }
+
+        $newToken = DB::transaction(function () use ($user): string {
+            $user->currentAccessToken()?->delete();
+
+            return $user->createToken('auth_token')->plainTextToken;
+        });
+
+        return [
+            'token' => $newToken,
+            'token_type' => 'Bearer',
+            'user' => $this->getUserInfo($user),
+        ];
     }
 
     public function getUserInfo(UserModel $user): array

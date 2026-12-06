@@ -7,6 +7,7 @@ use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Modules\Cooperative\Application\Services\TenantContext;
 
@@ -109,6 +110,10 @@ class CropController extends BaseController
 
     public function store(Request $request): JsonResponse
     {
+        if (!Gate::allows('AGRICULTURE.CREATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền thêm giống cây trồng', status: 403);
+        }
+
         $validated = $request->validate([
             'crop_code' => 'required|string|max:50|unique:crops,crop_code',
             'name' => 'required|string|max:255',
@@ -155,6 +160,10 @@ class CropController extends BaseController
 
     public function update(string $id, Request $request): JsonResponse
     {
+        if (!Gate::allows('AGRICULTURE.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền cập nhật giống cây trồng', status: 403);
+        }
+
         $crop = DB::table('crops')->where('id', $id)->first();
         if (!$crop) {
             return ApiResponse::error('CROP_NOT_FOUND', 'Không tìm thấy thông tin giống cây trồng', status: 404);
@@ -200,6 +209,10 @@ class CropController extends BaseController
 
     public function destroy(string $id): JsonResponse
     {
+        if (!Gate::allows('AGRICULTURE.DELETE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xóa giống cây trồng', status: 403);
+        }
+
         $crop = DB::table('crops')->where('id', $id)->first();
         if (!$crop) {
             return ApiResponse::error('CROP_NOT_FOUND', 'Không tìm thấy thông tin giống cây trồng', status: 404);

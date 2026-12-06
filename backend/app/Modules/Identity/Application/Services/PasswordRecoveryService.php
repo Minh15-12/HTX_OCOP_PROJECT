@@ -209,7 +209,9 @@ class PasswordRecoveryService
     public function dismissResetRequest(UserModel $actor, string $requestId): void
     {
         $actor->loadMissing('roles');
-        $resetRequest = PasswordResetRequestModel::with('user.roles')->find($requestId);
+        $resetRequest = PasswordResetRequestModel::withoutTenantScope()
+            ->with('user.roles')
+            ->find($requestId);
 
         if (!$resetRequest) {
             throw new DomainException('Không tìm thấy yêu cầu khôi phục mật khẩu', 'NOT_FOUND', null, 404);
