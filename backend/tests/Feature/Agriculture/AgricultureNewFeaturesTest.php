@@ -19,6 +19,7 @@ use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
+use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 use Tests\TestCase;
 
 class AgricultureNewFeaturesTest extends TestCase
@@ -507,7 +508,33 @@ class AgricultureNewFeaturesTest extends TestCase
     public function test_public_traceability_dossier_by_uuid_and_lot_code_unauthenticated(): void
     {
         $coop = $this->createCooperative('TT-DALAT');
+        $coop->update([
+            'contact_information' => [
+                'province' => 'Lâm Đồng',
+                'address' => 'Xã Đạ Sar, Huyện Lạc Dương, Lâm Đồng',
+                'phone' => '0263 382 9988',
+                'email' => 'contact@htxtantien.vn',
+            ],
+        ]);
         $ctx = $this->createAgricultureContext($coop);
+
+        foreach ([
+            ['LAND_PREPARATION', '2026-08-01', 'Chuẩn bị giá thể xơ dừa'],
+            ['PLANTING', '2026-08-10', 'Xuống giống F1 Bokken'],
+            ['FERTILIZATION', '2026-09-05', 'Bón dinh dưỡng nhỏ giọt'],
+            ['SPRAYING', '2026-10-01', 'Phun chế phẩm sinh học'],
+            ['CARE', '2026-10-12', 'Tỉa nhánh định hình'],
+        ] as [$type, $date, $desc]) {
+            FarmingLogModel::create([
+                'id' => (string) Str::uuid(),
+                'crop_season_id' => $ctx['season']->id,
+                'plot_id' => $ctx['plot']->id,
+                'activity_type' => $type,
+                'activity_date' => $date,
+                'description' => $desc,
+                'verification_status' => 'VERIFIED',
+            ]);
+        }
 
         $harvest = HarvestModel::create([
             'id' => (string) Str::uuid(),
@@ -538,6 +565,19 @@ class AgricultureNewFeaturesTest extends TestCase
             'status' => 'ACTIVE',
         ]);
 
+        $product = ProductModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop->id,
+            'product_code' => 'SP-PALERMO-01',
+            'product_name' => 'Ớt chuông Sweet Palermo Đỏ Đà Lạt',
+            'category' => 'Rau củ quả tươi',
+            'farm_plot_id' => $ctx['plot']->id,
+            'ocop_status' => 'OCOP_4_STAR',
+            'decision_number' => 'QĐ-148-2025-LD',
+            'status' => 'ACTIVE',
+        ]);
+        $product->lots()->attach($lot->id, ['quantity' => 2000.0]);
+
         // 1. Query by UUID WITHOUT authentication (no Sanctum token)
         $resByUuid = $this->getJson("/api/v1/public/trace/{$lot->id}");
 
@@ -557,13 +597,13 @@ class AgricultureNewFeaturesTest extends TestCase
         $resByUuid->assertJsonPath('data.kcs_inspection.brix_level', 7.8);
         $resByUuid->assertJsonPath('data.kcs_inspection.uniformity_rate', 92.5);
 
-        // Verify 5-stage farming journey exists
+        // Verify 5 real DB-backed farming journey stages exist
         $journey = $resByUuid->json('data.farming_journey');
         $this->assertCount(5, $journey);
         $this->assertEquals(1, $journey[0]['stage_number']);
         $this->assertEquals(5, $journey[4]['stage_number']);
 
-        // Verify certifications
+        // Verify real DB certifications
         $certs = $resByUuid->json('data.certifications');
         $this->assertNotEmpty($certs);
         $certNames = collect($certs)->pluck('badge_label')->all();
@@ -582,7 +622,21 @@ class AgricultureNewFeaturesTest extends TestCase
         $resByCode->assertJsonPath('data.lot_id', $lot->id);
         $resByCode->assertJsonPath('data.integrity_hash', $hash);
 
-        // 3. Query non-existent lot returns 404
+        // 3. Bare harvest without a Lot record must NOT mutate DB on GET and returns 404
+        $bareHarvest = HarvestModel::create([
+            'id' => (string) Str::uuid(),
+            'crop_season_id' => $ctx['season']->id,
+            'plot_id' => $ctx['plot']->id,
+            'harvest_date' => '2026-10-25',
+            'quantity' => 500.0,
+            'unit' => 'KG',
+            'grade' => 'GRADE_A',
+        ]);
+        $lotCountBefore = LotModel::count();
+        $this->getJson("/api/v1/public/trace/{$bareHarvest->id}")->assertStatus(404);
+        $this->assertSame($lotCountBefore, LotModel::count());
+
+        // 4. Query non-existent lot returns 404
         $resNotFound = $this->getJson('/api/v1/public/trace/LOT-NON-EXISTENT');
         $resNotFound->assertStatus(404);
     }

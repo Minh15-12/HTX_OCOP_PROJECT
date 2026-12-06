@@ -8,9 +8,10 @@ interface Props {
   selectedRoleId: string | null;
   onSelectRole: (roleId: string) => void;
   onAddRole: () => void;
+  onEditRole?: (role: Role) => void;
 }
 
-export const RoleManagementCard: React.FC<Props> = ({ roles, selectedRoleId, onSelectRole, onAddRole }) => {
+export const RoleManagementCard: React.FC<Props> = ({ roles, selectedRoleId, onSelectRole, onAddRole, onEditRole }) => {
   const [searchTerm, setSearchTerm] = useState('');
 
   const filteredRoles = roles.filter(r => 
@@ -93,8 +94,9 @@ export const RoleManagementCard: React.FC<Props> = ({ roles, selectedRoleId, onS
                   <td className="py-3 px-4 text-right">
                     <div className="flex items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
                       <button
+                        type="button"
                         onClick={() => onSelectRole(role.id)}
-                        className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                        className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors cursor-pointer ${
                           isSelected
                             ? 'bg-emerald-600 text-white'
                             : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
@@ -103,9 +105,16 @@ export const RoleManagementCard: React.FC<Props> = ({ roles, selectedRoleId, onS
                         <Key className="w-3 h-3 inline mr-1" />
                         Cài đặt quyền
                       </button>
-                      <button className="p-1 text-slate-400 hover:text-slate-600 rounded">
-                        <Edit className="w-3.5 h-3.5" />
-                      </button>
+                      {onEditRole && (
+                        <button
+                          type="button"
+                          onClick={() => onEditRole(role)}
+                          title="Chỉnh sửa tên & mô tả vai trò"
+                          className="p-1 text-slate-400 hover:text-emerald-700 rounded cursor-pointer"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

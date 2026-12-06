@@ -207,13 +207,13 @@ export const CreateDossierWizardPage: React.FC = () => {
         });
       }
 
-      // 5. Upload các tệp minh chứng thủ công ở Bước 3 (nếu có)
+      // 5. Upload các tệp minh chứng thủ công & Đính kèm từ Kho số ở Bước 3
       for (const ev of evidences) {
-        if ((ev as any).file instanceof File) {
+        if (ev.file instanceof File) {
           const evForm = new FormData();
-          evForm.append('file', (ev as any).file);
-          evForm.append('title', (ev as any).name || (ev as any).title || 'Minh chứng đính kèm');
-          evForm.append('evidence_type', 'LEGAL_DOCUMENT');
+          evForm.append('file', ev.file);
+          evForm.append('title', ev.title || 'Minh chứng đính kèm');
+          evForm.append('evidence_type', 'OTHER');
           evForm.append('application_id', newDossier.id);
           const evRes: any = await apiClient.post(`/ocop/applications/${newDossier.id}/evidences`, evForm, {
             headers: { 'Content-Type': 'multipart/form-data' },
@@ -224,6 +224,11 @@ export const CreateDossierWizardPage: React.FC = () => {
               indicator_id: ev.criterionCode,
             });
           }
+        } else if (ev.sourceType === 'VAULT_PICK' && ev.id) {
+          await ocopServiceFull.attachVaultEvidence(newDossier.id, {
+            evidence_id: ev.id,
+            indicator_id: ev.criterionCode || undefined,
+          });
         }
       }
 

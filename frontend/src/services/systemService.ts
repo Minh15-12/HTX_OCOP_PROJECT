@@ -137,6 +137,11 @@ export const systemService = {
     return res.data || res;
   },
 
+  async updateRole(roleId: string, data: { name: string; description?: string }): Promise<Role> {
+    const res: any = await apiClient.put(`/roles/${roleId}`, data);
+    return res.data || res;
+  },
+
   async updateRolePermissions(roleId: string, permissions: string[]): Promise<any> {
     const res: any = await apiClient.put(`/roles/${roleId}/permissions`, { permissions });
     return res.data || res;

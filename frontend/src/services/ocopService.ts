@@ -225,9 +225,14 @@ export const ocopServiceFull = {
 
   async attachVaultEvidence(
     applicationId: string,
-    payload: { source_evidence_id: string; indicator_id?: string }
+    payload: { evidence_id?: string; source_evidence_id?: string; indicator_id?: string; note?: string }
   ): Promise<any> {
-    const res = await apiClient.post<any>(`/ocop/applications/${applicationId}/evidences/attach`, payload);
+    const body = {
+      evidence_id: payload.evidence_id ?? payload.source_evidence_id,
+      ...(payload.indicator_id ? { indicator_id: payload.indicator_id } : {}),
+      ...(payload.note ? { note: payload.note } : {}),
+    };
+    const res = await apiClient.post<any>(`/ocop/applications/${applicationId}/evidences/attach`, body);
     return res.data?.data || res.data;
   },
 

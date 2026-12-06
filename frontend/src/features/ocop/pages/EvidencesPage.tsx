@@ -262,7 +262,7 @@ export const EvidencesPage: React.FC = () => {
         showToast(`Đang tải lên phiên bản mới cho [${item.name}]...`);
         const formData = new FormData();
         formData.append('file', file);
-        formData.append('change_summary', 'Cập nhật tài liệu phiên bản mới');
+        formData.append('replacement_reason', 'Cập nhật tài liệu phiên bản mới');
 
         await apiClient.post(`/ocop/evidences/${item.id}/versions`, formData, {
           headers: { 'Content-Type': 'multipart/form-data' },

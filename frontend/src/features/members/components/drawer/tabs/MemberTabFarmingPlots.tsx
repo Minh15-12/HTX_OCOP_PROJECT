@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Member } from '@/types/memberTypes';
 import { formatDate } from '@/utils/formatters';
 import {
@@ -6,14 +6,12 @@ import {
   Eye,
   CheckCircle2,
   History,
-  Upload,
   ShieldCheck,
   Award,
   FileCheck,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { auditApi } from '@/services/auditApi';
-import { useToast } from '@/components/ui/ToastNotification';
 
 interface MemberTabFarmingPlotsProps {
   member: Member;
@@ -28,9 +26,6 @@ export const MemberTabFarmingPlots: React.FC<MemberTabFarmingPlotsProps> = ({
   onPrintProfile,
   onPrintCertificate,
 }) => {
-  const { showToast } = useToast();
-  const [isUploading, setIsUploading] = useState(false);
-
   // Truy vết chuỗi sự kiện kiểm toán vòng đời xã viên từ Backend API
   const { data: traceData } = useQuery({
     queryKey: ['memberAuditTrace', member.id],
@@ -63,14 +58,6 @@ export const MemberTabFarmingPlots: React.FC<MemberTabFarmingPlotsProps> = ({
     }
   };
 
-  const handleUploadMock = () => {
-    setIsUploading(true);
-    setTimeout(() => {
-      setIsUploading(false);
-      showToast('Đã ghi nhận tài liệu đính kèm vào hồ sơ xã viên!', 'success');
-    }, 600);
-  };
-
   return (
     <div className="space-y-4">
       {/* KHỐI 1: HỒ SƠ & TÀI LIỆU PHÁP LÝ SỐ HÓA */}
@@ -80,15 +67,6 @@ export const MemberTabFarmingPlots: React.FC<MemberTabFarmingPlotsProps> = ({
             <FileText className="w-4 h-4 text-emerald-600" />
             <span>Hồ sơ &amp; Giấy tờ pháp lý lưu trữ</span>
           </h3>
-          <button
-            type="button"
-            onClick={handleUploadMock}
-            disabled={isUploading}
-            className="text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 cursor-pointer bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg border border-emerald-200 transition"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>{isUploading ? 'Đang lưu...' : '+ Đính kèm tài liệu'}</span>
-          </button>
         </div>
 
         <div className="space-y-2.5">

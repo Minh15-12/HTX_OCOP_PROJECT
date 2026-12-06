@@ -7,7 +7,6 @@ import {
   Eye,
   Pencil,
   Printer,
-  Trash2,
   Wheat,
   ShieldCheck,
   ShieldAlert,
@@ -26,7 +25,6 @@ interface HarvestsTableProps {
   onViewDetail: (harvest: HarvestItem) => void;
   onEdit: (harvest: HarvestItem) => void;
   onPrintLabel: (harvest: HarvestItem) => void;
-  onDelete: (harvest: HarvestItem) => void;
   onOpenAddModal: () => void;
   onAuditQuota?: (harvest: HarvestItem) => void;
 }
@@ -40,7 +38,6 @@ export const HarvestsTable: React.FC<HarvestsTableProps> = ({
   onViewDetail,
   onEdit,
   onPrintLabel,
-  onDelete,
   onOpenAddModal,
   onAuditQuota,
 }) => {
@@ -376,14 +373,6 @@ export const HarvestsTable: React.FC<HarvestsTableProps> = ({
                             className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
                           >
                             <Banknote className="w-3.5 h-3.5 text-emerald-600" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onDelete(item)}
-                            title="Hủy lệnh thu hoạch"
-                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>

@@ -54,6 +54,7 @@ desktop.ini
 /frontend/dist/
 /frontend/dist-ssr/
 /frontend/*.local
+/frontend/.env
 /frontend/.env.local
 /frontend/.env.development.local
 /frontend/.env.test.local

@@ -1,135 +1,54 @@
 import { apiClient } from './apiClient';
 import type { FarmingLog, FarmingLogPayload } from '@/types/agriculture';
-import { getAllStoredPlots, saveAllPlotsToStorage } from './farmPlotApi';
 
-const FARMING_LOGS_STORAGE_KEY = 'htx_ocop_farming_logs_db';
+const isValidUuid = (val?: string): boolean =>
+  typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
 
-/**
- * Initial farming logs compliant with TCVN 12850:2019 & TT 17/2021/TT-BNNPTNT
- * Specialized for HTX Nông nghiệp Tân Tiến - Ớt chuông Sweet Palermo Đỏ Đà Lạt.
- */
-export const initialFarmingLogs: FarmingLog[] = [
-  {
-    id: 'NK-2026-001',
-    crop_season_id: 'season-palermo-01',
-    crop_season_name: 'Vụ Ớt Chuông Sweet Palermo Thu Đông 2026',
-    plot_id: 'plot-201',
-    plot_code: 'PLOT-TT-XV003-01',
-    plot_name: 'Thửa Đất Nhà Kính 01 - Hòn Bồ',
-    activity_type: 'SPRAYING',
-    activity_date: '2026-10-08',
-    description: 'Phun chế phẩm sinh học Bio-Tricho phòng nấm phấn trắng và đốm lá đợt 3',
-    material_id: 'mat-bio-01',
-    material_name: 'Chế phẩm Sinh học Nấm Đối kháng Bio-Tricho',
-    material_sku: 'SKU-BIO-TRICHO-500ML',
-    material_batch_number: 'LOT-BIO-2026-88',
-    quantity_applied: 2.5,
-    unit: 'Lít',
-    phi_days: 7,
-    safe_harvest_date: '2026-10-15',
-    gps_latitude: 11.9501,
-    gps_longitude: 108.4712,
-    attachment_reference: ['/images/logs/bio-spray-honbo.jpg'],
-    performed_by: 'mem-001',
-    performer_name: 'Nguyễn Văn An (Xã viên Đội 1)',
-    created_at: '2026-10-08T08:30:00Z',
-  },
-  {
-    id: 'NK-2026-002',
-    crop_season_id: 'season-palermo-01',
-    crop_season_name: 'Vụ Ớt Chuông Sweet Palermo Thu Đông 2026',
-    plot_id: 'plot-202',
-    plot_code: 'PLOT-TT-XV003-02',
-    plot_name: 'Thửa Đất Nhà Kính 02 - Hòn Bồ',
-    activity_type: 'FERTILIZATION',
-    activity_date: '2026-10-05',
-    description: 'Châm phân bón lá hữu cơ Ca-B Bo-Kẽm qua hệ thống tưới nhỏ giọt Israel tăng độ ngọt và dày vỏ',
-    material_id: 'mat-fert-02',
-    material_name: 'Phân bón sinh học vi lượng Canxi-Bo Israel',
-    material_sku: 'SKU-FERT-CABO-20L',
-    material_batch_number: 'LOT-NPK-2026-12',
-    quantity_applied: 50.0,
-    unit: 'Kg',
-    phi_days: 0,
-    safe_harvest_date: '2026-10-05',
-    gps_latitude: 11.9510,
-    gps_longitude: 108.4720,
-    attachment_reference: ['/images/logs/drip-fert-honbo.jpg'],
-    performed_by: 'mem-002',
-    performer_name: 'Trần Thị Bình (Kỹ thuật viên HTX)',
-    created_at: '2026-10-05T07:15:00Z',
-  },
-  {
-    id: 'NK-2026-003',
-    crop_season_id: 'season-palermo-01',
-    crop_season_name: 'Vụ Ớt Chuông Sweet Palermo Thu Đông 2026',
-    plot_id: 'plot-101',
-    plot_code: 'PLOT-TT-XV001-01',
-    plot_name: 'Thửa Đất Liên Kết Đạ Sar 01',
-    activity_type: 'CARE',
-    activity_date: '2026-10-02',
-    description: 'Tỉa nhánh phụ định hình 2 thân chính, quấn dây dù treo quả chống gãy cành khi sai trái',
-    material_id: undefined,
-    material_name: 'Dây dù nông nghiệp chống tia UV',
-    material_sku: 'SKU-WIRE-UV-500M',
-    material_batch_number: 'LOT-ACC-2026-04',
-    quantity_applied: 10.0,
-    unit: 'Cuộn',
-    phi_days: 0,
-    safe_harvest_date: '2026-10-02',
-    gps_latitude: 11.9404,
-    gps_longitude: 108.4583,
-    attachment_reference: ['/images/logs/pruning-dasar.jpg'],
-    performed_by: 'mem-003',
-    performer_name: 'Lê Hoàng Cường (Xã viên Đội 2)',
-    created_at: '2026-10-02T09:00:00Z',
-  },
-  {
-    id: 'NK-2026-004',
-    crop_season_id: 'season-palermo-01',
-    crop_season_name: 'Vụ Ớt Chuông Sweet Palermo Thu Đông 2026',
-    plot_id: 'plot-103',
-    plot_code: 'PLOT-TT-XV002-01',
-    plot_name: 'Thửa Đất Liên Kết Đạ Sar 02',
-    activity_type: 'LAND_PREPARATION',
-    activity_date: '2026-08-15',
-    description: 'Xử lý giá thể mùn dừa đóng bao, khử trùng bằng vôi nung và tưới vi sinh Trichoderma ủ ấm',
-    material_id: 'mat-lime-01',
-    material_name: 'Vôi bột nông nghiệp Canxi Cacbonat',
-    material_sku: 'SKU-LIME-50KG',
-    material_batch_number: 'LOT-VOI-2026-01',
-    quantity_applied: 200.0,
-    unit: 'Kg',
-    phi_days: 0,
-    safe_harvest_date: '2026-08-15',
-    gps_latitude: 11.9420,
-    gps_longitude: 108.4601,
-    attachment_reference: ['/images/logs/soil-prep.jpg'],
-    performed_by: 'mem-004',
-    performer_name: 'Phạm Đức Dũng (Xã viên Đội 2)',
-    created_at: '2026-08-15T06:30:00Z',
-  },
-];
+function buildFarmingLogBackendPayload(payload: Partial<FarmingLogPayload>): Record<string, any> {
+  const phiDays = payload.phi_days !== undefined ? Number(payload.phi_days) : undefined;
+  const cleanDescription =
+    payload.performed_by && !isValidUuid(payload.performed_by)
+      ? `${payload.description || ''} (Người thực hiện: ${payload.performed_by})`.trim()
+      : payload.description;
 
-export function getStoredFarmingLogs(): FarmingLog[] {
-  try {
-    const raw = localStorage.getItem(FARMING_LOGS_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-  } catch (e) {
-    console.warn('Error reading farming logs from localStorage', e);
-  }
-  return initialFarmingLogs;
-}
+  const body: Record<string, any> = {
+    ...(payload.crop_season_id !== undefined && { crop_season_id: payload.crop_season_id }),
+    ...(payload.plot_id !== undefined && { plot_id: payload.plot_id }),
+    ...(payload.activity_type !== undefined && { activity_type: payload.activity_type }),
+    ...(payload.activity_date !== undefined && { activity_date: payload.activity_date }),
+    ...(cleanDescription !== undefined && { description: cleanDescription }),
+    ...(isValidUuid(payload.material_id) && { material_id: payload.material_id }),
+    ...(payload.material_batch_number !== undefined && { material_batch_number: payload.material_batch_number || undefined }),
+    ...(payload.quantity_applied !== undefined && {
+      quantity_applied: payload.quantity_applied !== null ? Number(payload.quantity_applied) : undefined,
+    }),
+    ...(payload.unit !== undefined && { unit: payload.unit || 'Lít' }),
+    ...(phiDays !== undefined && { phi_days: phiDays }),
+    ...(payload.gps_latitude !== undefined && { gps_latitude: payload.gps_latitude }),
+    ...(payload.gps_longitude !== undefined && { gps_longitude: payload.gps_longitude }),
+    ...(payload.attachment_reference !== undefined && { attachment_reference: payload.attachment_reference }),
+    ...(isValidUuid(payload.performed_by) ? { performed_by: payload.performed_by } : {}),
+    ...(payload.fertigation_method !== undefined && { fertigation_method: payload.fertigation_method }),
+    ...(payload.ec_solution !== undefined && { ec_solution: payload.ec_solution }),
+    ...(payload.ec_drain !== undefined && { ec_drain: payload.ec_drain }),
+    ...(payload.ph_solution !== undefined && { ph_solution: payload.ph_solution }),
+    ...(payload.tank_composition !== undefined && { tank_composition: payload.tank_composition }),
+    ...(payload.pest_target !== undefined && { pest_target: payload.pest_target }),
+    ...(payload.pest_density !== undefined && { pest_density: payload.pest_density }),
+    ...(payload.active_ingredient !== undefined && { active_ingredient: payload.active_ingredient }),
+    ...(payload.resistance_group !== undefined && { resistance_group: payload.resistance_group }),
+    ...(payload.material_lot_number !== undefined && { material_lot_number: payload.material_lot_number }),
+    ...(payload.material_export_slip_code !== undefined && { material_export_slip_code: payload.material_export_slip_code }),
+    ...(payload.biocontrol_agent_name !== undefined && { biocontrol_agent_name: payload.biocontrol_agent_name }),
+    ...(payload.biocontrol_release_rate !== undefined && { biocontrol_release_rate: payload.biocontrol_release_rate }),
+    ...(payload.water_volume_liters !== undefined && { water_volume_liters: payload.water_volume_liters }),
+    ...(payload.application_equipment !== undefined && { application_equipment: payload.application_equipment }),
+    ...(payload.client_uuid !== undefined && { client_uuid: payload.client_uuid }),
+    ...(payload.items !== undefined && { items: payload.items }),
+    ...(payload.voice_raw_text !== undefined && { voice_raw_text: payload.voice_raw_text }),
+  };
 
-export function saveFarmingLogsToStorage(logs: FarmingLog[]): void {
-  try {
-    localStorage.setItem(FARMING_LOGS_STORAGE_KEY, JSON.stringify(logs));
-  } catch (e) {
-    console.error('Error saving farming logs to localStorage', e);
-  }
+  return body;
 }
 
 /**
@@ -167,10 +86,8 @@ export async function fetchFarmingLogs(params?: {
 /**
  * Create a new farming log compliant with TCVN 12850:2019 & TT 17/2021/TT-BNNPTNT.
  * Enforces BR-FARM-003: GPS is mandatory for Spraying activity!
- * Automatically triggers PHI Guard: calculates safe_harvest_date and isolates plot.
  */
 export async function createFarmingLog(payload: FarmingLogPayload): Promise<FarmingLog> {
-  // BR-FARM-003 Enforcement
   if (payload.activity_type === 'SPRAYING') {
     if (
       payload.gps_latitude === undefined ||
@@ -185,169 +102,46 @@ export async function createFarmingLog(payload: FarmingLogPayload): Promise<Farm
     }
   }
 
-  const phiDays = payload.phi_days ? Number(payload.phi_days) : 0;
-  const safeDate = calculateSafeHarvestDate(payload.activity_date, phiDays);
-
   if (!payload.crop_season_id || !payload.plot_id) {
     throw new Error('Vui lòng chọn đầy đủ Mùa vụ và Thửa đất trước khi ghi nhật ký canh tác.');
   }
 
-  const isValidUuid = (val?: string): boolean =>
-    typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
-
-  const cleanDescription = payload.performed_by && !isValidUuid(payload.performed_by)
-    ? `${payload.description || ''} (Người thực hiện: ${payload.performed_by})`.trim()
-    : payload.description || '';
-
-  const backendPayload = {
-    crop_season_id: payload.crop_season_id,
-    plot_id: payload.plot_id,
-    activity_type: payload.activity_type,
-    activity_date: payload.activity_date,
-    description: cleanDescription,
-    material_id: isValidUuid(payload.material_id) ? payload.material_id : undefined,
-    material_batch_number: payload.material_batch_number || undefined,
-    quantity_applied: payload.quantity_applied ? Number(payload.quantity_applied) : undefined,
+  const backendPayload = buildFarmingLogBackendPayload({
+    ...payload,
     unit: payload.unit || 'Lít',
-    phi_days: phiDays,
-    gps_latitude: payload.gps_latitude,
-    gps_longitude: payload.gps_longitude,
+    phi_days: payload.phi_days ? Number(payload.phi_days) : 0,
     attachment_reference: payload.attachment_reference || [],
-    ...(isValidUuid(payload.performed_by) ? { performed_by: payload.performed_by } : {}),
-  };
+  });
 
   const res: any = await apiClient.post('/farming-logs', backendPayload);
-  const created = res?.data?.data || res?.data || res;
-
-  // If spraying with PHI days > 0, automatically isolate plot in farm plots storage (PHI Guard)
-  if (phiDays > 0) {
-    try {
-      const plots = getAllStoredPlots();
-      const updatedPlots = plots.map((p) => {
-        if (p.id === payload.plot_id || p.plot_code === payload.plot_id) {
-          return {
-            ...p,
-            status: 'IN_QUARANTINE',
-            safe_harvest_date: safeDate,
-          };
-        }
-        return p;
-      });
-      saveAllPlotsToStorage(updatedPlots);
-    } catch (e) {
-      console.warn('Could not update plot status for PHI guard', e);
-    }
-  }
-
-  return created;
+  return res?.data?.data || res?.data || res;
 }
 
 /**
  * Get farming log by ID.
  */
 export async function getFarmingLogById(id: string): Promise<FarmingLog | undefined> {
-  try {
-    const res: any = await apiClient.get(`/farming-logs/${id}`);
-    if (res?.data) return res.data;
-  } catch {
-    // Fallback
-  }
-  const logs = getStoredFarmingLogs();
-  return logs.find((l) => l.id === id);
+  const res: any = await apiClient.get(`/farming-logs/${id}`);
+  return res?.data?.data || res?.data;
 }
 
 /**
  * Update an existing farming log.
- * Recalculates safe_harvest_date if phi_days or activity_date changes.
  */
 export async function updateFarmingLog(
   id: string,
   payload: Partial<FarmingLogPayload>
 ): Promise<FarmingLog> {
-  const stored = getStoredFarmingLogs();
-  const existingIndex = stored.findIndex((l) => l.id === id);
-  if (existingIndex === -1) {
-    throw new Error('Không tìm thấy nhật ký canh tác để cập nhật');
-  }
-
-  const existing = stored[existingIndex];
-  const newActivityDate = payload.activity_date || existing.activity_date;
-  const newPhiDays = payload.phi_days !== undefined ? Number(payload.phi_days) : (existing.phi_days || 0);
-  const newSafeDate = calculateSafeHarvestDate(newActivityDate, newPhiDays);
-
-  const updatedLog: FarmingLog = {
-    ...existing,
-    ...(payload.activity_type && { activity_type: payload.activity_type }),
-    ...(payload.activity_date && { activity_date: payload.activity_date }),
-    ...(payload.description !== undefined && { description: payload.description }),
-    ...(payload.material_id !== undefined && { material_id: payload.material_id }),
-    ...(payload.material_name !== undefined && { material_name: payload.material_name }),
-    ...(payload.material_sku !== undefined && { material_sku: payload.material_sku }),
-    ...(payload.material_batch_number !== undefined && { material_batch_number: payload.material_batch_number }),
-    ...(payload.quantity_applied !== undefined && { quantity_applied: Number(payload.quantity_applied) }),
-    ...(payload.unit !== undefined && { unit: payload.unit }),
-    phi_days: newPhiDays,
-    safe_harvest_date: newSafeDate,
-    ...(payload.gps_latitude !== undefined && { gps_latitude: payload.gps_latitude }),
-    ...(payload.gps_longitude !== undefined && { gps_longitude: payload.gps_longitude }),
-    ...(payload.attachment_reference !== undefined && { attachment_reference: payload.attachment_reference }),
-    ...(payload.performed_by !== undefined && {
-      performed_by: payload.performed_by,
-      performer_name: payload.performed_by,
-    }),
-  };
-
-  // Try remote backend API
-  try {
-    const res: any = await apiClient.patch(`/farming-logs/${id}`, payload);
-    if (res?.data) {
-      stored[existingIndex] = res.data;
-      saveFarmingLogsToStorage(stored);
-      return res.data;
-    }
-  } catch {
-    // Continue with local storage
-  }
-
-  stored[existingIndex] = updatedLog;
-  saveFarmingLogsToStorage(stored);
-
-  // If spraying with PHI days changed, update plot safe date
-  if (updatedLog.activity_type === 'SPRAYING' && newPhiDays > 0) {
-    try {
-      const plots = getAllStoredPlots();
-      const updatedPlots = plots.map((p) => {
-        if (p.id === updatedLog.plot_id || p.plot_code === updatedLog.plot_code) {
-          return {
-            ...p,
-            status: 'IN_QUARANTINE',
-            safe_harvest_date: newSafeDate,
-          };
-        }
-        return p;
-      });
-      saveAllPlotsToStorage(updatedPlots);
-    } catch (e) {
-      console.warn('Could not update plot status for PHI guard', e);
-    }
-  }
-
-  return updatedLog;
+  const backendPayload = buildFarmingLogBackendPayload(payload);
+  const res: any = await apiClient.patch(`/farming-logs/${id}`, backendPayload);
+  return res?.data?.data || res?.data || res;
 }
 
 /**
  * Delete a farming log by ID.
  */
 export async function deleteFarmingLog(id: string): Promise<boolean> {
-  try {
-    await apiClient.delete(`/farming-logs/${id}`);
-  } catch {
-    // Local fallback
-  }
-
-  const stored = getStoredFarmingLogs();
-  const filtered = stored.filter((l) => l.id !== id);
-  saveFarmingLogsToStorage(filtered);
+  await apiClient.delete(`/farming-logs/${id}`);
   return true;
 }
 
@@ -391,24 +185,8 @@ export async function unverifyFarmingLog(
  * Lấy danh mục 31 hoạt chất cấm theo Thông tư 75/2025/TT-BNNMT
  */
 export async function fetchBannedPesticides(): Promise<string[]> {
-  try {
-    const response = await apiClient.get<{ data: string[] }>('/farming-logs/banned-pesticides');
-    return (response as any).data || response;
-  } catch {
-    return [
-      'carbosulfan',
-      'benfuracarb',
-      'chlorpyrifos',
-      'paraquat',
-      '2,4-d',
-      'fipronil',
-      'carbofuran',
-      'endosulfan',
-      'methomyl',
-      'diazinon',
-      'glyphosate',
-    ];
-  }
+  const response = await apiClient.get<{ data: string[] }>('/farming-logs/banned-pesticides');
+  return (response as any).data || response;
 }
 
 /**

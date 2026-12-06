@@ -14,6 +14,7 @@ export interface UploadedEvidence {
   downloadUrl?: string;
   mimeType?: string;
   uploadedAt?: string;
+  file?: File;
 }
 
 

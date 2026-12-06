@@ -44,14 +44,14 @@ export const DashboardSeasonHarvestProgress: React.FC<DashboardSeasonHarvestProg
         <div>
           <div className="flex items-center gap-2">
             <h3 className="font-extrabold text-[14.5px] text-slate-900">
-              Sản lượng & KCS Ớt Chuông Sweet Palermo
+              Sản lượng &amp; KCS Thu hoạch
             </h3>
             <span className="pill-badge pill-amber text-[10.5px]">
               {activeSeasonName || 'Mùa vụ canh tác'}
             </span>
           </div>
           <p className="text-[11.8px] text-slate-500 mt-0.5">
-            Phân loại chất lượng tiêu chuẩn WinMart & Kiểm định độ ngọt Brix
+            Phân loại chất lượng thu hoạch &amp; Kiểm định độ ngọt Brix theo lô
           </p>
         </div>
         <button

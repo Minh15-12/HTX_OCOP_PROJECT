@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ShieldCheck,
@@ -160,39 +160,17 @@ export const PublicTraceabilityPage: React.FC = () => {
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed text-left bg-slate-50 p-4 rounded-2xl border border-slate-100">
-              Mã lô truy xuất nguồn gốc này chưa được kích hoạt hoặc không tồn tại trong hệ sinh thái HTX Tân Tiến. Vui lòng kiểm tra lại tem nhãn dán trên sản phẩm hoặc quét lại mã QR GS1 Digital Link.
+              Mã lô truy xuất nguồn gốc này chưa được kích hoạt hoặc không tồn tại trên hệ thống. Vui lòng kiểm tra lại tem nhãn dán trên sản phẩm hoặc quét lại mã QR GS1 Digital Link.
             </p>
 
-            <div className="pt-2 text-left space-y-2 border-t border-slate-100">
-              <p className="text-xs font-bold text-slate-700">Mã Lô Nông Sản OCOP Đã Được Chứng Thực:</p>
-              <div className="space-y-1.5">
-                {[
-                  { code: 'LOT-TT-2026-001', desc: 'Ớt chuông Sweet Palermo Đỏ - Lô sản xuất chuẩn OCOP 4 sao' },
-                  { code: 'LOT-TT-XV001-01-20261005-01', desc: 'Ớt chuông Đỏ Thửa Đạ Sar 01 - Xã viên Nguyễn Văn Nông' },
-                  { code: 'LOT-TT-XV003-02-20261008-02', desc: 'Ớt chuông Thửa Nhà Kính 02 - Hòn Bồ' },
-                ].map((sample) => (
-                  <Link
-                    key={sample.code}
-                    to={`/trace/${sample.code}`}
-                    className="flex items-center justify-between p-2.5 rounded-xl border border-emerald-100 hover:border-emerald-300 hover:bg-emerald-50/50 transition-colors group cursor-pointer"
-                  >
-                    <div>
-                      <p className="font-mono text-xs font-black text-emerald-800 group-hover:text-emerald-900">{sample.code}</p>
-                      <p className="text-[11px] text-slate-500">{sample.desc}</p>
-                    </div>
-                    <ExternalLink className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  </Link>
-                ))}
-              </div>
-            </div>
-
-            <div className="pt-2 flex justify-center gap-3">
-              <Link
-                to="/agriculture/harvests"
-                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5"
+            <div className="pt-2 flex justify-center">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer"
               >
-                Quay lại Quản Lý Thu Hoạch & Lô Hàng
-              </Link>
+                Thử kiểm tra lại
+              </button>
             </div>
           </div>
         </div>
@@ -258,15 +236,17 @@ export const PublicTraceabilityPage: React.FC = () => {
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 text-xs">
               <p className="text-rose-800 text-[11px] leading-snug">
-                Đại lý hoặc người tiêu dùng vui lòng dừng tiêu thụ và liên hệ hotline hỗ trợ xử lý đổi trả:
+                Đại lý hoặc người tiêu dùng vui lòng dừng tiêu thụ và liên hệ đơn vị sản xuất để được hỗ trợ:
               </p>
-              <a
-                href={`tel:${trace.cooperative.hotline || '02633829988'}`}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-xs self-start sm:self-auto shrink-0"
-              >
-                <Phone className="w-3.5 h-3.5" />
-                <span>Hotline: {trace.cooperative.hotline || '0263 382 9988'}</span>
-              </a>
+              {trace.cooperative.hotline && (
+                <a
+                  href={`tel:${trace.cooperative.hotline}`}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl shadow-xs self-start sm:self-auto shrink-0"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  <span>Hotline: {trace.cooperative.hotline}</span>
+                </a>
+              )}
             </div>
           </div>
         )}
@@ -276,21 +256,26 @@ export const PublicTraceabilityPage: React.FC = () => {
           <div className="p-6 sm:p-8 bg-gradient-to-br from-emerald-50/70 via-teal-50/30 to-white border-b border-slate-100">
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
               <div>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300 mb-2.5">
-                  <Award className="w-3.5 h-3.5 text-amber-600" /> OCOP 4 SAO TỈNH LÂM ĐỒNG (QĐ 148/QĐ-TTg)
-                </span>
+                {trace.certifications.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black bg-amber-100 text-amber-900 border border-amber-300 mb-2.5">
+                    <Award className="w-3.5 h-3.5 text-amber-600" />{' '}
+                    {trace.certifications.find((c) => c.badge_label.includes('OCOP'))?.badge_label || trace.certifications[0].badge_label}
+                  </span>
+                )}
                 <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight leading-tight">
-                  {trace.product.name}
+                  {trace.product.name || 'Sản phẩm nông nghiệp'}
                 </h1>
                 <p className="text-xs sm:text-sm text-emerald-800 font-bold mt-1">
-                  {trace.cooperative.name}
+                  {trace.cooperative.name || 'Hợp tác xã sản xuất'}
                 </p>
                 <div className="flex flex-wrap items-center gap-y-1 gap-x-4 text-xs text-slate-500 mt-2">
-                  <span className="flex items-center gap-1 font-medium">
-                    <MapPin className="w-3.5 h-3.5 text-emerald-600" /> {trace.cooperative.province}
-                  </span>
+                  {trace.cooperative.province && (
+                    <span className="flex items-center gap-1 font-medium">
+                      <MapPin className="w-3.5 h-3.5 text-emerald-600" /> {trace.cooperative.province}
+                    </span>
+                  )}
                   <span className="flex items-center gap-1 font-mono font-semibold text-slate-700">
-                    <Building className="w-3.5 h-3.5 text-slate-400" /> Mã PUC: {trace.product.puc_code}
+                    <Building className="w-3.5 h-3.5 text-slate-400" /> Mã PUC: {trace.product.puc_code || '—'}
                   </span>
                 </div>
               </div>
@@ -303,27 +288,31 @@ export const PublicTraceabilityPage: React.FC = () => {
             </div>
 
             {/* Product description & highlights */}
-            <p className="mt-4 text-xs sm:text-sm text-slate-600 leading-relaxed bg-white/80 p-3.5 rounded-2xl border border-slate-100">
-              {trace.product.description}
-            </p>
+            {trace.product.description && (
+              <p className="mt-4 text-xs sm:text-sm text-slate-600 leading-relaxed bg-white/80 p-3.5 rounded-2xl border border-slate-100">
+                {trace.product.description}
+              </p>
+            )}
 
             {/* Quick Metrics Badges */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-4">
               <div className="bg-white p-2.5 rounded-xl border border-slate-200 text-center shadow-2xs">
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Phân hạng</span>
-                <span className="text-xs font-black text-emerald-700">GRADE A (Thượng hạng)</span>
+                <span className="text-xs font-black text-emerald-700">{trace.product.grade || '—'}</span>
               </div>
               <div className="bg-white p-2.5 rounded-xl border border-slate-200 text-center shadow-2xs">
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Độ ngọt Brix</span>
-                <span className="text-xs font-black text-slate-900">≥ {trace.product.brix_level}° Brix</span>
+                <span className="text-xs font-black text-slate-900">{trace.product.brix_level != null ? `${trace.product.brix_level}° Brix` : '—'}</span>
               </div>
               <div className="bg-white p-2.5 rounded-xl border border-slate-200 text-center shadow-2xs">
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Độ đồng đều</span>
-                <span className="text-xs font-black text-slate-900">{trace.product.uniformity_rate}%</span>
+                <span className="text-xs font-black text-slate-900">{trace.product.uniformity_rate != null ? `${trace.product.uniformity_rate}%` : '—'}</span>
               </div>
               <div className="bg-white p-2.5 rounded-xl border border-slate-200 text-center shadow-2xs">
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Kiểm soát PHI</span>
-                <span className="text-xs font-black text-emerald-700">100% An Toàn</span>
+                <span className="text-xs font-black text-emerald-700">
+                  {trace.kcs_inspection.phi_status === 'IN_QUARANTINE' ? 'Đang cách ly' : trace.kcs_inspection.phi_status === 'SAFE' ? 'An toàn PHI' : '—'}
+                </span>
               </div>
             </div>
           </div>
@@ -344,9 +333,9 @@ export const PublicTraceabilityPage: React.FC = () => {
                     <span>•</span>
                   </>
                 )}
-                <span>Thu hoạch: <strong>{trace.product.harvest_date}</strong></span>
+                <span>Thu hoạch: <strong>{trace.product.harvest_date || '—'}</strong></span>
                 <span>•</span>
-                <span>HSD: <strong>{trace.product.expiry_date}</strong></span>
+                <span>HSD: <strong>{trace.product.expiry_date || '—'}</strong></span>
               </div>
             </div>
 
@@ -377,10 +366,12 @@ export const PublicTraceabilityPage: React.FC = () => {
             <div className="p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/50 space-y-1">
               <span className="text-[11px] font-bold text-emerald-800 uppercase block">Cấp 1: Gate Check PHI</span>
               <div className="text-sm font-extrabold text-emerald-950 flex items-center gap-1">
-                <Check className="w-4 h-4 text-emerald-600" /> ĐẠT AN TOÀN 100%
+                <Check className="w-4 h-4 text-emerald-600" /> {trace.kcs_inspection.gate_check === 'FAILED' ? 'CHƯA ĐẠT' : trace.kcs_inspection.gate_check === 'PASSED' ? 'ĐẠT AN TOÀN 100%' : 'CHƯA GHI NHẬN'}
               </div>
               <p className="text-[11px] text-slate-600">
-                Đã cách ly <strong>{trace.kcs_inspection.days_since_last_spray || 16} ngày</strong> sau lần phun cuối ({trace.kcs_inspection.last_active_ingredient || 'Spinetoram'}). Vượt hạn cách ly PHI an toàn.
+                {trace.kcs_inspection.days_since_last_spray != null
+                  ? <>Đã cách ly <strong>{trace.kcs_inspection.days_since_last_spray} ngày</strong> sau lần phun cuối ({trace.kcs_inspection.last_active_ingredient || 'N/A'}).</>
+                  : 'Không ghi nhận sử dụng thuốc BVTV có thời gian cách ly gần ngày thu hoạch.'}
               </p>
             </div>
 
@@ -388,10 +379,10 @@ export const PublicTraceabilityPage: React.FC = () => {
             <div className="p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/50 space-y-1">
               <span className="text-[11px] font-bold text-emerald-800 uppercase block">Cấp 2: Quick Lab Test</span>
               <div className="text-sm font-extrabold text-emerald-950 flex items-center gap-1">
-                <Check className="w-4 h-4 text-emerald-600" /> ÂM TÍNH (Pass)
+                <Check className="w-4 h-4 text-emerald-600" /> {trace.kcs_inspection.quick_lab === 'LAB_REJECTED' ? 'DƯƠNG TÍNH (Reject)' : trace.kcs_inspection.quick_lab ? 'ÂM TÍNH (Pass)' : 'CHƯA GHI NHẬN'}
               </div>
               <p className="text-[11px] text-slate-600">
-                Kit {trace.kcs_inspection.lab_kit_code}: Không tồn dư hóa chất cấm ({trace.kcs_inspection.residue_ppm ?? 0.0} ppm).
+                Kit {trace.kcs_inspection.lab_kit_code || '—'}: Dư lượng {trace.kcs_inspection.residue_ppm ?? '—'} ppm.
               </p>
             </div>
 
@@ -399,10 +390,10 @@ export const PublicTraceabilityPage: React.FC = () => {
             <div className="p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/50 space-y-1">
               <span className="text-[11px] font-bold text-emerald-800 uppercase block">Cấp 3: Grading Phân Hạng</span>
               <div className="text-sm font-extrabold text-emerald-950 flex items-center gap-1">
-                <Check className="w-4 h-4 text-emerald-600" /> GRADE A (Premium)
+                <Check className="w-4 h-4 text-emerald-600" /> {trace.product.grade || 'CHƯA PHÂN HẠNG'}
               </div>
               <p className="text-[11px] text-slate-600">
-                Độ ngọt {trace.kcs_inspection.brix_level}° Brix ≥ 7.0°, độ đồng đều {trace.kcs_inspection.uniformity_rate}% ≥ 90% • Phiếu cân: <strong>{trace.product.weighing_slip_code || 'PC-SK-101'}</strong>.
+                Độ ngọt {trace.kcs_inspection.brix_level ?? '—'}° Brix • Độ đồng đều {trace.kcs_inspection.uniformity_rate ?? '—'}% • Phiếu cân: <strong>{trace.product.weighing_slip_code || '—'}</strong>.
               </p>
             </div>
           </div>
@@ -416,7 +407,7 @@ export const PublicTraceabilityPage: React.FC = () => {
               Quy Chuẩn Thu Hái &amp; Bảo Quản Chuỗi Lạnh (VietGAP)
             </h2>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-teal-100 text-teal-800 border border-teal-300">
-              COLD CHAIN 10-12°C
+              {trace.cold_chain?.cold_storage_temp_c != null ? `${trace.cold_chain.cold_storage_temp_c}°C` : 'CHUỖI LẠNH'}
             </span>
           </div>
 
@@ -427,10 +418,10 @@ export const PublicTraceabilityPage: React.FC = () => {
                 Khử trùng &amp; Cuống
               </span>
               <p className="font-extrabold text-slate-900 text-sm">
-                Cuống {trace.cold_chain?.stem_length_cm || 1.5} cm
+                {trace.cold_chain?.stem_length_cm != null ? `Cuống ${trace.cold_chain.stem_length_cm} cm` : 'Chưa ghi nhận'}
               </p>
               <p className="text-[11px] text-emerald-700 font-semibold">
-                {trace.cold_chain?.cutting_tool_sterilized ?? true ? '✓ Kéo cồn 70° tiệt trùng' : 'Tiêu chuẩn thủ công'}
+                {trace.cold_chain?.cutting_tool_sterilized === true ? '✓ Dụng cụ tiệt trùng' : trace.cold_chain?.cutting_tool_sterilized === false ? 'Thủ công tiêu chuẩn' : '—'}
               </p>
             </div>
 
@@ -440,9 +431,9 @@ export const PublicTraceabilityPage: React.FC = () => {
                 Độ chín thu hái
               </span>
               <p className="font-extrabold text-slate-900 text-sm">
-                {trace.cold_chain?.harvest_ripeness_percent || 88}% Chín đỏ
+                {trace.cold_chain?.harvest_ripeness_percent != null ? `${trace.cold_chain.harvest_ripeness_percent}% Chín đỏ` : 'Chưa ghi nhận'}
               </p>
-              <p className="text-[11px] text-slate-500 font-medium">Đạt tiêu chuẩn xuất khẩu</p>
+              <p className="text-[11px] text-slate-500 font-medium">Theo phiếu KCS tại vườn</p>
             </div>
 
             <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-1">
@@ -451,9 +442,9 @@ export const PublicTraceabilityPage: React.FC = () => {
                 Vận chuyển về kho
               </span>
               <p className="font-extrabold text-slate-900 text-sm">
-                {trace.cold_chain?.transport_duration_hours || 1.2} giờ
+                {trace.cold_chain?.transport_duration_hours != null ? `${trace.cold_chain.transport_duration_hours} giờ` : 'Chưa ghi nhận'}
               </p>
-              <p className="text-[11px] text-emerald-700 font-semibold">✓ Đạt chuẩn ≤ 2 giờ</p>
+              <p className="text-[11px] text-emerald-700 font-semibold">Thời gian sau cắt hái</p>
             </div>
 
             <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-1">
@@ -462,9 +453,9 @@ export const PublicTraceabilityPage: React.FC = () => {
                 Kho bảo quản mát
               </span>
               <p className="font-extrabold text-slate-900 text-sm">
-                {trace.cold_chain?.cold_storage_temp_c || 11.5}°C • {trace.cold_chain?.cold_storage_humidity_percent || 92}%
+                {trace.cold_chain?.cold_storage_temp_c != null ? `${trace.cold_chain.cold_storage_temp_c}°C` : '—'} • {trace.cold_chain?.cold_storage_humidity_percent != null ? `${trace.cold_chain.cold_storage_humidity_percent}%` : '—'}
               </p>
-              <p className="text-[11px] text-teal-800 font-semibold">✓ 10-12°C, RH 90-95%</p>
+              <p className="text-[11px] text-teal-800 font-semibold">Điều kiện kho lạnh</p>
             </div>
           </div>
         </div>
@@ -476,21 +467,25 @@ export const PublicTraceabilityPage: React.FC = () => {
               <Sprout className="w-5 h-5 text-emerald-600" />
               Nguồn Gốc Cây Giống &amp; Hợp Đồng Bao Tiêu Chuẩn OCOP
             </h2>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200">
-              CHÍNH HÃNG F1 BOKKEN
-            </span>
+            {trace.product.variety && (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                {trace.product.variety}
+              </span>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-2">
               <div>
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Cơ sở cung cấp hạt giống:</span>
-                <p className="font-bold text-slate-800 mt-0.5">{trace.product.seed_supplier || 'Công ty TNHH Syngenta Việt Nam / Giống F1 Bokken'}</p>
+                <p className="font-bold text-slate-800 mt-0.5">{trace.product.seed_supplier || 'Chưa cập nhật'}</p>
               </div>
               <div>
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Nghiệm thu xuất vườn cây giống:</span>
                 <p className="text-slate-600 font-medium mt-0.5">
-                  Cây con 32 ngày tuổi • Chiều cao 16.5 cm • 5 lá thật • Cổ rễ 3.5mm • Rễ trắng khỏe sạch nấm lở cổ rễ.
+                  {trace.product.seedling_standard_checklist
+                    ? `Tuổi cây: ${trace.product.seedling_standard_checklist.age_days ?? '—'} ngày • Chiều cao: ${trace.product.seedling_standard_checklist.height_cm ?? '—'} cm • ${trace.product.seedling_standard_checklist.root_status || 'Đạt chuẩn'}`
+                    : 'Theo hồ sơ mùa vụ của HTX'}
                 </p>
               </div>
             </div>
@@ -498,16 +493,16 @@ export const PublicTraceabilityPage: React.FC = () => {
             <div className="bg-slate-50/80 p-4 rounded-2xl border border-slate-200/80 space-y-2">
               <div>
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Hợp đồng bao tiêu thương mại:</span>
-                <p className="font-bold text-slate-800 mt-0.5">{trace.product.buyer_contract_info?.buyer_name || 'Hệ thống Siêu thị WinCommerce & Xuất khẩu'}</p>
+                <p className="font-bold text-slate-800 mt-0.5">{trace.product.buyer_contract_info?.buyer_name || 'Chưa cập nhật'}</p>
               </div>
               <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-200">
                 <div>
                   <span className="text-[10px] text-slate-400 uppercase font-bold block">Cơ sở đóng gói (PHC):</span>
-                  <p className="font-mono font-bold text-slate-700">{trace.product.buyer_contract_info?.phc_code || 'VN-LDO-PHC-0089'}</p>
+                  <p className="font-mono font-bold text-slate-700">{trace.product.buyer_contract_info?.phc_code || '—'}</p>
                 </div>
                 <div>
                   <span className="text-[10px] text-slate-400 uppercase font-bold block">Hạn mức PUC Quota:</span>
-                  <p className="font-bold text-emerald-700">{trace.product.puc_quota_kg ? `${trace.product.puc_quota_kg.toLocaleString('vi-VN')} kg` : '26.250 kg'}</p>
+                  <p className="font-bold text-emerald-700">{trace.product.puc_quota_kg ? `${trace.product.puc_quota_kg.toLocaleString('vi-VN')} kg` : '—'}</p>
                 </div>
               </div>
             </div>
@@ -523,7 +518,7 @@ export const PublicTraceabilityPage: React.FC = () => {
                 Hành Trình Canh Tác Chi Tiết Chuẩn VietGAP &amp; TCVN 12850:2019
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Dữ liệu thời gian thực được xác thực tại hiện trường nhà kính HTX Tân Tiến ({trace.farming_journey.length} công đoạn kỹ thuật).
+                Dữ liệu thời gian thực được xác thực từ nhật ký hiện trường của {trace.cooperative.name || 'HTX'} ({trace.farming_journey.length} công đoạn kỹ thuật).
               </p>
             </div>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 self-start sm:self-auto">
@@ -531,8 +526,9 @@ export const PublicTraceabilityPage: React.FC = () => {
             </span>
           </div>
 
-          <div className="relative pl-6 sm:pl-8 space-y-6 before:absolute before:left-3 sm:before:left-4 before:top-2 before:bottom-2 before:w-0.5 before:bg-emerald-200">
-            {trace.farming_journey.map((step) => {
+          {trace.farming_journey.length > 0 ? (
+            <div className="relative pl-6 sm:pl-8 space-y-6 before:absolute before:left-3 sm:before:left-4 before:top-2 before:bottom-2 before:w-0.5 before:bg-emerald-200">
+              {trace.farming_journey.map((step) => {
               const badge = getActivityBadge(step.activity_type);
               return (
                 <div key={step.stage_number} className="relative group">
@@ -657,9 +653,14 @@ export const PublicTraceabilityPage: React.FC = () => {
                     </div>
                   </div>
                 </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="p-4 text-xs text-slate-500 bg-slate-50 rounded-2xl border border-slate-200">
+              Chưa có nhật ký canh tác nào được ghi nhận cho lô hàng này.
+            </div>
+          )}
         </div>
 
         {/* Farm Plot & Cadastral 2024 Card */}
@@ -669,41 +670,51 @@ export const PublicTraceabilityPage: React.FC = () => {
               <MapPin className="w-5 h-5 text-emerald-600" />
               Vùng Trồng &amp; Định Vị Thửa Đất (Luật Đất Đai 2024)
             </h2>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-              NHÀ MÀNG CNC ISRAEL
-            </span>
+            {trace.plot.greenhouse_type && (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                {trace.plot.greenhouse_type}
+              </span>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2.5 text-xs">
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1">
                 <span className="text-slate-400 uppercase font-bold text-[10px] block">Vùng sản xuất &amp; Mã số vùng trồng (PUC):</span>
-                <p className="font-bold text-slate-900 text-sm">{trace.plot.production_unit_name}</p>
-                <p className="text-[11px] font-mono font-bold text-emerald-700">Mã PUC Cục BVTV: {trace.plot.puc_code || trace.product.puc_code}</p>
+                <p className="font-bold text-slate-900 text-sm">{trace.plot.production_unit_name || trace.plot.plot_name || '—'}</p>
+                <p className="text-[11px] font-mono font-bold text-emerald-700">Mã PUC: {trace.plot.puc_code || trace.product.puc_code || '—'}</p>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
                   <span className="text-slate-400 uppercase font-bold text-[10px] block">Thửa đất Sổ đỏ:</span>
-                  <p className="font-bold text-slate-800">Tờ 05 • Thửa 128</p>
+                  <p className="font-bold text-slate-800">
+                    {trace.plot.land_sheet_number || trace.plot.land_parcel_number
+                      ? `Tờ ${trace.plot.land_sheet_number || '—'} • Thửa ${trace.plot.land_parcel_number || '—'}`
+                      : trace.plot.plot_code || '—'}
+                  </p>
                 </div>
                 <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
                   <span className="text-slate-400 uppercase font-bold text-[10px] block">Mã Đất đai QG:</span>
-                  <p className="font-mono font-bold text-slate-800">{trace.plot.national_cadastral_code || '49-302-05-128'}</p>
+                  <p className="font-mono font-bold text-slate-800">{trace.plot.national_cadastral_code || '—'}</p>
                 </div>
               </div>
 
               <div className="bg-slate-50 p-2.5 rounded-xl border border-slate-200">
-                <span className="text-slate-400 uppercase font-bold text-[10px] block">Quy mô &amp; Canh tác CNC:</span>
+                <span className="text-slate-400 uppercase font-bold text-[10px] block">Quy mô &amp; Canh tác:</span>
                 <p className="font-medium text-slate-700 mt-0.5">
-                  {trace.plot.substrate_bag_count || 2500} túi giá thể xơ dừa • Mật độ {trace.plot.planting_density_per_sqm || 2.5} cây/m² • {trace.plot.soil_type}
+                  {trace.plot.substrate_bag_count ? `${trace.plot.substrate_bag_count} túi giá thể • ` : ''}
+                  {trace.plot.planting_density_per_sqm ? `Mật độ ${trace.plot.planting_density_per_sqm} cây/m² • ` : ''}
+                  {trace.plot.soil_type || (trace.plot.area_sqm ? `Diện tích ${trace.plot.area_sqm} m²` : '—')}
                 </p>
               </div>
 
-              <div className="flex items-center gap-1.5 text-slate-600 pt-1">
-                <User className="w-3.5 h-3.5 text-slate-400" />
-                <span>Xã viên trực tiếp phụ trách: <strong>{trace.plot.assigned_member}</strong></span>
-              </div>
+              {trace.plot.assigned_member && (
+                <div className="flex items-center gap-1.5 text-slate-600 pt-1">
+                  <User className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Xã viên trực tiếp phụ trách: <strong>{trace.plot.assigned_member}</strong></span>
+                </div>
+              )}
             </div>
 
             {/* GPS Map Pin Display */}
@@ -713,20 +724,24 @@ export const PublicTraceabilityPage: React.FC = () => {
                   Tọa độ vệ tinh GPS WGS-84
                 </span>
                 <p className="text-sm font-mono font-black mt-1 text-emerald-100">
-                  {trace.plot.gps_coordinates}
+                  {trace.plot.gps_coordinates || 'Chưa cập nhật tọa độ GPS'}
                 </p>
-                <p className="text-[11px] text-emerald-300/80 mt-1">
-                  Độ cao ~1.500m so với mực nước biển, khí hậu ôn đới cao nguyên Đà Lạt.
-                </p>
+                {trace.cooperative.province && (
+                  <p className="text-[11px] text-emerald-300/80 mt-1">
+                    Địa bàn vùng trồng: {trace.cooperative.province}
+                  </p>
+                )}
               </div>
-              <a
-                href={`https://www.google.com/maps?q=${trace.plot.gps_latitude},${trace.plot.gps_longitude}`}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition w-fit"
-              >
-                <ExternalLink className="w-3.5 h-3.5" /> Xem trên Google Maps
-              </a>
+              {trace.plot.gps_latitude != null && trace.plot.gps_longitude != null && (
+                <a
+                  href={`https://www.google.com/maps?q=${trace.plot.gps_latitude},${trace.plot.gps_longitude}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition w-fit"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" /> Xem trên Google Maps
+                </a>
+              )}
             </div>
           </div>
         </div>
@@ -735,23 +750,29 @@ export const PublicTraceabilityPage: React.FC = () => {
         <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
           <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
             <Award className="w-5 h-5 text-amber-600" />
-            Chứng Nhận Chất Lượng & Pháp Lý
+            Chứng Nhận Chất Lượng &amp; Pháp Lý
           </h2>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            {trace.certifications.map((cert) => (
-              <div key={cert.code} className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-1">
-                <span className="text-[10px] font-extrabold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full inline-block">
-                  {cert.badge_label}
-                </span>
-                <h4 className="text-xs font-extrabold text-slate-800 leading-snug pt-1">
-                  {cert.name}
-                </h4>
-                <p className="text-[10.5px] font-mono text-slate-500">Mã: {cert.code}</p>
-                <p className="text-[10.5px] text-slate-400">Hiệu lực đến: {cert.valid_until}</p>
-              </div>
-            ))}
-          </div>
+          {trace.certifications.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {trace.certifications.map((cert) => (
+                <div key={`${cert.badge_label}-${cert.code || cert.name}`} className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-1">
+                  <span className="text-[10px] font-extrabold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full inline-block">
+                    {cert.badge_label}
+                  </span>
+                  <h4 className="text-xs font-extrabold text-slate-800 leading-snug pt-1">
+                    {cert.name}
+                  </h4>
+                  <p className="text-[10.5px] font-mono text-slate-500">Mã: {cert.code || '—'}</p>
+                  <p className="text-[10.5px] text-slate-400">Hiệu lực đến: {cert.valid_until || '—'}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="p-4 text-xs text-slate-500 bg-slate-50 rounded-2xl border border-slate-200">
+              Chưa ghi nhận chứng nhận chất lượng đính kèm cho lô hàng này.
+            </div>
+          )}
         </div>
 
         {/* SHA-256 Digital Integrity Checksum */}
@@ -773,7 +794,7 @@ export const PublicTraceabilityPage: React.FC = () => {
           </div>
 
           <p className="text-xs text-slate-300 leading-relaxed">
-            Mỗi công đoạn canh tác và kiểm nghiệm lô hàng được băm mã SHA-256 bất biến chống sửa đổi hồi tố, đảm bảo tính trung thực tuyệt đối của sản phẩm OCOP HTX Tân Tiến.
+            Mỗi công đoạn canh tác và kiểm nghiệm lô hàng được băm mã SHA-256 chống sửa đổi hồi tố, đảm bảo tính minh bạch dữ liệu của {trace.cooperative.name || 'Hợp tác xã'}.
           </p>
 
           <div className="p-3 bg-black/40 rounded-xl font-mono text-[11px] text-emerald-300 break-all border border-emerald-900/40">
@@ -782,27 +803,30 @@ export const PublicTraceabilityPage: React.FC = () => {
 
           {showHashDetails && (
             <div className="pt-2 text-[11px] text-slate-400 space-y-1 border-t border-slate-800">
-              <p>• Thuật toán: SHA-256 HMAC với khóa kiểm toán hợp tác xã</p>
-              <p>• Trạng thái hồ sơ: ĐÃ ĐÓNG BĂNG & XÁC THỰC BẤT BIẾN (IMMUTABLE)</p>
-              <p>• Thời điểm phát hành: {trace.product.harvest_date} 09:30:00 ICT</p>
+              <p>• Thuật toán: SHA-256 trên payload truy xuất nguồn gốc của lô hàng</p>
+              <p>• Ngày thu hoạch: {trace.product.harvest_date || '—'}</p>
             </div>
           )}
         </div>
 
         {/* Cooperative Contact & Footer */}
         <div className="bg-white rounded-3xl border border-slate-200 p-6 text-center space-y-2">
-          <h4 className="text-sm font-black text-slate-900">{trace.cooperative.name}</h4>
-          <p className="text-xs text-slate-500">{trace.cooperative.address}</p>
-          <div className="flex items-center justify-center gap-6 text-xs text-slate-600 font-bold pt-1">
-            <span className="flex items-center gap-1">
-              <Phone className="w-3.5 h-3.5 text-emerald-600" /> {trace.cooperative.hotline}
-            </span>
-            <span className="flex items-center gap-1">
-              <Mail className="w-3.5 h-3.5 text-emerald-600" /> {trace.cooperative.email}
-            </span>
+          <h4 className="text-sm font-black text-slate-900">{trace.cooperative.name || 'Hợp tác xã sản xuất'}</h4>
+          {trace.cooperative.address && <p className="text-xs text-slate-500">{trace.cooperative.address}</p>}
+          <div className="flex flex-wrap items-center justify-center gap-6 text-xs text-slate-600 font-bold pt-1">
+            {trace.cooperative.hotline && (
+              <span className="flex items-center gap-1">
+                <Phone className="w-3.5 h-3.5 text-emerald-600" /> {trace.cooperative.hotline}
+              </span>
+            )}
+            {trace.cooperative.email && (
+              <span className="flex items-center gap-1">
+                <Mail className="w-3.5 h-3.5 text-emerald-600" /> {trace.cooperative.email}
+              </span>
+            )}
           </div>
           <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-400">
-            Hệ thống Quản lý Nông nghiệp & Đánh giá phân hạng OCOP Quyết định 148/QĐ-TTg • HTX Nông nghiệp Tân Tiến
+            Hệ thống Quản lý Nông nghiệp &amp; Đánh giá phân hạng OCOP (QĐ 148/QĐ-TTg &amp; QĐ 1489/QĐ-TTg) • {trace.cooperative.name || 'HTX'}
           </div>
         </div>
       </div>

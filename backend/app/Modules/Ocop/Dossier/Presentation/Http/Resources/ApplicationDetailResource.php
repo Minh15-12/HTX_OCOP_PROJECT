@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\Cooperative\Presentation\Http\Resources\CooperativeResource;
 use Modules\Ocop\Criteria\Presentation\Http\Resources\CriteriaVersionResource;
+use Modules\Ocop\Dossier\Application\Services\OcopReadinessService;
 use Modules\Product\Presentation\Http\Resources\ProductResource;
 
 class ApplicationDetailResource extends JsonResource
@@ -34,6 +35,8 @@ class ApplicationDetailResource extends JsonResource
             ? round(($assessedCount / $totalIndicators) * 100, 2)
             : 0.0;
 
+        $readiness = app(OcopReadinessService::class)->evaluate($this->resource);
+
         return [
             'id' => $this->id,
             'cooperative_id' => $this->cooperative_id,
@@ -42,12 +45,30 @@ class ApplicationDetailResource extends JsonResource
             'application_number' => $this->application_number,
             'application_type' => $this->application_type,
             'status' => $this->status,
-            'total_self_assessment_score' => $totalScore,
+            'target_star' => (int) ($this->target_star ?? $readiness['self_assessment']['target_star'] ?? 4),
+            'eval_year' => $this->eval_year,
+            'eval_batch' => $this->eval_batch,
+            'eval_level' => $this->eval_level ?? 'PROVINCE',
+            'submission_deadline' => $this->submission_deadline?->format('Y-m-d'),
+            'revision_deadline' => $this->revision_deadline?->format('Y-m-d'),
+            'commune_confirmation_status' => $this->commune_confirmation_status ?? 'NOT_REQUESTED',
+            'commune_confirmed_at' => $this->commune_confirmed_at?->toIso8601String(),
+            'commune_evidence_id' => $this->commune_evidence_id,
+            'checklist_state' => $this->checklist_state,
+            'total_self_assessment_score' => $totalScore > 0 ? $totalScore : $readiness['self_assessment']['total_score'],
             'progress' => [
+                'overall_percentage' => $readiness['overall_percentage'],
                 'assessed_indicators' => $assessedCount,
                 'total_indicators' => $totalIndicators,
                 'percentage' => $progressPercentage,
+                'criteria_percent' => $readiness['self_assessment']['criteria_percent'],
+                'valid_evidenced_indicators' => $readiness['evidences']['valid_evidenced_indicators'],
+                'evidence_percent' => $readiness['evidences']['evidence_percent'],
+                'is_ready_for_submission' => $readiness['is_ready_for_submission'],
             ],
+            'readiness' => $readiness,
+            'alerts' => $readiness['alerts'],
+            'is_snapshot_stale' => $readiness['is_snapshot_stale'],
             'submitted_at' => $this->submitted_at?->toIso8601String(),
             'completed_at' => $this->completed_at?->toIso8601String(),
             'product' => new ProductResource($this->whenLoaded('product')),

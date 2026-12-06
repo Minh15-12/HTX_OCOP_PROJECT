@@ -4,7 +4,7 @@ import { LayoutDashboard, CheckSquare } from 'lucide-react';
 import { useTaskNotificationStore, TaskItem, deriveActionableTasks } from '@/stores/taskNotificationStore';
 import { QuickActionTaskModal } from '@/features/dashboard/components/QuickActionTaskModal';
 import { getMembersFromApi } from '@/services/memberService';
-import { fetchAllPlots, getAllStoredPlots } from '@/services/farmPlotApi';
+import { fetchAllPlots } from '@/services/farmPlotApi';
 import { inventoryApi } from '@/services/inventoryApi';
 import { harvestApi } from '@/services/harvestApi';
 import { financeApi } from '@/services/financeApi';
@@ -42,17 +42,16 @@ export const DashboardPage: React.FC = () => {
   ).length;
   const totalMembersCount = members.length;
 
-  // 2. Farm Plots Query (Fetch API first with Local fallback)
+  // 2. Farm Plots Query
   const { data: plots = [], isLoading: plotsLoading } = useQuery({
     queryKey: ['farmPlots'],
     queryFn: async () => {
       try {
         const apiPlots = await fetchAllPlots();
-        if (Array.isArray(apiPlots) && apiPlots.length > 0) return apiPlots;
+        return Array.isArray(apiPlots) ? apiPlots : [];
       } catch {
-        // Fallback to local stored plots
+        return [];
       }
-      return getAllStoredPlots();
     },
     staleTime: 60000,
   });
@@ -99,11 +98,10 @@ export const DashboardPage: React.FC = () => {
     queryFn: async () => {
       try {
         const res = await harvestApi.getHarvests();
-        if (Array.isArray(res) && res.length > 0) return res;
+        return Array.isArray(res) ? res : [];
       } catch {
-        // Fallback
+        return [];
       }
-      return harvestApi.getStoredHarvests();
     },
     staleTime: 60000,
   });
@@ -245,7 +243,7 @@ export const DashboardPage: React.FC = () => {
           <div className="flex items-center gap-2 self-start sm:self-auto">
             <span className="text-[12px] font-semibold text-slate-500">Mùa vụ hiện tại:</span>
             <span className="pill-badge pill-green text-[12px] px-3 py-1 font-bold">
-              {activeSeason?.season_name || 'Chưa mở mùa vụ mới'}
+              {activeSeason?.name || activeSeason?.season_name || 'Chưa mở mùa vụ mới'}
             </span>
           </div>
         </div>

@@ -3,7 +3,6 @@ import {
   X,
   Pencil,
   Printer,
-  Trash2,
   Wheat,
   ShieldCheck,
   ShieldAlert,
@@ -19,7 +18,6 @@ interface HarvestDrawerHeaderProps {
   onClose: () => void;
   onEdit: (h: HarvestItem) => void;
   onPrintLabel: (h: HarvestItem) => void;
-  onDelete?: (h: HarvestItem) => void;
 }
 
 export const HarvestDrawerHeader: React.FC<HarvestDrawerHeaderProps> = ({
@@ -27,7 +25,6 @@ export const HarvestDrawerHeader: React.FC<HarvestDrawerHeaderProps> = ({
   onClose,
   onEdit,
   onPrintLabel,
-  onDelete,
 }) => {
   const isGradeA = harvest.quality_grade === 'GRADE_A';
   const isGradeB = harvest.quality_grade === 'GRADE_B';
@@ -97,22 +94,14 @@ export const HarvestDrawerHeader: React.FC<HarvestDrawerHeaderProps> = ({
             <Printer className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">In nhãn GS1</span>
           </button>
-          <button
-            type="button"
-            onClick={() => onEdit(harvest)}
-            className="p-1.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
-            title="Chỉnh sửa lệnh thu hoạch"
-          >
-            <Pencil className="w-4 h-4" />
-          </button>
-          {onDelete && (
+          {onEdit && (
             <button
               type="button"
-              onClick={() => onDelete(harvest)}
-              className="p-1.5 rounded-xl border border-slate-200 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-              title="Hủy lệnh thu hoạch"
+              onClick={() => onEdit(harvest)}
+              className="p-1.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              title="Chỉnh sửa lệnh thu hoạch"
             >
-              <Trash2 className="w-4 h-4" />
+              <Pencil className="w-4 h-4" />
             </button>
           )}
           <button

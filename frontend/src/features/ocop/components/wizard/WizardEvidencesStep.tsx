@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   FileCheck, 
   Camera, 
@@ -223,27 +223,31 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
     showNotification(`Đã đính kèm ${addedCount} tài liệu từ Kho minh chứng số!`);
   };
 
-  const handleSimulateUpload = (isCamera: boolean = false) => {
-    const title = uploadTitle.trim() || (isCamera ? 'Ảnh chụp hiện trường vườn ớt nhà kính' : 'Tài liệu bổ sung hồ sơ OCOP');
-    const fileName = isCamera ? `Camera_Snapshot_${Date.now()}.jpg` : `Document_Upload_${Date.now()}.pdf`;
-    
-    const chars = '0123456789abcdef';
-    let pseudoHash = '';
-    for (let i = 0; i < 64; i++) {
-      pseudoHash += chars[Math.floor(Math.random() * chars.length)];
-    }
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleRealFileSelect = (e: React.ChangeEvent<HTMLInputElement>, isCamera: boolean) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const title = uploadTitle.trim() || file.name.replace(/\.[^.]+$/, '') || (isCamera ? 'Ảnh hiện trường OCOP' : 'Tài liệu minh chứng OCOP');
+    const sizeMb = file.size / 1024 / 1024;
+    const fileSizeStr = sizeMb >= 0.1 ? `${sizeMb.toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+    const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
 
     const newEv: UploadedEvidence = {
-      id: `EV-${Date.now().toString().slice(-4)}`,
+      id: `EV-${Date.now().toString().slice(-4)}-${Math.random().toString(36).slice(2, 5)}`,
       title,
       criterionCode: uploadCriterion,
       category: isCamera ? 'Ảnh hiện trường' : 'Tài liệu số',
-      fileName,
-      fileSize: isCamera ? '2.4 MB' : '1.5 MB',
-      sha256: pseudoHash,
-      status: 'Hợp lệ',
+      fileName: file.name,
+      fileSize: fileSizeStr,
+      sha256: 'PENDING_SERVER_SHA256',
+      status: 'Chờ duyệt',
       sourceType: 'UPLOAD',
-      previewUrl: isCamera ? 'https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=600&q=80' : undefined,
+      previewUrl,
+      mimeType: file.type,
+      file,
       uploadedAt: new Date().toLocaleString('vi-VN'),
     };
 
@@ -251,7 +255,8 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
     setUploadTitle('');
     setIsUploading(false);
     setSimulatedCameraActive(false);
-    showNotification('Đã tải lên tệp minh chứng và sinh mã băm SHA-256 thành công!');
+    e.target.value = '';
+    showNotification('Đã đính kèm tệp minh chứng thật! Tệp sẽ được tải lên và băm SHA-256 trên máy chủ khi lưu hồ sơ.');
   };
 
   return (
@@ -381,29 +386,44 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
               <div className="flex items-center gap-2">
                 <Camera className="w-5 h-5 text-emerald-600 animate-pulse" />
                 <span className="text-xs font-bold text-slate-800">
-                  Ống kính Camera đã sẵn sàng (Độ phân giải Full HD)
+                  Chọn hoặc chụp ảnh hiện trường thật từ thiết bị (.jpg, .png)
                 </span>
               </div>
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => handleRealFileSelect(e, true)}
+              />
               <button
                 type="button"
-                onClick={() => handleSimulateUpload(true)}
+                onClick={() => cameraInputRef.current?.click()}
                 className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-xs cursor-pointer"
               >
-                Chụp & Băm SHA-256
+                Chụp / Chọn ảnh
               </button>
             </div>
           ) : (
             <div className="p-4 border-2 border-dashed border-emerald-300 rounded-xl bg-white text-center space-y-2">
               <Upload className="w-6 h-6 text-emerald-600 mx-auto" />
               <p className="text-xs font-bold text-slate-700">
-                Kéo thả file PDF, JPG, PNG vào đây hoặc bấm để chọn tệp
+                Chọn tệp PDF, JPG, PNG từ thiết bị để đính kèm vào hồ sơ OCOP
               </p>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png"
+                className="hidden"
+                onChange={(e) => handleRealFileSelect(e, false)}
+              />
               <button
                 type="button"
-                onClick={() => handleSimulateUpload(false)}
+                onClick={() => fileInputRef.current?.click()}
                 className="px-4 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer"
               >
-                Chọn tệp & Tải lên
+                Chọn tệp &amp; Đính kèm
               </button>
             </div>
           )}

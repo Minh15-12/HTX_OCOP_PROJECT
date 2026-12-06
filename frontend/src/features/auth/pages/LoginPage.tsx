@@ -68,28 +68,7 @@ export const LoginPage: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-    };
-
-    const handleExplicitDemoLogin = () => {
-      const mockUser = {
-        id: 'usr-demo-01',
-        username: 'admin_demo',
-        email: 'admin.demo@htxnongnghiep.vn',
-        full_name: 'Quản Trị Viên (Bản Demo Ngoại Tuyến)',
-        status: 'ACTIVE',
-        roles: [{ id: 'r1', name: 'COOP_ADMIN', display_name: 'Quản trị HTX' }],
-      };
-      const mockCoop = {
-        id: 'a60ccf85-7301-43f7-b6d3-b25f72c75b78',
-        cooperative_code: 'HTX-DEMO-01',
-        legal_name: 'Hợp tác xã Demo Ngoại Tuyến',
-        status: 'ACTIVE',
-      };
-      setAuth(mockUser, 'mock_jwt_token_demo_2026');
-      setCooperative(mockCoop);
-      showToast('Đã vào chế độ Demo ngoại tuyến có chủ đích.', 'info');
-      navigate('/dashboard', { replace: true });
-    };
+  };
 
   return (
     <div>
@@ -158,16 +137,6 @@ export const LoginPage: React.FC = () => {
         >
           Đăng nhập ngay
         </Button>
-
-        <div className="pt-2 text-center">
-          <button
-            type="button"
-            onClick={handleExplicitDemoLogin}
-            className="text-[12px] text-slate-400 hover:text-emerald-700 underline font-medium cursor-pointer transition-colors"
-          >
-            Trải nghiệm bản Demo ngoại tuyến (Dữ liệu thử nghiệm)
-          </button>
-        </div>
       </form>
     </div>
   );

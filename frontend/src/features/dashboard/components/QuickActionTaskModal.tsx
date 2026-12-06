@@ -66,50 +66,32 @@ export const QuickActionTaskModal: React.FC<Props> = ({
 
   if (!isOpen || !task) return null;
 
-  const handleConfirm = () => {
-    setIsSubmitting(true);
-    setTimeout(() => {
-      let resolution = '';
-      switch (task.actionType) {
-        case 'REFUND_CAPITAL':
-          resolution = `Đã lập Phiếu Chi ${paymentMethod === 'BANK' ? 'chuyển khoản' : 'tiền mặt'} hoàn trả ${task.meta?.amount?.toLocaleString('vi-VN')} ₫ cho xã viên ${task.meta?.memberName}. ${notes ? `Ghi chú: ${notes}` : ''}`;
-          break;
-        case 'APPROVE_MEMBER':
-          resolution = `HĐQT đã phê duyệt chính thức kết nạp xã viên ${task.meta?.memberName} (${task.meta?.memberCode}).`;
-          break;
-        case 'VIEW_PLOT_QUARANTINE':
-          resolution = `Cán bộ kỹ thuật đã xác nhận gắn biển cảnh báo cách ly PHI và niêm phong vùng trồng ${task.meta?.plotName || ''} đến ngày ${task.meta?.quarantineUntil || 'quy định'}.`;
-          break;
-        case 'RENEW_OCOP':
-          resolution = `Đã kích hoạt quy trình chuẩn bị hồ sơ tái đánh giá OCOP 36 tháng cho sản phẩm ${task.meta?.productName || ''}.`;
-          break;
-        case 'COLLECT_DEBT':
-          const debtActionText =
-            debtAction === 'ZALO_SMS'
-              ? 'Gửi thông báo Zalo/SMS đôn đốc'
-              : debtAction === 'OFFSET_HARVEST'
-              ? 'Khấu trừ vào tiền thu mua nông sản mùa vụ tới'
-              : 'Gia hạn và lập biên bản cam kết thanh toán';
-          resolution = `Kế toán đã thực hiện biện pháp thu hồi nợ: ${debtActionText} đối với ${task.meta?.partnerName || 'đối tác'}. Số tiền: ${Number(task.meta?.amount || 0).toLocaleString('vi-VN')} ₫.`;
-          break;
-        case 'VIEW_MEETING':
-          resolution = `Ban thư ký đã gửi giấy mời và tài liệu hoàn tất cho cuộc họp "${task.meta?.meetingTitle || ''}".`;
-          break;
-        case 'RESTOCK_INVENTORY':
-          resolution = `Thủ kho đã gửi phiếu đề xuất nhập bổ sung vật tư ${task.meta?.materialName || ''}.`;
-          break;
-        case 'SUBMIT_OCOP':
-          resolution = `Đã chuyển hồ sơ OCOP ${task.meta?.dossierName || ''} sang bước nộp Hội đồng thẩm định.`;
-          break;
-        default:
-          resolution = `Đã hoàn thành xử lý nhiệm vụ: ${task.title}.`;
-          break;
-      }
+  const getTargetRoute = (): string => {
+    if (task.link) return task.link;
+    switch (task.actionType) {
+      case 'REFUND_CAPITAL':
+      case 'APPROVE_MEMBER':
+        return '/members';
+      case 'VIEW_PLOT_QUARANTINE':
+      case 'SCHEDULE_HARVEST':
+        return '/agriculture/plots';
+      case 'RENEW_OCOP':
+      case 'SUBMIT_OCOP':
+      case 'UPLOAD_EVIDENCE':
+        return '/ocop/dossiers';
+      case 'COLLECT_DEBT':
+        return '/finance';
+      case 'RESTOCK_INVENTORY':
+        return '/inventory';
+      default:
+        return '/dashboard';
+    }
+  };
 
-      onComplete(task.id, resolution);
-      setIsSubmitting(false);
-      onClose();
-    }, 500);
+  const handleConfirm = () => {
+    const targetRoute = getTargetRoute();
+    onClose();
+    navigate(targetRoute);
   };
 
   const getHeaderInfo = () => {
@@ -583,33 +565,18 @@ export const QuickActionTaskModal: React.FC<Props> = ({
 
         {/* Footer */}
         <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-2">
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={isSubmitting}>
+          <Button variant="ghost" size="sm" onClick={onClose}>
             Đóng
           </Button>
 
           <div className="flex items-center gap-2">
-            {task.link && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  onClose();
-                  navigate(task.link);
-                }}
-                leftIcon={<ExternalLink className="w-3.5 h-3.5" />}
-              >
-                Đến trang nghiệp vụ
-              </Button>
-            )}
-
             <Button
               variant="primary"
               size="sm"
               onClick={handleConfirm}
-              isLoading={isSubmitting}
-              leftIcon={<CheckCircle2 className="w-4 h-4" />}
+              leftIcon={<ExternalLink className="w-4 h-4" />}
             >
-              {headerInfo.btnConfirmText}
+              Chuyển đến trang xử lý
             </Button>
           </div>
         </div>

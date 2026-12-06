@@ -114,7 +114,7 @@ export const CoopProfileEditModal: React.FC<CoopProfileEditModalProps> = ({
                 setLegalName(e.target.value);
                 if (errors.legalName) setErrors((prev) => ({ ...prev, legalName: '' }));
               }}
-              placeholder="VD: HỢP TÁC XÃ NÔNG NGHIỆP XANH PHÚ THỊNH"
+              placeholder="VD: HỢP TÁC XÃ NÔNG NGHIỆP..."
               className={`w-full p-2.5 bg-slate-50 border rounded-xl font-bold text-slate-800 uppercase focus:outline-hidden focus:ring-2 focus:ring-emerald-500 ${
                 errors.legalName ? 'border-red-500 bg-red-50/50' : 'border-slate-200'
               }`}
@@ -152,7 +152,7 @@ export const CoopProfileEditModal: React.FC<CoopProfileEditModalProps> = ({
                 type="text"
                 value={shortName}
                 onChange={(e) => setShortName(e.target.value)}
-                placeholder="VD: HTX Phú Thịnh"
+                placeholder="VD: HTX Nông nghiệp..."
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
               />
             </div>

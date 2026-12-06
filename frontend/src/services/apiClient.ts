@@ -14,6 +14,8 @@ export const apiClient: AxiosInstance = axios.create({
   timeout: 15000,
 });
 
+export const createIdempotencyKey = (): string => uuidv4();
+
 // Request Interceptor
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
@@ -25,13 +27,6 @@ apiClient.interceptors.request.use(
     const coop = tokenStorage.getCooperative();
     if (coop && coop.id) {
       config.headers['X-Cooperative-ID'] = coop.id;
-    }
-
-    // Add Idempotency-Key for mutating requests if not already provided
-    if (config.method && ['post', 'put', 'patch', 'delete'].includes(config.method.toLowerCase())) {
-      if (!config.headers['Idempotency-Key']) {
-        config.headers['Idempotency-Key'] = uuidv4();
-      }
     }
 
     return config;

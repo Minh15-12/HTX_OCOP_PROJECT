@@ -14,7 +14,7 @@ import {
   FileSpreadsheet,
   ExternalLink
 } from 'lucide-react';
-import type { Gs1LotItem, LotLifecycleStatus } from '@/types/agriculture';
+import type { Gs1LotItem } from '@/types/agriculture';
 import { Pagination } from '@/components/ui/Pagination';
 import { useToast } from '@/components/ui/ToastNotification';
 import { exportToExcel } from '@/utils/exportUtils';
@@ -25,7 +25,6 @@ import { LotQrModal } from './lots/LotQrModal';
 interface LotsInventoryTabProps {
   lots: Gs1LotItem[];
   isLoading: boolean;
-  onUpdateStatus: (id: string, newStatus: LotLifecycleStatus) => void;
   externalStatusFilter?: string;
 }
 
@@ -55,7 +54,6 @@ function getExpiryWarning(expiryDate?: string | null): { type: 'EXPIRED' | 'SOON
 export const LotsInventoryTab: React.FC<LotsInventoryTabProps> = ({
   lots,
   isLoading,
-  onUpdateStatus,
   externalStatusFilter,
 }) => {
   const { showToast } = useToast();
@@ -409,20 +407,6 @@ export const LotsInventoryTab: React.FC<LotsInventoryTabProps> = ({
                               <ShieldAlert className="w-3.5 h-3.5" />
                               Thu hồi
                             </button>
-                          )}
-
-                          {lot.status !== 'RECALLED' && lot.status !== 'TRANSFORMED' && (
-                            <select
-                              value={lot.status}
-                              onChange={(e) => onUpdateStatus(lot.id, e.target.value as LotLifecycleStatus)}
-                              className="px-1.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 cursor-pointer focus:ring-1 focus:ring-emerald-500"
-                              title="Chuyển trạng thái vòng đời"
-                            >
-                              <option value="AVAILABLE">Sẵn sàng</option>
-                              <option value="PACKED">Đóng gói</option>
-                              <option value="DISTRIBUTED">Phân phối</option>
-                              <option value="EXPIRED">Hết hạn</option>
-                            </select>
                           )}
 
                           <button

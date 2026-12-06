@@ -289,19 +289,19 @@ export const OcopReportsPage: React.FC = () => {
             <div className="p-1 rounded bg-slate-50">
               <span className="text-slate-500 block">Phần A</span>
               <span className="font-mono font-bold text-emerald-800">
-                {radarData[0]?.score ?? 35}/40đ
+                {radarData[0]?.score ?? 0}/40đ
               </span>
             </div>
             <div className="p-1 rounded bg-slate-50">
               <span className="text-slate-500 block">Phần B</span>
               <span className="font-mono font-bold text-emerald-800">
-                {radarData[1]?.score ?? 18}/25đ
+                {radarData[1]?.score ?? 0}/25đ
               </span>
             </div>
             <div className="p-1 rounded bg-slate-50">
               <span className="text-slate-500 block">Phần C</span>
               <span className="font-mono font-bold text-emerald-800">
-                {radarData[2]?.score ?? 26.5}/35đ
+                {radarData[2]?.score ?? 0}/35đ
               </span>
             </div>
           </div>
@@ -314,9 +314,9 @@ export const OcopReportsPage: React.FC = () => {
               <h3 className="font-extrabold text-slate-900 text-xs uppercase tracking-wider">
                 Cơ cấu phân hạng sao OCOP
               </h3>
-              <p className="text-[10px] text-slate-500">Phân loại theo tiêu chuẩn QĐ 148</p>
+              <p className="text-[10px] text-slate-500">Phân loại theo tiêu chuẩn QĐ 148 &amp; QĐ 1489</p>
             </div>
-            <span className="pill-badge pill-blue text-[10px]">4 Hồ sơ</span>
+            <span className="pill-badge pill-blue text-[10px]">{metrics?.total_products ?? realDossiers.length} Hồ sơ</span>
           </div>
 
           <div className="h-60">
@@ -337,21 +337,21 @@ export const OcopReportsPage: React.FC = () => {
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-600" />
                 4 sao (Đạt chuẩn cấp Tỉnh):
               </span>
-              <span className="font-mono text-emerald-800">2 sản phẩm</span>
+              <span className="font-mono text-emerald-800">{starDist.find((s: any) => String(s.star).includes('4'))?.count ?? 0} sản phẩm</span>
             </div>
             <div className="flex justify-between">
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-sky-600" />
-                3 sao (Đang nâng hạng):
+                3 sao (Đạt chuẩn cơ sở/tỉnh):
               </span>
-              <span className="font-mono text-sky-800">1 sản phẩm</span>
+              <span className="font-mono text-sky-800">{starDist.find((s: any) => String(s.star).includes('3'))?.count ?? 0} sản phẩm</span>
             </div>
             <div className="flex justify-between">
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-purple-600" />
                 5 sao (Tiềm năng Quốc gia):
               </span>
-              <span className="font-mono text-purple-800">1 sản phẩm</span>
+              <span className="font-mono text-purple-800">{starDist.find((s: any) => String(s.star).includes('5'))?.count ?? 0} sản phẩm</span>
             </div>
           </div>
         </div>
@@ -363,41 +363,49 @@ export const OcopReportsPage: React.FC = () => {
               <h3 className="font-extrabold text-slate-900 text-xs uppercase tracking-wider">
                 Vòng đời Giấy chứng nhận OCOP
               </h3>
-              <p className="text-[10px] text-slate-500">Hiệu lực 36 tháng kể từ ngày ký QĐ</p>
+              <p className="text-[10px] text-slate-500">Hiệu lực {certLifecycle?.validity_period_months ?? 36} tháng kể từ ngày ký QĐ</p>
             </div>
-            <span className="pill-badge pill-green text-[10px]">Còn hiệu lực</span>
+            <span className="pill-badge pill-green text-[10px]">
+              {(certLifecycle?.active_count ?? 0) > 0 ? 'Còn hiệu lực' : 'Chưa có QĐ'}
+            </span>
           </div>
 
-          <div className="flex items-center gap-4 py-2">
-            <div className="w-18 h-18 rounded-full border-4 border-emerald-600 bg-emerald-50 flex flex-col items-center justify-center font-black text-emerald-950 shrink-0">
-              <span className="text-xl">100%</span>
-              <span className="text-[9px] text-emerald-700 uppercase">Hợp lệ</span>
+          {certLifecycle?.decisions?.[0] ? (
+            <div className="flex items-center gap-4 py-2">
+              <div className="w-18 h-18 rounded-full border-4 border-emerald-600 bg-emerald-50 flex flex-col items-center justify-center font-black text-emerald-950 shrink-0">
+                <span className="text-lg">{certLifecycle.decisions[0].star_rating || 4}★</span>
+                <span className="text-[9px] text-emerald-700 uppercase">OCOP</span>
+              </div>
+              <div className="space-y-1 text-xs">
+                <div className="font-extrabold text-slate-900">
+                  {certLifecycle.decisions[0].decision_number}
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Sản phẩm {certLifecycle.decisions[0].product_name} đạt {certLifecycle.decisions[0].star_rating} sao.
+                </div>
+                <div className="text-[11px] font-bold text-emerald-700">
+                  Hiệu lực: {certLifecycle.decisions[0].effective_date} – {certLifecycle.decisions[0].expiration_date} (Còn {certLifecycle.decisions[0].days_left} ngày)
+                </div>
+              </div>
             </div>
-            <div className="space-y-1 text-xs">
-              <div className="font-extrabold text-slate-900">
-                QĐ-UBND-2026-089 (UBND Tỉnh Lâm Đồng)
-              </div>
-              <div className="text-[11px] text-slate-500">
-                Công nhận sản phẩm Ớt chuông Sweet Palermo Đỏ đạt 4 sao.
-              </div>
-              <div className="text-[11px] font-bold text-emerald-700">
-                Hiệu lực: 15/01/2026 – 15/01/2029 (Còn 798 ngày)
-              </div>
+          ) : (
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">
+              Chưa có quyết định công nhận phân hạng OCOP nào đang có hiệu lực.
             </div>
-          </div>
+          )}
 
           <div className="space-y-2 text-xs border-t border-slate-100 pt-3">
             <div className="flex justify-between">
               <span className="text-slate-600 font-semibold">• Đang có hiệu lực:</span>
-              <span className="font-bold text-emerald-700">1 sản phẩm</span>
+              <span className="font-bold text-emerald-700">{certLifecycle?.active_count ?? 0} sản phẩm</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-600 font-semibold">• Sắp đến kỳ đánh giá lại (&le; 90 ngày):</span>
-              <span className="font-bold text-slate-400">0 sản phẩm</span>
+              <span className="font-bold text-amber-700">{certLifecycle?.expiring_soon_count ?? 0} sản phẩm</span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-600 font-semibold">• Hết hạn cần nộp lại:</span>
-              <span className="font-bold text-slate-400">0 sản phẩm</span>
+              <span className="font-bold text-rose-700">{certLifecycle?.expired_count ?? 0} sản phẩm</span>
             </div>
           </div>
 
@@ -406,7 +414,7 @@ export const OcopReportsPage: React.FC = () => {
             onClick={() => navigate('/ocop/dossiers')}
             className="w-full py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs cursor-pointer transition-all active:scale-98"
           >
-            Xem danh sách Hồ sơ & Tự đánh giá OCOP &rsaquo;
+            Xem danh sách Hồ sơ &amp; Tự đánh giá OCOP &rsaquo;
           </button>
         </div>
       </div>
@@ -418,10 +426,10 @@ export const OcopReportsPage: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div>
               <h3 className="font-extrabold text-slate-900 text-xs uppercase tracking-wider">
-                Danh mục Hồ sơ & Sản phẩm OCOP của HTX
+                Danh mục Hồ sơ &amp; Sản phẩm OCOP của HTX
               </h3>
               <p className="text-[10px] text-slate-500">
-                Toàn bộ hồ sơ số hóa theo chuỗi giá trị Ớt chuông Sweet Palermo
+                Toàn bộ hồ sơ số hóa của {coopName}
               </p>
             </div>
             <span className="text-xs font-bold text-slate-500">

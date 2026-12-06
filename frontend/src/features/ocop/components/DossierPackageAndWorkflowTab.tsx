@@ -321,32 +321,51 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
         </div>
 
         {/* Real Readiness Checklist from /reports/ocop-readiness/{id} */}
-        {readinessData && (
-          <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/80 text-xs space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-bold text-slate-800">
-                Kiểm tra mức độ sẵn sàng hồ sơ (Backend Readiness Check):
-              </span>
-              <span
-                className={`px-2.5 py-0.5 rounded-full font-black text-[11px] ${
-                  readinessData.is_ready_to_submit || readinessData.ready_to_submit
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-amber-100 text-amber-900'
-                }`}
-              >
-                {readinessData.readiness_percentage ?? readinessData.readiness_percent ?? calculation.progressPercent ?? 0}% hoàn thiện
-                {readinessData.is_ready_to_submit || readinessData.ready_to_submit ? ' • Đạt điều kiện nộp' : ' • Còn mục thiếu'}
-              </span>
+        {readinessData && (() => {
+          const isReadyForSubmit = Boolean(
+            readinessData.checklist?.is_ready_for_submission ??
+            readinessData.is_ready_to_submit ??
+            readinessData.ready_to_submit
+          );
+          const readinessPercent =
+            readinessData.metrics?.overall_readiness_score ??
+            readinessData.progress?.overall_percentage ??
+            readinessData.readiness_percentage ??
+            readinessData.readiness_percent ??
+            calculation.progressPercent ??
+            0;
+          const blockers =
+            readinessData.submission_blockers ??
+            readinessData.missing_requirements ??
+            [];
+
+          return (
+            <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/80 text-xs space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-slate-800">
+                  Kiểm tra mức độ sẵn sàng hồ sơ (Backend Readiness Check):
+                </span>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full font-black text-[11px] ${
+                    isReadyForSubmit
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-amber-100 text-amber-900'
+                  }`}
+                >
+                  {readinessPercent}% hoàn thiện
+                  {isReadyForSubmit ? ' • Đạt điều kiện nộp' : ' • Còn mục thiếu'}
+                </span>
+              </div>
+              {Array.isArray(blockers) && blockers.length > 0 && (
+                <ul className="list-disc pl-5 text-[11px] text-amber-900 space-y-0.5">
+                  {blockers.map((item: any, idx: number) => (
+                    <li key={idx}>{typeof item === 'string' ? item : item?.message || item?.name || JSON.stringify(item)}</li>
+                  ))}
+                </ul>
+              )}
             </div>
-            {Array.isArray(readinessData.missing_requirements) && readinessData.missing_requirements.length > 0 && (
-              <ul className="list-disc pl-5 text-[11px] text-amber-900 space-y-0.5">
-                {readinessData.missing_requirements.map((item: any, idx: number) => (
-                  <li key={idx}>{typeof item === 'string' ? item : item?.message || item?.name || JSON.stringify(item)}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
+          );
+        })()}
 
         {/* 4 Steps Roadmap */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">

@@ -24,7 +24,7 @@ class MemberResource extends JsonResource
             $contributedCapital = (float) $this->identity_information['contributed_capital'];
         }
 
-        $committedCapital = (float) ($this->committed_capital ?: ($contributedCapital > 0 ? $contributedCapital : 30000000));
+        $committedCapital = (float) ($this->committed_capital ?: $contributedCapital);
         $remainingCapital = max(0, $committedCapital - $contributedCapital);
 
         $totalCoopCapital = (float) CapitalContributionModel::whereHas('member', function ($q) {

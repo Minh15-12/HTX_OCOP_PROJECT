@@ -4,11 +4,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Wheat, Plus, ChevronRight, Boxes, Banknote, ShieldAlert, AlertTriangle } from 'lucide-react';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useToast } from '@/components/ui/ToastNotification';
-import { fetchHarvests, createHarvest, deleteHarvest, auditQuotaHarvest } from '@/services/harvestApi';
-import { fetchLots, updateLotStatus } from '@/services/lotApi';
+import { fetchHarvests, createHarvest, auditQuotaHarvest } from '@/services/harvestApi';
+import { fetchLots } from '@/services/lotApi';
 import { fetchAllPlots, FarmPlot } from '@/services/farmPlotApi';
 import { exportToExcel } from '@/utils/exportUtils';
-import type { HarvestItem, Gs1LotItem, LotLifecycleStatus } from '@/types/agriculture';
+import type { HarvestItem, Gs1LotItem } from '@/types/agriculture';
 
 import { HarvestKpiStats } from '../components/HarvestKpiStats';
 import { HarvestsTable } from '../components/HarvestsTable';
@@ -17,7 +17,6 @@ import { KcsHarvestModal } from '../components/KcsHarvestModal';
 import { HarvestLabelPrintModal } from '../components/HarvestLabelPrintModal';
 import { HarvestDrawer } from '../components/drawer/HarvestDrawer';
 import { EditHarvestModal } from '../components/EditHarvestModal';
-import { DeleteHarvestModal } from '../components/DeleteHarvestModal';
 
 export const HarvestsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -34,7 +33,6 @@ export const HarvestsPage: React.FC = () => {
   const [selectedHarvestForPrint, setSelectedHarvestForPrint] = useState<HarvestItem | null>(null);
   const [selectedHarvestForDrawer, setSelectedHarvestForDrawer] = useState<HarvestItem | null>(null);
   const [selectedHarvestForEdit, setSelectedHarvestForEdit] = useState<HarvestItem | null>(null);
-  const [harvestToDelete, setHarvestToDelete] = useState<HarvestItem | null>(null);
   const [auditQuotaTarget, setAuditQuotaTarget] = useState<HarvestItem | null>(null);
   const [auditQuotaDecision, setAuditQuotaDecision] = useState<'APPROVED' | 'REJECTED'>('APPROVED');
   const [auditQuotaNote, setAuditQuotaNote] = useState('');
@@ -111,36 +109,6 @@ export const HarvestsPage: React.FC = () => {
     },
     onError: (err: any) => {
       showToast(err.message || 'Ghi nhận thu hoạch thất bại.', 'error');
-    },
-  });
-
-  // Delete Harvest Mutation
-  const deleteHarvestMutation = useMutation({
-    mutationFn: async (id: string) => {
-      return deleteHarvest(id);
-    },
-    onSuccess: () => {
-      showToast(`Đã hủy lệnh thu hoạch [${harvestToDelete?.harvest_code}] thành công`);
-      setHarvestToDelete(null);
-      queryClient.invalidateQueries({ queryKey: ['harvests'] });
-      queryClient.invalidateQueries({ queryKey: ['gs1-lots'] });
-    },
-    onError: (err: any) => {
-      showToast(err.message || 'Hủy lệnh thu hoạch thất bại', 'error');
-    },
-  });
-
-  // Update Lot Status Mutation
-  const updateLotMutation = useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: LotLifecycleStatus }) => {
-      return updateLotStatus(id, status);
-    },
-    onSuccess: (updated) => {
-      showToast(`Đã chuyển trạng thái lô [${updated.lot_code}] sang [${updated.status}] thành công!`);
-      queryClient.invalidateQueries({ queryKey: ['gs1-lots'] });
-    },
-    onError: (err: any) => {
-      showToast(err.message || 'Cập nhật trạng thái lô thất bại', 'error');
     },
   });
 
@@ -438,7 +406,6 @@ export const HarvestsPage: React.FC = () => {
               onViewDetail={(h) => setSelectedHarvestForDrawer(h)}
               onEdit={(h) => setSelectedHarvestForEdit(h)}
               onPrintLabel={(h) => setSelectedHarvestForPrint(h)}
-              onDelete={(h) => setHarvestToDelete(h)}
               onOpenAddModal={() => setIsAddModalOpen(true)}
               onAuditQuota={(h) => {
                 setAuditQuotaTarget(h);
@@ -455,7 +422,6 @@ export const HarvestsPage: React.FC = () => {
         <LotsInventoryTab
           lots={rawLotsList}
           isLoading={isLoadingLots}
-          onUpdateStatus={(id, status) => updateLotMutation.mutate({ id, status })}
           externalStatusFilter={lotExternalFilter}
         />
       )}
@@ -489,10 +455,6 @@ export const HarvestsPage: React.FC = () => {
           setSelectedHarvestForDrawer(null);
           setSelectedHarvestForPrint(h);
         }}
-        onDelete={(h) => {
-          setSelectedHarvestForDrawer(null);
-          setHarvestToDelete(h);
-        }}
       />
 
       <EditHarvestModal
@@ -503,17 +465,6 @@ export const HarvestsPage: React.FC = () => {
           queryClient.invalidateQueries({ queryKey: ['harvests'] });
           queryClient.invalidateQueries({ queryKey: ['gs1-lots'] });
         }}
-      />
-
-      <DeleteHarvestModal
-        harvest={harvestToDelete}
-        onClose={() => setHarvestToDelete(null)}
-        onConfirm={async () => {
-          if (harvestToDelete) {
-            await deleteHarvestMutation.mutateAsync(harvestToDelete.id);
-          }
-        }}
-        isDeleting={deleteHarvestMutation.isPending}
       />
 
       {/* BKS Over-Quota Audit Modal */}

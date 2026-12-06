@@ -3,7 +3,6 @@
 namespace Modules\Agriculture\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
-use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -15,6 +14,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\LotTransformationModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 
 class LotService
 {
@@ -256,6 +256,7 @@ class LotService
         $query = LotModel::with([
             'harvest.cropSeason.productionUnit.cooperative',
             'harvest.plot.memberAssignments.member',
+            'products' => fn ($q) => $q->withoutTenantScope()->with('dossier.finalDecision'),
         ]);
 
         if (Str::isUuid($identifier)) {
@@ -268,40 +269,23 @@ class LotService
         }
 
         if (!$lot) {
-            // Flexible fallback: Try looking up by harvest ID, weighing_slip_code, or matching lot_code in harvests table
             $harvestQuery = HarvestModel::with([
                 'cropSeason.productionUnit.cooperative',
                 'plot.memberAssignments.member',
-                'lot',
+                'lot.products' => fn ($q) => $q->withoutTenantScope()->with('dossier.finalDecision'),
             ]);
 
-            $harvest = null;
+            $harvestLookup = null;
             if (Str::isUuid($identifier)) {
-                $harvest = $harvestQuery->find($identifier);
+                $harvestLookup = $harvestQuery->find($identifier);
             }
-            if (!$harvest) {
-                $harvest = $harvestQuery->where('weighing_slip_code', $identifier)->first();
+            if (!$harvestLookup) {
+                $harvestLookup = $harvestQuery->where('weighing_slip_code', $identifier)->first();
             }
 
-            if ($harvest) {
-                if ($harvest->lot) {
-                    $lot = $harvest->lot;
-                } else {
-                    $coopCode = $harvest->cropSeason?->productionUnit?->cooperative?->cooperative_code ?? 'TT';
-                    $plotCode = $harvest->plot?->plot_code ?? 'P001';
-                    $dateStr = $harvest->harvest_date ? $harvest->harvest_date->format('Ymd') : now()->format('Ymd');
-                    $lotCode = strtoupper("LOT-{$coopCode}-{$plotCode}-{$dateStr}-01");
-                    $lot = LotModel::create([
-                        'id' => (string) Str::uuid(),
-                        'lot_code' => $lotCode,
-                        'harvest_id' => $harvest->id,
-                        'quantity' => $harvest->quantity,
-                        'unit' => $harvest->unit,
-                        'status' => 'AVAILABLE',
-                    ]);
-                    $harvest->update(['lot_id' => $lot->id]);
-                    $lot->setRelation('harvest', $harvest);
-                }
+            if ($harvestLookup && $harvestLookup->lot) {
+                $lot = $harvestLookup->lot;
+                $lot->setRelation('harvest', $harvestLookup);
             }
         }
 
@@ -317,264 +301,223 @@ class LotService
         $memberAssignment = $plot?->memberAssignments?->first();
         $member = $memberAssignment?->member;
 
-        // Retrieve farming logs for this plot and season
-        $logs = FarmingLogModel::with(['performer', 'material'])
-            ->where('crop_season_id', $season?->id)
-            ->where('plot_id', $plot?->id)
-            ->orderBy('activity_date', 'asc')
-            ->get();
+        $linkedProduct = $lot->products->first();
+        if (!$linkedProduct && $coop) {
+            $linkedProduct = ProductModel::withoutTenantScope()
+                ->with('dossier.finalDecision')
+                ->where('cooperative_id', $coop->id)
+                ->when($plot, fn ($q) => $q->where('farm_plot_id', $plot->id))
+                ->first();
+        }
 
-        $startDate = $season?->start_date ? $season->start_date->format('Y-m-d') : ($harvest?->harvest_date ? $harvest->harvest_date->copy()->subDays(90)->format('Y-m-d') : '2026-07-01');
-        $harvestDateStr = $harvest?->harvest_date ? $harvest->harvest_date->format('Y-m-d') : now()->format('Y-m-d');
-        $gpsPlotStr = ($plot?->land_relation['gps_coordinates'] ?? '11.9404, 108.4583');
+        // Retrieve real farming logs for this plot and season (never fabricate fake stages)
+        $logs = ($season && $plot)
+            ? FarmingLogModel::with(['performer', 'material'])
+                ->where('crop_season_id', $season->id)
+                ->where('plot_id', $plot->id)
+                ->orderBy('activity_date', 'asc')
+                ->get()
+            : collect();
 
-        $farmingJourney = $logs->isNotEmpty()
-            ? $logs->map(function ($log, $idx) use ($gpsPlotStr) {
-                $stageName = match (strtoupper($log->activity_type)) {
-                    'LAND_PREPARATION', 'PLOWING' => 'Làm đất & Xử lý giá thể mùn xơ dừa vi sinh',
-                    'FERTILIZATION', 'FERTILIZING', 'IRRIGATION' => ($log->fertigation_method ? 'Tưới nhỏ giọt bù áp Israel & Dinh dưỡng EC/pH' : 'Bón phân dinh dưỡng chuyên dụng'),
-                    'IPM_SCOUTING' => 'Điều tra giám sát dịch hại IPM 5 điểm chéo góc',
-                    'BIOCONTROL' => 'Phóng thả thiên địch sinh học (Amblyseius swirskii)',
-                    'SPRAYING' => 'Xử lý thuốc sinh học & Kiểm soát cách ly PHI',
-                    'CARE', 'PRUNING' => 'Chăm sóc tỉa cành, định hình 2 thân chính giàn treo',
-                    'HARVEST', 'HARVESTING' => 'Thu hoạch chọn lọc tiêu chuẩn tại vườn',
-                    default => 'Hoạt động kỹ thuật: '.$log->activity_type,
-                };
+        $harvestDateStr = $harvest?->harvest_date ? $harvest->harvest_date->format('Y-m-d') : null;
+        $gpsPlotStr = $plot?->land_relation['gps_coordinates'] ?? null;
 
-                return [
-                    'stage_number' => $idx + 1,
-                    'stage_name' => $stageName,
-                    'date' => $log->activity_date ? $log->activity_date->format('Y-m-d') : null,
-                    'activity_type' => $log->activity_type,
-                    'description' => $log->description,
-                    'performer_name' => $log->performer?->full_name ?? 'Kỹ sư Nông nghiệp HTX',
-                    'materials_used' => $log->material?->name ?? ($log->biocontrol_agent_name ? "Thiên địch {$log->biocontrol_agent_name}" : ($log->active_ingredient ? "Thuốc {$log->active_ingredient}" : null)),
-                    'material_batch_number' => $log->material_batch_number ?? $log->material_lot_number,
-                    'quantity_applied' => $log->quantity_applied ? (float) $log->quantity_applied : null,
-                    'unit' => $log->unit,
-                    'ec_solution' => $log->ec_solution ? (float) $log->ec_solution : null,
-                    'ph_solution' => $log->ph_solution ? (float) $log->ph_solution : null,
-                    'fertigation_method' => $log->fertigation_method,
-                    'water_volume_liters' => $log->water_volume_liters ? (float) $log->water_volume_liters : null,
-                    'pest_target' => $log->pest_target,
-                    'pest_density' => $log->pest_density,
-                    'biocontrol_agent_name' => $log->biocontrol_agent_name,
-                    'biocontrol_release_rate' => $log->biocontrol_release_rate,
-                    'active_ingredient' => $log->active_ingredient,
-                    'resistance_group' => $log->resistance_group,
-                    'phi_days' => $log->phi_days ? (int) $log->phi_days : null,
-                    'is_phi_cleared' => (bool) $log->is_phi_cleared,
-                    'location_gps' => ($log->gps_latitude && $log->gps_longitude) ? "{$log->gps_latitude}, {$log->gps_longitude}" : $gpsPlotStr,
-                    'photo_url' => $log->attachment_reference['photo_url'] ?? null,
-                    'status' => 'VERIFIED',
-                ];
-            })->values()->toArray()
-            : [
-                [
-                    'stage_number' => 1,
-                    'stage_name' => 'Làm đất & Xuống giống F1 Bokken',
-                    'date' => $startDate,
-                    'activity_type' => 'LAND_PREPARATION',
-                    'description' => 'Chuẩn bị 2.500 túi giá thể xơ dừa hữu cơ, bón lót vi sinh Trichoderma và xuống giống ớt chuông F1 Bokken',
-                    'materials_used' => 'Hạt giống F1 Bokken Syngenta + Phân trùn quế vi sinh',
-                    'location_gps' => $gpsPlotStr,
-                    'status' => 'VERIFIED',
-                ],
-                [
-                    'stage_number' => 2,
-                    'stage_name' => 'Tưới nhỏ giọt bù áp dinh dưỡng Israel',
-                    'date' => Carbon::parse($startDate)->addDays(20)->format('Y-m-d'),
-                    'activity_type' => 'FERTILIZATION',
-                    'description' => 'Châm dinh dưỡng hòa tan qua que ghim bù áp Israel. Kiểm soát EC đạt 2.2 mS/cm, pH 6.0',
-                    'materials_used' => 'Phân NPK hòa tan Haifa Multi-K + Haifa Cal-Mag Israel',
-                    'ec_solution' => 2.2,
-                    'ph_solution' => 6.0,
-                    'location_gps' => $gpsPlotStr,
-                    'status' => 'VERIFIED',
-                ],
-                [
-                    'stage_number' => 3,
-                    'stage_name' => 'Giám sát IPM & Thả thiên địch Amblyseius swirskii',
-                    'date' => Carbon::parse($startDate)->addDays(35)->format('Y-m-d'),
-                    'activity_type' => 'BIOCONTROL',
-                    'description' => 'Điều tra mật độ bọ trĩ 1.2 con/hoa. Phóng thả nhện bắt mồi sinh học Amblyseius swirskii kiểm soát tự nhiên',
-                    'materials_used' => 'Thiên địch Amblyseius swirskii (Koppert)',
-                    'biocontrol_agent_name' => 'Amblyseius swirskii',
-                    'biocontrol_release_rate' => '50.000 con/ha',
-                    'location_gps' => $gpsPlotStr,
-                    'status' => 'VERIFIED',
-                ],
-                [
-                    'stage_number' => 4,
-                    'stage_name' => 'Xử lý thuốc sinh học & Kiểm soát thời gian cách ly PHI',
-                    'date' => Carbon::parse($startDate)->addDays(55)->format('Y-m-d'),
-                    'activity_type' => 'SPRAYING',
-                    'description' => 'Phun thuốc sinh học Radiant 60SC (Spinetoram - IRAC 5). Thời gian cách ly PHI quy định 3 ngày, thực tế 16 ngày',
-                    'materials_used' => 'Radiant 60SC (Spinetoram 60g/L)',
-                    'active_ingredient' => 'Spinetoram 60g/L',
-                    'resistance_group' => 'IRAC 5 (Spinosyns)',
-                    'phi_days' => 3,
-                    'is_phi_cleared' => true,
-                    'location_gps' => $gpsPlotStr,
-                    'status' => 'VERIFIED',
-                ],
-                [
-                    'stage_number' => 5,
-                    'stage_name' => 'Thu hoạch chọn lọc & Đánh giá KCS cổng vườn',
-                    'date' => $harvestDateStr,
-                    'activity_type' => 'HARVEST',
-                    'description' => 'Thu hoạch đợt 1 phiếu cân PC-SK-101. Đo độ ngọt Brix đạt 8.5°Bx, KCS Loại A 1.628 kg',
-                    'quantity_applied' => (float) ($harvest?->quantity ?? $lot->quantity),
-                    'unit' => 'kg',
-                    'location_gps' => $gpsPlotStr,
-                    'status' => 'COMPLETED',
-                ],
+        $farmingJourney = $logs->map(function ($log, $idx) use ($gpsPlotStr) {
+            $stageName = match (strtoupper((string) $log->activity_type)) {
+                'LAND_PREPARATION', 'PLOWING' => 'Làm đất & Xử lý giá thể',
+                'PLANTING', 'SOWING' => 'Xuống giống & Định hình vùng trồng',
+                'FERTILIZATION', 'FERTILIZING', 'IRRIGATION' => ($log->fertigation_method ? 'Tưới dinh dưỡng & Kiểm soát EC/pH' : 'Bón phân dinh dưỡng'),
+                'IPM_SCOUTING' => 'Điều tra giám sát dịch hại IPM',
+                'BIOCONTROL', 'BIOCONTROL_RELEASE' => 'Phóng thả thiên địch sinh học',
+                'SPRAYING', 'PEST_CONTROL' => 'Xử lý BVTV & Kiểm soát cách ly PHI',
+                'CARE', 'PRUNING', 'WEEDING', 'MONITORING' => 'Chăm sóc & Tỉa cành',
+                'HARVEST', 'HARVESTING' => 'Thu hoạch chọn lọc tại vườn',
+                default => 'Hoạt động kỹ thuật: '.$log->activity_type,
+            };
+
+            return [
+                'stage_number' => $idx + 1,
+                'stage_name' => $stageName,
+                'date' => $log->activity_date ? $log->activity_date->format('Y-m-d') : null,
+                'activity_type' => $log->activity_type,
+                'description' => $log->description,
+                'performer_name' => $log->performer?->full_name,
+                'materials_used' => $log->material?->name ?? ($log->biocontrol_agent_name ? "Thiên địch {$log->biocontrol_agent_name}" : ($log->active_ingredient ? "Hoạt chất {$log->active_ingredient}" : null)),
+                'material_batch_number' => $log->material_batch_number ?? $log->material_lot_number,
+                'quantity_applied' => $log->quantity_applied !== null ? (float) $log->quantity_applied : null,
+                'unit' => $log->unit,
+                'ec_solution' => $log->ec_solution !== null ? (float) $log->ec_solution : null,
+                'ph_solution' => $log->ph_solution !== null ? (float) $log->ph_solution : null,
+                'fertigation_method' => $log->fertigation_method,
+                'water_volume_liters' => $log->water_volume_liters !== null ? (float) $log->water_volume_liters : null,
+                'pest_target' => $log->pest_target,
+                'pest_density' => $log->pest_density,
+                'biocontrol_agent_name' => $log->biocontrol_agent_name,
+                'biocontrol_release_rate' => $log->biocontrol_release_rate,
+                'active_ingredient' => $log->active_ingredient,
+                'resistance_group' => $log->resistance_group,
+                'phi_days' => $log->phi_days !== null ? (int) $log->phi_days : null,
+                'is_phi_cleared' => (bool) $log->is_phi_cleared,
+                'location_gps' => ($log->gps_latitude && $log->gps_longitude) ? "{$log->gps_latitude}, {$log->gps_longitude}" : $gpsPlotStr,
+                'photo_url' => $log->attachment_reference['photo_url'] ?? null,
+                'status' => $log->verification_status ?? 'RECORDED',
             ];
+        })->values()->toArray();
 
+        $legalInfo = $coop?->legal_information ?? [];
+        $contactInfo = $coop?->contact_information ?? [];
         $cooperativeData = [
             'id' => $coop?->id,
-            'name' => $coop?->legal_name ?? 'Hợp tác xã Nông nghiệp Tân Tiến',
-            'code' => $coop?->cooperative_code ?? 'HTX-TANTIEN-01',
-            'address' => $coop?->address ?? 'Thôn Đạ Sar, Xã Đạ Sar, Huyện Lạc Dương, Tỉnh Lâm Đồng (TP. Đà Lạt)',
-            'hotline' => $coop?->phone_number ?? '0263 382 9988',
-            'email' => $coop?->email ?? 'contact@htxtantien.vn',
-            'province' => $coop?->province ?? 'Lâm Đồng',
-            'representative' => $coop?->representative_name ?? 'Mai Văn Khẩn (Chủ tịch HĐQT & Giám đốc)',
-            'tax_code' => $coop?->tax_code ?? '5801456789',
+            'name' => $coop?->legal_name ?? $coop?->display_name,
+            'code' => $coop?->cooperative_code,
+            'address' => $contactInfo['address'] ?? $coop?->address ?? null,
+            'hotline' => $contactInfo['phone'] ?? $contactInfo['hotline'] ?? $coop?->phone_number ?? null,
+            'email' => $contactInfo['email'] ?? $coop?->email ?? null,
+            'province' => $contactInfo['province'] ?? $coop?->province ?? null,
+            'representative' => $legalInfo['representative_name'] ?? $coop?->representative_name ?? null,
+            'tax_code' => $legalInfo['tax_code'] ?? $coop?->tax_code ?? null,
         ];
 
+        $productSpec = $linkedProduct?->specification ?? [];
+        $productQuality = $linkedProduct?->quality_information ?? [];
         $productData = [
-            'name' => 'Ớt chuông Sweet Palermo Đỏ Đà Lạt',
-            'variety' => 'Sweet Palermo Rijk Zwaan / Syngenta F1 Bokken',
-            'seed_supplier' => $season?->seed_supplier ?? 'Công ty TNHH Syngenta Việt Nam / Giống F1 Bokken',
-            'seedling_standard_checklist' => $season?->seedling_standard_checklist ?? [
-                'passed' => true,
-                'age_days' => 32,
-                'height_cm' => 16.5,
-                'root_status' => 'Rễ trắng khỏe, rễ phân bố đều, không bó rễ, sạch nấm lở cổ rễ',
-                'true_leaves' => 5,
-                'root_collar_mm' => 3.5,
-            ],
-            'buyer_contract_info' => $season?->buyer_contract_info ?? [
-                'buyer_name' => 'Hệ thống Siêu thị WinCommerce & Xuất khẩu',
-                'contract_number' => 'HD-BAOTIEU-2026-01',
-                'phc_code' => 'VN-LDO-PHC-0089',
-            ],
-            'puc_code' => $unit?->unit_code ?? 'PUC-49-015-9923',
-            'puc_quota_kg' => (float) ($season?->puc_quota_kg ?? 26250.0),
-            'puc_issuer' => 'Cục Bảo vệ Thực vật - Bộ Nông nghiệp & PTNT',
-            'grade' => $harvest?->grade ?? 'GRADE_A',
-            'grade_a_kg' => (float) ($harvest?->grade_a_kg ?? ($harvest?->grade === 'GRADE_A' ? $harvest->quantity : 0)),
-            'grade_b_kg' => (float) ($harvest?->grade_b_kg ?? ($harvest?->grade === 'GRADE_B' ? $harvest->quantity : 0)),
-            'reject_kg' => (float) ($harvest?->rejection_weight_kg ?? ($harvest?->reject_kg ?? 0)),
-            'weighing_slip_code' => $harvest?->weighing_slip_code ?? 'PC-SK-101',
-            'stage_number' => (int) ($harvest?->stage_number ?? 1),
-            'brix_level' => (float) ($harvest?->brix_level ?? 8.5),
-            'uniformity_rate' => (float) ($harvest?->uniformity_rate ?? 94.0),
+            'id' => $linkedProduct?->id,
+            'code' => $linkedProduct?->product_code,
+            'name' => $linkedProduct?->product_name ?? $season?->crop ?? $unit?->crop,
+            'variety' => $season?->plan_information['variety'] ?? $productSpec['variety'] ?? $season?->crop,
+            'seed_supplier' => $season?->seed_supplier,
+            'seedling_standard_checklist' => $season?->seedling_standard_checklist,
+            'buyer_contract_info' => $season?->buyer_contract_info,
+            'puc_code' => $linkedProduct?->puc_code ?? $unit?->unit_code,
+            'puc_quota_kg' => $season?->puc_quota_kg !== null ? (float) $season->puc_quota_kg : null,
+            'puc_issuer' => $unit?->registration_information['puc_issuer'] ?? ($unit?->unit_code ? 'Cục Bảo vệ Thực vật' : null),
+            'grade' => $harvest?->grade,
+            'grade_a_kg' => $harvest ? (float) ($harvest->quality_information['grade_a_kg'] ?? ($harvest->grade === 'GRADE_A' ? $harvest->quantity : 0)) : null,
+            'grade_b_kg' => $harvest ? (float) ($harvest->quality_information['grade_b_kg'] ?? ($harvest->grade === 'GRADE_B' ? $harvest->quantity : 0)) : null,
+            'reject_kg' => $harvest ? (float) ($harvest->rejection_weight_kg ?? ($harvest->quality_information['reject_kg'] ?? ($harvest->grade === 'REJECT' ? $harvest->quantity : 0))) : null,
+            'weighing_slip_code' => $harvest?->weighing_slip_code,
+            'stage_number' => $harvest?->stage_number !== null ? (int) $harvest->stage_number : null,
+            'brix_level' => $harvest?->brix_level !== null ? (float) $harvest->brix_level : null,
+            'uniformity_rate' => $harvest?->uniformity_rate !== null ? (float) $harvest->uniformity_rate : null,
             'harvest_date' => $harvestDateStr,
-            'expiry_date' => $harvest?->harvest_date ? $harvest->harvest_date->copy()->addDays(21)->format('Y-m-d') : now()->addDays(21)->format('Y-m-d'),
-            'packaging_spec' => 'Thùng carton 5 lớp 5kg / Khay màng bọc 500g chuẩn OCOP',
-            'storage_instructions' => 'Bảo quản nhiệt độ 7-10°C, độ ẩm 90-95%, tránh ánh nắng trực tiếp',
-            'description' => 'Dòng ớt chuông ngọt thượng hạng Sweet Palermo Đỏ đạt giải ITQI Châu Âu. Trái thuôn dài, vỏ mỏng bóng đỏ tươi, vị ngọt thanh giòn không hăng cay, hàm lượng Vitamin C cao gấp 3 lần quả cam.',
-            'image_url' => 'https://images.unsplash.com/photo-1563565375-f3fdfdbefa83?auto=format&fit=crop&w=800&q=80',
+            'expiry_date' => $lot->expiry_date ? $lot->expiry_date->format('Y-m-d') : ($linkedProduct?->expiry_date ? $linkedProduct->expiry_date->format('Y-m-d') : null),
+            'packaging_spec' => $productSpec['packaging'] ?? $productSpec['packaging_spec'] ?? null,
+            'storage_instructions' => $productQuality['storage_instructions'] ?? $productSpec['storage'] ?? null,
+            'description' => $linkedProduct?->product_story ?? null,
+            'image_url' => $productSpec['image_url'] ?? null,
+            'ocop_status' => $linkedProduct?->ocop_status,
         ];
 
         $plotData = [
             'id' => $plot?->id,
-            'plot_code' => $plot?->plot_code ?? 'PLOT-TT-XV001-01',
-            'plot_name' => 'Thửa Đất Nhà Kính CNC '.($plot?->plot_code ?? '01'),
-            'production_unit_name' => $unit?->name ?? 'Vùng trồng Ớt Chuông Sweet Palermo Hòn Bồ (Phường 12 - Đà Lạt)',
-            'puc_code' => $unit?->unit_code ?? 'PUC-49-015-9923',
-            'national_cadastral_code' => $plot?->national_cadastral_code ?? '49-302-05-128',
-            'land_sheet_number' => $plot?->land_sheet_number ?? '05',
-            'land_parcel_number' => $plot?->land_parcel_number ?? '128',
-            'greenhouse_type' => $plot?->greenhouse_type ?? 'HIGH_TECH_GREENHOUSE',
-            'substrate_bag_count' => (int) ($plot?->substrate_bag_count ?? 2500),
-            'planting_density_per_sqm' => (float) ($plot?->planting_density_per_sqm ?? 2.5),
+            'plot_code' => $plot?->plot_code,
+            'plot_name' => $plot?->land_relation['name'] ?? ($plot?->plot_code ? "Thửa đất {$plot->plot_code}" : null),
+            'production_unit_name' => $unit?->name,
+            'puc_code' => $unit?->unit_code,
+            'national_cadastral_code' => $plot?->national_cadastral_code,
+            'land_sheet_number' => $plot?->land_sheet_number,
+            'land_parcel_number' => $plot?->land_parcel_number,
+            'greenhouse_type' => $plot?->greenhouse_type,
+            'substrate_bag_count' => $plot?->substrate_bag_count !== null ? (int) $plot->substrate_bag_count : null,
+            'planting_density_per_sqm' => $plot?->planting_density_per_sqm !== null ? (float) $plot->planting_density_per_sqm : null,
             'gps_coordinates' => $gpsPlotStr,
-            'gps_latitude' => (float) ($plot?->land_relation['latitude'] ?? 11.9501),
-            'gps_longitude' => (float) ($plot?->land_relation['longitude'] ?? 108.4712),
-            'area_sqm' => (float) ($plot?->area ?? 4500),
-            'assigned_member' => $member?->full_name ?? 'Nguyễn Văn Nông (Xã viên Hòn Bồ)',
-            'soil_type' => 'Giá thể mùn xơ dừa cao cấp kết hợp hệ thống tưới nhỏ giọt bù áp Israel',
+            'gps_latitude' => isset($plot?->land_relation['latitude']) ? (float) $plot->land_relation['latitude'] : null,
+            'gps_longitude' => isset($plot?->land_relation['longitude']) ? (float) $plot->land_relation['longitude'] : null,
+            'area_sqm' => $plot?->area !== null ? (float) $plot->area : null,
+            'assigned_member' => $member?->full_name,
+            'soil_type' => $plot?->land_relation['soil_type'] ?? null,
         ];
 
+        $gatePassed = $harvest?->kcs_gate_check['passed'] ?? null;
+        $quickLabStatus = $harvest?->kcs_quick_lab['status'] ?? ($harvest?->kcs_quick_lab['test_result'] ?? null);
         $kcsData = [
-            'gate_check' => ($harvest?->kcs_gate_check['passed'] ?? true) ? 'PASSED' : 'FAILED',
-            'phi_status' => 'SAFE',
-            'days_since_last_spray' => (int) ($harvest?->days_since_last_spray ?? 16),
-            'last_active_ingredient' => $harvest?->last_active_ingredient ?? 'Spinetoram 60g/L',
-            'last_spray_date' => $harvest?->last_spray_date ?? '2025-12-25',
-            'quick_lab' => $harvest?->kcs_quick_lab['status'] ?? ($harvest?->kcs_quick_lab['test_result'] ?? 'LAB_PASSED'),
-            'lab_kit_code' => $harvest?->kcs_quick_lab['test_kit'] ?? ($harvest?->kcs_quick_lab['kit_code'] ?? 'KIT-AGRO-QUATEST3'),
-            'residue_ppm' => (float) ($harvest?->kcs_quick_lab['ppm'] ?? ($harvest?->kcs_quick_lab['residue_ppm'] ?? 0.0)),
-            'brix_level' => (float) ($harvest?->brix_level ?? 8.5),
-            'uniformity_rate' => (float) ($harvest?->uniformity_rate ?? 94.0),
+            'gate_check' => $gatePassed === null ? null : ($gatePassed ? 'PASSED' : 'FAILED'),
+            'phi_status' => $plot?->status === 'IN_QUARANTINE' ? 'IN_QUARANTINE' : ($gatePassed === true ? 'SAFE' : null),
+            'days_since_last_spray' => $harvest?->days_since_last_spray !== null ? (int) $harvest->days_since_last_spray : null,
+            'last_active_ingredient' => $harvest?->last_active_ingredient,
+            'last_spray_date' => $harvest?->last_spray_date,
+            'quick_lab' => $quickLabStatus,
+            'lab_kit_code' => $harvest?->kcs_quick_lab['test_kit'] ?? ($harvest?->kcs_quick_lab['kit_code'] ?? null),
+            'residue_ppm' => isset($harvest?->kcs_quick_lab['ppm']) ? (float) $harvest->kcs_quick_lab['ppm'] : (isset($harvest?->kcs_quick_lab['residue_ppm']) ? (float) $harvest->kcs_quick_lab['residue_ppm'] : null),
+            'brix_level' => $harvest?->brix_level !== null ? (float) $harvest->brix_level : null,
+            'uniformity_rate' => $harvest?->uniformity_rate !== null ? (float) $harvest->uniformity_rate : null,
             'inspection_date' => $harvest?->kcs_quick_lab['tested_at'] ?? $harvestDateStr,
-            'inspector' => $harvest?->kcs_quick_lab['tester_name'] ?? ('Kỹ sư KCS Nguyễn Văn Tuấn (HTX Tân Tiến)'),
-            'overall_status' => ($harvest?->grade === 'REJECT' || ($harvest?->kcs_quick_lab['status'] ?? '') === 'LAB_REJECTED') ? 'REJECTED' : 'PASSED',
+            'inspector' => $harvest?->kcs_quick_lab['tester_name'] ?? null,
+            'overall_status' => ($harvest?->grade === 'REJECT' || $quickLabStatus === 'LAB_REJECTED' || $gatePassed === false)
+                ? 'REJECTED'
+                : ($harvest?->kcs_status ?? ($gatePassed === true ? 'PASSED' : null)),
         ];
 
-        $certifications = [
-            [
+        $certifications = [];
+        $vietgapInfo = $unit?->registration_information['vietgap'] ?? null;
+        if (is_array($vietgapInfo) && !empty($vietgapInfo['cert_number'])) {
+            $certifications[] = [
                 'name' => 'Chứng nhận Thực hành Nông nghiệp Tốt (VietGAP)',
-                'code' => 'VIETGAP-TT-2024-089',
-                'issuer' => 'Trung tâm Kiểm nghiệm & Chứng nhận Chất lượng Nông lâm thủy sản Lâm Đồng',
-                'valid_until' => '2027-12-31',
+                'code' => $vietgapInfo['cert_number'],
+                'issuer' => $vietgapInfo['issuer'] ?? null,
+                'valid_until' => $vietgapInfo['valid_until'] ?? null,
                 'badge_label' => 'VietGAP',
                 'description' => 'Quy trình sản xuất an toàn theo tiêu chuẩn VietGAP TCVN 11892-1:2017',
-            ],
-            [
-                'name' => 'Chứng nhận Sản phẩm OCOP 4 Sao Tỉnh Lâm Đồng',
-                'code' => 'OCOP-LD-2025-4S-042',
-                'issuer' => 'UBND Tỉnh Lâm Đồng (Quyết định 148/QĐ-TTg)',
-                'valid_until' => '2028-10-15',
-                'badge_label' => 'OCOP 4 Sao',
-                'description' => 'Ớt chuông Sweet Palermo Đỏ đạt chứng nhận sản phẩm OCOP 4 sao cấp tỉnh',
-            ],
-            [
-                'name' => 'Mã số Vùng trồng Quốc gia (PUC)',
-                'code' => $unit?->unit_code ?? 'PUC-49-015-9923',
-                'issuer' => 'Cục Bảo vệ Thực vật - Bộ Nông nghiệp & PTNT',
-                'valid_until' => '2028-06-30',
+            ];
+        }
+
+        $decision = $linkedProduct?->dossier?->finalDecision;
+        $starRating = $decision?->awarded_star ?? ($linkedProduct?->ocop_status && preg_match('/([3-5])/', $linkedProduct->ocop_status, $m) ? (int) $m[1] : null);
+        if ($starRating !== null && ($decision || $linkedProduct?->decision_number)) {
+            $certifications[] = [
+                'name' => "Chứng nhận Sản phẩm OCOP {$starRating} Sao",
+                'code' => $decision?->decision_number ?? $linkedProduct?->decision_number,
+                'issuer' => $decision?->issued_authority ?? ($cooperativeData['province'] ? "UBND Tỉnh {$cooperativeData['province']}" : 'Hội đồng OCOP'),
+                'valid_until' => $decision?->valid_until ? $decision->valid_until->format('Y-m-d') : ($linkedProduct?->expiry_date ? $linkedProduct->expiry_date->format('Y-m-d') : null),
+                'badge_label' => "OCOP {$starRating} Sao",
+                'description' => "Sản phẩm được công nhận đạt hạng {$starRating} sao OCOP",
+            ];
+        }
+
+        if ($unit?->unit_code) {
+            $certifications[] = [
+                'name' => 'Mã số Vùng trồng (PUC)',
+                'code' => $unit->unit_code,
+                'issuer' => $unit->registration_information['puc_issuer'] ?? 'Cục Bảo vệ Thực vật',
+                'valid_until' => $unit->registration_information['puc_valid_until'] ?? null,
                 'badge_label' => 'PUC Cục BVTV',
-                'description' => 'Mã số vùng trồng giám sát nguồn gốc và cấp quota xuất khẩu 26.250 kg',
-            ],
-        ];
+                'description' => $season?->puc_quota_kg ? "Mã số vùng trồng với hạn mức mùa vụ {$season->puc_quota_kg} kg" : 'Mã số vùng trồng đã đăng ký trên hệ thống',
+            ];
+        }
 
         $hashPayload = [
             'lot_code' => $lot->lot_code,
-            'cooperative_code' => $coop?->cooperative_code ?? 'TT',
-            'puc_code' => $unit?->unit_code ?? 'PUC-49-015-9923',
-            'plot_code' => $plot?->plot_code ?? 'PLOT-TT-XV001-01',
-            'national_cadastral_code' => $plot?->national_cadastral_code ?? '49-302-05-128',
-            'weighing_slip_code' => $harvest?->weighing_slip_code ?? 'PC-SK-101',
+            'cooperative_code' => $coop?->cooperative_code,
+            'puc_code' => $unit?->unit_code,
+            'plot_code' => $plot?->plot_code,
+            'national_cadastral_code' => $plot?->national_cadastral_code,
+            'weighing_slip_code' => $harvest?->weighing_slip_code,
             'harvest_date' => $harvestDateStr,
             'quantity' => (float) $lot->quantity,
-            'grade' => $harvest?->grade ?? 'GRADE_A',
-            'brix_level' => (float) ($harvest?->brix_level ?? 8.5),
-            'uniformity_rate' => (float) ($harvest?->uniformity_rate ?? 94.0),
-            'kcs_status' => $harvest?->kcs_status ?? 'PASSED',
+            'grade' => $harvest?->grade,
+            'brix_level' => $productData['brix_level'],
+            'uniformity_rate' => $productData['uniformity_rate'],
+            'kcs_status' => $harvest?->kcs_status,
         ];
 
         $integrityHash = hash('sha256', json_encode($hashPayload, JSON_UNESCAPED_UNICODE));
 
         $coldChainData = [
-            'harvest_ripeness_percent' => $harvest?->harvest_ripeness_percent ? (float) $harvest->harvest_ripeness_percent : 88.0,
-            'cutting_tool_sterilized' => $harvest?->cutting_tool_sterilized !== null ? (bool) $harvest->cutting_tool_sterilized : true,
-            'stem_length_cm' => $harvest?->stem_length_cm ? (float) $harvest->stem_length_cm : 1.5,
-            'crate_layer_count' => $harvest?->crate_layer_count ? (int) $harvest->crate_layer_count : 2,
-            'transport_duration_hours' => $harvest?->transport_duration_hours ? (float) $harvest->transport_duration_hours : 1.2,
-            'cold_storage_temp_c' => $harvest?->cold_storage_temp_c ? (float) $harvest->cold_storage_temp_c : 11.5,
-            'cold_storage_humidity_percent' => $harvest?->cold_storage_humidity_percent ? (float) $harvest->cold_storage_humidity_percent : 92.0,
-            'is_standard_compliant' => true,
+            'harvest_ripeness_percent' => $harvest?->harvest_ripeness_percent !== null ? (float) $harvest->harvest_ripeness_percent : null,
+            'cutting_tool_sterilized' => $harvest?->cutting_tool_sterilized !== null ? (bool) $harvest->cutting_tool_sterilized : null,
+            'stem_length_cm' => $harvest?->stem_length_cm !== null ? (float) $harvest->stem_length_cm : null,
+            'crate_layer_count' => $harvest?->crate_layer_count !== null ? (int) $harvest->crate_layer_count : null,
+            'transport_duration_hours' => $harvest?->transport_duration_hours !== null ? (float) $harvest->transport_duration_hours : null,
+            'cold_storage_temp_c' => $harvest?->cold_storage_temp_c !== null ? (float) $harvest->cold_storage_temp_c : null,
+            'cold_storage_humidity_percent' => $harvest?->cold_storage_humidity_percent !== null ? (float) $harvest->cold_storage_humidity_percent : null,
+            'is_standard_compliant' => $harvest?->cold_storage_temp_c !== null ? ($harvest->cold_storage_temp_c <= 12.0) : null,
         ];
 
         return [
             'lot_code' => $lot->lot_code,
             'lot_id' => $lot->id,
-            'gtin' => $lot->gtin ?? ($coop?->gs1_prefix ? substr($coop->gs1_prefix.'1001', 0, 13) : '8938500000018'),
-            'expiry_date' => $lot->expiry_date ? $lot->expiry_date->format('Y-m-d') : ($productData['expiry_date'] ?? null),
+            'gtin' => $lot->gtin ?? $linkedProduct?->gtin_barcode,
+            'expiry_date' => $productData['expiry_date'],
             'quantity' => (float) $lot->quantity,
             'unit' => $lot->unit,
             'status' => $lot->status,

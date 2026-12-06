@@ -14,7 +14,6 @@ interface HarvestDrawerProps {
   onClose: () => void;
   onEdit: (h: HarvestItem) => void;
   onPrintLabel: (h: HarvestItem) => void;
-  onDelete?: (h: HarvestItem) => void;
 }
 
 export const HarvestDrawer: React.FC<HarvestDrawerProps> = ({
@@ -23,7 +22,6 @@ export const HarvestDrawer: React.FC<HarvestDrawerProps> = ({
   onClose,
   onEdit,
   onPrintLabel,
-  onDelete,
 }) => {
   const [activeTab, setActiveTab] = useState<HarvestTabKey>('kcs');
 
@@ -76,7 +74,6 @@ export const HarvestDrawer: React.FC<HarvestDrawerProps> = ({
           onClose={onClose}
           onEdit={onEdit}
           onPrintLabel={onPrintLabel}
-          onDelete={onDelete}
         />
 
         {/* Horizontal Navigation Tabs */}

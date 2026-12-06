@@ -37,8 +37,17 @@ class EvidenceLinkService
             $domainApp->assertEditable();
         }
 
-        $indicator = (Str::isUuid($dto->indicatorId) ? IndicatorModel::find($dto->indicatorId) : null)
-            ?? IndicatorModel::where('code', $dto->indicatorId)->first();
+        $indicator = Str::isUuid($dto->indicatorId) ? IndicatorModel::find($dto->indicatorId) : null;
+        if (!$indicator && $app?->criteria_version_id) {
+            $indicator = IndicatorModel::where('code', $dto->indicatorId)
+                ->whereHas('criterion.group', function ($q) use ($app) {
+                    $q->where('criteria_version_id', $app->criteria_version_id);
+                })
+                ->first();
+        }
+        if (!$indicator) {
+            $indicator = IndicatorModel::where('code', $dto->indicatorId)->first();
+        }
         if (!$indicator) {
             throw new DomainException('Chỉ tiêu không tồn tại trong hệ thống', 'INDICATOR_NOT_FOUND', null, 404);
         }

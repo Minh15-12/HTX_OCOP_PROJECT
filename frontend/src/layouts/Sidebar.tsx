@@ -18,14 +18,14 @@ export const Sidebar: React.FC = () => {
         if (parsed?.managing_unit && parsed.managing_unit.trim()) return parsed.managing_unit.trim();
       }
     } catch {}
-    return activeCooperative?.legal_name || 'HTX NÔNG NGHIỆP XANH PHÚ THỊNH';
+    return activeCooperative?.legal_name || activeCooperative?.display_name || 'HỢP TÁC XÃ OCOP';
   };
 
   const [currentName, setCurrentName] = useState<string>(getSavedName);
 
   useEffect(() => {
     setCurrentName(getSavedName());
-  }, [activeCooperative?.legal_name]);
+  }, [activeCooperative?.legal_name, activeCooperative?.display_name]);
 
   useEffect(() => {
     const handleSettingsUpdated = (e: any) => {
@@ -53,14 +53,14 @@ export const Sidebar: React.FC = () => {
       const rest = uppercase.replace('HTX NÔNG NGHIỆP', '').trim();
       return {
         line1: 'HTX NÔNG NGHIỆP',
-        line2: rest || 'XANH PHÚ THỊNH',
+        line2: rest || 'OCOP',
       };
     }
     if (uppercase.startsWith('HỢP TÁC XÃ NÔNG NGHIỆP')) {
       const rest = uppercase.replace('HỢP TÁC XÃ NÔNG NGHIỆP', '').trim();
       return {
         line1: 'HTX NÔNG NGHIỆP',
-        line2: rest || 'XANH PHÚ THỊNH',
+        line2: rest || 'OCOP',
       };
     }
     if (uppercase.startsWith('HỢP TÁC XÃ')) {
@@ -84,7 +84,7 @@ export const Sidebar: React.FC = () => {
         line2: words.slice(2).join(' '),
       };
     }
-    return { line1: 'HTX NÔNG NGHIỆP', line2: uppercase || 'XANH PHÚ THỊNH' };
+    return { line1: 'HTX NÔNG NGHIỆP', line2: uppercase || 'OCOP' };
   };
 
   const { user } = useAuthStore();

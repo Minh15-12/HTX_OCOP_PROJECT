@@ -310,23 +310,33 @@ class HarvestService
 
         // Handle grade and kg updates if provided
         $currentQuality = $updates['quality_information'] ?? $harvest->quality_information ?? [];
+        $qualityChanged = $dto->qualityInformation !== null;
         $effectiveGrade = $dto->grade ?? $harvest->grade;
         if ($effectiveGrade !== 'GRADE_A') {
             $currentQuality['grade_a_kg'] = 0.0;
+            $qualityChanged = true;
         } elseif ($dto->gradeAKg !== null) {
             $currentQuality['grade_a_kg'] = (float) $dto->gradeAKg;
+            $qualityChanged = true;
         }
         if ($dto->gradeBKg !== null) {
             $currentQuality['grade_b_kg'] = (float) $dto->gradeBKg;
+            $qualityChanged = true;
         }
         if ($dto->rejectKg !== null) {
             $currentQuality['reject_kg'] = (float) $dto->rejectKg;
+            $qualityChanged = true;
         }
         if ($dto->brixLevel !== null) {
             $currentQuality['brix_level'] = $dto->brixLevel;
+            $qualityChanged = true;
         }
         if ($dto->uniformityRate !== null) {
             $currentQuality['uniformity_rate'] = $dto->uniformityRate;
+            $qualityChanged = true;
+        }
+        if ($qualityChanged) {
+            $updates['quality_information'] = $currentQuality;
         }
         if ($dto->stageNumber !== null) {
             $updates['stage_number'] = $dto->stageNumber;
