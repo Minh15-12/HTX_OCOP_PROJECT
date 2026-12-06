@@ -117,7 +117,7 @@ class AuditAndReportTest extends TestCase
     public function test_list_and_filter_audit_logs(): void
     {
         $auth = $this->createAuthUser();
-        $auditPerm = \Modules\Identity\Infrastructure\Persistence\Models\PermissionModel::firstOrCreate(
+        $auditPerm = PermissionModel::firstOrCreate(
             ['code' => 'AUDIT.READ'],
             ['id' => (string) Str::uuid(), 'module' => 'AUDIT', 'name' => 'Xem nhật ký kiểm toán']
         );

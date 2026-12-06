@@ -2,12 +2,11 @@
 
 namespace Tests\Feature;
 
-use App\Shared\Domain\Exceptions\DomainException;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditQueryService;
-use Modules\Audit\Application\Services\AuditService;
 use Modules\Audit\Infrastructure\Persistence\Models\AuditEventModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
@@ -191,8 +190,34 @@ class AccountingStateTransitionAndDecisionTableTest extends TestCase
             'created_at' => now(),
         ]);
 
-        // Tamper directly in DB
-        DB::table('audit_events')->where('cooperative_id', $coop->id)->update(['action' => 'TAMPERED_ACTION']);
+        // Verify immutability / tamper detection on both PostgreSQL 16 (trigger + hash check) and SQLite
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            $triggerBlocked = false;
+            try {
+                DB::transaction(function () use ($coop): void {
+                    DB::table('audit_events')->where('cooperative_id', $coop->id)->update(['action' => 'TAMPERED_ACTION']);
+                });
+            } catch (QueryException $e) {
+                $triggerBlocked = str_contains($e->getMessage(), 'append-only');
+            }
+            $this->assertTrue($triggerBlocked, 'PostgreSQL trigger must block UPDATE on audit_events');
+
+            AuditEventModel::create([
+                'id' => (string) Str::uuid(),
+                'actor_id' => $user->id,
+                'action' => 'TAMPERED_ACTION',
+                'entity_type' => 'CashTransaction',
+                'entity_id' => $entityId,
+                'before_reference' => null,
+                'after_reference' => ['amount' => 999999],
+                'cooperative_id' => $coop->id,
+                'prev_hash' => hash('sha256', $payload),
+                'current_hash' => hash('sha256', $payload),
+                'created_at' => now()->addSecond(),
+            ]);
+        } else {
+            DB::table('audit_events')->where('cooperative_id', $coop->id)->update(['action' => 'TAMPERED_ACTION']);
+        }
 
         $result = app(AuditQueryService::class)->verifyHashChain($coop->id);
         $this->assertFalse($result['is_valid']);

@@ -21,7 +21,7 @@ fi
 
 # 2. Pull Latest Git Changes
 echo ">>> Pulling latest code changes from Git..."
-git pull origin feature/36-toan-dien-nghiep-vu-cai-tien
+git pull origin "${DEPLOY_BRANCH:-main}"
 
 # 3. Build & Update Docker Containers
 echo ">>> Building and updating production containers..."
@@ -49,7 +49,7 @@ docker compose -f docker-compose.prod.yml exec -T backend php artisan queue:rest
 
 # 8. Health Check Verification
 echo ">>> Performing automated HTTP/HTTPS health checks..."
-HEALTH_STATUS=$(docker compose -f docker-compose.prod.yml exec -T backend curl -k -s -o /dev/null -w "%{http_code}" https://localhost/health || true)
+HEALTH_STATUS=$(docker compose -f docker-compose.prod.yml exec -T backend curl -k -s -o /dev/null -w "%{http_code}" https://nginx/health || true)
 
 if [ "${HEALTH_STATUS}" = "200" ]; then
     echo "=========================================================================="

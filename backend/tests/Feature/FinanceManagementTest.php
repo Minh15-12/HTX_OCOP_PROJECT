@@ -456,6 +456,7 @@ class FinanceManagementTest extends TestCase
     public function test_surplus_distribution_plan_execution_cash_payout_and_reinvestment(): void
     {
         $coop = $this->createCooperative('HTX_EXEC_TEST');
+        $coop->update(['legal_information' => ['charter_capital' => 500000000]]);
         $user = $this->createUserWithPermissions($coop, ['FINANCE.CREATE', 'FINANCE.READ', 'FINANCE.UPDATE']);
 
         // Member A: 60M capital, initial credit limit 30M

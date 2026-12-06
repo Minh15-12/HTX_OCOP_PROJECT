@@ -135,7 +135,7 @@ export function calculatePolygonAreaM2(coordinates: [number, number][]): number 
     totalAngle += deltaLngRad * (2 + Math.sin(lat1Rad) + Math.sin(lat2Rad));
   }
 
-  const areaM2 = Math.abs((totalAngle * radius * radius) / 4);
+  const areaM2 = Math.abs((totalAngle * radius * radius) / 2);
   return parseFloat(areaM2.toFixed(2));
 }
 

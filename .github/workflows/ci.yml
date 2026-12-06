@@ -81,10 +81,11 @@ jobs:
       - name: Install dependencies
         run: npm ci || npm install --no-audit --no-fund
 
-      - name: TypeScript & ESLint Check
+      - name: TypeScript, ESLint & Vitest Check
         run: |
           npx tsc --noEmit
           npm run lint
+          npm test
 
       - name: Production Vite Build
         run: npm run build

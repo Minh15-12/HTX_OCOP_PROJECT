@@ -35,7 +35,7 @@ class NotificationEngineTest extends TestCase
         $roleId = Str::uuid();
         DB::table('roles')->insert([
             'id' => $roleId,
-            'code' => 'DIRECTOR',
+            'code' => 'HTX_DIRECTOR',
             'name' => 'Giám đốc',
             'created_at' => now(),
             'updated_at' => now(),

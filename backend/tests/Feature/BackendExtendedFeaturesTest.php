@@ -451,7 +451,7 @@ class BackendExtendedFeaturesTest extends TestCase
             'status' => 'ACTIVE',
         ]);
 
-        // User 1 votes FOR (weight 60), User 2 votes AGAINST (weight 40) => approval = 60% < 75% => NOT approved
+        // User 1 votes FOR, User 2 votes AGAINST => Luật HTX 2023 Điều 21 enforces 1 member = 1 vote (50% < 75% => NOT approved)
         $this->actingAs($this->adminUser, 'sanctum')
             ->postJson("/api/v1/meetings/{$meetingId}/votes", [
                 'resolution_code' => 'NQ-DIEULE-01',
@@ -475,8 +475,8 @@ class BackendExtendedFeaturesTest extends TestCase
         $this->assertNotNull($critRes);
         $this->assertEquals('CRITICAL', $critRes['resolution_type']);
         $this->assertEquals(75.0, (float) $critRes['required_percentage']);
-        $this->assertEquals(60.0, (float) $critRes['approval_percentage']);
-        $this->assertFalse($critRes['is_approved']); // 60% < 75% -> False
+        $this->assertEquals(50.0, (float) $critRes['approval_percentage']);
+        $this->assertFalse($critRes['is_approved']); // 50% < 75% -> False
     }
 
     public function test_land_contribution_crud(): void
@@ -509,14 +509,17 @@ class BackendExtendedFeaturesTest extends TestCase
             ->assertJsonPath('success', true);
         $this->assertCount(1, $listResponse->json('data'));
 
-        // 3. Delete land contribution
+        // 3. Revoke land contribution (history-preserving REVOKED status, no hard delete)
         $delResponse = $this->actingAs($this->adminUser, 'sanctum')
             ->deleteJson("/api/v1/land-contributions/{$landId}");
 
         $delResponse->assertStatus(200)
             ->assertJsonPath('success', true);
 
-        $this->assertDatabaseMissing('land_contributions', ['id' => $landId]);
+        $this->assertDatabaseHas('land_contributions', [
+            'id' => $landId,
+            'cadastral_status' => 'REVOKED',
+        ]);
     }
 
     public function test_receivable_payable_aging_summary(): void

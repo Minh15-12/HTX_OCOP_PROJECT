@@ -134,35 +134,29 @@ export const CriteriaPage: React.FC = () => {
     if (!Array.isArray(groups) || groups.length === 0) return null;
 
     return groups.map((g: any) => ({
-      id: g.id,
-      code: g.code,
-      name: g.name,
-      maxScore: (g.criteria || []).reduce(
-        (sum: number, c: any) => sum + Number(c.max_score || 0),
-        0
-      ),
-      criteria: (g.criteria || []).map((c: any) => ({
-        id: c.id,
-        code: c.code,
-        name: c.name,
-        maxScore: Number(c.max_score || 0),
-        mandatory: Boolean(c.mandatory),
-        description: c.description || '',
-        indicators: (c.indicators || []).map((ind: any) => ({
-          id: ind.id,
-          code: ind.code,
-          name: ind.name,
-          maxScore: Number(ind.max_score || 0),
-          mandatory: Boolean(ind.mandatory),
-          evidenceHint: ind.evidence_requirement?.description || ind.description || '',
-          ratingLevels: Array.isArray(ind.scoring_rules)
-            ? ind.scoring_rules.map((r: any) => ({
-                score: Number(r.score),
-                label: r.label,
-              }))
-            : [],
-        })),
-      })),
+      id: String(g.id),
+      code: String(g.code),
+      name: String(g.name),
+      criteria: (g.criteria || []).map((c: any) => {
+        const indicators = (c.indicators || []).map((ind: any) => ({
+          id: String(ind.id),
+          code: String(ind.code),
+          name: String(ind.name),
+          max_score: Number(ind.max_score ?? 0),
+          is_mandatory: Boolean(ind.is_mandatory ?? ind.mandatory),
+        }));
+        const computedCritMax =
+          c.max_score !== undefined && c.max_score !== null
+            ? Number(c.max_score)
+            : indicators.reduce((s: number, i: any) => s + i.max_score, 0);
+        return {
+          id: String(c.id),
+          code: String(c.code),
+          name: String(c.name),
+          max_score: computedCritMax,
+          indicators,
+        };
+      }),
     }));
   }, [versionDetailData]);
 

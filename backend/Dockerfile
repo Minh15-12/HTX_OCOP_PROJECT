@@ -1,6 +1,6 @@
-FROM php:8.2-fpm-alpine
+FROM php:8.3-fpm-alpine
 
-# Install system dependencies
+# Install system dependencies + Nginx for production FastCGI serving
 RUN apk add --no-cache \
     linux-headers \
     build-base \
@@ -14,6 +14,7 @@ RUN apk add --no-cache \
     unzip \
     git \
     curl \
+    nginx \
     oniguruma-dev \
     postgresql-dev
 
@@ -39,8 +40,13 @@ COPY . .
 # Install PHP dependencies
 RUN composer install --optimize-autoloader --no-dev
 
-# Set permissions
-RUN chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache
+# Configure PHP-FPM + Nginx on :8000 and clean permissions
+COPY docker/nginx/backend-http.conf /etc/nginx/http.d/default.conf
+COPY docker/start-backend.sh /usr/local/bin/start-backend.sh
+RUN sed -i 's/\r$//' /usr/local/bin/start-backend.sh \
+    && chmod +x /usr/local/bin/start-backend.sh \
+    && mkdir -p /run/nginx \
+    && chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache
 
-CMD php artisan serve --host=0.0.0.0 --port=8000
-EXPOSE 8000
+CMD ["/usr/local/bin/start-backend.sh"]
+EXPOSE 8000 9000
