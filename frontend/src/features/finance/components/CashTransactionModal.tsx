@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
 import { Member } from '@/types/memberTypes';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface CashTransactionModalProps {
   isOpen: boolean;
@@ -28,7 +29,7 @@ export const CashTransactionModal: React.FC<CashTransactionModalProps> = ({
 }) => {
   const [formData, setFormData] = useState({
     transaction_type: 'INCOME' as 'INCOME' | 'EXPENSE',
-    transaction_date: new Date().toISOString().slice(0, 10),
+    transaction_date: getVietnamDateString(),
     category: '',
     amount: 0,
     description: '',
@@ -41,7 +42,7 @@ export const CashTransactionModal: React.FC<CashTransactionModalProps> = ({
     if (isOpen) {
       setFormData({
         transaction_type: 'INCOME',
-        transaction_date: new Date().toISOString().slice(0, 10),
+        transaction_date: getVietnamDateString(),
         category: '',
         amount: 0,
         description: '',

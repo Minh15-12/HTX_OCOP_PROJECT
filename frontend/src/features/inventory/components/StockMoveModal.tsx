@@ -16,6 +16,7 @@ import { Material } from '../../../types/inventory';
 import { fetchCropSeasons } from '@/services/cropSeasonApi';
 import { getMembersFromApi } from '@/services/memberService';
 import { warehouseService } from '@/services/warehouseService';
+import { addDaysVietnamDateString } from '@/utils/formatters';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -87,7 +88,7 @@ export const StockMoveModal: React.FC<StockMoveModalProps> = ({
   // Durable Tool extra fields
   const [serialNumber, setSerialNumber] = useState('');
   const [nextCalibrationDate, setNextCalibrationDate] = useState(
-    new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    () => addDaysVietnamDateString(180)
   );
 
   useEffect(() => {

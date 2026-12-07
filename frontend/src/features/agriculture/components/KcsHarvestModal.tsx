@@ -26,6 +26,7 @@ import { KcsGateCheckStep } from './kcs/KcsGateCheckStep';
 import { KcsQuickLabStep } from './kcs/KcsQuickLabStep';
 import { KcsGradingStep } from './kcs/KcsGradingStep';
 import { KcsColdChainStep } from './kcs/KcsColdChainStep';
+import { getVietnamDateString } from '@/utils/formatters';
 
 export interface KcsHarvestModalProps {
   isOpen: boolean;
@@ -54,7 +55,7 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
 
   const [plotId, setPlotId] = useState(initialPlotId || (plots[0]?.id ?? ''));
   const [cropSeasonId, setCropSeasonId] = useState('');
-  const [harvestDate, setHarvestDate] = useState(new Date().toISOString().split('T')[0]);
+  const [harvestDate, setHarvestDate] = useState(() => getVietnamDateString());
   const [weighingSlipCode, setWeighingSlipCode] = useState('');
   const [quantityKg, setQuantityKg] = useState('');
   const [gradeAKg, setGradeAKg] = useState('');
@@ -96,7 +97,7 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
       const targetPlot = plots.find((p) => p.id === targetPlotId || p.plot_code === targetPlotId);
       const plotSeasonId = (targetPlot as any)?.active_season_id || (targetPlot as any)?.crop_season_id || '';
       setCropSeasonId(plotSeasonId || cropSeasons[0]?.id || '');
-      setHarvestDate(new Date().toISOString().split('T')[0]);
+      setHarvestDate(getVietnamDateString());
       setWeighingSlipCode('');
       setQuantityKg('');
       setGradeAKg('');

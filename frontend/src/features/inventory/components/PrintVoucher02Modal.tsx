@@ -4,6 +4,7 @@ import { Printer, Download, FileSpreadsheet, X, CheckCircle2, ShieldCheck, Alert
 import { Voucher02Data } from '../../../types/inventory';
 import { exportPdfFromElement } from '../../../utils/pdfExportUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface PrintVoucher02ModalProps {
   isOpen: boolean;
@@ -58,7 +59,7 @@ export const PrintVoucher02Modal: React.FC<PrintVoucher02ModalProps> = ({
   const recipientCode = voucherData?.recipient?.member_code || (voucherData?.recipient as any)?.member_code || '';
   const recipientPlot = voucherData?.recipient?.farm_plot_name || (voucherData?.recipient as any)?.address || 'Vùng chuyên canh nông nghiệp công nghệ cao';
   const warehouseName = voucherData?.warehouse?.name || (voucherData as any)?.export_warehouse || 'Kho Vật tư Trung tâm HTX';
-  const issueDate = voucherData?.issue_date || new Date().toISOString().slice(0, 10);
+  const issueDate = voucherData?.issue_date || getVietnamDateString();
   const isCredit = Boolean(voucherData?.is_credit);
   const note = voucherData?.note || (voucherData as any)?.purpose || '';
 

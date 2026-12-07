@@ -5,6 +5,7 @@ import {
   Wrench, Scale, Printer, Recycle, AlertCircle
 } from 'lucide-react';
 import { cn } from '@/utils/cn';
+import { getVietnamDateString, addDaysVietnamDateString } from '@/utils/formatters';
 import { Material, StockReceipt, StockIssue, Voucher02Data } from '../../../types/inventory';
 import { inventoryApi } from '../../../services/inventoryApi';
 import { financeApi } from '@/services/financeApi';
@@ -119,7 +120,7 @@ export const MaterialsPage: React.FC = () => {
   }) => {
     try {
       const selectedMat = items.find((i) => i.id === payload.itemId);
-      const today = new Date().toISOString().slice(0, 10);
+      const today = getVietnamDateString();
       const unitPrice = selectedMat?.unitPrice || 0;
       const orderAmount = payload.qty * unitPrice;
 
@@ -171,7 +172,7 @@ export const MaterialsPage: React.FC = () => {
                 counterparty_type: 'SUPPLIER',
                 counterparty_name: supplier,
                 original_amount: orderAmount,
-                due_date: new Date(Date.now() + 45 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+                due_date: addDaysVietnamDateString(45),
                 description: payload.note || `Nợ tiền mua vật tư gối đầu: ${selectedMat?.name || 'Vật tư'} (${payload.qty} ${selectedMat?.unit || ''}) từ ${supplier}`,
               });
               queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });

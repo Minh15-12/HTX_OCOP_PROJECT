@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import type { FarmPlot, FarmingLogPayload, ActivityType } from '@/types/agriculture';
 import type { CropSeason } from '@/services/cropSeasonApi';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface IpmPestEntryModalProps {
   isOpen: boolean;
@@ -34,7 +35,7 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
   selectedPlotId,
 }) => {
   const [plotId, setPlotId] = useState<string>(selectedPlotId || plots[0]?.id || '');
-  const [activityDate, setActivityDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [activityDate, setActivityDate] = useState<string>(() => getVietnamDateString());
   const [activityType, setActivityType] = useState<ActivityType>('SPRAYING');
 
   // IPM Scouting State
@@ -62,7 +63,7 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
   React.useEffect(() => {
     if (isOpen) {
       setPlotId(selectedPlotId || plots[0]?.id || '');
-      setActivityDate(new Date().toISOString().slice(0, 10));
+      setActivityDate(getVietnamDateString());
       setActivityType('SPRAYING');
       setIsCleanPest(true);
       setPestTarget('');

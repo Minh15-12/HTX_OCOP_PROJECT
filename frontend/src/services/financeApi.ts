@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { getVietnamDateString } from '@/utils/formatters';
 
 export interface CashTransaction {
   id: string;
@@ -100,7 +101,7 @@ export const mapApiCashTransactionToFrontend = (item: any): CashTransaction => {
     transactionType: normalizedType,
     category: item.category || 'Thu chi nghiệp vụ',
     amount: Math.abs(Number(item.amount || 0)),
-    transactionDate: item.transaction_date || item.created_at ? String(item.transaction_date || item.created_at).slice(0, 10) : new Date().toISOString().slice(0, 10),
+    transactionDate: item.transaction_date || item.created_at ? String(item.transaction_date || item.created_at).slice(0, 10) : getVietnamDateString(),
     personName: item.payer_payee || item.member_name || item.person_name || item.personName || item.creator_name || 'Kế toán HTX',
     description: item.description || item.note || '',
     status: item.status || 'POSTED',
@@ -134,7 +135,7 @@ export const financeApi = {
       transaction_type: payload.transaction_type,
       category: payload.category,
       amount: Number(payload.amount),
-      transaction_date: payload.transaction_date || new Date().toISOString().slice(0, 10),
+      transaction_date: payload.transaction_date || getVietnamDateString(),
       description: payload.description,
       payer_payee: payload.payer_payee || payload.person_name,
       payment_method: payload.payment_method || 'CASH',
@@ -262,7 +263,7 @@ export const financeApi = {
     const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
     return data.map((item: any) => ({
       id: item.id,
-      settlement_date: item.settlement_date || new Date().toISOString().slice(0, 10),
+      settlement_date: item.settlement_date || getVietnamDateString(),
       amount: Number(item.amount || 0),
       gross_amount: item.gross_amount !== undefined ? Number(item.gross_amount) : undefined,
       debt_offset: item.debt_offset !== undefined ? Number(item.debt_offset) : undefined,
@@ -298,7 +299,7 @@ export const financeApi = {
     const backendPayload = {
       amount: Number(payload.amount),
       payment_method: payload.payment_method || 'CASH',
-      settlement_date: payload.settlement_date || new Date().toISOString().slice(0, 10),
+      settlement_date: payload.settlement_date || getVietnamDateString(),
       note: payload.note || payload.notes || 'Thanh toán cấn trừ nợ',
     };
     const res = await apiClient.post<any>(`/receivable-payables/${debtId}/settlements`, backendPayload);

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { FarmPlot, FarmingLogPayload } from '@/types/agriculture';
 import type { CropSeason } from '@/services/cropSeasonApi';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface FertigationEntryModalProps {
   isOpen: boolean;
@@ -31,7 +32,7 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
   selectedPlotId,
 }) => {
   const [plotId, setPlotId] = useState<string>(selectedPlotId || plots[0]?.id || '');
-  const [activityDate, setActivityDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [activityDate, setActivityDate] = useState<string>(() => getVietnamDateString());
   const [fertigationMethod, setFertigationMethod] = useState<'DRIP_EMITTER' | 'DRENCH' | 'FOLIAR'>('DRIP_EMITTER');
   const [ecSolution, setEcSolution] = useState<string>('');
   const [ecDrain, setEcDrain] = useState<string>('');
@@ -47,7 +48,7 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
   React.useEffect(() => {
     if (isOpen) {
       setPlotId(selectedPlotId || plots[0]?.id || '');
-      setActivityDate(new Date().toISOString().slice(0, 10));
+      setActivityDate(getVietnamDateString());
       setFertigationMethod('DRIP_EMITTER');
       setEcSolution('');
       setEcDrain('');

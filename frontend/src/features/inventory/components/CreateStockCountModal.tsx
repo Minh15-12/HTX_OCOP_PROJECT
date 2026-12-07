@@ -3,6 +3,7 @@ import { X, Plus, Trash2, AlertCircle, ClipboardCheck, ArrowRight, Loader2 } fro
 import { Material } from '../../../types/inventory';
 import { inventoryApi } from '@/services/inventoryApi';
 import { useToast } from '@/components/ui/ToastNotification';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface CreateStockCountModalProps {
   isOpen: boolean;
@@ -24,14 +25,14 @@ export const CreateStockCountModal: React.FC<CreateStockCountModalProps> = ({
   onSuccess,
 }) => {
   const { showToast } = useToast();
-  const [countDate, setCountDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [countDate, setCountDate] = useState<string>(() => getVietnamDateString());
   const [reason, setReason] = useState<string>('');
   const [lines, setLines] = useState<CountLineState[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   React.useEffect(() => {
     if (isOpen) {
-      setCountDate(new Date().toISOString().slice(0, 10));
+      setCountDate(getVietnamDateString());
       setReason('');
       setLines([]);
     }

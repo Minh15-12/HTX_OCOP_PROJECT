@@ -14,6 +14,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { CropSeason, CropSeasonBomItem } from '@/services/cropSeasonApi';
 import { inventoryApi } from '@/services/inventoryApi';
 import { useToast } from '@/components/ui/ToastNotification';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface CreateIssueFromBomModalProps {
   isOpen: boolean;
@@ -46,7 +47,7 @@ export const CreateIssueFromBomModal: React.FC<CreateIssueFromBomModalProps> = (
   const [selectedPhase, setSelectedPhase] = useState<string>('ALL');
   const [selectedMemberId, setSelectedMemberId] = useState<string>('');
   const [isCredit, setIsCredit] = useState<boolean>(true);
-  const [issueDate, setIssueDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [issueDate, setIssueDate] = useState<string>(() => getVietnamDateString());
   const [purpose, setPurpose] = useState<string>('');
 
   // Lấy danh sách các xã viên tham gia vụ
@@ -67,7 +68,7 @@ export const CreateIssueFromBomModal: React.FC<CreateIssueFromBomModalProps> = (
       setSelectedPhase('ALL');
       setSelectedMemberId(seasonMembers[0]?.id || '');
       setIsCredit(true);
-      setIssueDate(new Date().toISOString().slice(0, 10));
+      setIssueDate(getVietnamDateString());
       setPurpose(`Cấp phát vật tư nông nghiệp phục vụ ${season.name}`);
     }
   }, [isOpen, season, seasonMembers]);

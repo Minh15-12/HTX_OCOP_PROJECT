@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { getVietnamDateString } from '@/utils/formatters';
 import {
   Material,
   StockReceipt,
@@ -81,7 +82,7 @@ export const mapApiReceiptToFrontend = (item: any): StockReceipt => {
     unitPrice: Number(firstLine?.unit_price ?? item.unit_price ?? item.unitPrice ?? 0),
     date: (item.receipt_date || item.issue_date || item.transaction_date || item.created_at)
       ? String(item.receipt_date || item.issue_date || item.transaction_date || item.created_at).slice(0, 10)
-      : new Date().toISOString().slice(0, 10),
+      : getVietnamDateString(),
     note:
       item.evidence_reference?.note ||
       item.purpose ||
@@ -193,14 +194,14 @@ export const inventoryApi = {
   }): Promise<StockReceipt> {
     const normalizedPayload = payload.lines?.length
       ? {
-          receipt_date: payload.receipt_date || new Date().toISOString().slice(0, 10),
+          receipt_date: payload.receipt_date || getVietnamDateString(),
           ...(payload.warehouse_id ? { warehouse_id: payload.warehouse_id } : {}),
           supplier_information: payload.supplier_information,
           evidence_reference: payload.evidence_reference || (payload.note ? { note: payload.note } : undefined),
           lines: payload.lines,
         }
       : {
-          receipt_date: payload.receipt_date || new Date().toISOString().slice(0, 10),
+          receipt_date: payload.receipt_date || getVietnamDateString(),
           ...(payload.warehouse_id ? { warehouse_id: payload.warehouse_id } : {}),
           supplier_information: payload.supplier_information,
           evidence_reference: payload.note ? { note: payload.note } : undefined,
@@ -261,7 +262,7 @@ export const inventoryApi = {
       memberName: i.member?.identity_information?.full_name || i.member_name || 'Xã viên HTX',
       issueType: i.issue_type || (i.member_id ? 'CREDIT_ADVANCE' : 'SALE_CASH'),
       totalAmount: Number(i.total_amount || 0),
-      issueDate: i.issue_date || (i.created_at ? String(i.created_at).slice(0, 10) : new Date().toISOString().slice(0, 10)),
+      issueDate: i.issue_date || (i.created_at ? String(i.created_at).slice(0, 10) : getVietnamDateString()),
       status: i.status || 'COMPLETED',
       itemsCount: Array.isArray(i.lines) ? i.lines.length : 1,
       emptyBottlesExpected: Number(i.empty_bottles_expected || 0),
@@ -331,7 +332,7 @@ export const inventoryApi = {
       countCode: c.count_number || c.count_code || c.id,
       warehouseId: c.warehouse_id,
       warehouseName: c.warehouse?.name || 'Kho Trung tâm',
-      countDate: c.count_date || (c.created_at ? String(c.created_at).slice(0, 10) : new Date().toISOString().slice(0, 10)),
+      countDate: c.count_date || (c.created_at ? String(c.created_at).slice(0, 10) : getVietnamDateString()),
       status: c.status || 'COMPLETED',
       totalItems: Array.isArray(c.lines) ? c.lines.length : 0,
       discrepancyCount: Array.isArray(c.lines) ? c.lines.filter((l: any) => l.difference !== 0).length : 0,

@@ -3,6 +3,7 @@ import { Wallet, Building, MapPin, X } from 'lucide-react';
 import { Member } from '@/types/memberTypes';
 import { CapitalStep2Valuation } from './capitalModal/CapitalStep2Valuation';
 import { CapitalStep3Review } from './capitalModal/CapitalStep3Review';
+import { getVietnamDateString } from '@/utils/formatters';
 
 export interface CapitalFormData {
   member_id: string;
@@ -47,7 +48,7 @@ export const CapitalRecordModal: React.FC<CapitalRecordModalProps> = ({
     member_id: initialMemberId || members[0]?.id || '',
     contribution_type: initialContributionType || 'TIEN_MAT',
     amount: 0,
-    contribution_date: new Date().toISOString().split('T')[0],
+    contribution_date: getVietnamDateString(),
     receipt_number: `PT${Math.floor(100000 + Math.random() * 900000)}`,
     content: '',
     approval_mode: 'DIRECT_APPROVE',
@@ -70,7 +71,7 @@ export const CapitalRecordModal: React.FC<CapitalRecordModalProps> = ({
         member_id: initialMemberId || members[0]?.id || '',
         contribution_type: initialContributionType || 'TIEN_MAT',
         amount: 0,
-        contribution_date: new Date().toISOString().split('T')[0],
+        contribution_date: getVietnamDateString(),
         receipt_number: `PT${Math.floor(100000 + Math.random() * 900000)}`,
         content: '',
         approval_mode: 'DIRECT_APPROVE',

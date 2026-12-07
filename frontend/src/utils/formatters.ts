@@ -6,15 +6,44 @@ export function formatCurrency(amount: number | null | undefined): string {
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
 }
 
+export const VN_TIME_ZONE = 'Asia/Ho_Chi_Minh';
+
 /**
- * Format date string to Vietnamese display format (DD/MM/YYYY)
+ * Get YYYY-MM-DD date string in Vietnam timezone (Asia/Ho_Chi_Minh, UTC+7),
+ * avoiding UTC day-shift bugs between 00:00 and 06:59 local time.
+ */
+export function getVietnamDateString(date: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: VN_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date);
+}
+
+/**
+ * Add or subtract days relative to a Date in Vietnam timezone and return YYYY-MM-DD.
+ */
+export function addDaysVietnamDateString(days: number, baseDate: Date = new Date()): string {
+  const shifted = new Date(baseDate.getTime() + days * 24 * 60 * 60 * 1000);
+  return getVietnamDateString(shifted);
+}
+
+/**
+ * Format date string to Vietnamese display format (DD/MM/YYYY) without timezone shift
  */
 export function formatDate(dateString: string | null | undefined): string {
   if (!dateString) return '-';
+  const trimmed = String(dateString).trim();
+  const ymdMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymdMatch) {
+    return `${ymdMatch[3]}/${ymdMatch[2]}/${ymdMatch[1]}`;
+  }
   try {
-    const date = new Date(dateString);
+    const date = new Date(trimmed);
     if (isNaN(date.getTime())) return dateString;
     return new Intl.DateTimeFormat('vi-VN', {
+      timeZone: VN_TIME_ZONE,
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
@@ -25,7 +54,7 @@ export function formatDate(dateString: string | null | undefined): string {
 }
 
 /**
- * Format datetime string to Vietnamese display format (HH:mm DD/MM/YYYY)
+ * Format datetime string to Vietnamese display format (HH:mm DD/MM/YYYY) in Vietnam timezone
  */
 export function formatDateTime(dateTimeString: string | null | undefined): string {
   if (!dateTimeString) return '-';
@@ -33,6 +62,7 @@ export function formatDateTime(dateTimeString: string | null | undefined): strin
     const date = new Date(dateTimeString);
     if (isNaN(date.getTime())) return dateTimeString;
     return new Intl.DateTimeFormat('vi-VN', {
+      timeZone: VN_TIME_ZONE,
       hour: '2-digit',
       minute: '2-digit',
       day: '2-digit',

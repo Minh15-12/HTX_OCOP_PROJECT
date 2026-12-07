@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, DollarSign } from 'lucide-react';
 import { ReceivablePayable } from '@/services/financeApi';
+import { getVietnamDateString } from '@/utils/formatters';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -24,14 +25,14 @@ export const DebtSettlementModal: React.FC<DebtSettlementModalProps> = ({
   isSubmitting = false,
 }) => {
   const [amount, setAmount] = useState(debt?.remainingAmount || 0);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => getVietnamDateString());
   const [method, setMethod] = useState<'CASH' | 'BANK_TRANSFER'>('BANK_TRANSFER');
   const [note, setNote] = useState('');
 
   React.useEffect(() => {
     if (debt) {
       setAmount(debt.remainingAmount || 0);
-      setDate(new Date().toISOString().slice(0, 10));
+      setDate(getVietnamDateString());
       setMethod('BANK_TRANSFER');
       setNote('');
     }

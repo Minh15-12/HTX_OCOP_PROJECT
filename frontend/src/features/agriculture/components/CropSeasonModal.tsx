@@ -3,6 +3,7 @@ import { X, CalendarDays, Sprout, MapPin, CircleCheck } from 'lucide-react';
 import { CropSeason, CropSeasonFormData } from '@/services/cropSeasonApi';
 import { ProductionUnit } from '@/services/farmPlotApi';
 import type { CropItem } from '@/types/agriculture';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface CropSeasonModalProps {
   isOpen: boolean;
@@ -48,10 +49,10 @@ export const CropSeasonModal: React.FC<CropSeasonModalProps> = ({
       setName('');
       setUnitId(units[0]?.id || '');
       setCrop(units[0]?.crop || '');
-      setStartDate(new Date().toISOString().slice(0, 10));
+      setStartDate(getVietnamDateString());
       const nextQuarter = new Date();
       nextQuarter.setMonth(nextQuarter.getMonth() + 4);
-      setExpectedEndDate(nextQuarter.toISOString().slice(0, 10));
+      setExpectedEndDate(getVietnamDateString(nextQuarter));
       setSeedSupplier('');
       setPucQuotaKg('');
       setBuyerName('');

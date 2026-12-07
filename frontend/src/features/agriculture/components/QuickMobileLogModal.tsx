@@ -18,6 +18,7 @@ import { QuickLogGpsAndCamera } from './quickLog/QuickLogGpsAndCamera';
 import { QuickLogActivitySelector } from './quickLog/QuickLogActivitySelector';
 import { QuickLogSeasonPlotDate } from './quickLog/QuickLogSeasonPlotDate';
 import { tokenStorage } from '@/services/tokenStorage';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface QuickMobileLogModalProps {
   isOpen: boolean;
@@ -39,9 +40,7 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
   const [cropSeasonId, setCropSeasonId] = useState<string>(preselectedSeasonId || '');
   const [activityType, setActivityType] = useState<ActivityType>('SPRAYING');
   const [plotId, setPlotId] = useState<string>('');
-  const [activityDate, setActivityDate] = useState<string>(
-    new Date().toISOString().split('T')[0]
-  );
+  const [activityDate, setActivityDate] = useState<string>(() => getVietnamDateString());
   const [description, setDescription] = useState<string>('');
   const [materialKey, setMaterialKey] = useState<string>('');
   const [materialId, setMaterialId] = useState<string | undefined>(undefined);
