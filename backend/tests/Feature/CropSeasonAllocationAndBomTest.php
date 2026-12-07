@@ -239,6 +239,17 @@ class CropSeasonAllocationAndBomTest extends TestCase
 
     public function test_can_get_bom_presets_with_material_price_resolution(): void
     {
+        $tool = MaterialModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $this->coop->id,
+            'sku' => 'TOOL-KEOTIA-01',
+            'name' => 'Kéo tỉa cành Saboten',
+            'category' => 'TOOL',
+            'unit' => 'cai',
+            'safety_information' => ['unit_price' => 35000],
+            'status' => 'ACTIVE',
+        ]);
+
         MaterialModel::create([
             'id' => (string) Str::uuid(),
             'cooperative_id' => $this->coop->id,
@@ -250,6 +261,39 @@ class CropSeasonAllocationAndBomTest extends TestCase
             'status' => 'ACTIVE',
         ]);
 
+        MaterialModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $this->coop->id,
+            'sku' => 'MAT-SEASOL-01',
+            'name' => 'Phân rong biển Seasol',
+            'category' => 'FERTILIZER',
+            'unit' => 'can_5L',
+            'safety_information' => ['unit_price' => 620000],
+            'status' => 'ACTIVE',
+        ]);
+
+        MaterialModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $this->coop->id,
+            'sku' => 'MAT-KALI-01',
+            'name' => 'Phân Kali Multi-K',
+            'category' => 'FERTILIZER',
+            'unit' => 'bao_25kg',
+            'safety_information' => ['unit_price' => 750000],
+            'status' => 'ACTIVE',
+        ]);
+
+        MaterialModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $this->coop->id,
+            'sku' => 'MAT-NEEM-01',
+            'name' => 'Thuốc sinh học Neem Oil',
+            'category' => 'PESTICIDE',
+            'unit' => 'chai_1L',
+            'safety_information' => ['unit_price' => 280000],
+            'status' => 'ACTIVE',
+        ]);
+
         $response = $this->actingAs($this->user)
             ->withHeader('X-Cooperative-Id', $this->coop->id)
             ->getJson('/api/v1/crop-seasons/bom-presets');
@@ -258,5 +302,10 @@ class CropSeasonAllocationAndBomTest extends TestCase
         $response->assertJsonCount(3, 'data');
         $response->assertJsonPath('data.0.preset_code', 'PRESET_SWEET_PALERMO');
         $response->assertJsonPath('data.0.items.0.material.unit_price', 42000);
+
+        $items = $response->json('data.0.items');
+        $materialIds = array_map(fn ($i) => $i['material']['material_id'], $items);
+        $this->assertCount(4, array_unique($materialIds));
+        $this->assertNotContains($tool->id, $materialIds);
     }
 }

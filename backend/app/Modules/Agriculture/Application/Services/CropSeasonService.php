@@ -550,38 +550,79 @@ class CropSeasonService
             ->where('cooperative_id', $coopId)
             ->get(['id', 'sku', 'name', 'unit', 'category', 'safety_information']);
 
-        $findMat = function (string $keyword, string $category = '') use ($availableMaterials) {
-            $matched = $availableMaterials->first(function ($m) use ($keyword) {
-                return str_contains(mb_strtolower($m->name), mb_strtolower($keyword)) || str_contains(mb_strtolower($m->sku), mb_strtolower($keyword));
-            });
-            if ($matched) {
-                $unitPrice = 0.0;
-                if (isset($matched->safety_information['unit_price']) && is_numeric($matched->safety_information['unit_price'])) {
-                    $unitPrice = (float) $matched->safety_information['unit_price'];
-                } else {
-                    $latestBatch = $matched->batches->first(fn ($b) => (float) ($b->unit_cost ?? 0) > 0);
-                    if ($latestBatch) {
-                        $unitPrice = (float) $latestBatch->unit_cost;
+        $resolveUnitPrice = function (MaterialModel $matched): float {
+            if (isset($matched->safety_information['unit_price']) && is_numeric($matched->safety_information['unit_price'])) {
+                $price = (float) $matched->safety_information['unit_price'];
+                if ($price > 0) {
+                    return $price;
+                }
+            }
+            $latestBatch = $matched->batches->first(fn ($b) => (float) ($b->unit_cost ?? 0) > 0);
+
+            return $latestBatch ? (float) $latestBatch->unit_cost : 35000.0;
+        };
+
+        $findMat = function (array|string $keywords, string $category, array &$usedIds) use ($availableMaterials, $resolveUnitPrice): array {
+            $keywordList = is_array($keywords) ? $keywords : [$keywords];
+            $primaryLabel = $keywordList[0] ?? 'Vật tư nông nghiệp';
+
+            $pool = $category !== ''
+                ? $availableMaterials->filter(fn ($m) => strtoupper((string) $m->category) === strtoupper($category))
+                : $availableMaterials;
+
+            if ($pool->isEmpty()) {
+                $pool = $availableMaterials->filter(fn ($m) => strtoupper((string) $m->category) !== 'TOOL');
+            }
+
+            // 1. Ưu tiên khớp từ khóa và chưa trùng lặp trong cùng quy trình
+            $matched = $pool->first(function ($m) use ($keywordList, $usedIds) {
+                if (in_array($m->id, $usedIds, true)) {
+                    return false;
+                }
+                $haystack = mb_strtolower($m->name.' '.$m->sku);
+                foreach ($keywordList as $kw) {
+                    if (str_contains($haystack, mb_strtolower($kw))) {
+                        return true;
                     }
                 }
+
+                return false;
+            });
+
+            // 2. Fallback thông minh theo đúng nhóm category (không bao giờ fallback sang TOOL/Kéo tỉa cành)
+            if (!$matched) {
+                $matched = $pool->first(fn ($m) => !in_array($m->id, $usedIds, true));
+            }
+
+            // 3. Nếu kho ít hơn số bước thì cho phép tái sử dụng trong cùng category
+            if (!$matched) {
+                $matched = $pool->first();
+            }
+
+            if ($matched) {
+                $usedIds[] = $matched->id;
 
                 return [
                     'material_id' => $matched->id,
                     'material_name' => $matched->name,
                     'sku' => $matched->sku,
                     'unit' => $matched->unit,
-                    'unit_price' => $unitPrice > 0 ? $unitPrice : 35000.0,
+                    'unit_price' => $resolveUnitPrice($matched),
                 ];
             }
 
             return [
                 'material_id' => null,
-                'material_name' => $keyword,
-                'sku' => strtoupper(Str::slug($keyword)),
+                'material_name' => $primaryLabel,
+                'sku' => strtoupper(Str::slug($primaryLabel)),
                 'unit' => 'kg',
                 'unit_price' => 35000,
             ];
         };
+
+        $usedPalermo = [];
+        $usedTomato = [];
+        $usedDurian = [];
 
         return [
             [
@@ -593,29 +634,29 @@ class CropSeasonService
                     [
                         'stage_phase' => 'SEEDLING',
                         'stage_name' => '1. Ươm cây & Bén rễ',
-                        'material' => $findMat('Phân hữu cơ vi sinh Trùn Quế', 'FERTILIZER'),
-                        'standard_rate_per_sqm' => 0.5,
+                        'material' => $findMat(['Trùn quế', 'Bio-Grow', 'Hữu cơ vi sinh'], 'FERTILIZER', $usedPalermo),
+                        'standard_rate_per_sqm' => 0.028,
                         'notes' => 'Bón lót đáy luống kết hợp xử lý nấm Trichoderma',
                     ],
                     [
                         'stage_phase' => 'VEGETATIVE',
                         'stage_name' => '2. Nuôi thân lá & Tạo tán',
-                        'material' => $findMat('NPK 20-20-15', 'FERTILIZER'),
-                        'standard_rate_per_sqm' => 0.08,
+                        'material' => $findMat(['Seasol', 'Rong biển', 'NPK 20-20-15', 'Cal-Mag'], 'FERTILIZER', $usedPalermo),
+                        'standard_rate_per_sqm' => 0.005,
                         'notes' => 'Tưới nhỏ giọt EC 1.8 mS/cm định kỳ 5 ngày/lần',
                     ],
                     [
                         'stage_phase' => 'FLOWERING',
                         'stage_name' => '3. Ra hoa & Đậu quả lớn',
-                        'material' => $findMat('Phân bón Kali Bo', 'FERTILIZER'),
-                        'standard_rate_per_sqm' => 0.05,
+                        'material' => $findMat(['Kali', 'Multi-K', 'Phân dơi', 'Brix'], 'FERTILIZER', $usedPalermo),
+                        'standard_rate_per_sqm' => 0.011,
                         'notes' => 'Tăng đậu quả, chống rụng hoa và nứt trái, ngọt Brix ≥ 7°',
                     ],
                     [
                         'stage_phase' => 'FRUITING',
                         'stage_name' => '4. Thu hoạch rộ & Phòng trừ sinh học',
-                        'material' => $findMat('Chế phẩm sinh học Bacillus Thuringiensis (BT)', 'PESTICIDE'),
-                        'standard_rate_per_sqm' => 0.01,
+                        'material' => $findMat(['Neem Oil', 'Bacillus', 'Metarhizium', 'Trichoderma'], 'PESTICIDE', $usedPalermo),
+                        'standard_rate_per_sqm' => 0.005,
                         'notes' => 'Phòng trừ sâu xanh đục quả, thời gian cách ly PHI 3 ngày',
                     ],
                 ],
@@ -629,29 +670,29 @@ class CropSeasonService
                     [
                         'stage_phase' => 'SEEDLING',
                         'stage_name' => '1. Giá thể & Bén rễ',
-                        'material' => $findMat('Giá thể xơ dừa đã xử lý mụn', 'FERTILIZER'),
-                        'standard_rate_per_sqm' => 1.2,
+                        'material' => $findMat(['Xơ dừa', 'Trùn quế', 'Bio-Grow'], 'FERTILIZER', $usedTomato),
+                        'standard_rate_per_sqm' => 0.025,
                         'notes' => 'Xử lý sạch mầm bệnh, trộn nấm đối kháng',
                     ],
                     [
                         'stage_phase' => 'VEGETATIVE',
                         'stage_name' => '2. Nuôi thân cành',
-                        'material' => $findMat('Canxi Nitrat Ca(NO3)2', 'FERTILIZER'),
-                        'standard_rate_per_sqm' => 0.06,
+                        'material' => $findMat(['Cal-Mag', 'Canxi', 'Seasol'], 'FERTILIZER', $usedTomato),
+                        'standard_rate_per_sqm' => 0.008,
                         'notes' => 'Chống thối đít trái, cứng cây giăng dây đỡ',
                     ],
                     [
                         'stage_phase' => 'FLOWERING',
                         'stage_name' => '3. Đậu chùm quả',
-                        'material' => $findMat('NPK 15-5-20', 'FERTILIZER'),
-                        'standard_rate_per_sqm' => 0.1,
+                        'material' => $findMat(['Multi-K', 'NPK', 'Kali', 'Phân dơi'], 'FERTILIZER', $usedTomato),
+                        'standard_rate_per_sqm' => 0.01,
                         'notes' => 'Bổ sung vi lượng Magie, Bo',
                     ],
                     [
                         'stage_phase' => 'FRUITING',
                         'stage_name' => '4. Chín đỏ & Thu hoạch',
-                        'material' => $findMat('Dầu khoáng sinh học SK Enspray', 'PESTICIDE'),
-                        'standard_rate_per_sqm' => 0.015,
+                        'material' => $findMat(['Neem Oil', 'Metarhizium', 'SK Enspray', 'Trichoderma'], 'PESTICIDE', $usedTomato),
+                        'standard_rate_per_sqm' => 0.005,
                         'notes' => 'Kiểm soát nhện đỏ và bọ phấn trắng, an toàn thu hái',
                     ],
                 ],
@@ -665,22 +706,22 @@ class CropSeasonService
                     [
                         'stage_phase' => 'VEGETATIVE',
                         'stage_name' => '1. Phục hồi sau thu hoạch & Làm đọt',
-                        'material' => $findMat('Phân hữu cơ khoáng Humic', 'FERTILIZER'),
-                        'standard_rate_per_sqm' => 0.15,
+                        'material' => $findMat(['Humic', 'Trùn quế', 'Seasol'], 'FERTILIZER', $usedDurian),
+                        'standard_rate_per_sqm' => 0.02,
                         'notes' => 'Kích thích bộ rễ cám, bung đọt đồng loạt',
                     ],
                     [
                         'stage_phase' => 'FLOWERING',
                         'stage_name' => '2. Phân hóa mầm hoa & Mắt cua',
-                        'material' => $findMat('Lân 86 Tạo mầm', 'FERTILIZER'),
-                        'standard_rate_per_sqm' => 0.08,
+                        'material' => $findMat(['Lân 86', 'Cal-Mag', 'Phân dơi'], 'FERTILIZER', $usedDurian),
+                        'standard_rate_per_sqm' => 0.01,
                         'notes' => 'Xiết nước tạo mầm hoa, phun Bo ngừa rụng hoa',
                     ],
                     [
                         'stage_phase' => 'FRUITING',
                         'stage_name' => '3. Nuôi trái & Cơm vàng hạt lép',
-                        'material' => $findMat('Phân bón Kali Sunfat K2SO4', 'FERTILIZER'),
-                        'standard_rate_per_sqm' => 0.12,
+                        'material' => $findMat(['Multi-K', 'Kali', 'NPK'], 'FERTILIZER', $usedDurian),
+                        'standard_rate_per_sqm' => 0.012,
                         'notes' => 'Tăng độ béo, chống sượng cơm, bón trước thu hoạch 20 ngày',
                     ],
                 ],

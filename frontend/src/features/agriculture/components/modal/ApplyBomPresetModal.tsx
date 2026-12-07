@@ -62,39 +62,54 @@ export const ApplyBomPresetModal: React.FC<ApplyBomPresetModalProps> = ({
     mutationFn: async () => {
       if (!activePreset) return;
 
-      // Map các item trong preset sang vật tư thật của kho nếu có
+      const usedIds = new Set<string>();
+      const missingItems: string[] = [];
+
+      // Map các item trong preset sang vật tư thật của kho (tránh trùng lặp & không gán nhầm dụng cụ TOOL)
       const itemsToSave = activePreset.items.map((item) => {
         let matId = item.material.material_id;
         let price = item.material.unit_price || 35000;
 
-        // Nếu backend chưa map được ID thì tìm thử trong danh sách kho
         if (!matId && materials.length > 0) {
-          const matched = materials.find((m) =>
-            m.name.toLowerCase().includes(item.material.material_name.toLowerCase()) ||
-            item.material.material_name.toLowerCase().includes(m.name.toLowerCase())
-          );
+          const nonToolPool = materials.filter((m) => String(m.category).toUpperCase() !== 'TOOL');
+          const matched =
+            nonToolPool.find(
+              (m) =>
+                !usedIds.has(m.id) &&
+                (m.name.toLowerCase().includes(item.material.material_name.toLowerCase()) ||
+                  item.material.material_name.toLowerCase().includes(m.name.toLowerCase()))
+            ) || nonToolPool.find((m) => !usedIds.has(m.id));
+
           if (matched) {
             matId = matched.id;
             price = matched.unitPrice || price;
-          } else {
-            matId = materials[0]?.id || '';
           }
+        }
+
+        if (!matId) {
+          missingItems.push(item.material.material_name);
+        } else {
+          usedIds.add(matId);
         }
 
         const plannedQty = Math.round(appliedAreaM2 * (item.standard_rate_per_sqm || 0.05) * 10) / 10;
         const totalCost = Math.round(plannedQty * price);
 
         return {
-          material_id: matId || materials[0]?.id || '',
+          material_id: matId || '',
           stage_phase: item.stage_phase,
           standard_rate_per_sqm: item.standard_rate_per_sqm,
-          planned_quantity: plannedQty > 0 ? plannedQty : 10,
+          planned_quantity: plannedQty > 0 ? plannedQty : 1,
           issued_quantity: 0,
           estimated_unit_price: price,
           estimated_total_cost: totalCost,
           notes: item.notes || `Áp dụng theo ${activePreset.preset_name}`,
         };
       });
+
+      if (missingItems.length > 0) {
+        throw new Error(`Chưa có vật tư nông nghiệp tương ứng trong Kho vật tư cho: ${missingItems.join(', ')}`);
+      }
 
       return saveSeasonBoms(season.id, itemsToSave as any);
     },
