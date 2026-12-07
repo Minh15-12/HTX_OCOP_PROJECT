@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
-  timeout: 30000,
+  timeout: process.env.PW_SLOW_MO ? 90000 : 30000,
   expect: {
     timeout: 8000,
   },
@@ -14,7 +14,10 @@ export default defineConfig({
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3001',
     trace: 'on-first-retry',
-    headless: true,
+    headless: process.env.PW_HEADED === '1' ? false : true,
+    launchOptions: {
+      slowMo: Number(process.env.PW_SLOW_MO || 0),
+    },
     viewport: { width: 1280, height: 800 },
     ignoreHTTPSErrors: true,
   },

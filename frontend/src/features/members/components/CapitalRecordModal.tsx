@@ -62,8 +62,10 @@ export const CapitalRecordModal: React.FC<CapitalRecordModalProps> = ({
     uploaded_file: null,
   });
 
+  const wasOpenRef = React.useRef(false);
+
   React.useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       setCapitalForm({
         member_id: initialMemberId || members[0]?.id || '',
         contribution_type: initialContributionType || 'TIEN_MAT',
@@ -83,7 +85,12 @@ export const CapitalRecordModal: React.FC<CapitalRecordModalProps> = ({
         uploaded_file: null,
       });
       setRecordStep(1);
+    } else if (isOpen && members.length > 0) {
+      setCapitalForm((prev) =>
+        prev.member_id ? prev : { ...prev, member_id: initialMemberId || members[0].id }
+      );
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, initialMemberId, initialContributionType, members]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
