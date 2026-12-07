@@ -25,7 +25,13 @@ export const ApplyBomPresetModal: React.FC<ApplyBomPresetModalProps> = ({
   const [selectedPresetCode, setSelectedPresetCode] = useState<string>('PRESET_SWEET_PALERMO');
   const [appliedAreaM2, setAppliedAreaM2] = useState<number>(totalAllocatedAreaM2 || 10000);
 
-  const { data: presets = [], isLoading } = useQuery({
+  const {
+    data: presets = [],
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ['bomPresets'],
     queryFn: () => fetchBomPresets(),
     enabled: isOpen,
@@ -147,35 +153,64 @@ export const ApplyBomPresetModal: React.FC<ApplyBomPresetModalProps> = ({
             <label className="block font-bold text-slate-800 mb-2">
               1. Chọn Quy trình Canh tác VietGAP chuẩn
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {presets.map((preset) => {
-                const isSelected = preset.preset_code === selectedPresetCode;
-                return (
-                  <div
-                    key={preset.preset_code}
-                    onClick={() => setSelectedPresetCode(preset.preset_code)}
-                    className={`p-3 rounded-2xl border transition cursor-pointer select-none text-left flex flex-col justify-between ${
-                      isSelected
-                        ? 'bg-emerald-50 border-emerald-500 text-emerald-950 shadow-xs ring-2 ring-emerald-500/20'
-                        : 'bg-slate-50 hover:bg-slate-100/70 border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-xs">{preset.applicable_crop}</span>
-                        {isSelected && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+            {isLoading ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {[1, 2, 3].map((idx) => (
+                  <div key={idx} className="h-24 rounded-2xl border border-slate-200 bg-slate-100 animate-pulse p-3" />
+                ))}
+              </div>
+            ) : isError ? (
+              <div className="p-3.5 rounded-2xl border border-rose-200 bg-rose-50 text-rose-800 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
+                  <span>
+                    {(error as any)?.message || 'Không thể tải danh mục quy trình VietGAP mẫu từ máy chủ.'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => refetch()}
+                  className="px-3 py-1 rounded-lg bg-white border border-rose-300 font-bold text-[11px] hover:bg-rose-100 cursor-pointer shrink-0"
+                >
+                  Thử lại
+                </button>
+              </div>
+            ) : presets.length === 0 ? (
+              <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50 text-slate-600 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-slate-400" />
+                <span>Chưa có quy trình canh tác VietGAP mẫu được cấu hình cho HTX.</span>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {presets.map((preset) => {
+                  const isSelected = preset.preset_code === selectedPresetCode;
+                  return (
+                    <div
+                      key={preset.preset_code}
+                      onClick={() => setSelectedPresetCode(preset.preset_code)}
+                      className={`p-3 rounded-2xl border transition cursor-pointer select-none text-left flex flex-col justify-between ${
+                        isSelected
+                          ? 'bg-emerald-50 border-emerald-500 text-emerald-950 shadow-xs ring-2 ring-emerald-500/20'
+                          : 'bg-slate-50 hover:bg-slate-100/70 border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-xs">{preset.applicable_crop}</span>
+                          {isSelected && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+                        </div>
+                        <p className="font-semibold text-[11px] mt-1 line-clamp-2">
+                          {preset.preset_name}
+                        </p>
                       </div>
-                      <p className="font-semibold text-[11px] mt-1 line-clamp-2">
-                        {preset.preset_name}
-                      </p>
+                      <span className="text-[10px] text-slate-400 mt-2 block">
+                        {preset.items.length} giai đoạn &bull; Chuẩn VietGAP
+                      </span>
                     </div>
-                    <span className="text-[10px] text-slate-400 mt-2 block">
-                      {preset.items.length} giai đoạn &bull; Chuẩn VietGAP
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* 2. Cấu hình diện tích áp dụng */}

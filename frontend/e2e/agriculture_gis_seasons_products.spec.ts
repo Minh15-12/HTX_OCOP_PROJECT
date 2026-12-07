@@ -38,6 +38,29 @@ test.describe('Agriculture GIS, Crop Seasons, Lot Traceability & Inventory Produ
     await page.getByRole('button', { name: /Tiến độ Gantt/i }).click();
     await page.getByRole('button', { name: /Bảng danh sách/i }).click();
 
+    // Open first crop season drawer -> BOM tab -> BOM Preset modal
+    const firstSeasonRow = page.locator('tbody tr').first();
+    await expect(firstSeasonRow).toBeVisible({ timeout: 10000 });
+    await firstSeasonRow.click();
+
+    await page.getByRole('button', { name: /Dự toán Vật tư \(BOM\)/i }).click();
+    await page.getByRole('button', { name: /Nạp định mức mẫu/i }).click();
+
+    await expect(
+      page.getByRole('heading', { name: /Nạp Định mức Vật tư Mẫu theo Cây trồng/i })
+    ).toBeVisible();
+    await expect(
+      page.getByText('Quy trình VietGAP Ớt chuông Sweet Palermo (Công nghệ cao)', { exact: true })
+    ).toBeVisible({
+      timeout: 10000,
+    });
+    await expect(page.getByText('Quy trình VietGAP Cà chua bi / Cherry hữu cơ')).toBeVisible();
+    await expect(page.getByText('Quy trình VietGAP Sầu riêng Chuyên canh (Mã số PUC)')).toBeVisible();
+    await expect(page.getByRole('button', { name: /Nạp định mức vào Kế hoạch mùa vụ/i })).toBeEnabled();
+
+    await page.getByRole('button', { name: 'Hủy' }).click();
+    await page.keyboard.press('Escape');
+
     // Switch to Crop Varieties tab
     await page.getByRole('button', { name: /Danh Mục Giống Cây Trồng/i }).click();
     await expect(page.getByRole('button', { name: /Thêm giống cây trồng/i })).toBeVisible();

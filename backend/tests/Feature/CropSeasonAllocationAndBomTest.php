@@ -236,4 +236,27 @@ class CropSeasonAllocationAndBomTest extends TestCase
         $response->assertJsonPath('data.buyer_name', 'Siêu thị Co.opMart');
         $response->assertJsonPath('data.is_shortage', false);
     }
+
+    public function test_can_get_bom_presets_with_material_price_resolution(): void
+    {
+        MaterialModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $this->coop->id,
+            'sku' => 'MAT-TRUN-QUE-01',
+            'name' => 'Phân hữu cơ vi sinh Trùn Quế',
+            'category' => 'FERTILIZER',
+            'unit' => 'kg',
+            'safety_information' => ['unit_price' => 42000],
+            'status' => 'ACTIVE',
+        ]);
+
+        $response = $this->actingAs($this->user)
+            ->withHeader('X-Cooperative-Id', $this->coop->id)
+            ->getJson('/api/v1/crop-seasons/bom-presets');
+
+        $response->assertStatus(200);
+        $response->assertJsonCount(3, 'data');
+        $response->assertJsonPath('data.0.preset_code', 'PRESET_SWEET_PALERMO');
+        $response->assertJsonPath('data.0.items.0.material.unit_price', 42000);
+    }
 }

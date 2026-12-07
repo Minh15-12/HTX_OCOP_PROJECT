@@ -544,20 +544,33 @@ class CropSeasonService
         $coopId = $this->tenantContext->getCooperativeId();
 
         // Lấy danh mục vật tư hiện có trong HTX để map SKU/ID nếu có
-        $availableMaterials = MaterialModel::where('cooperative_id', $coopId)
-            ->get(['id', 'sku', 'name', 'unit', 'price', 'category']);
+        $availableMaterials = MaterialModel::with(['batches' => function ($q) {
+            $q->orderByDesc('created_at');
+        }])
+            ->where('cooperative_id', $coopId)
+            ->get(['id', 'sku', 'name', 'unit', 'category', 'safety_information']);
 
         $findMat = function (string $keyword, string $category = '') use ($availableMaterials) {
             $matched = $availableMaterials->first(function ($m) use ($keyword) {
                 return str_contains(mb_strtolower($m->name), mb_strtolower($keyword)) || str_contains(mb_strtolower($m->sku), mb_strtolower($keyword));
             });
             if ($matched) {
+                $unitPrice = 0.0;
+                if (isset($matched->safety_information['unit_price']) && is_numeric($matched->safety_information['unit_price'])) {
+                    $unitPrice = (float) $matched->safety_information['unit_price'];
+                } else {
+                    $latestBatch = $matched->batches->first(fn ($b) => (float) ($b->unit_cost ?? 0) > 0);
+                    if ($latestBatch) {
+                        $unitPrice = (float) $latestBatch->unit_cost;
+                    }
+                }
+
                 return [
                     'material_id' => $matched->id,
                     'material_name' => $matched->name,
                     'sku' => $matched->sku,
                     'unit' => $matched->unit,
-                    'unit_price' => (float) ($matched->price ?? 0),
+                    'unit_price' => $unitPrice > 0 ? $unitPrice : 35000.0,
                 ];
             }
 
