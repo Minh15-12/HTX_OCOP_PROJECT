@@ -1,20 +1,13 @@
 import { test, expect, APIRequestContext, Page } from '@playwright/test';
+import { E2E_API_BASE, getE2EAuth } from './helpers/e2eAuthHelper';
 
-const API_BASE = process.env.PLAYWRIGHT_API_URL || 'http://localhost:8000/api/v1';
+const API_BASE = E2E_API_BASE;
 
 let cachedAuth: { token: string; user: any } | null = null;
 
 async function getAuth(request: APIRequestContext, username = 'admin_htx', password = 'password123') {
   if (cachedAuth) return cachedAuth;
-  const res = await request.post(`${API_BASE}/auth/login`, {
-    data: { username, password },
-  });
-  expect(res.ok()).toBeTruthy();
-  const body = await res.json();
-  const token = body?.data?.token || body?.token;
-  const user = body?.data?.user || body?.user;
-  expect(token).toBeTruthy();
-  cachedAuth = { token, user };
+  cachedAuth = await getE2EAuth(request, username, password);
   return cachedAuth;
 }
 

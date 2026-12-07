@@ -1,13 +1,11 @@
 import { test, expect } from '@playwright/test';
+import { getE2EAuth, injectE2EAuth } from './helpers/e2eAuthHelper';
 
 test.describe('E2E Test: Quản lý Xã viên, Vốn góp, Cài đặt Hệ thống & Phân quyền', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/auth/login');
-    await page.waitForLoadState('domcontentloaded');
-    await page.locator('input[placeholder*="admin_htx"], input').first().fill('admin_htx');
-    await page.locator('input[type="password"]').fill('password123');
-    await page.locator('button[type="submit"]').click();
-    await page.waitForURL(/\/(dashboard|members)/, { timeout: 25000 });
+  test.beforeEach(async ({ page, request }, testInfo) => {
+    if (testInfo.title.startsWith('TC0:')) return;
+    const auth = await getE2EAuth(request, 'admin_htx', 'password123');
+    await injectE2EAuth(page, auth);
   });
 
   test('TC0: Xác thực & Đăng nhập hệ thống (Login Page)', async ({ page }) => {
@@ -76,7 +74,7 @@ test.describe('E2E Test: Quản lý Xã viên, Vốn góp, Cài đặt Hệ th�
     }
 
     // Close modal
-    const closeBtn = page.locator('button:has(svg.lucide-x)').first();
+    const closeBtn = page.locator('button:has(svg.lucide-x):visible').first();
     if (await closeBtn.isVisible()) {
       await closeBtn.click();
     }
@@ -132,7 +130,7 @@ test.describe('E2E Test: Quản lý Xã viên, Vốn góp, Cài đặt Hệ th�
     }
 
     // Close Modal
-    const closeBtn = page.locator('button:has(svg.lucide-x)').first();
+    const closeBtn = page.locator('button:has(svg.lucide-x):visible').first();
     await closeBtn.click();
 
     // 5. Test Giấy chứng nhận Preview Modal

@@ -1,18 +1,14 @@
 import { test, expect } from '@playwright/test';
-
-async function loginAs(page: any, username: string, password = 'password123') {
-  await page.goto('/auth/login');
-  await page.waitForLoadState('domcontentloaded');
-  await page.locator('input[placeholder*="admin_htx"], input').first().fill(username);
-  await page.locator('input[type="password"]').fill(password);
-  await page.locator('button[type="submit"]').click();
-  await page.waitForURL(/\/(dashboard|members|finance|inventory|ocop|agriculture)/, { timeout: 25000 });
-}
+import { getE2EAuth, injectE2EAuth } from './helpers/e2eAuthHelper';
 
 test.describe('Phase 1-4 Mobile UX, Public QR 404 & OCOP QD 1489 Smoke E2E', () => {
-  test('1. Mobile 375x812: HTX_MEMBER (xavien01) accesses Field Log Entry without fixed sidebar squeezing layout', async ({ page }) => {
+  test('1. Mobile 375x812: HTX_MEMBER (xavien01) accesses Field Log Entry without fixed sidebar squeezing layout', async ({
+    page,
+    request,
+  }) => {
     await page.setViewportSize({ width: 375, height: 812 });
-    await loginAs(page, 'xavien01');
+    const auth = await getE2EAuth(request, 'xavien01');
+    await injectE2EAuth(page, auth);
 
     await page.goto('/agriculture/field-entry');
     await page.waitForLoadState('networkidle');
@@ -30,8 +26,12 @@ test.describe('Phase 1-4 Mobile UX, Public QR 404 & OCOP QD 1489 Smoke E2E', () 
     await expect(page.locator('body')).toContainText(/Không tìm thấy|404|Truy xuất/i);
   });
 
-  test('3. OCOP CriteriaPage displays dynamic QD 1489 selector, live scores, and 2 council levels without District tier', async ({ page }) => {
-    await loginAs(page, 'admin_htx');
+  test('3. OCOP CriteriaPage displays dynamic QD 1489 selector, live scores, and 2 council levels without District tier', async ({
+    page,
+    request,
+  }) => {
+    const auth = await getE2EAuth(request, 'admin_htx');
+    await injectE2EAuth(page, auth);
     await page.goto('/ocop/criteria');
     await page.waitForLoadState('networkidle');
 

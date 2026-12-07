@@ -1,13 +1,13 @@
 import { test, expect } from '@playwright/test';
+import { getE2EAuth, injectE2EAuth } from './helpers/e2eAuthHelper';
 
-test('Verify OCOP Self-Evaluation Redesign: 3-Tab Streamline, Inline Evidence, Explanation & 36-Month Lifecycle', async ({ page }) => {
-  // 1. Login
-  await page.goto('/auth/login');
-  await page.waitForLoadState('networkidle');
-  await page.locator('input[placeholder*="admin_htx"], input').first().fill('admin_htx');
-  await page.locator('input[type="password"]').fill('password123');
-  await page.click('button[type="submit"]');
-  await page.waitForURL(/\/(dashboard|ocop)/, { timeout: 15000 });
+test('Verify OCOP Self-Evaluation Redesign: 3-Tab Streamline, Inline Evidence, Explanation & 36-Month Lifecycle', async ({
+  page,
+  request,
+}) => {
+  // 1. Login via cached session
+  const auth = await getE2EAuth(request, 'admin_htx', 'password123');
+  await injectE2EAuth(page, auth);
 
   // 2. Go to /ocop/dossiers
   await page.goto('/ocop/dossiers');

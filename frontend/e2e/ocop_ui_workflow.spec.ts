@@ -1,13 +1,10 @@
 import { test, expect } from '@playwright/test';
+import { getE2EAuth, injectE2EAuth } from './helpers/e2eAuthHelper';
 
 test.describe('OCOP System & Farmer Usability E2E Workflow', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/auth/login');
-    await page.waitForLoadState('networkidle');
-    await page.locator('input[placeholder*="admin_htx"], input').first().fill('admin_htx');
-    await page.locator('input[type="password"]').fill('password123');
-    await page.click('button[type="submit"]');
-    await page.waitForURL(/\/(dashboard|ocop)/, { timeout: 15000 });
+  test.beforeEach(async ({ page, request }) => {
+    const auth = await getE2EAuth(request, 'admin_htx', 'password123');
+    await injectE2EAuth(page, auth);
   });
 
   test('should display OCOP dossiers list with HTX Nông nghiệp Tân Tiến', async ({ page }) => {
