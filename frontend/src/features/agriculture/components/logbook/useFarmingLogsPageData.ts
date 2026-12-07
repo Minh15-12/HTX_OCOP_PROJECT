@@ -1,0 +1,454 @@
+import { useState, useMemo, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  fetchFarmingLogs,
+  deleteFarmingLog,
+  createFarmingLog,
+  verifyFarmingLog,
+  rejectFarmingLog,
+  unverifyFarmingLog,
+} from '@/services/farmingLogApi';
+import {
+  fetchCropSeasons,
+  CropSeason,
+  fetchSeasonMaterialReconciliations,
+  saveSeasonMaterialReconciliations,
+  freezeSeasonLogbook,
+} from '@/services/cropSeasonApi';
+import { fetchAllPlots } from '@/services/farmPlotApi';
+import { fetchHarvests } from '@/services/harvestApi';
+import { reportApi } from '@/services/reportApi';
+import type {
+  FarmingLog,
+  FarmPlot,
+  HarvestItem,
+  SeasonMaterialReconciliation,
+  FarmingLogPayload,
+} from '@/types/agriculture';
+import { exportToExcel } from '@/utils/exportUtils';
+import { useToast } from '@/components/ui/ToastNotification';
+import type { LogbookTabKey } from '../../pages/FarmingLogsPage';
+
+export type IcsStatusFilter = 'ALL' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED';
+export type AnomalyFilter = 'ALL' | 'ALL_FLAGS' | 'BACKDATED' | 'GPS_UNVERIFIED';
+
+export function useFarmingLogsPageData() {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const [searchParams] = useSearchParams();
+  const paramSeasonId = searchParams.get('season_id') || searchParams.get('seasonId');
+
+  // Tab State & Advanced Filters
+  const [activeTab, setActiveTab] = useState<LogbookTabKey>('cover');
+  const [search, setSearch] = useState('');
+  const [selectedActivity, setSelectedActivity] = useState<string>('ALL');
+  const [selectedSeasonId, setSelectedSeasonId] = useState<string>(paramSeasonId || 'ALL');
+  const [selectedPlotId, setSelectedPlotId] = useState<string>('');
+  const [icsStatusFilter, setIcsStatusFilter] = useState<IcsStatusFilter>('ALL');
+  const [anomalyFilter, setAnomalyFilter] = useState<AnomalyFilter>('ALL');
+  const [tablePlotFilter, setTablePlotFilter] = useState<string>('ALL');
+  const [dateFrom, setDateFrom] = useState<string>('');
+  const [dateTo, setDateTo] = useState<string>('');
+  const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [isSavingReconciliation, setIsSavingReconciliation] = useState<boolean>(false);
+  const [isFreezingLogbook, setIsFreezingLogbook] = useState<boolean>(false);
+
+  // Modals & Dossier
+  const [isDossierModalOpen, setIsDossierModalOpen] = useState<boolean>(false);
+  const [rejectionModalLog, setRejectionModalLog] = useState<FarmingLog | null>(null);
+  const [rejectionReason, setRejectionReason] = useState<string>('');
+  const [isRejecting, setIsRejecting] = useState<boolean>(false);
+  const [unverifyModalLog, setUnverifyModalLog] = useState<FarmingLog | null>(null);
+  const [unverifyReason, setUnverifyReason] = useState<string>('');
+  const [isUnverifying, setIsUnverifying] = useState<boolean>(false);
+
+  const [isLogModalOpen, setIsLogModalOpen] = useState(false);
+  const [isFertModalOpen, setIsFertModalOpen] = useState(false);
+  const [isIpmModalOpen, setIsIpmModalOpen] = useState(false);
+  const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
+  const [selectedLogForDetailModal, setSelectedLogForDetailModal] = useState<FarmingLog | null>(null);
+  const [selectedLogForEdit, setSelectedLogForEdit] = useState<FarmingLog | null>(null);
+  const [logToDelete, setLogToDelete] = useState<FarmingLog | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  // Query Mùa Vụ
+  const { data: seasonsData } = useQuery({ queryKey: ['cropSeasons'], queryFn: () => fetchCropSeasons() });
+  const seasons: CropSeason[] = Array.isArray(seasonsData) ? seasonsData : (seasonsData as any)?.data || [];
+
+  useEffect(() => {
+    if (paramSeasonId) {
+      setSelectedSeasonId(paramSeasonId);
+    } else if (seasons.length > 0 && selectedSeasonId === 'ALL') {
+      setSelectedSeasonId(seasons[0].id);
+    }
+  }, [paramSeasonId, seasons, selectedSeasonId]);
+
+  const currentSeason = seasons.find((s) => s.id === selectedSeasonId) || seasons[0];
+  const isSeasonReadOnly = currentSeason?.status === 'COMPLETED' || currentSeason?.logbook_status === 'FROZEN_ARCHIVED';
+
+  // Query Thửa Đất
+  const { data: rawPlots = [] } = useQuery<FarmPlot[]>({
+    queryKey: ['farmPlots'],
+    queryFn: () => fetchAllPlots(),
+  });
+
+  const plots: FarmPlot[] = useMemo(() => (Array.isArray(rawPlots) ? rawPlots : []), [rawPlots]);
+
+  useEffect(() => {
+    if (plots.length > 0 && !selectedPlotId) {
+      setSelectedPlotId(plots[0].id);
+    }
+  }, [plots, selectedPlotId]);
+
+  // Query Nhật Ký Canh Tác
+  const { data: rawLogsList = [], isLoading } = useQuery<FarmingLog[]>({
+    queryKey: ['farming-logs', search, selectedActivity],
+    queryFn: async () =>
+      fetchFarmingLogs({
+        search: search.trim() || undefined,
+        activity_type: selectedActivity !== 'ALL' ? selectedActivity : undefined,
+      }),
+  });
+
+  const logsList = useMemo(() => {
+    if (selectedSeasonId === 'ALL') return rawLogsList;
+    return rawLogsList.filter((l) => l.crop_season_id === selectedSeasonId);
+  }, [rawLogsList, selectedSeasonId]);
+
+  // Tổng hợp cảnh báo hậu kiểm ICS
+  const icsSummary = useMemo(() => {
+    const pendingCount = logsList.filter((l) => (l.status || 'SUBMITTED') === 'SUBMITTED').length;
+    const backdatedCount = logsList.filter((l) => l.is_backdated).length;
+    const gpsUnverifiedCount = logsList.filter((l) => l.is_gps_verified === false).length;
+    const anomalyCount = logsList.filter((l) => l.is_backdated || l.is_gps_verified === false).length;
+    return { pendingCount, backdatedCount, gpsUnverifiedCount, anomalyCount };
+  }, [logsList]);
+
+  // Danh sách sau khi áp dụng bộ lọc nâng cao
+  const filteredAllLogs = useMemo(() => {
+    return logsList.filter((l) => {
+      const logStatus = (l.status || 'SUBMITTED').toUpperCase();
+      if (icsStatusFilter !== 'ALL' && logStatus !== icsStatusFilter) return false;
+      if (tablePlotFilter !== 'ALL' && l.plot_id !== tablePlotFilter) return false;
+
+      if (anomalyFilter === 'BACKDATED' && !l.is_backdated) return false;
+      if (anomalyFilter === 'GPS_UNVERIFIED' && l.is_gps_verified !== false) return false;
+      if (anomalyFilter === 'ALL_FLAGS' && !l.is_backdated && l.is_gps_verified !== false) return false;
+
+      const actDate = (l.activity_date || '').slice(0, 10);
+      if (dateFrom && actDate && actDate < dateFrom) return false;
+      if (dateTo && actDate && actDate > dateTo) return false;
+
+      return true;
+    });
+  }, [logsList, icsStatusFilter, tablePlotFilter, anomalyFilter, dateFrom, dateTo]);
+
+  // Query Thu Hoạch
+  const { data: rawHarvests = [] } = useQuery<HarvestItem[]>({
+    queryKey: ['harvests', selectedSeasonId],
+    queryFn: () => fetchHarvests({ season_id: selectedSeasonId !== 'ALL' ? selectedSeasonId : undefined }),
+  });
+
+  const seasonHarvests = useMemo(() => (Array.isArray(rawHarvests) ? rawHarvests : []), [rawHarvests]);
+
+  // Query Đối Soát Cân Bằng Vật Tư Cuối Vụ
+  const { data: rawReconciliations = [] } = useQuery<SeasonMaterialReconciliation[]>({
+    queryKey: ['season-reconciliations', currentSeason?.id],
+    queryFn: () => (currentSeason?.id ? fetchSeasonMaterialReconciliations(currentSeason.id) : Promise.resolve([])),
+    enabled: !!currentSeason?.id,
+  });
+
+  const reconciliations = useMemo(
+    () => (Array.isArray(rawReconciliations) ? rawReconciliations : []),
+    [rawReconciliations]
+  );
+
+  // Pagination cho Bảng Flat Logs
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState<number>(10);
+
+  const paginatedLogs = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredAllLogs.slice(start, start + pageSize);
+  }, [filteredAllLogs, currentPage, pageSize]);
+
+  // Statistics
+  const stats = useMemo(() => {
+    const total = logsList.length;
+    const sprayCount = logsList.filter(
+      (l) => l.activity_type === 'SPRAYING' || l.activity_type === 'FERTILIZATION'
+    ).length;
+    const quarantineCount = logsList.filter((l) => l.phi_days && l.phi_days > 0).length;
+    const gpsAndPhotoCount = logsList.filter(
+      (l) => l.gps_latitude && l.attachment_reference && l.attachment_reference.length > 0
+    ).length;
+    const complianceRate = total > 0 ? Math.round((gpsAndPhotoCount / total) * 100) : 100;
+    return { total, sprayCount, quarantineCount, complianceRate };
+  }, [logsList]);
+
+  // Handlers
+  const handleCreateFastLog = async (payload: FarmingLogPayload) => {
+    try {
+      await createFarmingLog(payload);
+      queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+      queryClient.invalidateQueries({ queryKey: ['season-reconciliations'] });
+      showToast('Đã lưu bản ghi nhật ký VietGAP thành công!', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể lưu nhật ký. Vui lòng kiểm tra lại!', 'error');
+    }
+  };
+
+  const handleSaveReconciliation = async (items: any[]) => {
+    if (!currentSeason?.id) return;
+    try {
+      setIsSavingReconciliation(true);
+      await saveSeasonMaterialReconciliations(currentSeason.id, items);
+      queryClient.invalidateQueries({ queryKey: ['season-reconciliations', currentSeason.id] });
+      showToast('Đã lưu biên bản đối soát cân bằng kho thành công!', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể lưu biên bản đối soát. Vui lòng thử lại!', 'error');
+    } finally {
+      setIsSavingReconciliation(false);
+    }
+  };
+
+  const handleFreezeLogbook = async () => {
+    if (!currentSeason?.id) return;
+    if (
+      icsSummary.pendingCount > 0 &&
+      !confirm(
+        `Cảnh báo ICS: Mùa vụ này vẫn còn ${icsSummary.pendingCount} nhật ký đang chờ thẩm định (SUBMITTED). Bạn có chắc chắn muốn đóng băng và khóa sổ ngay không?`
+      )
+    ) {
+      return;
+    }
+    try {
+      setIsFreezingLogbook(true);
+      await freezeSeasonLogbook(currentSeason.id);
+      queryClient.invalidateQueries({ queryKey: ['cropSeasons'] });
+      queryClient.invalidateQueries({ queryKey: ['season-reconciliations'] });
+      showToast('Đã khóa sổ mùa vụ và thiết lập chữ ký chuỗi băm SHA-256 bất biến!', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể khóa sổ mùa vụ. Vui lòng thử lại!', 'error');
+    } finally {
+      setIsFreezingLogbook(false);
+    }
+  };
+
+  const handlePrintCover = () => {
+    window.print();
+  };
+
+  const handleExportExcel = async () => {
+    try {
+      setIsExporting(true);
+      showToast('Đang kết xuất sổ Nhật ký canh tác điện tử VietGAP...', 'info');
+      await reportApi.exportFarmingLogsExcel();
+      showToast('Xuất sổ Nhật ký canh tác VietGAP Excel thành công!', 'success');
+    } catch {
+      if (!logsList || logsList.length === 0) {
+        showToast('Không có dữ liệu nhật ký canh tác để xuất!', 'warning');
+        return;
+      }
+      const exportRows = logsList.map((log, index) => ({
+        STT: index + 1,
+        'Mã nhật ký': log.log_code || `LOG-${log.id}`,
+        'Ngày thực hiện': log.activity_date,
+        'Thửa đất': log.plot_name || log.plot_code,
+        'Hoạt động': log.activity_type,
+        'Vật tư sử dụng': log.material_name || 'Không có',
+        'Hoạt chất BVTV': log.active_ingredient || 'N/A',
+        'Nhóm IRAC/FRAC': log.resistance_group || 'N/A',
+        'Số Lô (Lot/LSX)': log.material_lot_number || 'N/A',
+        'EC Dung dịch': log.ec_solution || 'N/A',
+        'pH Dung dịch': log.ph_solution || 'N/A',
+        'Thời gian cách ly PHI': log.phi_days || 0,
+        'Ngày an toàn thu hoạch': log.safe_harvest_date || 'N/A',
+        'Người thực hiện': log.performer_name || 'Xã viên',
+      }));
+      exportToExcel(exportRows, 'Nhat_Ky_Canh_Tac_VietGAP_TCVN12850', 'NhatKyCanhTac');
+      showToast('Xuất dữ liệu nhật ký canh tác sang file Excel thành công!', 'success');
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!logToDelete) return;
+    try {
+      setIsDeleting(true);
+      await deleteFarmingLog(logToDelete.id);
+      showToast('Đã xóa nhật ký canh tác thành công!', 'success');
+      setLogToDelete(null);
+      queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể xóa nhật ký canh tác. Vui lòng thử lại!', 'error');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const handleVerifyLog = async (log: FarmingLog) => {
+    try {
+      await verifyFarmingLog(log.id, {
+        is_compliant: true,
+        notes: 'Thẩm định hợp chuẩn VietGAP TCVN 11892-1:2017',
+      });
+      showToast(`Đã thẩm định hợp chuẩn nhật ký ${log.log_code || log.id} thành công!`, 'success');
+      queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi khi thẩm định nhật ký!', 'error');
+    }
+  };
+
+  const handleUnverifyLog = (log: FarmingLog) => {
+    setUnverifyModalLog(log);
+    setUnverifyReason('');
+  };
+
+  const handleConfirmUnverify = async () => {
+    if (!unverifyModalLog) return;
+    if (!unverifyReason.trim()) {
+      showToast('Vui lòng nhập lý do thu hồi thẩm định!', 'warning');
+      return;
+    }
+    setIsUnverifying(true);
+    try {
+      await unverifyFarmingLog(unverifyModalLog.id, unverifyReason.trim());
+      showToast(
+        `Đã thu hồi thẩm định nhật ký ${unverifyModalLog.log_code || unverifyModalLog.id}. Bạn có thể chỉnh sửa lại.`,
+        'info'
+      );
+      setUnverifyModalLog(null);
+      setUnverifyReason('');
+      queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi khi thu hồi thẩm định!', 'error');
+    } finally {
+      setIsUnverifying(false);
+    }
+  };
+
+  const handleOpenRejectModal = (log: FarmingLog) => {
+    setRejectionModalLog(log);
+    setRejectionReason('');
+  };
+
+  const handleConfirmReject = async () => {
+    if (!rejectionModalLog) return;
+    if (!rejectionReason.trim()) {
+      showToast('Vui lòng nhập lý do từ chối giải trình!', 'warning');
+      return;
+    }
+    setIsRejecting(true);
+    try {
+      await rejectFarmingLog(rejectionModalLog.id, { rejection_reason: rejectionReason.trim() });
+      showToast(
+        `Đã từ chối nhật ký ${rejectionModalLog.log_code || rejectionModalLog.id} và gửi yêu cầu giải trình!`,
+        'success'
+      );
+      setRejectionModalLog(null);
+      setRejectionReason('');
+      queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi khi từ chối nhật ký!', 'error');
+    } finally {
+      setIsRejecting(false);
+    }
+  };
+
+  const clearAllFilters = () => {
+    setSearch('');
+    setSelectedActivity('ALL');
+    setIcsStatusFilter('ALL');
+    setAnomalyFilter('ALL');
+    setTablePlotFilter('ALL');
+    setDateFrom('');
+    setDateTo('');
+    setCurrentPage(1);
+  };
+
+  return {
+    queryClient,
+    showToast,
+    activeTab,
+    setActiveTab,
+    search,
+    setSearch,
+    selectedActivity,
+    setSelectedActivity,
+    selectedSeasonId,
+    setSelectedSeasonId,
+    selectedPlotId,
+    setSelectedPlotId,
+    icsStatusFilter,
+    setIcsStatusFilter,
+    anomalyFilter,
+    setAnomalyFilter,
+    tablePlotFilter,
+    setTablePlotFilter,
+    dateFrom,
+    setDateFrom,
+    dateTo,
+    setDateTo,
+    isExporting,
+    isSavingReconciliation,
+    isFreezingLogbook,
+    isDossierModalOpen,
+    setIsDossierModalOpen,
+    rejectionModalLog,
+    setRejectionModalLog,
+    rejectionReason,
+    setRejectionReason,
+    isRejecting,
+    unverifyModalLog,
+    setUnverifyModalLog,
+    unverifyReason,
+    setUnverifyReason,
+    isUnverifying,
+    isLogModalOpen,
+    setIsLogModalOpen,
+    isFertModalOpen,
+    setIsFertModalOpen,
+    isIpmModalOpen,
+    setIsIpmModalOpen,
+    selectedPhoto,
+    setSelectedPhoto,
+    selectedLogForDetailModal,
+    setSelectedLogForDetailModal,
+    selectedLogForEdit,
+    setSelectedLogForEdit,
+    logToDelete,
+    setLogToDelete,
+    isDeleting,
+    seasons,
+    currentSeason,
+    isSeasonReadOnly,
+    plots,
+    logsList,
+    isLoading,
+    icsSummary,
+    filteredAllLogs,
+    seasonHarvests,
+    reconciliations,
+    currentPage,
+    setCurrentPage,
+    pageSize,
+    setPageSize,
+    paginatedLogs,
+    stats,
+    handleCreateFastLog,
+    handleSaveReconciliation,
+    handleFreezeLogbook,
+    handlePrintCover,
+    handleExportExcel,
+    handleDeleteConfirm,
+    handleVerifyLog,
+    handleUnverifyLog,
+    handleConfirmUnverify,
+    handleOpenRejectModal,
+    handleConfirmReject,
+    clearAllFilters,
+  };
+}
