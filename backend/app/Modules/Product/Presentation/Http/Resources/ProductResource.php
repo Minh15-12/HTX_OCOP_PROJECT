@@ -48,6 +48,33 @@ class ProductResource extends JsonResource
             $plotSummaryLabel = 'Nhà màng '.$plotNames[0];
         }
 
+        $rawUnitIds = is_array($this->production_unit_ids) ? $this->production_unit_ids : [];
+        $resolvedUnitIds = array_values(array_unique(array_filter(array_merge(
+            $rawUnitIds,
+            $this->production_unit_id ? [$this->production_unit_id] : []
+        ))));
+
+        $unitsSummary = [];
+        $unitNames = [];
+        if (!empty($resolvedUnitIds)) {
+            $units = \Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel::withoutGlobalScope('tenant')
+                ->whereIn('id', $resolvedUnitIds)
+                ->get();
+            foreach ($units as $u) {
+                $reg = is_array($u->registration_information) ? $u->registration_information : [];
+                $unitNames[] = $u->name;
+                $unitsSummary[] = [
+                    'id' => $u->id,
+                    'unit_code' => $u->unit_code,
+                    'puc_code' => $reg['puc_code'] ?? $u->unit_code,
+                    'name' => $u->name,
+                    'area' => (float) ($u->area ?? 0),
+                ];
+            }
+        }
+
+        $unitSummaryName = !empty($unitNames) ? implode(' & ', $unitNames) : $this->productionUnit?->name;
+
         return [
             'id' => $this->id,
             'cooperative_id' => $this->cooperative_id,
@@ -58,9 +85,11 @@ class ProductResource extends JsonResource
             'specification' => $this->specification,
             'brand' => $this->brand,
             'puc_code' => $this->puc_code,
-            'production_unit_id' => $this->production_unit_id,
-            'production_unit_name' => $this->productionUnit?->name,
+            'production_unit_id' => $this->production_unit_id ?? ($resolvedUnitIds[0] ?? null),
+            'production_unit_ids' => $resolvedUnitIds,
+            'production_unit_name' => $unitSummaryName,
             'production_unit_code' => $this->productionUnit?->unit_code,
+            'production_units_summary' => $unitsSummary,
             'farm_plot_id' => $this->farm_plot_id,
             'farm_plot_ids' => $resolvedPlotIds,
             'farm_plot_name' => $plotSummaryLabel,

@@ -20,6 +20,7 @@ interface FarmPlotMultiSelectModalProps {
   isOpen: boolean;
   onClose: () => void;
   selectedPlotIds: string[];
+  initialSelectedUnitIds?: string[];
   onConfirm: (
     selectedPlots: FarmPlot[],
     summary: {
@@ -27,6 +28,8 @@ interface FarmPlotMultiSelectModalProps {
       totalYieldTons: number;
       locationText: string;
       plotCodesSummary: string;
+      productionUnitIds: string[];
+      pucCodes: string[];
     }
   ) => void;
 }
@@ -35,10 +38,11 @@ export const FarmPlotMultiSelectModal: React.FC<FarmPlotMultiSelectModalProps> =
   isOpen,
   onClose,
   selectedPlotIds: initialSelectedPlotIds,
+  initialSelectedUnitIds = [],
   onConfirm,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedUnitId, setSelectedUnitId] = useState<string>('ALL');
+  const [selectedUnitIds, setSelectedUnitIds] = useState<string[]>(initialSelectedUnitIds || []);
   const [selectedIds, setSelectedIds] = useState<string[]>(initialSelectedPlotIds || []);
 
   // Fetch real plots and production units from database
@@ -60,17 +64,22 @@ export const FarmPlotMultiSelectModal: React.FC<FarmPlotMultiSelectModalProps> =
   React.useEffect(() => {
     if (isOpen) {
       setSelectedIds(initialSelectedPlotIds || []);
+      setSelectedUnitIds(initialSelectedUnitIds || []);
     }
-  }, [isOpen, initialSelectedPlotIds]);
+  }, [isOpen, initialSelectedPlotIds, initialSelectedUnitIds]);
 
-  // Filter plots by search term and selected production unit
+  const handleToggleUnit = (unitId: string) => {
+    setSelectedUnitIds((prev) =>
+      prev.includes(unitId) ? prev.filter((id) => id !== unitId) : [...prev, unitId]
+    );
+  };
+
+  // Filter plots by search term and multi-selected production units
   const filteredPlots = useMemo(() => {
     return allPlots.filter((plot) => {
       const matchUnit =
-        selectedUnitId === 'ALL' ||
-        plot.production_unit_id === selectedUnitId ||
-        plot.unit_code === selectedUnitId ||
-        plot.unit_name === selectedUnitId;
+        selectedUnitIds.length === 0 ||
+        (plot.production_unit_id && selectedUnitIds.includes(plot.production_unit_id));
 
       if (!matchUnit) return false;
 
@@ -86,7 +95,7 @@ export const FarmPlotMultiSelectModal: React.FC<FarmPlotMultiSelectModalProps> =
 
       return codeMatch || unitMatch || memberMatch || parcelMatch;
     });
-  }, [allPlots, selectedUnitId, searchTerm]);
+  }, [allPlots, selectedUnitIds, searchTerm]);
 
   // Toggle single plot
   const handleTogglePlot = (plotId: string) => {
@@ -111,37 +120,64 @@ export const FarmPlotMultiSelectModal: React.FC<FarmPlotMultiSelectModalProps> =
     return allPlots.filter((p) => selectedIds.includes(p.id));
   }, [allPlots, selectedIds]);
 
-  // Summary calculation
+  // Summary calculation across selected plots and/or selected production units
   const summary = useMemo(() => {
     let totalArea = 0;
     let totalYield = 0;
     const unitNames = new Set<string>();
     const pucCodes = new Set<string>();
+    const effectiveUnitIds = new Set<string>(selectedUnitIds);
 
-    selectedPlotObjects.forEach((p) => {
-      const area = Number(p.area || 0);
-      totalArea += area;
-      const quota = p.max_harvest_quota_kg ? Number(p.max_harvest_quota_kg) / 1000 : area * 16;
-      totalYield += quota;
-      if (p.unit_name) unitNames.add(p.unit_name);
-      if (p.unit_code) pucCodes.add(p.unit_code);
-    });
+    if (selectedPlotObjects.length > 0) {
+      selectedPlotObjects.forEach((p) => {
+        const area = Number(p.area || 0);
+        totalArea += area;
+        const quota = p.max_harvest_quota_kg ? Number(p.max_harvest_quota_kg) / 1000 : area * 16;
+        totalYield += quota;
+        if (p.production_unit_id) effectiveUnitIds.add(p.production_unit_id);
+        if (p.unit_name) unitNames.add(p.unit_name);
+        if ((p as any).puc_code || p.unit_code) pucCodes.add((p as any).puc_code || p.unit_code!);
+      });
+    } else if (selectedUnitIds.length > 0) {
+      units
+        .filter((u: any) => selectedUnitIds.includes(u.id))
+        .forEach((u: any) => {
+          const area = Number(u.area || 0);
+          totalArea += area;
+          totalYield += area * 16;
+          if (u.name) unitNames.add(u.name);
+          const puc = u.registration_information?.puc_code || u.puc_code || u.unit_code;
+          if (puc) pucCodes.add(puc);
+        });
+    }
 
     const unitStr = Array.from(unitNames).join(' & ') || 'Vùng trồng HTX';
-    const pucStr = Array.from(pucCodes).join(', ');
+    const pucArr = Array.from(pucCodes);
+    const pucStr = pucArr.join(', ');
+    const scopeSuffix =
+      selectedPlotObjects.length > 0
+        ? ` • ${selectedPlotObjects.length} thửa đất liên kết`
+        : effectiveUnitIds.size > 0
+        ? ` • Toàn bộ ${effectiveUnitIds.size} vùng trồng đã chọn`
+        : '';
     const locationText = pucStr
-      ? `${unitStr} (Mã số vùng trồng: ${pucStr}) • ${selectedPlotObjects.length} thửa đất liên kết`
-      : `${unitStr} • ${selectedPlotObjects.length} thửa đất liên kết`;
-    const plotCodesSummary = selectedPlotObjects.map((p) => p.plot_code).slice(0, 5).join(', ') +
-      (selectedPlotObjects.length > 5 ? ` (+${selectedPlotObjects.length - 5} thửa)` : '');
+      ? `${unitStr} (Mã số vùng trồng: ${pucStr})${scopeSuffix}`
+      : `${unitStr}${scopeSuffix}`;
+    const plotCodesSummary =
+      selectedPlotObjects.length > 0
+        ? selectedPlotObjects.map((p) => p.plot_code).slice(0, 5).join(', ') +
+          (selectedPlotObjects.length > 5 ? ` (+${selectedPlotObjects.length - 5} thửa)` : '')
+        : `${effectiveUnitIds.size} vùng trồng`;
 
     return {
       totalAreaHa: Number(totalArea.toFixed(2)),
       totalYieldTons: Math.round(totalYield),
       locationText,
       plotCodesSummary,
+      productionUnitIds: Array.from(effectiveUnitIds),
+      pucCodes: pucArr,
     };
-  }, [selectedPlotObjects]);
+  }, [selectedPlotObjects, selectedUnitIds, units]);
 
   const handleApply = () => {
     onConfirm(selectedPlotObjects, summary);
@@ -164,10 +200,10 @@ export const FarmPlotMultiSelectModal: React.FC<FarmPlotMultiSelectModalProps> =
             </div>
             <div>
               <h3 className="font-black text-slate-900 text-sm flex items-center gap-2">
-                🌾 Chọn Vùng trồng &amp; Thửa đất cho Sản phẩm OCOP
+                🌾 Chọn Nhiều Vùng trồng &amp; Thửa đất cho Sản phẩm / Hồ sơ OCOP
               </h3>
               <p className="text-[11.5px] text-slate-500">
-                Tích chọn nhiều thửa đất / phân khu thuộc sở hữu và liên kết bao tiêu của HTX.
+                Chọn 1 hoặc nhiều Vùng trồng (mã PUC) và ghim thửa đất cụ thể nếu cần giới hạn tem GS1 theo thửa.
               </p>
             </div>
           </div>
@@ -180,32 +216,63 @@ export const FarmPlotMultiSelectModal: React.FC<FarmPlotMultiSelectModalProps> =
           </button>
         </div>
 
-        {/* Search & Filters Bar */}
-        <div className="p-4 border-b border-slate-200 bg-white grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs">
-          <div className="sm:col-span-7 relative">
+        {/* Multi-unit selector + Search */}
+        <div className="p-4 border-b border-slate-200 bg-white space-y-3 text-xs">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                <Filter className="w-3.5 h-3.5 text-emerald-600" />
+                Chọn nhanh nhiều Vùng trồng (PUC):
+              </span>
+              {selectedUnitIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedUnitIds([])}
+                  className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                >
+                  Bỏ lọc vùng ({selectedUnitIds.length})
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+              {isLoadingUnits ? (
+                <span className="text-slate-400 italic">Đang tải danh sách vùng trồng...</span>
+              ) : (
+                units.map((u: any) => {
+                  const active = selectedUnitIds.includes(u.id);
+                  const pucLabel = u.registration_information?.puc_code || u.unit_code;
+                  return (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() => handleToggleUnit(u.id)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                        active
+                          ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300'
+                      }`}
+                    >
+                      {active ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5 text-slate-400" />}
+                      <span>{u.name}</span>
+                      <span className={`font-mono text-[10px] ${active ? 'text-emerald-100' : 'text-emerald-700'}`}>
+                        ({pucLabel})
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Tìm theo mã thửa, tên xã viên, số tờ, số thửa..."
+              placeholder="Tìm thửa đất theo mã thửa, tên xã viên, số tờ, số thửa..."
               className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 placeholder-slate-400 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
             />
-          </div>
-
-          <div className="sm:col-span-5 relative">
-            <select
-              value={selectedUnitId}
-              onChange={(e) => setSelectedUnitId(e.target.value)}
-              className="w-full py-2 px-3 bg-slate-50 border border-slate-200 rounded-xl text-slate-800 font-bold focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-            >
-              <option value="ALL">Tất cả phân khu &amp; vùng trồng ({units.length} vùng)</option>
-              {units.map((u: any) => (
-                <option key={u.id} value={u.id}>
-                  {u.name} ({u.unit_code}) — {u.area} ha
-                </option>
-              ))}
-            </select>
           </div>
         </div>
 
@@ -313,9 +380,14 @@ export const FarmPlotMultiSelectModal: React.FC<FarmPlotMultiSelectModalProps> =
 
         {/* Footer Summary & Action Bar */}
         <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <div className="flex items-center gap-4 text-xs font-bold text-slate-800">
+          <div className="flex items-center gap-4 text-xs font-bold text-slate-800 flex-wrap">
             <div>
-              Đã chọn: <span className="text-emerald-700 font-black text-sm">{selectedIds.length}</span> thửa đất
+              Đã chọn:{' '}
+              <span className="text-emerald-700 font-black text-sm">
+                {summary.productionUnitIds.length}
+              </span>{' '}
+              vùng &bull;{' '}
+              <span className="text-emerald-700 font-black text-sm">{selectedIds.length}</span> thửa đất
             </div>
             <div className="h-4 w-px bg-slate-300"></div>
             <div>
@@ -338,11 +410,13 @@ export const FarmPlotMultiSelectModal: React.FC<FarmPlotMultiSelectModalProps> =
             <button
               type="button"
               onClick={handleApply}
-              disabled={selectedIds.length === 0}
+              disabled={selectedIds.length === 0 && selectedUnitIds.length === 0}
               className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-black text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 cursor-pointer active:scale-98 transition-all"
             >
               <CheckCircle2 className="w-4 h-4" />
-              Áp dụng vào hồ sơ OCOP ({selectedIds.length} thửa)
+              {selectedIds.length > 0
+                ? `Áp dụng vào hồ sơ OCOP (${selectedIds.length} thửa)`
+                : `Áp dụng vào hồ sơ OCOP (${selectedUnitIds.length} vùng trồng)`}
             </button>
           </div>
         </div>

@@ -100,7 +100,20 @@ export const DossierDetailHeroHeader: React.FC<DossierDetailHeroHeaderProps> = (
               <strong>Điện thoại:</strong> {dossier.phone}
             </p>
             <p>
-              <strong>Vùng canh tác:</strong> {dossier.address}
+              <strong>Trụ sở HTX:</strong> {dossier.address}
+            </p>
+            <p className="break-words whitespace-normal">
+              <strong>Vùng nguyên liệu OCOP:</strong>{' '}
+              <span className="text-emerald-800 font-semibold">
+                {dossier.rawMaterialInfo?.location_text ||
+                  (dossier as any).productSnapshot?.puc_code ||
+                  'Chưa liên kết vùng trồng / mã PUC'}
+              </span>
+              {dossier.rawMaterialInfo?.area_ha ? (
+                <span className="ml-1.5 font-mono text-[11px] bg-emerald-50 text-emerald-800 px-1.5 py-0.5 rounded border border-emerald-200">
+                  {dossier.rawMaterialInfo.area_ha}
+                </span>
+              ) : null}
             </p>
           </div>
         </div>

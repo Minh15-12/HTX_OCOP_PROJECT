@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Sparkles, FileSpreadsheet, Printer, ShieldAlert, CheckCircle2, Award, ChevronRight, Lock, BarChart3 } from 'lucide-react';
+import { Sparkles, FileSpreadsheet, Printer, ShieldAlert, CheckCircle2, Award, ChevronRight, Lock, BarChart3, MapPin } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts';
 import { RealtimeProgressBar } from './RealtimeProgressBar';
 import { FarmerCriterionCard } from './FarmerCriterionCard';
@@ -11,6 +11,15 @@ interface DossierSelfEvalTabProps {
   criteriaScores: Record<string, number>;
   explanations?: Record<string, string>;
   evidences?: EvidenceItem[];
+  rawMaterialInfo?: {
+    location_text?: string | null;
+    area_ha?: string | null;
+    annual_yield?: string | null;
+    plot_ids?: string[];
+    production_unit_ids?: string[];
+    puc_codes?: string[];
+  } | null;
+  onEditRawMaterial?: () => void;
   onScoreChange: (code: string, newScore: number) => void;
   onExplanationChange?: (code: string, newExplanation: string) => void;
   onApplySmartSuggestions: () => void;
@@ -27,6 +36,8 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
   criteriaScores,
   explanations = {},
   evidences = [],
+  rawMaterialInfo,
+  onEditRawMaterial,
   onScoreChange,
   onExplanationChange,
   onApplySmartSuggestions,
@@ -83,6 +94,80 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
           </button>
         </div>
       )}
+
+      {/* Vùng nguyên liệu & Nguồn gốc sản phẩm (Căn cứ Biểu số 02 & Nhóm tiêu chí Phần A) */}
+      <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+        <div className="flex items-start gap-3 min-w-0 flex-1">
+          <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+            <MapPin className="w-4.5 h-4.5" />
+          </div>
+          <div className="space-y-1 min-w-0 flex-1 break-words whitespace-normal">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-black text-slate-900 text-[12.5px]">
+                Vùng nguyên liệu &amp; Nguồn gốc sản phẩm (Biểu 02 — Phần II &amp; Tiêu chí Phần A)
+              </span>
+              {rawMaterialInfo?.puc_codes && rawMaterialInfo.puc_codes.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {rawMaterialInfo.puc_codes.map((code) => (
+                    <span
+                      key={code}
+                      className="font-mono font-bold text-[10.5px] bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded border border-emerald-200"
+                    >
+                      {code}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+            <p className="text-slate-600 text-[11.5px]">
+              {rawMaterialInfo?.location_text ||
+                'Chưa chọn vùng trồng / thửa đất liên kết cho hồ sơ này. Hãy cập nhật để đồng bộ Biểu số 02 và tiêu chí A.1.1 / A.1.2.'}
+            </p>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 font-semibold">
+              <span>
+                Số vùng trồng:{' '}
+                <strong className="text-slate-800">
+                  {rawMaterialInfo?.production_unit_ids?.length || 0} vùng
+                </strong>
+              </span>
+              <span>&bull;</span>
+              <span>
+                Số thửa đất ghim:{' '}
+                <strong className="text-slate-800">
+                  {rawMaterialInfo?.plot_ids?.length || 0} thửa
+                </strong>
+              </span>
+              {rawMaterialInfo?.area_ha && (
+                <>
+                  <span>&bull;</span>
+                  <span>
+                    Quy mô: <strong className="text-emerald-800">{rawMaterialInfo.area_ha}</strong>
+                  </span>
+                </>
+              )}
+              {rawMaterialInfo?.annual_yield && (
+                <>
+                  <span>&bull;</span>
+                  <span>
+                    Sản lượng dự kiến:{' '}
+                    <strong className="text-emerald-800">{rawMaterialInfo.annual_yield}</strong>
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+        {!isReadOnly && onEditRawMaterial && (
+          <button
+            type="button"
+            onClick={onEditRawMaterial}
+            className="shrink-0 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            Chọn / Cập nhật Vùng trồng
+          </button>
+        )}
+      </div>
 
       {/* Reactive Real-time Progress Bar */}
       <RealtimeProgressBar calculation={calculation} targetStar={4} />

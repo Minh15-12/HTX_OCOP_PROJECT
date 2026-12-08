@@ -14,6 +14,7 @@ class CreateProductDTO extends BaseDTO
         public readonly ?string $brand = null,
         public readonly ?string $pucCode = null,
         public readonly ?string $productionUnitId = null,
+        public readonly ?array $productionUnitIds = null,
         public readonly ?string $farmPlotId = null,
         public readonly ?array $farmPlotIds = null,
         public readonly ?string $gtinBarcode = null,

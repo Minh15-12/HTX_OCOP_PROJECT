@@ -28,6 +28,7 @@ class ProductModel extends Model
         'brand',
         'puc_code',
         'production_unit_id',
+        'production_unit_ids',
         'farm_plot_id',
         'farm_plot_ids',
         'gtin_barcode',
@@ -45,6 +46,7 @@ class ProductModel extends Model
     protected $casts = [
         'specification' => 'array',
         'quality_information' => 'array',
+        'production_unit_ids' => 'array',
         'farm_plot_ids' => 'array',
         'decision_date' => 'date:Y-m-d',
         'expiry_date' => 'date:Y-m-d',

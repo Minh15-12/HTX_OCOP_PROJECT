@@ -38,6 +38,7 @@ export function useDossierDetailData() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isFormModalOpen, setIsFormModalOpen] = useState<boolean>(false);
   const [isAddEvidenceModalOpen, setIsAddEvidenceModalOpen] = useState<boolean>(false);
+  const [isRawMaterialModalOpen, setIsRawMaterialModalOpen] = useState<boolean>(false);
   const [selectedAttachCriterion, setSelectedAttachCriterion] = useState<string>('TC-A.1.1');
   const [isSubmittingEvidence, setIsSubmittingEvidence] = useState<boolean>(false);
   const [isExtractingAll, setIsExtractingAll] = useState<boolean>(false);
@@ -326,6 +327,38 @@ export function useDossierDetailData() {
     setTimeout(() => setToastMessage(null), 4000);
   };
 
+  const handleUpdateRawMaterial = async (
+    selectedPlots: any[],
+    summary: {
+      totalAreaHa: number;
+      totalYieldTons: number;
+      locationText: string;
+      productionUnitIds?: string[];
+    }
+  ) => {
+    if (!dossier?.id) return;
+    try {
+      await apiClient.patch(`/ocop/applications/${dossier.id}`, {
+        raw_material_info: {
+          location_text: summary.locationText,
+          area_ha: `${summary.totalAreaHa} ha`,
+          annual_yield: `${summary.totalYieldTons.toLocaleString('vi-VN')} tấn/năm`,
+          plot_ids: selectedPlots.map((p) => p.id),
+          production_unit_ids: summary.productionUnitIds || [],
+          sync_to_product: true,
+        },
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['ocop-dossier', dossier.id] }),
+        queryClient.invalidateQueries({ queryKey: ['products'] }),
+      ]);
+      setToastMessage('Đã cập nhật Vùng nguyên liệu & đồng bộ sang Sản phẩm OCOP thành công!');
+    } catch (err: any) {
+      setToastMessage(err?.message || err?.response?.data?.message || 'Không thể cập nhật Vùng nguyên liệu hồ sơ OCOP');
+    }
+    setTimeout(() => setToastMessage(null), 4000);
+  };
+
   return {
     id,
     queryClient,
@@ -340,6 +373,8 @@ export function useDossierDetailData() {
     setIsFormModalOpen,
     isAddEvidenceModalOpen,
     setIsAddEvidenceModalOpen,
+    isRawMaterialModalOpen,
+    setIsRawMaterialModalOpen,
     setSelectedAttachCriterion,
     isSubmittingEvidence,
     isExtractingAll,
@@ -357,5 +392,6 @@ export function useDossierDetailData() {
     scrollToCriterion,
     handleExportCriteriaExcel,
     handleSaveDraft,
+    handleUpdateRawMaterial,
   };
 }

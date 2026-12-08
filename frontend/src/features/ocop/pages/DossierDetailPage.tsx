@@ -12,6 +12,7 @@ import { LiveEvidenceDocumentViewer } from '../components/evidences/LiveEvidence
 import { AddEvidenceModal } from '../components/AddEvidenceModal';
 import { DossierDetailHeroHeader } from '../components/dossier/DossierDetailHeroHeader';
 import { DossierTabKey, useDossierDetailData } from '../components/dossier/useDossierDetailData';
+import { FarmPlotMultiSelectModal } from '../components/wizard/FarmPlotMultiSelectModal';
 
 export const DossierDetailPage: React.FC = () => {
   const navigate = useNavigate();
@@ -108,6 +109,8 @@ export const DossierDetailPage: React.FC = () => {
           criteriaScores={vm.criteriaScores}
           explanations={vm.criteriaExplanations}
           evidences={vm.allEvidences}
+          rawMaterialInfo={dossier.rawMaterialInfo}
+          onEditRawMaterial={() => vm.setIsRawMaterialModalOpen(true)}
           onScoreChange={vm.handleScoreChange}
           onExplanationChange={vm.handleExplanationChange}
           onApplySmartSuggestions={vm.handleApplySmartSuggestions}
@@ -171,6 +174,14 @@ export const DossierDetailPage: React.FC = () => {
         scores={vm.criteriaScores}
         explanations={vm.criteriaExplanations}
         evidences={vm.allEvidences}
+      />
+
+      <FarmPlotMultiSelectModal
+        isOpen={vm.isRawMaterialModalOpen}
+        onClose={() => vm.setIsRawMaterialModalOpen(false)}
+        selectedPlotIds={dossier.rawMaterialInfo?.plot_ids || []}
+        initialSelectedUnitIds={dossier.rawMaterialInfo?.production_unit_ids || []}
+        onConfirm={vm.handleUpdateRawMaterial}
       />
 
       {vm.selectedPreviewEvidence && (

@@ -119,6 +119,9 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
       if (explicitPlotIds.length > 0) {
         return allPlots.filter((p) => explicitPlotIds.includes(p.id));
       }
+      if (product.production_unit_ids?.length) {
+        return allPlots.filter((p) => p.production_unit_id && product.production_unit_ids!.includes(p.production_unit_id));
+      }
       if (product.production_unit_id) {
         return allPlots.filter((p) => p.production_unit_id === product.production_unit_id);
       }
@@ -150,12 +153,18 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
       if (prod) {
         const matched = resolvePlotsForProduct(prod);
         const sum = summarizeSelectedPlots(matched);
+        const unitIdsFromProd = prod.production_unit_ids?.length
+          ? prod.production_unit_ids
+          : prod.production_unit_id
+          ? [prod.production_unit_id]
+          : Array.from(new Set(matched.map((p) => p.production_unit_id).filter(Boolean) as string[]));
         if (sum && matched.length > 0) {
           setFormData((prev) => ({
             ...prev,
             rawLocation: sum.locationText,
             area: `${sum.totalAreaHa} ha`,
             yield: `${sum.totalYieldTons.toLocaleString('vi-VN')} tấn/năm`,
+            selectedProductionUnitIds: unitIdsFromProd,
             selectedPlotIds: matched.map((p) => p.id),
             selectedPlots: matched,
             syncPlotsToProduct: prev.syncPlotsToProduct ?? true,
@@ -190,6 +199,11 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
 
     const matchedPlots = resolvePlotsForProduct(product);
     const plotSummary = summarizeSelectedPlots(matchedPlots);
+    const unitIdsFromProd = product.production_unit_ids?.length
+      ? product.production_unit_ids
+      : product.production_unit_id
+      ? [product.production_unit_id]
+      : Array.from(new Set(matchedPlots.map((p) => p.production_unit_id).filter(Boolean) as string[]));
 
     setFormData((prev) => ({
       ...prev,
@@ -207,6 +221,7 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
       yield: plotSummary
         ? `${plotSummary.totalYieldTons.toLocaleString('vi-VN')} tấn/năm`
         : prev.yield,
+      selectedProductionUnitIds: unitIdsFromProd,
       selectedPlotIds: matchedPlots.map((p) => p.id),
       selectedPlots: matchedPlots,
       syncPlotsToProduct: true,
@@ -232,13 +247,14 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
 
   const handlePlotSelectConfirm = (
     selectedPlots: any[],
-    summary: { totalAreaHa: number; totalYieldTons: number; locationText: string }
+    summary: { totalAreaHa: number; totalYieldTons: number; locationText: string; productionUnitIds?: string[] }
   ) => {
     setFormData((prev) => ({
       ...prev,
       rawLocation: summary.locationText,
       area: `${summary.totalAreaHa} ha`,
       yield: `${summary.totalYieldTons.toLocaleString('vi-VN')} tấn/năm`,
+      selectedProductionUnitIds: summary.productionUnitIds || [],
       selectedPlotIds: selectedPlots.map((p) => p.id),
       selectedPlots: selectedPlots,
       syncPlotsToProduct: prev.syncPlotsToProduct ?? true,
@@ -513,13 +529,27 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
             </button>
           </div>
 
-          {formData.selectedPlots && formData.selectedPlots.length > 0 && (
+          {((formData.selectedPlots && formData.selectedPlots.length > 0) ||
+            (formData.selectedProductionUnitIds && formData.selectedProductionUnitIds.length > 0)) && (
             <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-xl text-xs text-blue-900 space-y-2 animate-fade-in">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <CheckCircle className="w-4 h-4 text-blue-600 shrink-0" />
                   <span>
-                    Đã liên kết <strong>{formData.selectedPlots.length} thửa đất</strong> thuộc vùng trồng HTX (Tổng diện tích: <strong className="text-blue-950">{formData.area}</strong> &bull; Sản lượng: <strong className="text-blue-950">{formData.yield}</strong>).
+                    {formData.selectedPlots && formData.selectedPlots.length > 0 ? (
+                      <>
+                        Đã liên kết <strong>{formData.selectedPlots.length} thửa đất</strong>
+                        {formData.selectedProductionUnitIds && formData.selectedProductionUnitIds.length > 0
+                          ? ` thuộc ${formData.selectedProductionUnitIds.length} vùng trồng`
+                          : ' thuộc vùng trồng HTX'}
+                      </>
+                    ) : (
+                      <>
+                        Đã liên kết <strong>{formData.selectedProductionUnitIds?.length || 0} vùng trồng</strong> (Toàn bộ thửa thuộc các vùng trồng đã chọn)
+                      </>
+                    )}{' '}
+                    (Tổng diện tích: <strong className="text-blue-950">{formData.area}</strong> &bull; Sản lượng:{' '}
+                    <strong className="text-blue-950">{formData.yield}</strong>).
                   </span>
                 </div>
                 <button
@@ -541,7 +571,7 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
                     className="rounded border-blue-400 text-emerald-600 focus:ring-emerald-500"
                   />
                   <span>
-                    Đồng bộ danh sách {formData.selectedPlots.length} thửa đất &amp; mã PUC này về Sản phẩm OCOP gốc (cho phép gắn lô GS1 từ tất cả các thửa đã chọn)
+                    Đồng bộ danh sách Vùng trồng / Thửa đất &amp; mã PUC này về Sản phẩm OCOP gốc (chỉ cho phép gắn lô tem GS1 từ đúng vùng/thửa đã chọn)
                   </span>
                 </label>
               )}
@@ -695,6 +725,7 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
         isOpen={isPlotModalOpen}
         onClose={() => setIsPlotModalOpen(false)}
         selectedPlotIds={formData.selectedPlotIds || []}
+        initialSelectedUnitIds={formData.selectedProductionUnitIds || []}
         onConfirm={handlePlotSelectConfirm}
       />
 

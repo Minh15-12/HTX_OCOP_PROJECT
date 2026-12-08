@@ -187,16 +187,15 @@ class OcopApplicationService
                     : $product->ocop_status,
             ];
 
-            if (!empty($dto->rawMaterialInfo['sync_to_product']) && !empty($rawMaterialNormalized['plot_ids'])) {
-                $plotIds = $rawMaterialNormalized['plot_ids'];
+            if (!empty($dto->rawMaterialInfo['sync_to_product']) && (!empty($rawMaterialNormalized['plot_ids']) || !empty($rawMaterialNormalized['production_unit_ids']))) {
+                $plotIds = $rawMaterialNormalized['plot_ids'] ?? [];
                 $unitIds = $rawMaterialNormalized['production_unit_ids'] ?? [];
                 $pucCodes = $rawMaterialNormalized['puc_codes'] ?? [];
 
                 $productUpdates['farm_plot_ids'] = $plotIds;
-                $productUpdates['farm_plot_id'] = $plotIds[0];
-                if (count($unitIds) === 1) {
-                    $productUpdates['production_unit_id'] = $unitIds[0];
-                }
+                $productUpdates['farm_plot_id'] = $plotIds[0] ?? null;
+                $productUpdates['production_unit_ids'] = $unitIds;
+                $productUpdates['production_unit_id'] = $unitIds[0] ?? null;
                 if (!empty($pucCodes)) {
                     $productUpdates['puc_code'] = implode(', ', $pucCodes);
                 }
@@ -266,17 +265,16 @@ class OcopApplicationService
             $rawNormalized = $this->resolveAndNormalizeRawMaterialInfo($app->cooperative_id, $dto->rawMaterialInfo, $app->product);
             $updates['raw_material_info'] = $rawNormalized;
 
-            if (!empty($dto->rawMaterialInfo['sync_to_product']) && !empty($rawNormalized['plot_ids']) && $app->product) {
-                $plotIds = $rawNormalized['plot_ids'];
+            if (!empty($dto->rawMaterialInfo['sync_to_product']) && (!empty($rawNormalized['plot_ids']) || !empty($rawNormalized['production_unit_ids'])) && $app->product) {
+                $plotIds = $rawNormalized['plot_ids'] ?? [];
                 $unitIds = $rawNormalized['production_unit_ids'] ?? [];
                 $pucCodes = $rawNormalized['puc_codes'] ?? [];
                 $prodUpdates = [
                     'farm_plot_ids' => $plotIds,
-                    'farm_plot_id' => $plotIds[0],
+                    'farm_plot_id' => $plotIds[0] ?? null,
+                    'production_unit_ids' => $unitIds,
+                    'production_unit_id' => $unitIds[0] ?? null,
                 ];
-                if (count($unitIds) === 1) {
-                    $prodUpdates['production_unit_id'] = $unitIds[0];
-                }
                 if (!empty($pucCodes)) {
                     $prodUpdates['puc_code'] = implode(', ', $pucCodes);
                 }
@@ -310,18 +308,55 @@ class OcopApplicationService
                 is_array($product->farm_plot_ids) ? $product->farm_plot_ids : [],
                 $product->farm_plot_id ? [$product->farm_plot_id] : []
             ))));
-            if (empty($plotIds) && empty($product->puc_code)) {
+            $prodUnitIds = array_values(array_unique(array_filter(array_merge(
+                is_array($product->production_unit_ids) ? $product->production_unit_ids : [],
+                $product->production_unit_id ? [$product->production_unit_id] : []
+            ))));
+            if (empty($plotIds) && empty($prodUnitIds) && empty($product->puc_code)) {
                 return null;
             }
-            $input = ['plot_ids' => $plotIds];
+            $input = [
+                'plot_ids' => $plotIds,
+                'production_unit_ids' => $prodUnitIds,
+            ];
         }
 
         $plotIds = array_values(array_unique(array_filter(array_map('strval', $input['plot_ids'] ?? []))));
+        $explicitUnitIds = array_values(array_unique(array_filter(array_map('strval', $input['production_unit_ids'] ?? []))));
         $unitIds = [];
         $pucCodes = [];
         $totalAreaHa = 0.0;
         $totalYieldTons = 0.0;
         $unitNames = [];
+
+        if (!empty($explicitUnitIds)) {
+            $explicitUnits = \Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel::withoutGlobalScope('tenant')
+                ->whereIn('id', $explicitUnitIds)
+                ->where('cooperative_id', $tenantId)
+                ->get();
+            if ($explicitUnits->count() !== count($explicitUnitIds)) {
+                throw new DomainException(
+                    'Có vùng trồng không tồn tại hoặc không thuộc Hợp tác xã hiện tại.',
+                    'PRODUCTION_UNIT_TENANT_MISMATCH',
+                    null,
+                    422
+                );
+            }
+            foreach ($explicitUnits as $eu) {
+                $unitIds[] = $eu->id;
+                if (!empty($eu->name)) {
+                    $unitNames[] = $eu->name;
+                }
+                $reg = is_array($eu->registration_information) ? $eu->registration_information : [];
+                $puc = trim((string) ($reg['puc_code'] ?? $eu->unit_code ?? ''));
+                if ($puc !== '') {
+                    $pucCodes[] = $puc;
+                }
+                if (empty($plotIds)) {
+                    $totalAreaHa += (float) ($eu->area ?? 0);
+                }
+            }
+        }
 
         if (!empty($plotIds)) {
             $plots = FarmPlotModel::withoutGlobalScope('tenant')
@@ -361,7 +396,7 @@ class OcopApplicationService
                     $pucCodes[] = $puc;
                 }
             }
-        } elseif (!empty($product?->puc_code)) {
+        } elseif (empty($explicitUnitIds) && !empty($product?->puc_code)) {
             $pucCodes = array_values(array_unique(array_filter(array_map('trim', explode(',', (string) $product->puc_code)))));
         }
 

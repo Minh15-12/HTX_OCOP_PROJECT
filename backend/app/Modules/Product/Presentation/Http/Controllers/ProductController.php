@@ -78,6 +78,7 @@ class ProductController extends BaseController
             brand: $request->input('brand'),
             pucCode: $request->input('puc_code'),
             productionUnitId: $request->input('production_unit_id'),
+            productionUnitIds: $request->has('production_unit_ids') ? ($request->input('production_unit_ids') ?? []) : null,
             farmPlotId: $request->input('farm_plot_id'),
             farmPlotIds: $request->has('farm_plot_ids') ? ($request->input('farm_plot_ids') ?? []) : null,
             gtinBarcode: $request->input('gtin_barcode'),
@@ -119,6 +120,7 @@ class ProductController extends BaseController
             brand: $request->input('brand'),
             pucCode: $request->input('puc_code'),
             productionUnitId: $request->input('production_unit_id'),
+            productionUnitIds: $request->has('production_unit_ids') ? ($request->input('production_unit_ids') ?? []) : null,
             farmPlotId: $request->input('farm_plot_id'),
             farmPlotIds: $request->has('farm_plot_ids') ? ($request->input('farm_plot_ids') ?? []) : null,
             gtinBarcode: $request->input('gtin_barcode'),
@@ -132,6 +134,7 @@ class ProductController extends BaseController
             qualityInformation: $request->input('quality_information'),
             status: $request->input('status'),
             hasProductionUnitId: $request->exists('production_unit_id'),
+            hasProductionUnitIds: $request->exists('production_unit_ids'),
             hasFarmPlotId: $request->exists('farm_plot_id'),
             hasFarmPlotIds: $request->exists('farm_plot_ids')
         );

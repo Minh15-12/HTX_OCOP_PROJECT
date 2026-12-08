@@ -334,7 +334,7 @@ test.describe.serial(
       const codeInput = modal.locator('input').first();
       await codeInput.fill(prodMainCode);
       await modal.getByRole('button', { name: /Tự sinh GS1/i }).click();
-      await modal.locator('select').nth(2).selectOption(unitId);
+      await modal.locator('label').filter({ hasText: `PUC-E2E-OCOP-${UID}` }).first().click();
       await modal.locator('label').filter({ hasText: `PLT-OCOP1-${UID}` }).click();
       await modal.locator('input[placeholder*="VietGAP"]').fill('VietGAP TCVN 11892-1:2017');
       await modal.locator('input[placeholder*="Túi hút"]').fill('Hộp 500g');
@@ -535,7 +535,9 @@ test.describe.serial(
       await dossierRow.locator('button[title*="Sửa hồ sơ"]').click();
       await expect(page).toHaveURL(new RegExp(`/ocop/dossiers/${dossierId}`));
 
-      // 6. On DossierDetailPage: verify new 3-Pillar BarChart + Smart Suggestion + Save Draft
+      // 6. On DossierDetailPage: verify Raw Material section + 3-Pillar BarChart + Smart Suggestion + Save Draft
+      await expect(page.getByText(/Vùng nguyên liệu & Nguồn gốc sản phẩm/i)).toBeVisible();
+      await expect(page.getByRole('button', { name: /Chọn \/ Cập nhật Vùng trồng/i })).toBeVisible();
       await expect(page.getByText(/Biểu đồ đối chiếu điểm 3 Trụ cột QĐ 148/i)).toBeVisible();
       const sugWait = page.waitForResponse((r) => r.url().includes(`/score-suggestions`));
       await page.getByTitle('Tự động áp dụng toàn bộ mức điểm gợi ý từ hệ thống').click();

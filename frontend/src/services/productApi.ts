@@ -21,8 +21,16 @@ export interface ProductItem {
   brand?: string;
   puc_code?: string;
   production_unit_id?: string;
+  production_unit_ids?: string[];
   production_unit_name?: string;
   production_unit_code?: string;
+  production_units_summary?: Array<{
+    id: string;
+    unit_code: string;
+    puc_code?: string;
+    name: string;
+    area?: number;
+  }>;
   farm_plot_id?: string;
   farm_plot_ids?: string[];
   farm_plot_name?: string;
@@ -74,6 +82,7 @@ export interface CreateProductPayload {
   brand?: string;
   puc_code?: string;
   production_unit_id?: string;
+  production_unit_ids?: string[];
   farm_plot_id?: string;
   farm_plot_ids?: string[];
   farm_plot_name?: string;

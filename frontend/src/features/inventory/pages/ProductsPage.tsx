@@ -87,6 +87,7 @@ export const ProductsPage: React.FC = () => {
     specification: '',
     brand: activeCooperative?.legal_name || '',
     production_unit_id: '',
+    production_unit_ids: [],
     farm_plot_ids: [],
     star_rating: 3,
     price: 0,
@@ -211,6 +212,11 @@ export const ProductsPage: React.FC = () => {
       : targetProd?.farm_plot_id
       ? [targetProd.farm_plot_id]
       : [];
+    const allowedUnitIds = targetProd?.production_unit_ids?.length
+      ? targetProd.production_unit_ids
+      : targetProd?.production_unit_id
+      ? [targetProd.production_unit_id]
+      : [];
     const targetPucs = (targetProd?.puc_code || '')
       .split(',')
       .map((s) => s.trim().toUpperCase())
@@ -230,11 +236,12 @@ export const ProductsPage: React.FC = () => {
       }
       if (allowedPlotIds.length > 0 && h.plot_id && !allowedPlotIds.includes(h.plot_id)) return false;
       const harvestPlot = plots.find((pl) => pl.id === h.plot_id);
+      const harvestUnitId = (h as any).production_unit_id || harvestPlot?.production_unit_id;
       if (
         allowedPlotIds.length === 0 &&
-        targetProd?.production_unit_id &&
-        harvestPlot?.production_unit_id &&
-        harvestPlot.production_unit_id !== targetProd.production_unit_id
+        allowedUnitIds.length > 0 &&
+        harvestUnitId &&
+        !allowedUnitIds.includes(harvestUnitId)
       ) {
         return false;
       }
@@ -268,6 +275,11 @@ export const ProductsPage: React.FC = () => {
       : prod.farm_plot_id
       ? [prod.farm_plot_id]
       : [];
+    const resolvedUnitIds = prod.production_unit_ids?.length
+      ? prod.production_unit_ids
+      : prod.production_unit_id
+      ? [prod.production_unit_id]
+      : [];
     const normalizedSpec =
       typeof prod.specification === 'string'
         ? prod.specification
@@ -283,7 +295,8 @@ export const ProductsPage: React.FC = () => {
       specification: normalizedSpec,
       brand: prod.brand || activeCooperative?.legal_name || '',
       puc_code: prod.puc_code || '',
-      production_unit_id: prod.production_unit_id || '',
+      production_unit_id: prod.production_unit_id || resolvedUnitIds[0] || '',
+      production_unit_ids: resolvedUnitIds,
       farm_plot_id: prod.farm_plot_id || resolvedPlotIds[0] || '',
       farm_plot_ids: resolvedPlotIds,
       gtin_barcode: prod.gtin_barcode || '',
@@ -391,6 +404,7 @@ export const ProductsPage: React.FC = () => {
                 specification: '',
                 brand: activeCooperative?.legal_name || '',
                 production_unit_id: '',
+                production_unit_ids: [],
                 farm_plot_ids: [],
                 star_rating: 3,
                 price: 0,

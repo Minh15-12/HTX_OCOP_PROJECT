@@ -137,6 +137,7 @@ class ProductService
         $origin = $this->resolveAndValidateOrigin(
             coopId: $coopId,
             productionUnitId: $dto->productionUnitId,
+            productionUnitIds: $dto->productionUnitIds,
             farmPlotId: $dto->farmPlotId,
             farmPlotIds: $dto->farmPlotIds,
             pucCode: $dto->pucCode,
@@ -153,6 +154,7 @@ class ProductService
             'brand' => $domainEntity->brand,
             'puc_code' => $origin['puc_code'],
             'production_unit_id' => $origin['production_unit_id'],
+            'production_unit_ids' => $origin['production_unit_ids'],
             'farm_plot_id' => $origin['farm_plot_id'],
             'farm_plot_ids' => $origin['farm_plot_ids'],
             'gtin_barcode' => $dto->gtinBarcode,
@@ -243,20 +245,30 @@ class ProductService
             );
         }
 
-        $originTouched = $dto->hasFarmPlotIds || $dto->hasFarmPlotId || $dto->hasProductionUnitId;
+        $originTouched = $dto->hasFarmPlotIds || $dto->hasFarmPlotId || $dto->hasProductionUnitIds || $dto->hasProductionUnitId;
         if ($originTouched) {
             $nextPlotIds = $dto->hasFarmPlotIds
                 ? ($dto->farmPlotIds ?? [])
                 : ($dto->hasFarmPlotId
                     ? ($dto->farmPlotId ? [$dto->farmPlotId] : [])
                     : ($product->farm_plot_ids ?? ($product->farm_plot_id ? [$product->farm_plot_id] : [])));
-            $nextUnitId = $dto->hasProductionUnitId ? $dto->productionUnitId : $product->production_unit_id;
+            $nextUnitIds = $dto->hasProductionUnitIds
+                ? ($dto->productionUnitIds ?? [])
+                : ($dto->hasProductionUnitId
+                    ? ($dto->productionUnitId ? [$dto->productionUnitId] : [])
+                    : (is_array($product->production_unit_ids)
+                        ? $product->production_unit_ids
+                        : ($product->production_unit_id ? [$product->production_unit_id] : [])));
+            $nextUnitId = $dto->hasProductionUnitId
+                ? $dto->productionUnitId
+                : ($dto->hasProductionUnitIds ? ($nextUnitIds[0] ?? null) : $product->production_unit_id);
             $nextPlotId = $dto->hasFarmPlotId ? $dto->farmPlotId : null;
             $nextPucCode = $dto->pucCode !== null ? $dto->pucCode : $product->puc_code;
 
             $origin = $this->resolveAndValidateOrigin(
                 coopId: $product->cooperative_id,
                 productionUnitId: $nextUnitId,
+                productionUnitIds: $nextUnitIds,
                 farmPlotId: $nextPlotId,
                 farmPlotIds: $nextPlotIds,
                 pucCode: $nextPucCode,
@@ -264,15 +276,17 @@ class ProductService
             );
 
             $updates['production_unit_id'] = $origin['production_unit_id'];
+            $updates['production_unit_ids'] = $origin['production_unit_ids'];
             $updates['farm_plot_ids'] = $origin['farm_plot_ids'];
             $updates['farm_plot_id'] = $origin['farm_plot_id'];
-            if ($origin['puc_code'] !== null) {
+            if ($origin['puc_code'] !== null || $dto->pucCode !== null) {
                 $updates['puc_code'] = $origin['puc_code'];
             }
         } else {
             $this->resolveAndValidateOrigin(
                 coopId: $product->cooperative_id,
                 productionUnitId: null,
+                productionUnitIds: null,
                 farmPlotId: null,
                 farmPlotIds: null,
                 pucCode: $dto->pucCode ?? $product->puc_code,
@@ -412,10 +426,14 @@ class ProductService
                     );
                 }
 
-                // 4. Enforce origin consistency when Product specifies Plots, Production Unit, or PUC codes
+                // 4. Enforce origin consistency when Product specifies Plots, Production Units, or PUC codes
                 $allowedPlotIds = array_values(array_unique(array_filter(array_merge(
                     is_array($product->farm_plot_ids) ? $product->farm_plot_ids : [],
                     $product->farm_plot_id ? [$product->farm_plot_id] : []
+                ))));
+                $allowedUnitIds = array_values(array_unique(array_filter(array_merge(
+                    is_array($product->production_unit_ids) ? $product->production_unit_ids : [],
+                    $product->production_unit_id ? [$product->production_unit_id] : []
                 ))));
 
                 if (!empty($allowedPlotIds) && !in_array($harvest->plot_id, $allowedPlotIds, true)) {
@@ -427,9 +445,9 @@ class ProductService
                     );
                 }
 
-                if (empty($allowedPlotIds) && !empty($product->production_unit_id) && $unit?->id !== $product->production_unit_id) {
+                if (empty($allowedPlotIds) && !empty($allowedUnitIds) && !in_array($unit?->id, $allowedUnitIds, true)) {
                     throw new DomainException(
-                        "Lô hàng [{$lot->lot_code}] thuộc vùng trồng khác với vùng trồng đã ghim trên sản phẩm OCOP.",
+                        "Lô hàng [{$lot->lot_code}] thuộc vùng trồng ngoài danh sách vùng trồng đã ghim trên sản phẩm OCOP.",
                         'LOT_ORIGIN_MISMATCH',
                         null,
                         422
@@ -504,18 +522,26 @@ class ProductService
     private function resolveAndValidateOrigin(
         string $coopId,
         ?string $productionUnitId,
+        ?array $productionUnitIds,
         ?string $farmPlotId,
         ?array $farmPlotIds,
         ?string $pucCode,
         ?string $dossierId
     ): array {
-        $resolvedUnit = null;
-        if (!empty($productionUnitId)) {
-            $resolvedUnit = ProductionUnitModel::withoutGlobalScope('tenant')
-                ->where('id', $productionUnitId)
+        $explicitUnitIds = $productionUnitIds !== null
+            ? array_values(array_unique(array_filter(array_map('strval', $productionUnitIds))))
+            : (!empty($productionUnitId) ? [(string) $productionUnitId] : []);
+        if (!empty($productionUnitId) && !in_array((string) $productionUnitId, $explicitUnitIds, true)) {
+            $explicitUnitIds[] = (string) $productionUnitId;
+        }
+
+        $resolvedUnits = collect();
+        if (!empty($explicitUnitIds)) {
+            $resolvedUnits = ProductionUnitModel::withoutGlobalScope('tenant')
+                ->whereIn('id', $explicitUnitIds)
                 ->where('cooperative_id', $coopId)
-                ->first();
-            if (!$resolvedUnit) {
+                ->get();
+            if ($resolvedUnits->count() !== count($explicitUnitIds)) {
                 throw new DomainException(
                     'Vùng trồng liên kết không tồn tại hoặc không thuộc Hợp tác xã hiện tại.',
                     'PRODUCTION_UNIT_TENANT_MISMATCH',
@@ -562,11 +588,13 @@ class ProductService
                     $derivedPucs[] = $code;
                 }
             }
-        } elseif ($resolvedUnit) {
-            $reg = is_array($resolvedUnit->registration_information) ? $resolvedUnit->registration_information : [];
-            $code = trim((string) ($reg['puc_code'] ?? $resolvedUnit->unit_code ?? ''));
-            if ($code !== '') {
-                $derivedPucs[] = $code;
+        } elseif ($resolvedUnits->isNotEmpty()) {
+            foreach ($resolvedUnits as $u) {
+                $reg = is_array($u->registration_information) ? $u->registration_information : [];
+                $code = trim((string) ($reg['puc_code'] ?? $u->unit_code ?? ''));
+                if ($code !== '') {
+                    $derivedPucs[] = $code;
+                }
             }
         }
 
@@ -586,7 +614,8 @@ class ProductService
         }
 
         $uniquePlotUnitIds = array_values(array_unique(array_filter($plotUnitIds)));
-        $finalUnitId = $productionUnitId ?: (count($uniquePlotUnitIds) === 1 ? $uniquePlotUnitIds[0] : null);
+        $finalUnitIds = array_values(array_unique(array_filter(array_merge($explicitUnitIds, $uniquePlotUnitIds))));
+        $finalUnitId = $productionUnitId ?: ($finalUnitIds[0] ?? null);
         $finalPucCode = trim((string) ($pucCode ?? '')) !== ''
             ? trim((string) $pucCode)
             : (!empty($derivedPucs) ? implode(', ', array_values(array_unique($derivedPucs))) : null);
@@ -596,6 +625,7 @@ class ProductService
 
         return [
             'production_unit_id' => $finalUnitId,
+            'production_unit_ids' => $finalUnitIds,
             'farm_plot_ids' => $plotIds,
             'farm_plot_id' => $primaryPlotId,
             'puc_code' => $finalPucCode,

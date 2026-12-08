@@ -186,7 +186,11 @@ export const CreateDossierWizardPage: React.FC = () => {
           area_ha: formData.area || undefined,
           annual_yield: formData.yield || undefined,
           plot_ids: formData.selectedPlotIds || [],
-          sync_to_product: Boolean((formData.syncPlotsToProduct ?? true) && (formData.selectedPlotIds?.length || 0) > 0),
+          production_unit_ids: formData.selectedProductionUnitIds || [],
+          sync_to_product: Boolean(
+            (formData.syncPlotsToProduct ?? true) &&
+              ((formData.selectedPlotIds?.length || 0) > 0 || (formData.selectedProductionUnitIds?.length || 0) > 0)
+          ),
         },
       } as any);
 

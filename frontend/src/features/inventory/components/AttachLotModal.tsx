@@ -49,19 +49,25 @@ function getLotIneligibilityReason(h: HarvestItem, product?: ProductItem, plots:
     : product?.farm_plot_id
     ? [product.farm_plot_id]
     : [];
+  const allowedUnitIds = product?.production_unit_ids?.length
+    ? product.production_unit_ids
+    : product?.production_unit_id
+    ? [product.production_unit_id]
+    : [];
 
   if (allowedPlotIds.length > 0 && h.plot_id && !allowedPlotIds.includes(h.plot_id)) {
     return 'Khác danh sách thửa đất đã ghim trên sản phẩm';
   }
 
   const harvestPlot = plots.find((pl) => pl.id === h.plot_id);
+  const harvestUnitId = (h as any).production_unit_id || harvestPlot?.production_unit_id;
   if (
     allowedPlotIds.length === 0 &&
-    product?.production_unit_id &&
-    harvestPlot?.production_unit_id &&
-    harvestPlot.production_unit_id !== product.production_unit_id
+    allowedUnitIds.length > 0 &&
+    harvestUnitId &&
+    !allowedUnitIds.includes(harvestUnitId)
   ) {
-    return 'Thuộc vùng trồng khác với vùng trồng của sản phẩm';
+    return 'Ngoài danh sách vùng trồng đã chọn trên sản phẩm';
   }
 
   const productPucs = (product?.puc_code || '')
@@ -198,6 +204,34 @@ export const AttachLotModal: React.FC<AttachLotModalProps> = ({
                 </option>
               ))}
             </select>
+            {selectedProduct && (
+              <div className="mt-1.5 p-2 rounded-lg bg-emerald-50/70 border border-emerald-200 text-[11px] text-emerald-900 space-y-0.5 break-words whitespace-normal">
+                <span className="font-bold block">Phạm vi liên kết tem GS1 hợp lệ:</span>
+                {selectedProduct.farm_plots_summary && selectedProduct.farm_plots_summary.length > 0 ? (
+                  <span>
+                    Chỉ mở khóa lô thu hoạch từ {selectedProduct.farm_plots_summary.length} thửa đất đã ghim:{' '}
+                    <strong className="font-mono">
+                      {selectedProduct.farm_plots_summary.map((pl) => pl.plot_code).join(', ')}
+                    </strong>
+                  </span>
+                ) : selectedProduct.production_units_summary && selectedProduct.production_units_summary.length > 0 ? (
+                  <span>
+                    Chỉ mở khóa lô thu hoạch thuộc {selectedProduct.production_units_summary.length} vùng trồng đã chọn:{' '}
+                    <strong>
+                      {selectedProduct.production_units_summary
+                        .map((u) => `${u.name} (${u.puc_code || u.unit_code})`)
+                        .join('; ')}
+                    </strong>
+                  </span>
+                ) : selectedProduct.puc_code ? (
+                  <span>
+                    Lọc theo mã PUC: <strong className="font-mono">{selectedProduct.puc_code}</strong>
+                  </span>
+                ) : (
+                  <span className="text-slate-600">Chưa ghim vùng trồng hoặc thửa đất cụ thể.</span>
+                )}
+              </div>
+            )}
           </div>
 
           <div>

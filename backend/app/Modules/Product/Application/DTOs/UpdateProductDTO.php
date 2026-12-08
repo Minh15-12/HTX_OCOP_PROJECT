@@ -13,6 +13,7 @@ class UpdateProductDTO extends BaseDTO
         public readonly ?string $brand = null,
         public readonly ?string $pucCode = null,
         public readonly ?string $productionUnitId = null,
+        public readonly ?array $productionUnitIds = null,
         public readonly ?string $farmPlotId = null,
         public readonly ?array $farmPlotIds = null,
         public readonly ?string $gtinBarcode = null,
@@ -26,6 +27,7 @@ class UpdateProductDTO extends BaseDTO
         public readonly ?array $qualityInformation = null,
         public readonly ?string $status = null,
         public readonly bool $hasProductionUnitId = false,
+        public readonly bool $hasProductionUnitIds = false,
         public readonly bool $hasFarmPlotId = false,
         public readonly bool $hasFarmPlotIds = false
     ) {}

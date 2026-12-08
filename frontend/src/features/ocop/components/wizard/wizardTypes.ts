@@ -67,6 +67,7 @@ export interface WizardFormData {
   productStorySummary?: string;
 
   // Step 2: Vùng trồng & Thửa đất liên kết
+  selectedProductionUnitIds?: string[];
   selectedPlotIds?: string[];
   selectedPlots?: any[];
   syncPlotsToProduct?: boolean;

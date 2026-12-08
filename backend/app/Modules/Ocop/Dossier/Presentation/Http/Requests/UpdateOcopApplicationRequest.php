@@ -28,6 +28,8 @@ class UpdateOcopApplicationRequest extends FormRequest
             'raw_material_info.annual_yield' => ['nullable', 'string', 'max:100'],
             'raw_material_info.plot_ids' => ['nullable', 'array'],
             'raw_material_info.plot_ids.*' => ['uuid'],
+            'raw_material_info.production_unit_ids' => ['nullable', 'array'],
+            'raw_material_info.production_unit_ids.*' => ['uuid'],
             'raw_material_info.sync_to_product' => ['nullable', 'boolean'],
         ];
     }

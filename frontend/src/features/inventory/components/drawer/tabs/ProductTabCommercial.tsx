@@ -179,13 +179,28 @@ export const ProductTabCommercial: React.FC<ProductTabCommercialProps> = ({ prod
           <DataFieldRow
             label="Vùng trồng & Thửa đất (PUC)"
             value={
-              product.puc_code || product.production_unit_name || (product.farm_plot_names && product.farm_plot_names.length > 0) || product.farm_plot_name ? (
-                <div className="space-y-1 text-right">
-                  {(product.puc_code || product.production_unit_name) && (
-                    <div className="font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 inline-block">
+              product.puc_code ||
+              product.production_unit_name ||
+              (product.production_units_summary && product.production_units_summary.length > 0) ||
+              (product.farm_plot_names && product.farm_plot_names.length > 0) ||
+              product.farm_plot_name ? (
+                <div className="space-y-1.5 text-right">
+                  {product.production_units_summary && product.production_units_summary.length > 0 ? (
+                    <div className="flex flex-wrap justify-end gap-1">
+                      {product.production_units_summary.map((u) => (
+                        <span
+                          key={u.id}
+                          className="font-mono font-bold text-[10.5px] text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200"
+                        >
+                          {u.name} ({u.puc_code || u.unit_code})
+                        </span>
+                      ))}
+                    </div>
+                  ) : (product.puc_code || product.production_unit_name) ? (
+                    <div className="font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 inline-block break-words whitespace-normal">
                       {product.puc_code || product.production_unit_name}
                     </div>
-                  )}
+                  ) : null}
                   {product.farm_plots_summary && product.farm_plots_summary.length > 0 ? (
                     <div className="text-[11px] text-slate-600 font-medium break-words whitespace-normal">
                       {product.farm_plots_summary.length} thửa liên kết:{' '}

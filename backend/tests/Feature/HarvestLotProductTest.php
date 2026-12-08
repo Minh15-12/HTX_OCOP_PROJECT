@@ -696,4 +696,125 @@ class HarvestLotProductTest extends TestCase
 
         $this->actingAs($user, 'sanctum')->postJson("/api/v1/products/{$prodId}/lots", ['lot_id' => $lot3->id, 'quantity' => 50])->assertStatus(201);
     }
+
+    public function test_multi_production_unit_ids_restricts_lots_to_selected_units(): void
+    {
+        $coop = $this->createCooperative();
+        $user = $this->createUserWithPermissions($coop, ['PRODUCT.CREATE', 'PRODUCT.UPDATE', 'PRODUCT.READ']);
+        $ctx1 = $this->createAgricultureContext($coop);
+
+        $unit2 = ProductionUnitModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop->id,
+            'unit_code' => 'PUC_U2_'.Str::random(3),
+            'name' => 'Vùng trồng 2',
+            'crop' => 'Ớt chuông',
+            'area' => 3.5,
+            'status' => 'ACTIVE',
+            'registration_information' => ['puc_code' => 'PUC-49-U2'],
+        ]);
+        $season2 = CropSeasonModel::create([
+            'id' => (string) Str::uuid(),
+            'production_unit_id' => $unit2->id,
+            'name' => 'Mùa vụ U2',
+            'crop' => 'Ớt chuông',
+            'start_date' => '2026-08-01',
+            'expected_end_date' => '2026-12-31',
+            'status' => 'ACTIVE',
+        ]);
+        $plotU2 = FarmPlotModel::create([
+            'id' => (string) Str::uuid(),
+            'production_unit_id' => $unit2->id,
+            'plot_code' => 'P_U2_01',
+            'area' => 1.5,
+            'status' => 'ACTIVE',
+        ]);
+
+        $unit3 = ProductionUnitModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop->id,
+            'unit_code' => 'PUC_U3_'.Str::random(3),
+            'name' => 'Vùng trồng 3 (Không chọn)',
+            'crop' => 'Ớt chuông',
+            'area' => 2.0,
+            'status' => 'ACTIVE',
+            'registration_information' => ['puc_code' => 'PUC-49-U3'],
+        ]);
+        $season3 = CropSeasonModel::create([
+            'id' => (string) Str::uuid(),
+            'production_unit_id' => $unit3->id,
+            'name' => 'Mùa vụ U3',
+            'crop' => 'Ớt chuông',
+            'start_date' => '2026-08-01',
+            'expected_end_date' => '2026-12-31',
+            'status' => 'ACTIVE',
+        ]);
+        $plotU3 = FarmPlotModel::create([
+            'id' => (string) Str::uuid(),
+            'production_unit_id' => $unit3->id,
+            'plot_code' => 'P_U3_01',
+            'area' => 1.0,
+            'status' => 'ACTIVE',
+        ]);
+
+        // Cross-tenant unit must be rejected
+        $otherCoop = $this->createCooperative('HTX_OTHER_MU');
+        $otherUnit = ProductionUnitModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $otherCoop->id,
+            'unit_code' => 'PUC_OTHER',
+            'name' => 'Vùng HTX khác',
+            'crop' => 'Ớt',
+            'area' => 1.0,
+            'status' => 'ACTIVE',
+        ]);
+        $this->actingAs($user, 'sanctum')->postJson('/api/v1/products', [
+            'product_code' => 'PRD_CROSS_UNIT',
+            'product_name' => 'Cross Tenant Reject',
+            'category' => 'Rau củ quả',
+            'production_unit_ids' => [$ctx1['unit']->id, $otherUnit->id],
+        ])->assertStatus(422)->assertJsonPath('error.code', 'PRODUCTION_UNIT_TENANT_MISMATCH');
+
+        // Pin product to unit1 & unit2 (NO specific farm_plot_ids -> any plot in unit1 or unit2 is valid, unit3 is blocked!)
+        $prodRes = $this->actingAs($user, 'sanctum')->postJson('/api/v1/products', [
+            'product_code' => 'PRD_MULTI_UNITS',
+            'product_name' => 'Ớt Chuông Đa Vùng Trồng',
+            'category' => 'Rau củ quả tươi cao cấp',
+            'production_unit_ids' => [$ctx1['unit']->id, $unit2->id],
+            'farm_plot_ids' => [],
+        ]);
+        $prodRes->assertStatus(201);
+        $prodId = $prodRes->json('data.id');
+        $this->assertCount(2, $prodRes->json('data.production_unit_ids'));
+
+        $makeLot = function (CropSeasonModel $s, FarmPlotModel $pl, string $code) {
+            $harvest = HarvestModel::create([
+                'id' => (string) Str::uuid(),
+                'crop_season_id' => $s->id,
+                'plot_id' => $pl->id,
+                'harvest_date' => '2026-09-10',
+                'quantity' => 100,
+                'unit' => 'KG',
+                'grade' => 'GRADE_A',
+                'kcs_status' => 'APPROVED',
+            ]);
+
+            return LotModel::create([
+                'id' => (string) Str::uuid(),
+                'lot_code' => $code,
+                'harvest_id' => $harvest->id,
+                'quantity' => 100,
+                'unit' => 'KG',
+                'status' => 'CREATED',
+            ]);
+        };
+
+        $lotU1 = $makeLot($ctx1['season'], $ctx1['plot'], 'LOT_U1');
+        $lotU2 = $makeLot($season2, $plotU2, 'LOT_U2');
+        $lotU3 = $makeLot($season3, $plotU3, 'LOT_U3');
+
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/products/{$prodId}/lots", ['lot_id' => $lotU1->id, 'quantity' => 40])->assertStatus(201);
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/products/{$prodId}/lots", ['lot_id' => $lotU2->id, 'quantity' => 40])->assertStatus(201);
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/products/{$prodId}/lots", ['lot_id' => $lotU3->id, 'quantity' => 40])->assertStatus(422)->assertJsonPath('error.code', 'LOT_ORIGIN_MISMATCH');
+    }
 }
