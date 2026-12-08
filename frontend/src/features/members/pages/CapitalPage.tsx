@@ -159,33 +159,29 @@ export const CapitalPage: React.FC = () => {
     const mem = members.find((m) => m.id === formData.member_id);
     if (!mem) return;
 
-    createCapitalMutation.mutate(
-      { memberId: mem.id, formData },
-      {
-        onSuccess: async () => {
-          const isPending = formData.approval_mode === 'SUBMIT_PENDING';
-          const effectiveAmount =
-            formData.contribution_type === 'LAND'
-              ? (formData.land_area_sqm || 0) * (formData.appraised_unit_price || 0)
-              : formData.amount;
+    try {
+      await createCapitalMutation.mutateAsync({ memberId: mem.id, formData });
+      const isPending = formData.approval_mode === 'SUBMIT_PENDING';
+      const effectiveAmount =
+        formData.contribution_type === 'LAND'
+          ? (formData.land_area_sqm || 0) * (formData.appraised_unit_price || 0)
+          : formData.amount;
 
-          queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
-          queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
+      queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+      queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
 
-          if (!isPending) {
-            triggerToast(`Đã ghi nhận góp vốn & đồng bộ Sổ quỹ cho xã viên ${mem.full_name} (${effectiveAmount.toLocaleString('vi-VN')} ₫)!`);
-          } else {
-            triggerToast(`Đã tạo giao dịch cho ${mem.full_name}!`, 'success');
-          }
-        },
-        onError: (err: any) => {
-          triggerToast(
-            err?.message || err?.response?.data?.message || 'Không thể ghi nhận góp vốn. Vui lòng kiểm tra lại!',
-            'danger'
-          );
-        },
+      if (!isPending) {
+        triggerToast(`Đã ghi nhận góp vốn & đồng bộ Sổ quỹ cho xã viên ${mem.full_name} (${effectiveAmount.toLocaleString('vi-VN')} ₫)!`);
+      } else {
+        triggerToast(`Đã tạo giao dịch cho ${mem.full_name}!`, 'success');
       }
-    );
+    } catch (err: any) {
+      triggerToast(
+        err?.message || err?.response?.data?.message || 'Không thể ghi nhận góp vốn. Vui lòng kiểm tra lại!',
+        'danger'
+      );
+      throw err;
+    }
   };
 
   const openCertificatePreview = (member: Member, targetIssueCount?: number) => {

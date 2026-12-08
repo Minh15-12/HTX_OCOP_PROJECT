@@ -23,7 +23,7 @@ export const LandContributionModal: React.FC<LandContributionModalProps> = ({
   const [plotNumber, setPlotNumber] = useState('');
   const [mapSheetNumber, setMapSheetNumber] = useState('');
   const [landAreaSqm, setLandAreaSqm] = useState<number | ''>('');
-  const [landUseType, setLandUseType] = useState('');
+  const [landUseType, setLandUseType] = useState('Đất trồng lúa');
   const [appraisedUnitPrice, setAppraisedUnitPrice] = useState<number | ''>('');
   const [cadastralStatus, setCadastralStatus] = useState<'PENDING' | 'NOTARIZED' | 'REGISTERED_CHANGE'>('PENDING');
 
@@ -37,7 +37,7 @@ export const LandContributionModal: React.FC<LandContributionModalProps> = ({
       setPlotNumber('');
       setMapSheetNumber('');
       setLandAreaSqm('');
-      setLandUseType('');
+      setLandUseType('Đất trồng lúa');
       setAppraisedUnitPrice('');
       setCadastralStatus('PENDING');
       setErrorMsg(null);

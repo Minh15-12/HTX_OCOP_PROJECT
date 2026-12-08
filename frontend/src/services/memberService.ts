@@ -298,7 +298,7 @@ export const getCapitalSummaryApi = async (): Promise<any> => {
 
 export const getCapitalContributionsApi = async (filters?: any): Promise<CapitalTransaction[]> => {
   try {
-    const res: any = await apiClient.get('/capital-contributions', { params: filters });
+    const res: any = await apiClient.get('/capital-contributions', { params: { per_page: 100, ...filters } });
     const rawItems = res?.data;
     if (Array.isArray(rawItems)) {
       const mapped = rawItems.map((item: any) => {

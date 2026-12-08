@@ -57,7 +57,7 @@ export const CapitalRecordModal: React.FC<CapitalRecordModalProps> = ({
     plot_number: '',
     map_sheet_number: '',
     land_area_sqm: 0,
-    land_use_type: '',
+    land_use_type: 'Đất trồng lúa',
     cadastral_status: 'REGISTERED_CHANGE',
     appraised_unit_price: 0,
     uploaded_file: null,
@@ -80,12 +80,13 @@ export const CapitalRecordModal: React.FC<CapitalRecordModalProps> = ({
         plot_number: '',
         map_sheet_number: '',
         land_area_sqm: 0,
-        land_use_type: '',
+        land_use_type: 'Đất trồng lúa',
         cadastral_status: 'REGISTERED_CHANGE',
         appraised_unit_price: 0,
         uploaded_file: null,
       });
       setRecordStep(1);
+      setSubmitError(null);
     } else if (isOpen && members.length > 0) {
       setCapitalForm((prev) =>
         prev.member_id ? prev : { ...prev, member_id: initialMemberId || members[0].id }
@@ -97,6 +98,7 @@ export const CapitalRecordModal: React.FC<CapitalRecordModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
@@ -139,8 +141,9 @@ export const CapitalRecordModal: React.FC<CapitalRecordModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
     if (isCeilingBreach) {
-      alert(
+      setSubmitError(
         `CẢNH BÁO VI PHẠM: Tỷ lệ sở hữu dự kiến ${projectedOwnershipPct.toFixed(
           2
         )}% vượt trần 30% theo Luật HTX 2023!`
@@ -151,10 +154,11 @@ export const CapitalRecordModal: React.FC<CapitalRecordModalProps> = ({
     try {
       setIsSubmitting(true);
       await onSubmit({ ...capitalForm, amount: effectiveAmount });
+      setSubmitError(null);
       onClose();
       setRecordStep(1);
     } catch (err: any) {
-      alert(err.message || 'Lỗi khi ghi nhận vốn góp');
+      setSubmitError(err?.message || err?.response?.data?.message || 'Lỗi khi ghi nhận vốn góp');
     } finally {
       setIsSubmitting(false);
     }
@@ -180,6 +184,11 @@ export const CapitalRecordModal: React.FC<CapitalRecordModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-[12.8px]">
+          {submitError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-xl font-semibold">
+              {submitError}
+            </div>
+          )}
           {recordStep === 1 && (
             <div className="space-y-4">
               <div>

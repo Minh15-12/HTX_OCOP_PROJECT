@@ -25,7 +25,8 @@ class LandContributionService
 
     public function listAllLandContributions(): Collection
     {
-        $query = LandContributionModel::with('contribution.member');
+        $query = LandContributionModel::with('contribution.member')
+            ->where(fn ($q) => $q->whereNull('cadastral_status')->orWhere('cadastral_status', '!=', 'REVOKED'));
 
         if ($this->tenantContext->hasTenant()) {
             $coopId = $this->tenantContext->getCooperativeId();
@@ -42,6 +43,7 @@ class LandContributionService
         $member = $this->memberService->getMemberById($memberId);
 
         return LandContributionModel::with('contribution.member')
+            ->where(fn ($q) => $q->whereNull('cadastral_status')->orWhere('cadastral_status', '!=', 'REVOKED'))
             ->whereHas('contribution', function ($q) use ($member) {
                 $q->where('member_id', $member->id);
             })
