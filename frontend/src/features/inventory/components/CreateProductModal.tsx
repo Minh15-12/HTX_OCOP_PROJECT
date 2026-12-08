@@ -1,5 +1,5 @@
-import React, { useRef } from 'react';
-import { Package, Award, ShieldCheck, Calendar, FileText, QrCode, Sparkles, Image as ImageIcon, X, MapPin } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Package, Award, ShieldCheck, Calendar, FileText, QrCode, Sparkles, Image as ImageIcon, X, MapPin, AlertTriangle } from 'lucide-react';
 import { CreateProductPayload, OCOP_STANDARDS_CATEGORIES } from '@/services/productApi';
 import { FarmPlot } from '@/services/farmPlotApi';
 
@@ -17,6 +17,25 @@ export function generateGtin13(prefix7: string = '8938500'): string {
   }
   const checkDigit = (10 - (sum % 10)) % 10;
   return `${base12}${checkDigit}`;
+}
+
+export function validateGtinCheckDigit(value: string): string | null {
+  const digits = value.trim();
+  if (!digits) return null;
+  if (!/^\d{8}$|^\d{12}$|^\d{13}$|^\d{14}$/.test(digits)) {
+    return 'Mã vạch GS1 GTIN phải gồm 8, 12, 13 hoặc 14 chữ số.';
+  }
+  const len = digits.length;
+  let sum = 0;
+  for (let i = 0; i < len - 1; i++) {
+    const num = parseInt(digits[len - 2 - i], 10);
+    sum += i % 2 === 0 ? num * 3 : num;
+  }
+  const expectedCheck = (10 - (sum % 10)) % 10;
+  if (parseInt(digits[len - 1], 10) !== expectedCheck) {
+    return `Mã vạch GS1 GTIN [${digits}] sai chữ số kiểm tra Modulo 10 (ký tự cuối phải là ${expectedCheck}).`;
+  }
+  return null;
 }
 
 interface CreateProductModalProps {
@@ -41,6 +60,7 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
   mode = 'create',
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
   if (!isOpen) return null;
 
   const handleDecisionDateChange = (val: string) => {
@@ -57,6 +77,41 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
     });
   };
 
+  const handleValidatedSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setValidationError(null);
+
+    if (!form.product_code?.trim()) {
+      setValidationError('Mã sản phẩm OCOP không được để trống.');
+      return;
+    }
+    if (!form.product_name?.trim()) {
+      setValidationError('Tên sản phẩm OCOP không được để trống.');
+      return;
+    }
+    if (!form.category?.trim()) {
+      setValidationError('Vui lòng chọn phân nhóm ngành hàng OCOP.');
+      return;
+    }
+    if (form.ocop_status === 'CERTIFIED' && (!form.decision_number?.trim() || !form.decision_date)) {
+      setValidationError('Sản phẩm Đã chứng nhận OCOP bắt buộc phải có Số Quyết định UBND và Ngày ban hành.');
+      return;
+    }
+    if (form.gtin_barcode?.trim()) {
+      const gtinErr = validateGtinCheckDigit(form.gtin_barcode);
+      if (gtinErr) {
+        setValidationError(gtinErr);
+        return;
+      }
+    }
+    if (Number(form.price ?? 0) < 0) {
+      setValidationError('Giá bán tham chiếu không được nhỏ hơn 0.');
+      return;
+    }
+
+    onSubmit(e);
+  };
+
   return (
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
       <div className="bg-white rounded-2xl max-w-xl w-full p-6 space-y-4 shadow-modal border border-slate-100 max-h-[90vh] overflow-y-auto">
@@ -70,7 +125,17 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
           Khai báo sản phẩm thương phẩm và chuẩn hóa dữ liệu hồ sơ đánh giá theo Quyết định 148/QĐ-TTg & 1489/QĐ-TTg.
         </p>
 
-        <form onSubmit={onSubmit} className="space-y-3.5 text-xs">
+        {validationError && (
+          <div
+            role="alert"
+            className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2"
+          >
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{validationError}</span>
+          </div>
+        )}
+
+        <form noValidate onSubmit={handleValidatedSubmit} className="space-y-3.5 text-xs">
           {/* Nhóm 1: Thông tin cơ bản */}
           <div className="grid grid-cols-2 gap-3">
             <div>

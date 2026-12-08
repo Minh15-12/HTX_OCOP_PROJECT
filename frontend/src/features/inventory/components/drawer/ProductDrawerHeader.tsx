@@ -9,6 +9,7 @@ import {
   Calendar,
   Layers,
   Award,
+  Trash2,
 } from 'lucide-react';
 import { ProductItem } from '@/services/productApi';
 
@@ -17,6 +18,7 @@ interface ProductDrawerHeaderProps {
   onClose: () => void;
   onOpenAttachLot?: (productId: string) => void;
   onEditProduct?: (product: ProductItem) => void;
+  onDeleteProduct?: (product: ProductItem) => void;
 }
 
 const money = (n?: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
@@ -26,6 +28,7 @@ export const ProductDrawerHeader: React.FC<ProductDrawerHeaderProps> = ({
   onClose,
   onOpenAttachLot,
   onEditProduct,
+  onDeleteProduct,
 }) => {
   const ocopStatus = product.ocop_status || (product.decision_number || product.quality_information?.ocop_cert_number ? 'CERTIFIED' : 'CANDIDATE');
   const star = product.star_rating || product.quality_information?.star_rating || (ocopStatus === 'CERTIFIED' ? 4 : 0);
@@ -89,7 +92,7 @@ export const ProductDrawerHeader: React.FC<ProductDrawerHeaderProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap justify-end">
           {onEditProduct && (
             <button
               type="button"
@@ -97,6 +100,17 @@ export const ProductDrawerHeader: React.FC<ProductDrawerHeaderProps> = ({
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition cursor-pointer"
             >
               Chỉnh sửa
+            </button>
+          )}
+          {onDeleteProduct && (
+            <button
+              type="button"
+              onClick={() => onDeleteProduct(product)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/40 text-rose-200 border border-rose-400/30 font-bold text-xs transition cursor-pointer"
+              title="Xóa sản phẩm"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Xóa
             </button>
           )}
           {onOpenAttachLot && (

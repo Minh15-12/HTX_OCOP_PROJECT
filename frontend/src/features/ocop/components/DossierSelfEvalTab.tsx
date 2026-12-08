@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Sparkles, FileSpreadsheet, Printer, ShieldAlert, CheckCircle2, Award, ChevronRight, Lock } from 'lucide-react';
+import { Sparkles, FileSpreadsheet, Printer, ShieldAlert, CheckCircle2, Award, ChevronRight, Lock, BarChart3 } from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts';
 import { RealtimeProgressBar } from './RealtimeProgressBar';
 import { FarmerCriterionCard } from './FarmerCriterionCard';
 import { OCOP_QD148_CRITERIA_DATA } from '../data/ocopQd148Data';
@@ -37,6 +38,12 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
   isReadOnly = false,
 }) => {
   const [activeGroupCode, setActiveGroupCode] = useState<'ALL' | 'MANDATORY' | 'GA' | 'GB' | 'GC'>('ALL');
+
+  const pillarChartData = [
+    { name: 'Phần A (Sản phẩm)', actual: Number(calculation.partAScore.toFixed(1)), max: 40 },
+    { name: 'Phần B (Tiếp thị)', actual: Number(calculation.partBScore.toFixed(1)), max: 25 },
+    { name: 'Phần C (Chất lượng)', actual: Number(calculation.partCScore.toFixed(1)), max: 35 },
+  ];
 
   // Thống kê chỉ tiêu bắt buộc khống chế cứng (*)
   const allMandatoryIndicators = OCOP_QD148_CRITERIA_DATA.flatMap((g) => g.indicators).filter(
@@ -80,50 +87,77 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
       {/* Reactive Real-time Progress Bar */}
       <RealtimeProgressBar calculation={calculation} targetStar={4} />
 
-      {/* Top 3 Group Summary Cards (Tích hợp từ Tổng quan) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1">
-          <div className="flex items-center justify-between text-xs font-bold text-emerald-950">
-            <span>Phần A: Sản phẩm &amp; Cộng đồng</span>
-            <span className="font-mono text-emerald-800 font-black">
-              {calculation.partAScore.toFixed(1)} / 40.0đ
-            </span>
+      {/* Top 3 Group Summary Cards + Visual Pillar Chart */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <div className="lg:col-span-5 grid grid-cols-1 gap-3">
+          <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1 flex flex-col justify-center">
+            <div className="flex items-center justify-between text-xs font-bold text-emerald-950">
+              <span>Phần A: Sản phẩm &amp; Cộng đồng</span>
+              <span className="font-mono text-emerald-800 font-black">
+                {calculation.partAScore.toFixed(1)} / 40.0đ
+              </span>
+            </div>
+            <div className="w-full bg-emerald-200/60 rounded-full h-1.5 overflow-hidden">
+              <div
+                className="bg-emerald-700 h-full rounded-full transition-all"
+                style={{ width: `${Math.min((calculation.partAScore / 40.0) * 100, 100)}%` }}
+              />
+            </div>
           </div>
-          <div className="w-full bg-emerald-200/60 rounded-full h-1.5 overflow-hidden">
-            <div
-              className="bg-emerald-700 h-full rounded-full transition-all"
-              style={{ width: `${Math.min((calculation.partAScore / 40.0) * 100, 100)}%` }}
-            />
+
+          <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-1 flex flex-col justify-center">
+            <div className="flex items-center justify-between text-xs font-bold text-blue-950">
+              <span>Phần B: Khả năng Tiếp thị</span>
+              <span className="font-mono text-blue-800 font-black">
+                {calculation.partBScore.toFixed(1)} / 25.0đ
+              </span>
+            </div>
+            <div className="w-full bg-blue-200/60 rounded-full h-1.5 overflow-hidden">
+              <div
+                className="bg-blue-700 h-full rounded-full transition-all"
+                style={{ width: `${Math.min((calculation.partBScore / 25.0) * 100, 100)}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="p-3.5 bg-purple-50/70 border border-purple-200 rounded-xl space-y-1 flex flex-col justify-center">
+            <div className="flex items-center justify-between text-xs font-bold text-purple-950">
+              <span>Phần C: Chất lượng Sản phẩm</span>
+              <span className="font-mono text-purple-800 font-black">
+                {calculation.partCScore.toFixed(1)} / 35.0đ
+              </span>
+            </div>
+            <div className="w-full bg-purple-200/60 rounded-full h-1.5 overflow-hidden">
+              <div
+                className="bg-purple-700 h-full rounded-full transition-all"
+                style={{ width: `${Math.min((calculation.partCScore / 35.0) * 100, 100)}%` }}
+              />
+            </div>
           </div>
         </div>
 
-        <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-1">
-          <div className="flex items-center justify-between text-xs font-bold text-blue-950">
-            <span>Phần B: Khả năng Tiếp thị</span>
-            <span className="font-mono text-blue-800 font-black">
-              {calculation.partBScore.toFixed(1)} / 25.0đ
+        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col">
+          <div className="flex items-center justify-between mb-2">
+            <h4 className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+              <BarChart3 className="w-4 h-4 text-emerald-600" />
+              Biểu đồ đối chiếu điểm 3 Trụ cột QĐ 148 (Thực tế / Tối đa)
+            </h4>
+            <span className="text-[11px] font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
+              {calculation.totalScore.toFixed(1)} / 100đ
             </span>
           </div>
-          <div className="w-full bg-blue-200/60 rounded-full h-1.5 overflow-hidden">
-            <div
-              className="bg-blue-700 h-full rounded-full transition-all"
-              style={{ width: `${Math.min((calculation.partBScore / 25.0) * 100, 100)}%` }}
-            />
-          </div>
-        </div>
-
-        <div className="p-3.5 bg-purple-50/70 border border-purple-200 rounded-xl space-y-1">
-          <div className="flex items-center justify-between text-xs font-bold text-purple-950">
-            <span>Phần C: Chất lượng Sản phẩm</span>
-            <span className="font-mono text-purple-800 font-black">
-              {calculation.partCScore.toFixed(1)} / 35.0đ
-            </span>
-          </div>
-          <div className="w-full bg-purple-200/60 rounded-full h-1.5 overflow-hidden">
-            <div
-              className="bg-purple-700 h-full rounded-full transition-all"
-              style={{ width: `${Math.min((calculation.partCScore / 35.0) * 100, 100)}%` }}
-            />
+          <div className="h-44 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={pillarChartData} margin={{ top: 6, right: 12, left: -12, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                <XAxis dataKey="name" tick={{ fontSize: 10, fontWeight: 700 }} />
+                <YAxis domain={[0, 40]} tick={{ fontSize: 10 }} />
+                <RechartsTooltip />
+                <Legend wrapperStyle={{ fontSize: '10px' }} />
+                <Bar dataKey="actual" name="Điểm tự chấm" fill="#059669" radius={[5, 5, 0, 0]} />
+                <Bar dataKey="max" name="Điểm tối đa" fill="#cbd5e1" radius={[5, 5, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </div>
       </div>

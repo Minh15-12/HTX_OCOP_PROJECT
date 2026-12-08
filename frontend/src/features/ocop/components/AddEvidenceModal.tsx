@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Upload, Sparkles } from 'lucide-react';
+import { X, Upload, Sparkles, AlertTriangle } from 'lucide-react';
 import { ALL_INDICATORS } from '../data/ocopQd148Data';
 import { AutoExtractInternalEvidenceTab } from './AutoExtractInternalEvidenceTab';
 
@@ -45,22 +45,24 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
   const [validTo, setValidTo] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
 
   const handleManualSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setValidationError(null);
     if (!title.trim()) {
-      alert('Vui lòng nhập tên tài liệu minh chứng');
+      setValidationError('Vui lòng nhập tên tài liệu minh chứng.');
       return;
     }
     if (!selectedFile) {
-      alert('Vui lòng đính kèm tệp tài liệu minh chứng (PDF, JPG, PNG)');
+      setValidationError('Vui lòng đính kèm tệp tài liệu minh chứng (PDF, JPG, PNG).');
       return;
     }
     if (validFrom && validTo && validTo < validFrom) {
-      alert('Ngày hết hiệu lực phải sau hoặc bằng ngày cấp');
+      setValidationError('Ngày hết hiệu lực phải sau hoặc bằng ngày cấp.');
       return;
     }
     onSubmit({
@@ -169,7 +171,16 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
 
         {/* TAB 1: MANUAL UPLOAD */}
         {activeTab === 'UPLOAD' && (
-          <form onSubmit={handleManualSubmit} className="space-y-3.5 text-xs">
+          <form noValidate onSubmit={handleManualSubmit} className="space-y-3.5 text-xs">
+            {validationError && (
+              <div
+                role="alert"
+                className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-bold flex items-center gap-2"
+              >
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{validationError}</span>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-slate-700 font-bold mb-1">Chỉ tiêu OCOP liên quan *</label>

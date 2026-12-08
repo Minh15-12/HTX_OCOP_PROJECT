@@ -8,8 +8,11 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Agriculture\Application\Services\LotService;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Product\Application\DTOs\AttachProductLotDTO;
 use Modules\Product\Application\DTOs\CreateProductDTO;
 use Modules\Product\Application\DTOs\UpdateProductDTO;
@@ -130,6 +133,12 @@ class ProductService
             $expiryDate = date('Y-m-d', strtotime($decisionDate.' + 3 years'));
         }
 
+        $this->assertProductReferencesBelongToCooperative(
+            $coopId,
+            $dto->farmPlotId,
+            $dto->dossierId
+        );
+
         $product = ProductModel::create([
             'id' => $domainEntity->id,
             'cooperative_id' => $domainEntity->cooperativeId,
@@ -231,6 +240,12 @@ class ProductService
             );
         }
 
+        $this->assertProductReferencesBelongToCooperative(
+            $product->cooperative_id,
+            $dto->farmPlotId,
+            $dto->dossierId
+        );
+
         if (!empty($updates)) {
             $product->update($updates);
 
@@ -247,34 +262,219 @@ class ProductService
         return $product->fresh(['cooperative', 'plot', 'dossier', 'lots']);
     }
 
+    public function deleteProduct(string $id): void
+    {
+        $product = $this->getProductById($id);
+
+        if ($product->lots()->exists()) {
+            throw new DomainException(
+                "Sản phẩm [{$product->product_name}] đang có lô hàng GS1 liên kết, vui lòng gỡ liên kết lô trước khi xóa.",
+                'PRODUCT_HAS_LINKED_LOTS',
+                null,
+                409
+            );
+        }
+
+        $hasDossiers = OcopApplicationModel::withoutTenantScope()
+            ->where('product_id', $product->id)
+            ->exists();
+        if ($hasDossiers) {
+            throw new DomainException(
+                "Sản phẩm [{$product->product_name}] đang gắn với Hồ sơ OCOP, không thể xóa để bảo toàn dữ liệu đánh giá.",
+                'PRODUCT_HAS_DOSSIERS',
+                null,
+                409
+            );
+        }
+
+        $before = $product->toArray();
+        $product->delete();
+
+        $this->auditService->log(
+            action: 'PRODUCT_DELETED',
+            entityType: 'Product',
+            entityId: $product->id,
+            before: $before,
+            cooperativeId: $product->cooperative_id
+        );
+    }
+
     public function attachLot(AttachProductLotDTO $dto): void
     {
         $product = $this->getProductById($dto->productId);
-        $lot = $this->lotService->getLotById($dto->lotId);
+        // Validate cross-tenant via LotService first, then perform strict safety/origin/balance checks under row lock
+        $this->lotService->getLotById($dto->lotId);
 
-        // Check if already attached
-        $exists = ProductLotModel::where('product_id', $product->id)
-            ->where('lot_id', $lot->id)
-            ->exists();
+        DB::transaction(function () use ($dto, $product): void {
+            /** @var LotModel|null $lot */
+            $lot = LotModel::with(['harvest.cropSeason.productionUnit', 'harvest.plot'])
+                ->lockForUpdate()
+                ->find($dto->lotId);
 
-        if ($exists) {
-            throw new DomainException("Lô hàng [{$lot->lot_code}] đã được liên kết với sản phẩm này", 'DUPLICATE_PRODUCT_LOT', null, 409);
+            if (!$lot) {
+                throw new DomainException('Lô sản phẩm không tồn tại trong hệ thống', 'LOT_NOT_FOUND', null, 404);
+            }
+
+            $harvest = $lot->harvest;
+            $unit = $harvest?->cropSeason?->productionUnit;
+            $lotCoopId = $unit?->cooperative_id;
+
+            if ($lotCoopId && $lotCoopId !== $product->cooperative_id) {
+                throw new DomainException(
+                    'Không thể liên kết lô hàng thuộc Hợp tác xã khác vào sản phẩm của HTX hiện tại.',
+                    'UNAUTHORIZED_TENANT_ACCESS',
+                    null,
+                    403
+                );
+            }
+
+            // 1. Block duplicate attachment on the same product
+            $exists = ProductLotModel::where('product_id', $product->id)
+                ->where('lot_id', $lot->id)
+                ->exists();
+
+            if ($exists) {
+                throw new DomainException("Lô hàng [{$lot->lot_code}] đã được liên kết với sản phẩm này", 'DUPLICATE_PRODUCT_LOT', null, 409);
+            }
+
+            // 2. Block invalid / unsafe lot lifecycle states
+            $blockedLotStatuses = ['RECALLED', 'EXPIRED', 'REJECTED', 'TRANSFORMED', 'DISPOSED', 'CANCELLED'];
+            $lotStatusUpper = strtoupper((string) ($lot->status ?? 'CREATED'));
+            if (in_array($lotStatusUpper, $blockedLotStatuses, true) || $lot->recalled_at !== null) {
+                throw new DomainException(
+                    "Lô hàng [{$lot->lot_code}] đang ở trạng thái [{$lotStatusUpper}] hoặc đã thu hồi, không đủ điều kiện gắn vào sản phẩm OCOP.",
+                    'INVALID_LOT_STATUS',
+                    null,
+                    422
+                );
+            }
+
+            if ($lot->expiry_date && $lot->expiry_date->lt(now()->startOfDay())) {
+                throw new DomainException(
+                    "Lô hàng [{$lot->lot_code}] đã hết hạn sử dụng ({$lot->expiry_date->format('Y-m-d')}).",
+                    'LOT_EXPIRED',
+                    null,
+                    422
+                );
+            }
+
+            // 3. Block source harvest that failed KCS / PHI / Lab / Quota safety gates
+            if ($harvest) {
+                $quickLab = is_array($harvest->kcs_quick_lab) ? $harvest->kcs_quick_lab : [];
+                $gateCheck = is_array($harvest->kcs_gate_check) ? $harvest->kcs_gate_check : [];
+
+                if (
+                    $harvest->grade === 'REJECT'
+                    || $harvest->kcs_status === 'REJECTED'
+                    || (($quickLab['test_result'] ?? null) === 'LAB_REJECTED')
+                    || (array_key_exists('passed', $gateCheck) && $gateCheck['passed'] === false)
+                    || ($harvest->quota_audit_status === 'REJECTED')
+                ) {
+                    throw new DomainException(
+                        "Lô hàng [{$lot->lot_code}] có nguồn thu hoạch không đạt kiểm định an toàn KCS / PHI / Lab hoặc bị loại (REJECT), bị chặn liên kết vào sản phẩm OCOP.",
+                        'LOT_FAILED_KCS_OR_PHI',
+                        null,
+                        422
+                    );
+                }
+
+                // 4. Enforce origin consistency when Product specifies a Plot or PUC code
+                if (!empty($product->farm_plot_id) && $harvest->plot_id !== $product->farm_plot_id) {
+                    throw new DomainException(
+                        "Lô hàng [{$lot->lot_code}] xuất phát từ thửa đất khác với thửa đất đã ghim trên sản phẩm OCOP.",
+                        'LOT_ORIGIN_MISMATCH',
+                        null,
+                        422
+                    );
+                }
+
+                $lotPuc = strtoupper(trim((string) ($unit?->unit_code ?? '')));
+                $productPuc = strtoupper(trim((string) ($product->puc_code ?? '')));
+                if ($productPuc !== '' && $lotPuc !== '' && $productPuc !== $lotPuc) {
+                    throw new DomainException(
+                        "Lô hàng [{$lot->lot_code}] thuộc mã vùng trồng [{$lotPuc}], không khớp với mã vùng trồng [{$productPuc}] của sản phẩm.",
+                        'LOT_PUC_MISMATCH',
+                        null,
+                        422
+                    );
+                }
+            }
+
+            // 5. Enforce lot quantity mass-balance across attached products
+            $lotTotalQty = (float) $lot->quantity;
+            $alreadyAllocated = (float) ProductLotModel::where('lot_id', $lot->id)->sum('quantity');
+            $remainingQty = round($lotTotalQty - $alreadyAllocated, 4);
+
+            if ($remainingQty <= 0) {
+                throw new DomainException(
+                    "Lô hàng [{$lot->lot_code}] đã phân bổ hết sản lượng khả dụng ({$lotTotalQty} {$lot->unit}).",
+                    'LOT_QUANTITY_EXHAUSTED',
+                    null,
+                    422
+                );
+            }
+
+            $requestedQty = $dto->quantity !== null ? (float) $dto->quantity : $remainingQty;
+            if ($requestedQty <= 0) {
+                throw new DomainException('Sản lượng phân bổ phải lớn hơn 0.', 'INVALID_QUANTITY', null, 422);
+            }
+
+            if ($requestedQty - $remainingQty > 0.0001) {
+                throw new DomainException(
+                    "Sản lượng yêu cầu ({$requestedQty} {$lot->unit}) vượt quá sản lượng còn lại của lô [{$lot->lot_code}] ({$remainingQty} {$lot->unit}).",
+                    'LOT_QUANTITY_EXCEEDED',
+                    null,
+                    422
+                );
+            }
+
+            ProductLotModel::create([
+                'product_id' => $product->id,
+                'lot_id' => $lot->id,
+                'quantity' => $requestedQty,
+                'created_at' => now(),
+            ]);
+
+            $this->auditService->log(
+                action: 'PRODUCT_LOT_ATTACHED',
+                entityType: 'Product',
+                entityId: $product->id,
+                after: ['product_id' => $product->id, 'lot_id' => $lot->id, 'quantity' => $requestedQty],
+                cooperativeId: $product->cooperative_id
+            );
+        });
+    }
+
+    private function assertProductReferencesBelongToCooperative(string $coopId, ?string $farmPlotId, ?string $dossierId): void
+    {
+        if (!empty($farmPlotId)) {
+            $plotValid = FarmPlotModel::where('id', $farmPlotId)
+                ->whereHas('productionUnit', fn ($q) => $q->where('cooperative_id', $coopId))
+                ->exists();
+            if (!$plotValid) {
+                throw new DomainException(
+                    'Thửa đất vùng trồng không tồn tại hoặc không thuộc Hợp tác xã hiện tại.',
+                    'FARM_PLOT_TENANT_MISMATCH',
+                    null,
+                    422
+                );
+            }
         }
 
-        ProductLotModel::create([
-            'product_id' => $product->id,
-            'lot_id' => $lot->id,
-            'quantity' => $dto->quantity ?: (float) $lot->quantity,
-            'created_at' => now(),
-        ]);
-
-        $this->auditService->log(
-            action: 'PRODUCT_LOT_ATTACHED',
-            entityType: 'Product',
-            entityId: $product->id,
-            after: ['product_id' => $product->id, 'lot_id' => $lot->id, 'quantity' => $dto->quantity],
-            cooperativeId: $product->cooperative_id
-        );
+        if (!empty($dossierId)) {
+            $dossierValid = OcopApplicationModel::withoutTenantScope()
+                ->where('id', $dossierId)
+                ->where('cooperative_id', $coopId)
+                ->exists();
+            if (!$dossierValid) {
+                throw new DomainException(
+                    'Hồ sơ OCOP liên kết không tồn tại hoặc không thuộc Hợp tác xã hiện tại.',
+                    'DOSSIER_TENANT_MISMATCH',
+                    null,
+                    422
+                );
+            }
+        }
     }
 
     public function detachLot(string $productId, string $lotId): void

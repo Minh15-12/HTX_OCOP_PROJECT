@@ -127,4 +127,9 @@ class EvidenceModel extends Model
             'indicator_id'
         )->withPivot(['relevance', 'note', 'created_by', 'created_at']);
     }
+
+    public function links(): HasMany
+    {
+        return $this->hasMany(EvidenceLinkModel::class, 'evidence_id');
+    }
 }

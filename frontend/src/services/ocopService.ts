@@ -249,6 +249,10 @@ export const ocopServiceFull = {
     return res.data?.data || res.data;
   },
 
+  async deleteEvidence(evidenceId: string): Promise<void> {
+    await apiClient.delete(`/ocop/evidences/${evidenceId}`);
+  },
+
   async getEvidenceDownloadUrl(evidenceId: string): Promise<string> {
     const res = await apiClient.get<any>(`/ocop/evidences/${evidenceId}/download`);
     const payload = res.data?.data || res.data;

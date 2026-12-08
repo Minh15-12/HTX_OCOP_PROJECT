@@ -228,7 +228,23 @@ class OcopScoreSuggestionService
             if ($units->isNotEmpty()) {
                 $unitIds = $units->pluck('id');
                 $unitLocations = $units->pluck('location')
-                    ->map(fn ($loc) => is_array($loc) ? implode(', ', array_filter(array_map('strval', $loc))) : trim((string) $loc))
+                    ->map(function ($loc) {
+                        if (!is_array($loc)) {
+                            return trim((string) $loc);
+                        }
+                        $preferred = array_filter([
+                            $loc['address'] ?? null,
+                            $loc['commune'] ?? $loc['ward'] ?? null,
+                            $loc['district'] ?? null,
+                            $loc['province'] ?? null,
+                        ], fn ($v) => is_scalar($v) && trim((string) $v) !== '');
+                        if (!empty($preferred)) {
+                            return implode(', ', array_map(fn ($v) => trim((string) $v), $preferred));
+                        }
+                        $scalars = array_filter($loc, fn ($v) => is_scalar($v) && trim((string) $v) !== '');
+
+                        return implode(', ', array_map(fn ($v) => trim((string) $v), $scalars));
+                    })
                     ->filter()
                     ->unique()
                     ->values()

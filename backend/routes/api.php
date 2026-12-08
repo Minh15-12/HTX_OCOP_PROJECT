@@ -257,6 +257,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::post('/products', [ProductController::class, 'store'])->name('api.products.store');
     Route::get('/products/{id}', [ProductController::class, 'show'])->name('api.products.show');
     Route::patch('/products/{id}', [ProductController::class, 'update'])->name('api.products.update');
+    Route::delete('/products/{id}', [ProductController::class, 'destroy'])->name('api.products.destroy');
     Route::get('/products/{product_id}/lots', [ProductController::class, 'listLots'])->name('api.products.lots.index');
     Route::post('/products/{product_id}/lots', [ProductController::class, 'attachLot'])->name('api.products.lots.attach');
     Route::delete('/products/{product_id}/lots/{lot_id}', [ProductController::class, 'detachLot'])->name('api.products.lots.detach');
@@ -401,6 +402,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::post('/ocop/evidences/{id}/links', [EvidenceLinkController::class, 'linkToIndicator'])->name('api.ocop.evidences.links.store');
     Route::delete('/ocop/evidences/{id}/links/{indicatorId}', [EvidenceLinkController::class, 'unlinkFromIndicator'])->name('api.ocop.evidences.links.destroy');
     Route::post('/ocop/evidences/{id}/verify', [EvidenceController::class, 'verify'])->name('api.ocop.evidences.verify');
+    Route::delete('/ocop/evidences/{id}', [EvidenceController::class, 'destroy'])->name('api.ocop.evidences.destroy');
 
     // OCOP Evaluation Sessions, Scoring & Decisions (Section 32 of 12_API_SPECIFICATION.md)
     Route::get('/ocop/evaluation-sessions', [EvaluationSessionController::class, 'index'])->name('api.ocop.evaluation-sessions.index');

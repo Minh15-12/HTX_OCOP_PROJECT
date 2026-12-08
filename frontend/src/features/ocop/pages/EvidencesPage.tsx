@@ -24,6 +24,8 @@ export const EvidencesPage: React.FC = () => {
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(5);
   const [isUploading, setIsUploading] = useState<boolean>(false);
+  const [deleteTarget, setDeleteTarget] = useState<EvidenceRecord | null>(null);
+  const [isDeleting, setIsDeleting] = useState<boolean>(false);
 
   const {
     data: apiEvidencesData = [],
@@ -186,6 +188,8 @@ export const EvidencesPage: React.FC = () => {
     cropSeasonId?: string;
     dateFrom?: string;
     dateTo?: string;
+    validFrom?: string;
+    validTo?: string;
   }) => {
     try {
       setIsUploading(true);
@@ -194,6 +198,8 @@ export const EvidencesPage: React.FC = () => {
         formData.append('file', data.file);
         formData.append('title', data.title);
         formData.append('evidence_type', data.evidenceType);
+        if (data.validFrom) formData.append('valid_from', data.validFrom);
+        if (data.validTo) formData.append('valid_to', data.validTo);
 
         const res: any = await apiClient.post('/ocop/evidences', formData, {
           headers: { 'Content-Type': 'multipart/form-data' },
@@ -217,7 +223,9 @@ export const EvidencesPage: React.FC = () => {
         const appRes: any = await apiClient.get('/ocop/applications');
         const apps = appRes.data?.data || appRes.data || [];
         const draftApp = apps.find(
-          (a: any) => !a.status || a.status === 'DRAFT' || a.status === 'NEEDS_SUPPLEMENT'
+          (a: any) =>
+            !a.status ||
+            ['DRAFT', 'SELF_ASSESSING', 'SELF_EVALUATING', 'NEED_REVISION'].includes(a.status)
         );
         const targetAppId = draftApp?.id;
 
@@ -307,6 +315,22 @@ export const EvidencesPage: React.FC = () => {
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      setIsDeleting(true);
+      await ocopServiceFull.deleteEvidence(deleteTarget.id);
+      showToast(`Đã xóa minh chứng [${deleteTarget.name}] thành công!`);
+      setDeleteTarget(null);
+      setSelectedFile(null);
+      refetch();
+    } catch (err: any) {
+      showToast(`Lỗi khi xóa minh chứng: ${err?.message || err?.response?.data?.message || 'Không thể xóa'}`, 'error');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
   return (
     <div className="space-y-5 pb-20 animate-fade-in text-slate-800">
       {/* Header Banner */}
@@ -387,7 +411,38 @@ export const EvidencesPage: React.FC = () => {
         }}
         onReplaceVersion={(item) => handleReplaceVersion(item)}
         onVerify={(item, status) => handleVerifyEvidence(item, status)}
+        onDelete={(item) => setDeleteTarget(item)}
       />
+
+      {/* Delete Evidence Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs text-xs">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xl p-5 space-y-4">
+            <h3 className="text-sm font-black text-slate-900">Xác nhận xóa tài liệu minh chứng</h3>
+            <p className="text-slate-600">
+              Bạn chắc chắn muốn xóa minh chứng <strong className="text-slate-900">{deleteTarget.name}</strong>? Tài liệu thuộc hồ sơ đã nộp sẽ bị khóa không cho xóa.
+            </p>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={isDeleting}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDelete}
+                disabled={isDeleting}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-50"
+              >
+                {isDeleting ? 'Đang xóa...' : 'Xác nhận xóa'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Link Evidence to Indicator Modal */}
       {linkingTarget && (

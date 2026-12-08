@@ -61,7 +61,9 @@ class LotService
     public function getLotById(string $id): LotModel
     {
         $query = LotModel::with([
-            'harvest.cropSeason.productionUnit.cooperative',
+            'harvest.cropSeason' => fn ($q) => $q->withoutGlobalScope('tenant')->with([
+                'productionUnit' => fn ($uq) => $uq->withoutGlobalScope('tenant')->with('cooperative'),
+            ]),
             'harvest.plot.memberAssignments.member',
         ]);
 
@@ -73,7 +75,8 @@ class LotService
             throw new DomainException('Lô sản phẩm không tồn tại trong hệ thống', 'LOT_NOT_FOUND', null, 404);
         }
 
-        if ($this->tenantContext->hasTenant() && $lot->harvest->cropSeason->productionUnit->cooperative_id !== $this->tenantContext->getCooperativeId()) {
+        $lotCoopId = $lot->harvest?->cropSeason?->productionUnit?->cooperative_id;
+        if ($this->tenantContext->hasTenant() && $lotCoopId !== $this->tenantContext->getCooperativeId()) {
             throw new DomainException('Bạn không có quyền truy cập lô sản phẩm của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
         }
 

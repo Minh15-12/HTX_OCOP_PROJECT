@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Clock, FileCheck2, MinusCircle, Save } from 'lucide-react';
 
 export interface ChecklistItem {
@@ -33,6 +33,14 @@ export const DossierChecklistTab: React.FC<DossierChecklistTabProps> = ({
     return map;
   });
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    const map: Record<string, 'PENDING' | 'COMPLETED' | 'NOT_APPLICABLE'> = {};
+    items.forEach((it) => {
+      map[it.code] = it.status;
+    });
+    setDraftStatuses(map);
+  }, [items]);
 
   const handleSave = async () => {
     setIsSaving(true);

@@ -32,6 +32,7 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
 }) => {
   const queryClient = useQueryClient();
   const [feedbackToast, setFeedbackToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const [isSubmitConfirmOpen, setIsSubmitConfirmOpen] = useState<boolean>(false);
 
   const isSubmittedOrBeyond = [
     'SUBMITTED',
@@ -86,6 +87,7 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
   const submitMutation = useMutation({
     mutationFn: () => ocopServiceFull.submitDossier(dossier.id),
     onSuccess: () => {
+      setIsSubmitConfirmOpen(false);
       setFeedbackToast({
         message: 'Nộp hồ sơ lên Hội đồng Thẩm định OCOP thành công! Toàn bộ điểm số và minh chứng đã được khóa an toàn.',
         type: 'success',
@@ -98,6 +100,7 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
       setTimeout(() => setFeedbackToast(null), 5000);
     },
     onError: (err: any) => {
+      setIsSubmitConfirmOpen(false);
       setFeedbackToast({
         message: err?.message || err?.response?.data?.message || 'Nộp hồ sơ thất bại. Vui lòng kiểm tra lại điều kiện minh chứng bắt buộc.',
         type: 'error',
@@ -114,13 +117,52 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
       });
       return;
     }
-    if (window.confirm('Xác nhận nộp hồ sơ chính thức lên Hội đồng OCOP? Sau khi nộp, hồ sơ sẽ chuyển sang trạng thái KHÓA CHỈ ĐỌC (Read-only) và không thể tự ý sửa đổi.')) {
-      submitMutation.mutate();
-    }
+    setIsSubmitConfirmOpen(true);
   };
 
   return (
     <div className="space-y-6">
+      {/* Submission Confirmation Modal */}
+      {isSubmitConfirmOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200 text-xs">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="font-black text-sm text-slate-900">Xác nhận nộp chính thức hồ sơ OCOP</h4>
+                <p className="text-slate-500 mt-0.5">
+                  Sau khi nộp, hồ sơ chuyển sang trạng thái KHÓA CHỈ ĐỌC (Read-only) theo QĐ 148/QĐ-TTg.
+                </p>
+              </div>
+            </div>
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
+              <div>Mã hồ sơ: <strong className="font-mono text-slate-900">{dossier.code}</strong></div>
+              <div>Tổng điểm tự chấm: <strong className="font-mono text-emerald-800">{calculation.totalScore.toFixed(1)} / 100đ</strong></div>
+              <div>Cơ quan tiếp nhận: <strong className="text-slate-900">{authorityLevel}</strong></div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setIsSubmitConfirmOpen(false)}
+                disabled={submitMutation.isPending}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 font-bold hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                onClick={() => submitMutation.mutate()}
+                disabled={submitMutation.isPending}
+                className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold cursor-pointer disabled:opacity-50"
+              >
+                {submitMutation.isPending ? 'Đang nộp hồ sơ...' : 'Xác nhận nộp hồ sơ'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Toast Alert */}
       {feedbackToast && (
         <div

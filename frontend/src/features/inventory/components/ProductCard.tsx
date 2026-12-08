@@ -264,7 +264,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 Lô tem GS1 liên kết:
               </div>
               <div className="text-[11.5px] font-black text-slate-900">
-                {product.lots_count || 1} lô thu hoạch đang lưu hành
+                {product.lots_count ?? 0} lô thu hoạch đang lưu hành
               </div>
             </div>
           </div>

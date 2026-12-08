@@ -199,7 +199,7 @@ export const EvidencePreviewDrawer: React.FC<EvidencePreviewDrawerProps> = ({
         >
           <Download className="w-4 h-4" /> Tải xuống
         </button>
-        {canEdit && (!activeRecord.applicationStatus || ['DRAFT', 'RETURNED'].includes(activeRecord.applicationStatus)) && (
+        {canEdit && (!activeRecord.applicationStatus || ['DRAFT', 'SELF_ASSESSING', 'SELF_EVALUATING', 'NEED_REVISION', 'RETURNED'].includes(activeRecord.applicationStatus)) && (
           <div className="grid grid-cols-2 gap-2 text-xs">
             <button
               type="button"

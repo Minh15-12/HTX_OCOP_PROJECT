@@ -86,6 +86,7 @@ export const ProductsPage: React.FC = () => {
     unit: 'kg',
   });
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [deleteConfirmProduct, setDeleteConfirmProduct] = useState<ProductItem | null>(null);
   const [attachModalOpen, setAttachModalOpen] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState<string>('');
   const [selectedLotId, setSelectedLotId] = useState<string>('');
@@ -114,6 +115,19 @@ export const ProductsPage: React.FC = () => {
       showToast(`Đã cập nhật sản phẩm "${updatedProd.product_name}" thành công!`);
     },
     onError: (err: any) => showToast(err?.message || err?.response?.data?.message || 'Có lỗi khi cập nhật sản phẩm', 'danger'),
+  });
+
+  const deleteProductMutation = useMutation({
+    mutationFn: (id: string) => productApi.deleteProduct(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+      setDeleteConfirmProduct(null);
+      setSelectedProduct(null);
+      showToast('Đã xóa sản phẩm OCOP thành công!');
+    },
+    onError: (err: any) => {
+      showToast(err?.message || err?.response?.data?.message || 'Không thể xóa sản phẩm OCOP', 'danger');
+    },
   });
 
   const attachLotMutation = useMutation({
@@ -181,10 +195,20 @@ export const ProductsPage: React.FC = () => {
   const totalLotsLinked = products.reduce((sum, p) => sum + (p.lots_count || 0), 0);
 
   const handleOpenAttachLot = (productId?: string) => {
-    if (productId) setSelectedProductId(productId);
-    else if (products.length > 0) setSelectedProductId(products[0].id);
-    const validLotHarvest = harvests.find((h) => Boolean(h.lot_id));
+    const targetProdId = productId || products[0]?.id || '';
+    if (targetProdId) setSelectedProductId(targetProdId);
+    const targetProd = products.find((p) => p.id === targetProdId);
+    const blockedStatuses = ['RECALLED', 'EXPIRED', 'REJECTED', 'TRANSFORMED', 'DISPOSED', 'CANCELLED'];
+    const validLotHarvest = harvests.find((h) => {
+      if (!h.lot_id) return false;
+      const st = String((h as any).lot_status || 'CREATED').toUpperCase();
+      if (blockedStatuses.includes(st)) return false;
+      if (h.quality_grade === 'REJECT' || h.kcs_status === 'REJECTED' || h.kcs_quick_lab?.test_result === 'LAB_REJECTED' || h.is_phi_cleared === false) return false;
+      if (targetProd?.farm_plot_id && h.plot_id && targetProd.farm_plot_id !== h.plot_id) return false;
+      return true;
+    });
     setSelectedLotId(validLotHarvest?.lot_id || '');
+    setAttachQuantity(Number(validLotHarvest?.quantity_kg || 0));
     setAttachModalOpen(true);
   };
 
@@ -530,11 +554,53 @@ export const ProductsPage: React.FC = () => {
         isOpen={!!selectedProduct}
         onClose={() => setSelectedProduct(null)}
         onEditProduct={handleOpenEditProduct}
+        onDeleteProduct={(prod) => setDeleteConfirmProduct(prod)}
         onOpenAttachLot={(id) => {
           setSelectedProduct(null);
           handleOpenAttachLot(id);
         }}
       />
+
+      {/* Delete Product Confirmation Modal */}
+      {deleteConfirmProduct && (
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-modal border border-slate-200">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div>
+                <h4 className="font-black text-sm text-slate-900">Xác nhận xóa sản phẩm OCOP</h4>
+                <p className="text-xs text-slate-500">
+                  Hệ thống chỉ cho phép xóa sản phẩm chưa liên kết lô GS1 và chưa lập hồ sơ OCOP.
+                </p>
+              </div>
+            </div>
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
+              <div>Mã sản phẩm: <strong className="font-mono text-slate-800">{deleteConfirmProduct.product_code}</strong></div>
+              <div>Tên sản phẩm: <strong className="text-slate-900">{deleteConfirmProduct.product_name}</strong></div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setDeleteConfirmProduct(null)}
+                disabled={deleteProductMutation.isPending}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 font-bold text-xs hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={() => deleteProductMutation.mutate(deleteConfirmProduct.id)}
+                disabled={deleteProductMutation.isPending}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs cursor-pointer disabled:opacity-50"
+              >
+                {deleteProductMutation.isPending ? 'Đang xóa...' : 'Xác nhận xóa'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* OCOP Product Catalogue Modal (Print & PDF) */}
       <OcopProductCatalogueModal

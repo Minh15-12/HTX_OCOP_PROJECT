@@ -14,6 +14,7 @@ interface ProductDrawerProps {
   onClose: () => void;
   onOpenAttachLot?: (productId: string) => void;
   onEditProduct?: (product: ProductItem) => void;
+  onDeleteProduct?: (product: ProductItem) => void;
 }
 
 export const ProductDrawer: React.FC<ProductDrawerProps> = ({
@@ -22,6 +23,7 @@ export const ProductDrawer: React.FC<ProductDrawerProps> = ({
   onClose,
   onOpenAttachLot,
   onEditProduct,
+  onDeleteProduct,
 }) => {
   const [activeTab, setActiveTab] = useState<ProductDrawerTab>('commercial');
 
@@ -73,6 +75,7 @@ export const ProductDrawer: React.FC<ProductDrawerProps> = ({
             onClose={onClose}
             onOpenAttachLot={onOpenAttachLot}
             onEditProduct={onEditProduct}
+            onDeleteProduct={onDeleteProduct}
           />
 
           {/* Tab Navigation */}

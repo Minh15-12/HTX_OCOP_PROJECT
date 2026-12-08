@@ -1,5 +1,5 @@
-import React from 'react';
-import { Link as LinkIcon, ShieldCheck } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, Link as LinkIcon, ShieldCheck } from 'lucide-react';
 import { ProductItem } from '@/services/productApi';
 import type { HarvestItem } from '@/types/agriculture';
 
@@ -18,6 +18,40 @@ interface AttachLotModalProps {
   isPending: boolean;
 }
 
+const BLOCKED_LOT_STATUSES = ['RECALLED', 'EXPIRED', 'REJECTED', 'TRANSFORMED', 'DISPOSED', 'CANCELLED'];
+
+function getLotIneligibilityReason(h: HarvestItem, product?: ProductItem): string | null {
+  const lotStatus = String((h as any).lot_status || 'CREATED').toUpperCase();
+  if (BLOCKED_LOT_STATUSES.includes(lotStatus)) {
+    return `Trạng thái lô ${lotStatus}`;
+  }
+  if ((h as any).expiry_date) {
+    const exp = new Date((h as any).expiry_date);
+    if (!Number.isNaN(exp.getTime()) && exp < new Date(new Date().toISOString().slice(0, 10))) {
+      return `Hết hạn ${(h as any).expiry_date}`;
+    }
+  }
+  if (
+    h.quality_grade === 'REJECT' ||
+    h.kcs_status === 'REJECTED' ||
+    h.kcs_quick_lab?.test_result === 'LAB_REJECTED' ||
+    h.is_phi_cleared === false ||
+    h.kcs_gate_check?.passed === false ||
+    h.quota_audit_status === 'REJECTED'
+  ) {
+    return 'Không đạt KCS / PHI / Lab';
+  }
+  if (product?.farm_plot_id && h.plot_id && product.farm_plot_id !== h.plot_id) {
+    return 'Khác thửa đất đã ghim trên sản phẩm';
+  }
+  if (product?.puc_code && (h as any).puc_code) {
+    if (String(product.puc_code).trim().toUpperCase() !== String((h as any).puc_code).trim().toUpperCase()) {
+      return `Khác PUC (${(h as any).puc_code})`;
+    }
+  }
+  return null;
+}
+
 export const AttachLotModal: React.FC<AttachLotModalProps> = ({
   isOpen,
   onClose,
@@ -32,7 +66,61 @@ export const AttachLotModal: React.FC<AttachLotModalProps> = ({
   onSubmit,
   isPending,
 }) => {
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const selectedProduct = useMemo(
+    () => products.find((p) => p.id === selectedProductId),
+    [products, selectedProductId]
+  );
+
+  const lotHarvests = useMemo(
+    () =>
+      harvests
+        .filter((h) => Boolean(h.lot_id))
+        .map((h) => ({
+          harvest: h,
+          blockReason: getLotIneligibilityReason(h, selectedProduct),
+        })),
+    [harvests, selectedProduct]
+  );
+
+  const selectedHarvestEntry = useMemo(
+    () => lotHarvests.find((entry) => entry.harvest.lot_id === selectedLotId),
+    [lotHarvests, selectedLotId]
+  );
+
   if (!isOpen) return null;
+
+  const handleFormSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    if (!selectedProductId) {
+      setFormError('Vui lòng chọn Sản phẩm OCOP.');
+      return;
+    }
+    if (!selectedLotId || !selectedHarvestEntry) {
+      setFormError('Vui lòng chọn một Lô thu hoạch GS1 hợp lệ.');
+      return;
+    }
+    if (selectedHarvestEntry.blockReason) {
+      setFormError(`Lô này không đủ điều kiện liên kết: ${selectedHarvestEntry.blockReason}.`);
+      return;
+    }
+    const maxQty = Number(selectedHarvestEntry.harvest.quantity_kg || 0);
+    if (!Number.isFinite(attachQuantity) || attachQuantity <= 0) {
+      setFormError('Sản lượng phân bổ phải lớn hơn 0.');
+      return;
+    }
+    if (maxQty > 0 && attachQuantity > maxQty) {
+      setFormError(`Sản lượng phân bổ (${attachQuantity}) vượt quá sản lượng lô (${maxQty} ${(selectedHarvestEntry.harvest as any).unit || 'kg'}).`);
+      return;
+    }
+
+    onSubmit(e);
+  };
+
+  const lotUnit = (selectedHarvestEntry?.harvest as any)?.unit || 'kg';
 
   return (
     <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
@@ -44,21 +132,33 @@ export const AttachLotModal: React.FC<AttachLotModalProps> = ({
           </h3>
         </div>
         <p className="text-xs text-slate-500">
-          Gán lô nông sản đạt KCS Grade A từ nhật ký thu hoạch vào mã sản phẩm OCOP để in tem GS1-128 chuẩn quốc gia.
+          Chỉ những lô nông sản đạt KCS, tuân thủ PHI, còn hiệu lực và đúng vùng trồng mới được phép liên kết vào mã sản phẩm OCOP.
         </p>
 
-        <form onSubmit={onSubmit} className="space-y-3.5 text-xs">
+        {formError && (
+          <div
+            role="alert"
+            className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2"
+          >
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{formError}</span>
+          </div>
+        )}
+
+        <form noValidate onSubmit={handleFormSubmit} className="space-y-3.5 text-xs">
           <div>
             <label className="block font-bold text-slate-700 mb-1">Chọn Sản phẩm OCOP *</label>
             <select
               value={selectedProductId}
-              onChange={(e) => setSelectedProductId(e.target.value)}
+              onChange={(e) => {
+                setSelectedProductId(e.target.value);
+                setFormError(null);
+              }}
               className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold text-slate-900"
-              required
             >
               {products.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.product_name} ({p.product_code}) - {p.star_rating || 4} Sao
+                  {p.product_name} ({p.product_code}) - {p.star_rating || 0} Sao
                 </option>
               ))}
             </select>
@@ -68,38 +168,52 @@ export const AttachLotModal: React.FC<AttachLotModalProps> = ({
             <label className="block font-bold text-slate-700 mb-1">Chọn Lô Thu Hoạch Đạt KCS *</label>
             <select
               value={selectedLotId}
-              onChange={(e) => setSelectedLotId(e.target.value)}
+              onChange={(e) => {
+                const newLotId = e.target.value;
+                setSelectedLotId(newLotId);
+                setFormError(null);
+                const found = lotHarvests.find((item) => item.harvest.lot_id === newLotId);
+                if (found && Number(found.harvest.quantity_kg || 0) > 0) {
+                  setAttachQuantity(Number(found.harvest.quantity_kg));
+                }
+              }}
               className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono text-emerald-800 font-bold"
-              required
             >
-              {harvests.filter((h) => Boolean(h.lot_id)).length === 0 ? (
+              {lotHarvests.length === 0 ? (
                 <option value="">Chưa có lô thu hoạch nào được cấp mã lô GS1...</option>
               ) : (
-                harvests
-                  .filter((h) => Boolean(h.lot_id))
-                  .map((h) => (
-                    <option key={h.id} value={h.lot_id!}>
-                      {h.lot_code || h.harvest_code} - {h.plot_name} ({h.grade_a_kg} kg Loại A, Brix {h.brix_level ?? '—'})
+                <>
+                  <option value="">-- Chọn lô GS1 đạt kiểm định --</option>
+                  {lotHarvests.map(({ harvest: h, blockReason }) => (
+                    <option key={h.id} value={h.lot_id!} disabled={Boolean(blockReason)}>
+                      {h.lot_code || h.harvest_code} - {h.plot_name} ({h.quantity_kg} {(h as any).unit || 'kg'}, Brix {h.brix_level ?? '—'})
+                      {blockReason ? ` [BỊ KHÓA: ${blockReason}]` : ' [Đạt chuẩn]'}
                     </option>
-                  ))
+                  ))}
+                </>
               )}
             </select>
           </div>
 
           <div>
             <label className="block font-bold text-slate-700 mb-1">
-              Số lượng phân bổ tem GS1 (Gói / Hộp)
+              Sản lượng phân bổ từ lô ({lotUnit}) *
             </label>
             <input
               type="number"
-              min="1"
-              step="1"
+              min="0.1"
+              step="0.5"
               value={attachQuantity}
-              onChange={(e) => setAttachQuantity(Number(e.target.value))}
+              onChange={(e) => {
+                setAttachQuantity(Number(e.target.value));
+                setFormError(null);
+              }}
               className="w-full px-3 py-2 border border-slate-300 rounded-lg font-bold text-slate-800"
             />
             <span className="text-[11px] text-slate-400 mt-0.5 block">
-              Số lượng bao bì thành phẩm dự kiến dán tem truy xuất nguồn gốc của lô này.
+              {selectedHarvestEntry
+                ? `Tổng sản lượng gốc của lô: ${selectedHarvestEntry.harvest.quantity_kg} ${lotUnit}. Không được phân bổ vượt quá sản lượng còn lại.`
+                : 'Chọn lô để xem sản lượng khả dụng.'}
             </span>
           </div>
 
@@ -123,7 +237,7 @@ export const AttachLotModal: React.FC<AttachLotModalProps> = ({
             <button
               type="submit"
               disabled={isPending}
-              className="px-5 py-2 bg-emerald-700 text-white rounded-lg font-extrabold hover:bg-emerald-800 shadow-md flex items-center gap-1.5 cursor-pointer"
+              className="px-5 py-2 bg-emerald-700 text-white rounded-lg font-extrabold hover:bg-emerald-800 shadow-md flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               {isPending ? 'Đang liên kết...' : 'Xác nhận liên kết'}
             </button>

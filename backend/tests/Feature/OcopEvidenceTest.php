@@ -334,4 +334,52 @@ class OcopEvidenceTest extends TestCase
         $response->assertStatus(403);
         $response->assertJsonPath('error.code', 'UNAUTHORIZED_TENANT_ACCESS');
     }
+
+    public function test_delete_evidence_succeeds_for_draft_and_blocks_locked_or_cross_tenant(): void
+    {
+        Storage::fake('local');
+        $auth1 = $this->createAuthUser();
+        $auth2 = $this->createAuthUser();
+        $ctx1 = $this->createTestApplicationContext($auth1['cooperative']->id);
+
+        $file = UploadedFile::fake()->create('draft_doc.pdf', 500, 'application/pdf');
+        $uploadResp = $this->actingAs($auth1['user'], 'sanctum')
+            ->postJson("/api/v1/ocop/applications/{$ctx1['app']->id}/evidences", [
+                'title' => 'Minh Chứng Nháp',
+                'evidence_type' => 'LEGAL_DOCUMENT',
+                'file' => $file,
+            ]);
+        $uploadResp->assertStatus(201);
+        $evidenceId = $uploadResp->json('data.id');
+
+        // Cross-tenant delete blocked 403
+        $this->actingAs($auth2['user'], 'sanctum')
+            ->deleteJson("/api/v1/ocop/evidences/{$evidenceId}")
+            ->assertStatus(403);
+
+        // Draft delete succeeds 200 and logs audit
+        $this->actingAs($auth1['user'], 'sanctum')
+            ->deleteJson("/api/v1/ocop/evidences/{$evidenceId}")
+            ->assertStatus(200);
+        $this->assertDatabaseMissing('evidences', ['id' => $evidenceId]);
+        $this->assertDatabaseHas('audit_events', [
+            'action' => 'EVIDENCE_DELETED',
+            'entity_id' => $evidenceId,
+        ]);
+
+        // Locked dossier evidence cannot be deleted
+        $upload2 = $this->actingAs($auth1['user'], 'sanctum')
+            ->postJson("/api/v1/ocop/applications/{$ctx1['app']->id}/evidences", [
+                'title' => 'Minh Chứng Khóa',
+                'evidence_type' => 'LEGAL_DOCUMENT',
+                'file' => UploadedFile::fake()->create('locked_doc.pdf', 400, 'application/pdf'),
+            ]);
+        $lockedEvId = $upload2->json('data.id');
+        $ctx1['app']->update(['status' => 'SUBMITTED']);
+
+        $this->actingAs($auth1['user'], 'sanctum')
+            ->deleteJson("/api/v1/ocop/evidences/{$lockedEvId}")
+            ->assertStatus(400)
+            ->assertJsonPath('error.code', 'DOSSIER_READ_ONLY_LOCKED');
+    }
 }

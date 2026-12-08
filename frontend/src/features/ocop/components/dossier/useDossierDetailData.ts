@@ -127,6 +127,8 @@ export function useDossierDetailData() {
     cropSeasonId?: string;
     dateFrom?: string;
     dateTo?: string;
+    validFrom?: string;
+    validTo?: string;
   }) => {
     if (!dossier?.id) return;
     try {
@@ -137,6 +139,8 @@ export function useDossierDetailData() {
         formData.append('title', data.title);
         formData.append('evidence_type', data.evidenceType);
         formData.append('application_id', dossier.id);
+        if (data.validFrom) formData.append('valid_from', data.validFrom);
+        if (data.validTo) formData.append('valid_to', data.validTo);
 
         const res: any = await apiClient.post(`/ocop/applications/${dossier.id}/evidences`, formData, {
           headers: { 'Content-Type': 'multipart/form-data' },
@@ -169,6 +173,8 @@ export function useDossierDetailData() {
       setIsAddEvidenceModalOpen(false);
       queryClient.invalidateQueries({ queryKey: ['ocop-evidences', dossier.id] });
       queryClient.invalidateQueries({ queryKey: ['ocop-evidences-list'] });
+      queryClient.invalidateQueries({ queryKey: ['ocop-dossier', dossier.id] });
+      queryClient.invalidateQueries({ queryKey: ['ocop-readiness', dossier.id] });
     } catch (err: any) {
       const errorMsg = err?.message || err?.response?.data?.message || 'Lỗi khi xử lý minh chứng';
       setToastMessage(`Lỗi: ${errorMsg}`);
@@ -184,11 +190,12 @@ export function useDossierDetailData() {
     try {
       await apiClient.post(`/ocop/applications/${dossier.id}/extract-evidence`, { extraction_type: 'ALL' });
       setToastMessage(
-        'Đã tự động trích xuất toàn bộ 5 bộ minh chứng số hóa cốt lõi từ dữ liệu HTX (Mẫu 01-PUC, Lao động, Chuỗi thu mua, Vốn góp, Sổ VietGAP)!'
+        'Đã tự động trích xuất toàn bộ bộ minh chứng số hóa cốt lõi từ dữ liệu HTX (Mẫu 01-PUC, Lao động, Chuỗi thu mua, Vốn góp, Sổ VietGAP, Kế toán, GS1)!'
       );
       queryClient.invalidateQueries({ queryKey: ['ocop-evidences', dossier.id] });
       queryClient.invalidateQueries({ queryKey: ['ocop-evidences-list'] });
       queryClient.invalidateQueries({ queryKey: ['ocop-dossier', dossier.id] });
+      queryClient.invalidateQueries({ queryKey: ['ocop-readiness', dossier.id] });
     } catch (err: any) {
       const errorMsg = err?.message || err?.response?.data?.message || 'Lỗi khi trích xuất minh chứng';
       setToastMessage(`Lỗi trích xuất: ${errorMsg}`);
@@ -221,21 +228,42 @@ export function useDossierDetailData() {
     try {
       const suggestionData = await ocopServiceFull.getScoreSuggestions(dossier.id);
       const suggestedMap: Record<string, number> = {};
-      if (Array.isArray(suggestionData?.suggestions)) {
-        suggestionData.suggestions.forEach((s: any) => {
-          const code = s.indicator_code || s.criterion_code || s.code;
-          const val = Number(s.suggested_score ?? s.score);
-          if (code && !Number.isNaN(val)) {
-            suggestedMap[code] = val;
-          }
-        });
-      } else if (suggestionData && typeof suggestionData === 'object' && suggestionData.scores) {
+      const suggestedExplanations: Record<string, string> = {};
+
+      const rawSuggestions = suggestionData?.suggestions;
+      const entries: any[] = Array.isArray(rawSuggestions)
+        ? rawSuggestions
+        : rawSuggestions && typeof rawSuggestions === 'object'
+        ? Object.entries(rawSuggestions).map(([key, item]: [string, any]) => ({
+            ...(typeof item === 'object' && item !== null ? item : {}),
+            indicator_code: (item as any)?.indicator_code || key,
+          }))
+        : [];
+
+      entries.forEach((s: any) => {
+        const code = s.indicator_code || s.criterion_code || s.code;
+        const val = Number(s.suggested_score ?? s.score);
+        if (code && !Number.isNaN(val)) {
+          suggestedMap[code] = val;
+        }
+        if (code && s.reason) {
+          suggestedExplanations[code] = String(s.reason);
+        }
+      });
+
+      if (Object.keys(suggestedMap).length === 0 && suggestionData?.scores && typeof suggestionData.scores === 'object') {
         Object.assign(suggestedMap, suggestionData.scores);
       }
 
       if (Object.keys(suggestedMap).length > 0) {
         setCriteriaScores((prev) => ({ ...prev, ...suggestedMap }));
-        setToastMessage(`Đã áp dụng ${Object.keys(suggestedMap).length} điểm gợi ý tự động từ dữ liệu hệ thống!`);
+        if (Object.keys(suggestedExplanations).length > 0) {
+          setCriteriaExplanations((prev) => ({ ...prev, ...suggestedExplanations }));
+        }
+        const totalSuggested = suggestionData?.total_suggested_score ?? Object.values(suggestedMap).reduce((a, b) => a + b, 0);
+        setToastMessage(
+          `Đã áp dụng ${Object.keys(suggestedMap).length} điểm gợi ý từ dữ liệu thật HTX (Tổng: ${Number(totalSuggested).toFixed(1)}đ — ${suggestionData?.predicted_star_label || ''}). Bấm "Lưu điểm & căn cứ" để đồng bộ!`
+        );
       } else {
         setCriteriaScores(DEFAULT_SUGGESTED_SCORES);
         setToastMessage(

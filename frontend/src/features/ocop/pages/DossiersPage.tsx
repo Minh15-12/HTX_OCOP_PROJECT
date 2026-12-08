@@ -5,6 +5,7 @@ import { ocopServiceFull, OcopDossierItem } from '../../../services/ocopService'
 import { Qd148DocumentModal } from '../components/Qd148DocumentModal';
 import { exportToExcel } from '@/utils/exportUtils';
 import { DossiersKpiCards } from '../components/DossiersKpiCards';
+import { DossiersStatsCharts } from '../components/DossiersStatsCharts';
 import { DossiersTable } from '../components/DossiersTable';
 import { OcopCertificationLifecycleCard } from '../components/OcopCertificationLifecycleCard';
 import { DossierQuickPreviewDrawer } from '../components/DossierQuickPreviewDrawer';
@@ -159,6 +160,9 @@ export const DossiersPage: React.FC = () => {
 
       {/* 4 KPI Top Stat Cards */}
       <DossiersKpiCards dossiers={dossiers} />
+
+      {/* 3 Visual Progress & Classification Charts */}
+      <DossiersStatsCharts dossiers={dossiers} />
 
       {/* Full-width Table & Charts */}
       <div className="space-y-6">

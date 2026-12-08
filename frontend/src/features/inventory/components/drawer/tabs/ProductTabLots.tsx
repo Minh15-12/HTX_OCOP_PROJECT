@@ -15,6 +15,7 @@ export const ProductTabLots: React.FC<ProductTabLotsProps> = ({
 }) => {
   const queryClient = useQueryClient();
   const [detachingLotId, setDetachingLotId] = useState<string | null>(null);
+  const [confirmDetachLotId, setConfirmDetachLotId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   // Fetch product lots
@@ -32,20 +33,20 @@ export const ProductTabLots: React.FC<ProductTabLotsProps> = ({
       queryClient.invalidateQueries({ queryKey: ['products'] });
       queryClient.invalidateQueries({ queryKey: ['productLots', product.id] });
       setDetachingLotId(null);
+      setConfirmDetachLotId(null);
       setMessage({ text: 'Đã gỡ liên kết lô thu hoạch thành công!', type: 'success' });
       setTimeout(() => setMessage(null), 3000);
     },
     onError: (err: any) => {
-      setMessage({ text: err?.message || 'Có lỗi khi gỡ liên kết lô', type: 'error' });
+      setMessage({ text: err?.message || err?.response?.data?.message || 'Có lỗi khi gỡ liên kết lô', type: 'error' });
       setDetachingLotId(null);
+      setConfirmDetachLotId(null);
     },
   });
 
-  const handleDetachLot = (lotId: string) => {
-    if (window.confirm('Bạn có chắc chắn muốn gỡ liên kết lô hàng GS1 này khỏi sản phẩm OCOP?')) {
-      setDetachingLotId(lotId);
-      detachMutation.mutate(lotId);
-    }
+  const handleConfirmDetachLot = (lotId: string) => {
+    setDetachingLotId(lotId);
+    detachMutation.mutate(lotId);
   };
 
   return (
@@ -102,10 +103,12 @@ export const ProductTabLots: React.FC<ProductTabLotsProps> = ({
           lots.map((lot: any, idx: number) => {
             const lotId = lot.id || lot.lot_id || `lot-${idx}`;
             const lotCode = lot.lot_code || lot.harvest_code || lot.code || `LOT-${lotId.slice(-6)}`;
-            const quantity = lot.quantity || lot.pivot?.quantity || 0;
+            const quantity = lot.pivot?.quantity ?? lot.quantity ?? 0;
+            const unitLabel = lot.unit || product.unit || 'Kg';
             const internalTracePath = `/trace/${encodeURIComponent(lotCode)}`;
             const traceUrl = `${window.location.origin}${internalTracePath}`;
             const isDetaching = detachingLotId === lotId || detachingLotId === lotCode;
+            const isConfirming = confirmDetachLotId === lotId;
 
             return (
               <div
@@ -129,7 +132,7 @@ export const ProductTabLots: React.FC<ProductTabLotsProps> = ({
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         Sản lượng liên kết:{' '}
                         <strong className="text-slate-800 font-mono">
-                          {quantity > 0 ? quantity.toLocaleString('vi-VN') : 'Theo vụ thu hoạch'} {product.unit || 'Kg'}
+                          {Number(quantity) > 0 ? Number(quantity).toLocaleString('vi-VN') : 'Theo vụ thu hoạch'} {unitLabel}
                         </strong>
                       </div>
                     </div>
@@ -152,15 +155,36 @@ export const ProductTabLots: React.FC<ProductTabLotsProps> = ({
                     </a>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleDetachLot(lotId)}
-                    disabled={isDetaching}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-lg border border-transparent hover:border-rose-200 transition cursor-pointer disabled:opacity-50"
-                  >
-                    <Unlink className="w-3.5 h-3.5" />
-                    {isDetaching ? 'Đang gỡ...' : 'Gỡ lô'}
-                  </button>
+                  {isConfirming ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDetachLotId(null)}
+                        disabled={isDetaching}
+                        className="px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                      >
+                        Hủy
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmDetachLot(lotId)}
+                        disabled={isDetaching}
+                        className="px-2.5 py-1 text-[11px] font-bold bg-rose-600 hover:bg-rose-700 text-white rounded-lg cursor-pointer disabled:opacity-50"
+                      >
+                        {isDetaching ? 'Đang gỡ...' : 'Xác nhận gỡ'}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDetachLotId(lotId)}
+                      disabled={isDetaching}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-lg border border-transparent hover:border-rose-200 transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Unlink className="w-3.5 h-3.5" />
+                      Gỡ lô
+                    </button>
+                  )}
                 </div>
               </div>
             );

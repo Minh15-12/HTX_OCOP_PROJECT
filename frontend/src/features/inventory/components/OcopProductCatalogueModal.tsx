@@ -216,25 +216,25 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
                           <div>
                             <span className="font-bold text-slate-500">Mã vùng trồng (PUC): </span>
                             <span className="font-mono font-bold text-slate-900">
-                              {p.puc_code || 'PUC-49-015-9923'}
+                              {p.puc_code || 'Chưa cập nhật'}
                             </span>
                           </div>
                           <div>
                             <span className="font-bold text-slate-500">Mã vạch GTIN-13: </span>
                             <span className="font-mono font-bold text-slate-900">
-                              {p.gtin_barcode || '8938501234015'}
+                              {p.gtin_barcode || 'Chưa cập nhật'}
                             </span>
                           </div>
                           <div>
                             <span className="font-bold text-slate-500">Tiêu chuẩn công bố: </span>
                             <span className="font-semibold text-slate-900">
-                              {p.standard_applied || 'VietGAP TCVN 11892-1:2017'}
+                              {p.standard_applied || 'Chưa cập nhật'}
                             </span>
                           </div>
                           <div>
                             <span className="font-bold text-slate-500">Quy cách bao gói: </span>
                             <span className="font-semibold text-slate-900">
-                              {p.specification || 'Túi hút chân không'}
+                              {p.specification || 'Chưa cập nhật'}
                             </span>
                           </div>
                           <div>
@@ -244,7 +244,7 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
                           <div>
                             <span className="font-bold text-slate-500">Hạn chứng nhận: </span>
                             <span className="font-mono font-bold text-slate-900">
-                              {p.expiry_date || '36 tháng kể từ ngày cấp'}
+                              {p.expiry_date || 'Chưa cấp hạn'}
                             </span>
                           </div>
                         </div>
@@ -282,7 +282,7 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
                   (Ký tên, đóng dấu và chịu trách nhiệm)
                 </div>
                 <div className="mt-12 text-slate-900 font-black">
-                  {(activeCooperative as any)?.representative_name || 'Mai Văn Khẩn'}
+                  {(activeCooperative as any)?.representative_name || 'Đại diện theo pháp luật HTX'}
                 </div>
               </div>
             </div>

@@ -242,5 +242,9 @@ export const productApi = {
     const res: any = await apiClient.delete(`/products/${productId}/lots/${lotId}`);
     return res.data;
   },
+
+  async deleteProduct(id: string): Promise<void> {
+    await apiClient.delete(`/products/${id}`);
+  },
 };
 

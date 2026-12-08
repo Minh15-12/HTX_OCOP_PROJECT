@@ -294,4 +294,15 @@ class EvidenceController extends BaseController
             message: $msg
         );
     }
+
+    public function destroy(string $id): JsonResponse
+    {
+        $this->assertCanUpload();
+        $this->uploadService->deleteEvidence($id);
+
+        return $this->success(
+            data: null,
+            message: 'Đã xóa minh chứng thành công'
+        );
+    }
 }

@@ -435,4 +435,191 @@ class HarvestLotProductTest extends TestCase
             'unit' => 'KG',
         ])->assertStatus(400)->assertJsonPath('error.code', 'SEASON_CLOSED');
     }
+
+    public function test_attach_lot_blocks_recalled_rejected_expired_over_quantity_origin_mismatch_and_cross_tenant(): void
+    {
+        $coopA = $this->createCooperative('HTX_SEC_A');
+        $coopB = $this->createCooperative('HTX_SEC_B');
+        $userA = $this->createUserWithPermissions($coopA, ['PRODUCT.CREATE', 'PRODUCT.READ', 'PRODUCT.UPDATE', 'PRODUCT.DELETE']);
+        $userB = $this->createUserWithPermissions($coopB, ['PRODUCT.CREATE', 'PRODUCT.UPDATE']);
+
+        $ctxA = $this->createAgricultureContext($coopA);
+        $ctxB = $this->createAgricultureContext($coopB);
+
+        // Second plot under same coop for origin mismatch test
+        $otherPlot = FarmPlotModel::create([
+            'id' => (string) Str::uuid(),
+            'production_unit_id' => $ctxA['unit']->id,
+            'plot_code' => 'PLOT_OTHER_'.Str::random(3),
+            'area' => 1.5,
+            'status' => 'ACTIVE',
+        ]);
+
+        // Product pinned to ctxA['plot']
+        $prodResp = $this->actingAs($userA, 'sanctum')->postJson('/api/v1/products', [
+            'product_code' => 'PRD_SEC_01',
+            'product_name' => 'Ớt Chuông Kiểm Định Nghiêm Ngặt',
+            'category' => 'Rau củ quả tươi cao cấp',
+            'farm_plot_id' => $ctxA['plot']->id,
+            'gtin_barcode' => '8938500000010',
+        ]);
+        $prodResp->assertStatus(201);
+        $productId = $prodResp->json('data.id');
+
+        // 1. Recalled lot -> 422 INVALID_LOT_STATUS
+        $harvestOk = HarvestModel::create([
+            'id' => (string) Str::uuid(),
+            'crop_season_id' => $ctxA['season']->id,
+            'plot_id' => $ctxA['plot']->id,
+            'harvest_date' => '2026-09-01',
+            'quantity' => 100,
+            'unit' => 'KG',
+            'grade' => 'GRADE_A',
+            'kcs_status' => 'APPROVED',
+        ]);
+        $recalledLot = LotModel::create([
+            'id' => (string) Str::uuid(),
+            'lot_code' => 'LOT_RECALLED_01',
+            'harvest_id' => $harvestOk->id,
+            'quantity' => 100,
+            'unit' => 'KG',
+            'status' => 'RECALLED',
+        ]);
+        $this->actingAs($userA, 'sanctum')
+            ->postJson("/api/v1/products/{$productId}/lots", ['lot_id' => $recalledLot->id, 'quantity' => 50])
+            ->assertStatus(422)->assertJsonPath('error.code', 'INVALID_LOT_STATUS');
+
+        // 2. Expired lot -> 422 LOT_EXPIRED
+        $expiredLot = LotModel::create([
+            'id' => (string) Str::uuid(),
+            'lot_code' => 'LOT_EXPIRED_01',
+            'harvest_id' => $harvestOk->id,
+            'quantity' => 100,
+            'unit' => 'KG',
+            'status' => 'CREATED',
+            'expiry_date' => '2020-01-01',
+        ]);
+        $this->actingAs($userA, 'sanctum')
+            ->postJson("/api/v1/products/{$productId}/lots", ['lot_id' => $expiredLot->id, 'quantity' => 50])
+            ->assertStatus(422)->assertJsonPath('error.code', 'LOT_EXPIRED');
+
+        // 3. Harvest failed KCS / LAB_REJECTED / PHI violation -> 422 LOT_FAILED_KCS_OR_PHI
+        $harvestFail = HarvestModel::create([
+            'id' => (string) Str::uuid(),
+            'crop_season_id' => $ctxA['season']->id,
+            'plot_id' => $ctxA['plot']->id,
+            'harvest_date' => '2026-09-01',
+            'quantity' => 100,
+            'unit' => 'KG',
+            'grade' => 'REJECT',
+            'kcs_status' => 'REJECTED',
+            'kcs_quick_lab' => ['test_result' => 'LAB_REJECTED'],
+        ]);
+        $badHarvestLot = LotModel::create([
+            'id' => (string) Str::uuid(),
+            'lot_code' => 'LOT_LAB_FAIL_01',
+            'harvest_id' => $harvestFail->id,
+            'quantity' => 100,
+            'unit' => 'KG',
+            'status' => 'CREATED',
+        ]);
+        $this->actingAs($userA, 'sanctum')
+            ->postJson("/api/v1/products/{$productId}/lots", ['lot_id' => $badHarvestLot->id, 'quantity' => 50])
+            ->assertStatus(422)->assertJsonPath('error.code', 'LOT_FAILED_KCS_OR_PHI');
+
+        // 4. Lot from another plot when product pins farm_plot_id -> 422 LOT_ORIGIN_MISMATCH
+        $harvestOtherPlot = HarvestModel::create([
+            'id' => (string) Str::uuid(),
+            'crop_season_id' => $ctxA['season']->id,
+            'plot_id' => $otherPlot->id,
+            'harvest_date' => '2026-09-01',
+            'quantity' => 100,
+            'unit' => 'KG',
+            'grade' => 'GRADE_A',
+        ]);
+        $otherPlotLot = LotModel::create([
+            'id' => (string) Str::uuid(),
+            'lot_code' => 'LOT_OTHER_PLOT_01',
+            'harvest_id' => $harvestOtherPlot->id,
+            'quantity' => 100,
+            'unit' => 'KG',
+            'status' => 'CREATED',
+        ]);
+        $this->actingAs($userA, 'sanctum')
+            ->postJson("/api/v1/products/{$productId}/lots", ['lot_id' => $otherPlotLot->id, 'quantity' => 50])
+            ->assertStatus(422)->assertJsonPath('error.code', 'LOT_ORIGIN_MISMATCH');
+
+        // 5. Valid lot quantity mass balance -> over-allocation fails 422 LOT_QUANTITY_EXCEEDED
+        $validLot = LotModel::create([
+            'id' => (string) Str::uuid(),
+            'lot_code' => 'LOT_VALID_BAL_01',
+            'harvest_id' => $harvestOk->id,
+            'quantity' => 80,
+            'unit' => 'KG',
+            'status' => 'CREATED',
+        ]);
+        $this->actingAs($userA, 'sanctum')
+            ->postJson("/api/v1/products/{$productId}/lots", ['lot_id' => $validLot->id, 'quantity' => 120])
+            ->assertStatus(422)->assertJsonPath('error.code', 'LOT_QUANTITY_EXCEEDED');
+
+        // Attach valid 80 KG -> succeeds 201
+        $this->actingAs($userA, 'sanctum')
+            ->postJson("/api/v1/products/{$productId}/lots", ['lot_id' => $validLot->id, 'quantity' => 80])
+            ->assertStatus(201);
+
+        // 6. Cross-tenant lot attachment blocked 403
+        $harvestB = HarvestModel::create([
+            'id' => (string) Str::uuid(),
+            'crop_season_id' => $ctxB['season']->id,
+            'plot_id' => $ctxB['plot']->id,
+            'harvest_date' => '2026-09-01',
+            'quantity' => 50,
+            'unit' => 'KG',
+        ]);
+        $lotB = LotModel::create([
+            'id' => (string) Str::uuid(),
+            'lot_code' => 'LOT_COOP_B_01',
+            'harvest_id' => $harvestB->id,
+            'quantity' => 50,
+            'unit' => 'KG',
+            'status' => 'CREATED',
+        ]);
+        $this->actingAs($userA, 'sanctum')
+            ->postJson("/api/v1/products/{$productId}/lots", ['lot_id' => $lotB->id, 'quantity' => 10])
+            ->assertStatus(403);
+
+        // 7. Delete product blocked while lot attached -> 409; succeeds after detach -> 200
+        $this->actingAs($userA, 'sanctum')
+            ->deleteJson("/api/v1/products/{$productId}")
+            ->assertStatus(409)->assertJsonPath('error.code', 'PRODUCT_HAS_LINKED_LOTS');
+
+        $this->actingAs($userA, 'sanctum')
+            ->deleteJson("/api/v1/products/{$productId}/lots/{$validLot->id}")
+            ->assertStatus(200);
+
+        $this->actingAs($userA, 'sanctum')
+            ->deleteJson("/api/v1/products/{$productId}")
+            ->assertStatus(200);
+
+        $this->assertDatabaseMissing('products', ['id' => $productId]);
+        $this->assertDatabaseHas('audit_events', [
+            'action' => 'PRODUCT_DELETED',
+            'entity_id' => $productId,
+        ]);
+
+        // 8. Invalid GTIN check digit blocked 422; CERTIFIED without decision blocked 422
+        $this->actingAs($userA, 'sanctum')->postJson('/api/v1/products', [
+            'product_code' => 'PRD_BAD_GTIN',
+            'product_name' => 'Test Bad GTIN',
+            'category' => 'Rau củ quả tươi cao cấp',
+            'gtin_barcode' => '8938500000019', // wrong check digit (should be 8)
+        ])->assertStatus(422);
+
+        $this->actingAs($userA, 'sanctum')->postJson('/api/v1/products', [
+            'product_code' => 'PRD_NO_DECISION',
+            'product_name' => 'Test No Decision',
+            'category' => 'Rau củ quả tươi cao cấp',
+            'ocop_status' => 'CERTIFIED',
+        ])->assertStatus(422)->assertJsonPath('error.code', 'CERTIFIED_REQUIRES_DECISION');
+    }
 }

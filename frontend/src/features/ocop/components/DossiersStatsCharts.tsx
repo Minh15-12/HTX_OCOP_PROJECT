@@ -1,7 +1,7 @@
 import React from 'react';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, ResponsiveContainer, 
-  PieChart, Pie, Cell 
+  PieChart, Pie, Cell, Tooltip as RechartsTooltip
 } from 'recharts';
 import { OcopDossierItem } from '../../../services/ocopService';
 
@@ -94,12 +94,13 @@ export const DossiersStatsCharts: React.FC<DossiersStatsChartsProps> = ({ dossie
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
+                <RechartsTooltip />
               </PieChart>
             </ResponsiveContainer>
           ) : (
             <div className="text-xs text-slate-400 font-medium">Chưa có dữ liệu</div>
           )}
-          <div className="absolute text-center">
+          <div className="absolute text-center pointer-events-none">
             <div className="text-xl font-black text-slate-900">{avgProgress}%</div>
             <div className="text-[10px] text-slate-400 font-bold">Trung bình</div>
           </div>
@@ -117,7 +118,8 @@ export const DossiersStatsCharts: React.FC<DossiersStatsChartsProps> = ({ dossie
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
               <XAxis dataKey="star" tick={{ fontSize: 10, fontWeight: 700 }} />
               <YAxis tick={{ fontSize: 10 }} allowDecimals={false} />
-              <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+              <RechartsTooltip />
+              <Bar dataKey="count" name="Số hồ sơ" radius={[6, 6, 0, 0]}>
                 {barDataStar.map((entry, index) => (
                   <Cell key={`bar-${index}`} fill={entry.fill} />
                 ))}
@@ -142,6 +144,7 @@ export const DossiersStatsCharts: React.FC<DossiersStatsChartsProps> = ({ dossie
                       <Cell key={`pie-${index}`} fill={entry.color} />
                     ))}
                   </Pie>
+                  <RechartsTooltip />
                 </PieChart>
               </ResponsiveContainer>
               <div className="space-y-1 text-[11px] font-bold text-slate-600 pl-2">

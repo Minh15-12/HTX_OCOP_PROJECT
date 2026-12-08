@@ -618,7 +618,7 @@ export const OcopReportsPage: React.FC = () => {
             </div>
           </div>
           <span className="text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
-            Cần hành động: 3 chỉ tiêu
+            Cần hành động: {gapAnalysis.length} chỉ tiêu
           </span>
         </div>
 

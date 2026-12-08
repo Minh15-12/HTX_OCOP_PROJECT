@@ -137,6 +137,20 @@ class ProductController extends BaseController
         );
     }
 
+    public function destroy(string $id): JsonResponse
+    {
+        if (!Gate::allows('PRODUCT.DELETE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xóa sản phẩm', status: 403);
+        }
+
+        $this->productService->deleteProduct($id);
+
+        return ApiResponse::success(
+            data: null,
+            message: 'Đã xóa sản phẩm thành công'
+        );
+    }
+
     public function attachLot(string $productId, AttachProductLotRequest $request): JsonResponse
     {
         if (!Gate::allows('PRODUCT.UPDATE')) {

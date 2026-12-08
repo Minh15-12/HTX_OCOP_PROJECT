@@ -178,9 +178,9 @@ export const DossiersTable: React.FC<DossiersTableProps> = ({
                       <Eye className="w-4 h-4 inline" />
                     </button>
                     <button
-                      onClick={() => navigate(`/ocop/dossiers/new`)}
+                      onClick={() => navigate(`/ocop/dossiers/${d.id}`)}
                       className="p-1 text-slate-400 hover:text-sky-700 transition-colors cursor-pointer"
-                      title="Chỉnh sửa"
+                      title={['SUBMITTED', 'APPROVED', 'CERTIFIED', 'IN_EVALUATION'].includes(String(d.status)) ? 'Xem hồ sơ (Đã khóa)' : 'Chấm điểm & Sửa hồ sơ'}
                     >
                       <Edit className="w-4 h-4 inline" />
                     </button>

@@ -223,4 +223,76 @@ class EvidenceUploadService
 
         return $attached->load(['currentVersion', 'versions', 'indicators', 'application']);
     }
+
+    public function deleteEvidence(string $evidenceId): void
+    {
+        $evidence = EvidenceModel::withoutTenantScope()
+            ->with(['application', 'versions', 'indicators'])
+            ->find($evidenceId);
+
+        if (!$evidence) {
+            throw new DomainException('Minh chứng không tồn tại trong hệ thống', 'EVIDENCE_NOT_FOUND', null, 404);
+        }
+
+        $coopId = $evidence->cooperative_id ?: $evidence->application?->cooperative_id;
+        if ($this->tenantContext->hasTenant() && $coopId && $coopId !== $this->tenantContext->getCooperativeId()) {
+            throw new DomainException('Bạn không có quyền xóa minh chứng của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+        }
+
+        if ($evidence->application) {
+            $app = $evidence->application;
+            $domainApp = new OcopApplication(
+                id: $app->id,
+                cooperativeId: $app->cooperative_id,
+                productId: $app->product_id,
+                criteriaVersionId: $app->criteria_version_id,
+                applicationNumber: $app->application_number,
+                applicationType: $app->application_type,
+                status: $app->status
+            );
+            $domainApp->assertEditable();
+        }
+
+        // Prevent deleting vault evidence currently referenced by a submitted/locked dossier copy
+        $lockedDerivativeExists = EvidenceModel::withoutTenantScope()
+            ->where('source_evidence_id', $evidence->id)
+            ->whereHas('application', fn ($q) => $q->withoutGlobalScope('tenant')->whereNotIn('status', ['DRAFT', 'SELF_ASSESSING', 'NEED_REVISION']))
+            ->exists();
+        if ($lockedDerivativeExists) {
+            throw new DomainException(
+                'Minh chứng đang được đính kèm trong hồ sơ OCOP đã nộp/khóa, không thể xóa.',
+                'EVIDENCE_LOCKED_IN_SUBMITTED_DOSSIER',
+                null,
+                409
+            );
+        }
+
+        $before = $evidence->toArray();
+
+        // Remove physical files if not referenced by any other evidence version
+        $disk = config('filesystems.evidence_disk', 'local');
+        foreach ($evidence->versions as $version) {
+            if (!empty($version->file_reference)) {
+                $stillReferenced = EvidenceVersionModel::where('file_reference', $version->file_reference)
+                    ->where('evidence_id', '!=', $evidence->id)
+                    ->exists();
+                if (!$stillReferenced) {
+                    Storage::disk($disk)->delete($version->file_reference);
+                }
+            }
+        }
+
+        EvidenceLinkModel::where('evidence_id', $evidence->id)->delete();
+        $evidence->update(['current_version_id' => null]);
+        EvidenceVersionModel::where('evidence_id', $evidence->id)->delete();
+        $evidence->delete();
+
+        $this->auditService->log(
+            action: 'EVIDENCE_DELETED',
+            entityType: 'Evidence',
+            entityId: $evidence->id,
+            before: $before,
+            cooperativeId: $coopId
+        );
+    }
 }
