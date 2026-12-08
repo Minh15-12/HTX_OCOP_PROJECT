@@ -13,6 +13,7 @@ use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 use Modules\Finance\Infrastructure\Persistence\Models\JournalEntryModel;
 use Modules\Finance\Infrastructure\Persistence\Models\JournalLineModel;
 use Modules\Finance\Infrastructure\Persistence\Models\SurplusDistributionPlanModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\StockCountModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockReceiptModel;
 
@@ -165,10 +166,10 @@ class JournalPostingService
             ];
         } else {
             $debitAccount = match (true) {
+                in_array($category, ['TRA_NO_NCC', 'THANH_TOAN_CONG_NO', 'TRA_NO'], true) => ($scope === 'INTERNAL_MEMBER' ? '336' : '331'),
                 in_array($category, ['MUA_VAT_TU', 'CHI_MUA_VAT_TU', 'VAT_TU', 'MATERIAL_PURCHASE'], true) => '152',
                 in_array($category, ['QUYET_TOAN_MUA_VU'], true) => '336',
                 in_array($category, ['PROFIT_DISTRIBUTION', 'CHIA_THANG_DU'], true) => '421',
-                in_array($category, ['THANH_TOAN_CONG_NO', 'TRA_NO'], true) => ($scope === 'INTERNAL_MEMBER' ? '336' : '331'),
                 default => '642',
             };
 
@@ -257,16 +258,24 @@ class JournalPostingService
         }
 
         $date = $receipt->receipt_date ? $receipt->receipt_date->format('Y-m-d') : now()->toDateString();
+        $supplierInfo = is_array($receipt->supplier_information) ? $receipt->supplier_information : [];
+        $supplierName = $supplierInfo['name'] ?? $supplierInfo['supplier_name'] ?? 'Nhà cung cấp';
+        $paymentMode = strtoupper((string) ($receipt->payment_mode ?? 'CREDIT_PAYABLE'));
+        $creditAccount = match ($paymentMode) {
+            'CASH_111' => '111',
+            'BANK_112' => '112',
+            default => '331',
+        };
 
         return $this->postEntry(
             cooperativeId: $receipt->cooperative_id,
             postingDate: $date,
             sourceType: 'STOCK_RECEIPT',
             sourceId: $receipt->id,
-            description: "Nhập kho vật tư [{$receipt->receipt_number}] từ {$receipt->supplier_name}",
+            description: "Nhập kho vật tư [{$receipt->receipt_number}] từ {$supplierName} ({$paymentMode})",
             lines: [
                 ['account_code' => '152', 'debit_amount' => $amount, 'credit_amount' => '0.00', 'partner_scope' => 'EXTERNAL_NON_MEMBER'],
-                ['account_code' => '331', 'debit_amount' => '0.00', 'credit_amount' => $amount, 'partner_scope' => 'EXTERNAL_NON_MEMBER'],
+                ['account_code' => $creditAccount, 'debit_amount' => '0.00', 'credit_amount' => $amount, 'partner_scope' => 'EXTERNAL_NON_MEMBER'],
             ],
             entryNumber: 'JE-NK-'.$receipt->receipt_number
         );
@@ -275,17 +284,35 @@ class JournalPostingService
     public function postStockIssue(StockIssueModel $issue, float $cogsTotal, float $receivableTotal): ?JournalEntryModel
     {
         $cogs = $this->normalizeMoney($cogsTotal);
-        $receivable = $this->normalizeMoney($receivableTotal);
+        $issueType = strtoupper((string) ($issue->issue_type ?: ($issue->is_credit ? 'CREDIT_ADVANCE' : 'SALE_CASH')));
+        $partnerScope = $issue->member_id ? 'INTERNAL_MEMBER' : 'EXTERNAL_NON_MEMBER';
+        $fundChannel = strtoupper((string) ($issue->fund_channel ?? 'CASH_111'));
         $lines = [];
 
-        if ($this->compareMoney($cogs, '0.00') > 0) {
-            $lines[] = ['account_code' => '632', 'debit_amount' => $cogs, 'credit_amount' => '0.00', 'member_id' => $issue->member_id, 'partner_scope' => 'INTERNAL_MEMBER'];
-            $lines[] = ['account_code' => '152', 'debit_amount' => '0.00', 'credit_amount' => $cogs, 'member_id' => $issue->member_id, 'partner_scope' => 'INTERNAL_MEMBER'];
-        }
+        if ($issueType === 'INTERNAL_USE') {
+            if ($this->compareMoney($cogs, '0.00') > 0) {
+                $lines[] = ['account_code' => '642', 'debit_amount' => $cogs, 'credit_amount' => '0.00', 'member_id' => $issue->member_id, 'partner_scope' => 'INTERNAL_MEMBER'];
+                $lines[] = ['account_code' => '152', 'debit_amount' => '0.00', 'credit_amount' => $cogs, 'member_id' => $issue->member_id, 'partner_scope' => 'INTERNAL_MEMBER'];
+            }
+        } else {
+            if ($this->compareMoney($cogs, '0.00') > 0) {
+                $lines[] = ['account_code' => '632', 'debit_amount' => $cogs, 'credit_amount' => '0.00', 'member_id' => $issue->member_id, 'partner_scope' => $partnerScope];
+                $lines[] = ['account_code' => '152', 'debit_amount' => '0.00', 'credit_amount' => $cogs, 'member_id' => $issue->member_id, 'partner_scope' => $partnerScope];
+            }
 
-        if ($this->compareMoney($receivable, '0.00') > 0 && $issue->member_id) {
-            $lines[] = ['account_code' => '136', 'debit_amount' => $receivable, 'credit_amount' => '0.00', 'member_id' => $issue->member_id, 'partner_scope' => 'INTERNAL_MEMBER'];
-            $lines[] = ['account_code' => '511', 'debit_amount' => '0.00', 'credit_amount' => $receivable, 'member_id' => $issue->member_id, 'partner_scope' => 'INTERNAL_MEMBER'];
+            $saleTotal = $receivableTotal > 0 ? $receivableTotal : (float) $issue->total_amount;
+            $saleAmount = $this->normalizeMoney($saleTotal);
+            if ($this->compareMoney($saleAmount, '0.00') > 0) {
+                if ($issueType === 'CREDIT_ADVANCE' || $issue->is_credit) {
+                    $receivableAccount = $issue->member_id ? '136' : '131';
+                    $lines[] = ['account_code' => $receivableAccount, 'debit_amount' => $saleAmount, 'credit_amount' => '0.00', 'member_id' => $issue->member_id, 'partner_scope' => $partnerScope];
+                    $lines[] = ['account_code' => '511', 'debit_amount' => '0.00', 'credit_amount' => $saleAmount, 'member_id' => $issue->member_id, 'partner_scope' => $partnerScope];
+                } else {
+                    $cashAccount = ($fundChannel === 'BANK_112' || $issueType === 'SALE_BANK') ? '112' : '111';
+                    $lines[] = ['account_code' => $cashAccount, 'debit_amount' => $saleAmount, 'credit_amount' => '0.00', 'member_id' => $issue->member_id, 'partner_scope' => $partnerScope];
+                    $lines[] = ['account_code' => '511', 'debit_amount' => '0.00', 'credit_amount' => $saleAmount, 'member_id' => $issue->member_id, 'partner_scope' => $partnerScope];
+                }
+            }
         }
 
         if (count($lines) < 2) {
@@ -299,9 +326,42 @@ class JournalPostingService
             postingDate: $date,
             sourceType: 'STOCK_ISSUE',
             sourceId: $issue->id,
-            description: "Xuất kho vật tư [{$issue->issue_number}] ({$issue->issue_type})",
+            description: "Xuất kho vật tư [{$issue->issue_number}] ({$issueType})",
             lines: $lines,
             entryNumber: 'JE-XK-'.$issue->issue_number
+        );
+    }
+
+    public function postStockCountAdjustment(StockCountModel $count, float $shortageValue, float $surplusValue): ?JournalEntryModel
+    {
+        $shortage = $this->normalizeMoney($shortageValue);
+        $surplus = $this->normalizeMoney($surplusValue);
+        $lines = [];
+
+        if ($this->compareMoney($shortage, '0.00') > 0) {
+            $lines[] = ['account_code' => '138', 'debit_amount' => $shortage, 'credit_amount' => '0.00', 'partner_scope' => 'INTERNAL_MEMBER'];
+            $lines[] = ['account_code' => '152', 'debit_amount' => '0.00', 'credit_amount' => $shortage, 'partner_scope' => 'INTERNAL_MEMBER'];
+        }
+
+        if ($this->compareMoney($surplus, '0.00') > 0) {
+            $lines[] = ['account_code' => '152', 'debit_amount' => $surplus, 'credit_amount' => '0.00', 'partner_scope' => 'INTERNAL_MEMBER'];
+            $lines[] = ['account_code' => '338', 'debit_amount' => '0.00', 'credit_amount' => $surplus, 'partner_scope' => 'INTERNAL_MEMBER'];
+        }
+
+        if (count($lines) < 2) {
+            return null;
+        }
+
+        $date = $count->count_date ? $count->count_date->format('Y-m-d') : now()->toDateString();
+
+        return $this->postEntry(
+            cooperativeId: $count->cooperative_id,
+            postingDate: $date,
+            sourceType: 'STOCK_COUNT',
+            sourceId: $count->id,
+            description: "Điều chỉnh chênh lệch kiểm kê kho [{$count->count_number}]",
+            lines: $lines,
+            entryNumber: 'JE-KK-'.$count->count_number
         );
     }
 

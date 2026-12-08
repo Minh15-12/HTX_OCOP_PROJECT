@@ -90,14 +90,18 @@ class DashboardReportService
         $totalHarvests = (clone $harvestsQuery)->count();
         $totalHarvestKg = (float) (clone $harvestsQuery)->sum('harvests.quantity');
 
-        // Total inventory volume from material batches
+        // Total inventory valuation (quantity * unit_cost) from active material batches
         $totalInventoryValue = 0.0;
         if (Schema::hasTable('material_batches')) {
-            $batchQuery = DB::table('material_batches');
+            $batchQuery = DB::table('material_batches as mb')
+                ->leftJoin('stock_receipt_lines as srl', 'mb.stock_receipt_line_id', '=', 'srl.id')
+                ->where('mb.status', 'ACTIVE');
             if ($coopId) {
-                $batchQuery->where('cooperative_id', $coopId);
+                $batchQuery->where('mb.cooperative_id', $coopId);
             }
-            $totalInventoryValue = (float) $batchQuery->where('status', 'ACTIVE')->sum('quantity');
+            $totalInventoryValue = round((float) $batchQuery->sum(DB::raw(
+                'mb.quantity * CASE WHEN COALESCE(mb.unit_cost, 0) > 0 THEN mb.unit_cost ELSE COALESCE(srl.unit_price, 0) END'
+            )), 2);
         }
 
         return [

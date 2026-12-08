@@ -14,7 +14,7 @@ class CreateCapitalContributionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'contribution_type' => ['required', 'string', 'in:INITIAL,ADDITIONAL,LAND,ASSET,TIEN_MAT,CHUYEN_KHOAN,QUYEN_SU_DUNG_DAT,HIEN_VAT,MAY_MOC_THIET_BI'],
+            'contribution_type' => ['required', 'string', 'in:INITIAL,ADDITIONAL,LAND,ASSET,TIEN_MAT,CHUYEN_KHOAN,CASH,BANK_TRANSFER,QUYEN_SU_DUNG_DAT,HIEN_VAT,MAY_MOC_THIET_BI'],
             'amount' => ['required', 'numeric', 'gt:0'],
             'transaction_date' => ['required', 'date'],
             'value_description' => ['nullable', 'string', 'max:1000'],

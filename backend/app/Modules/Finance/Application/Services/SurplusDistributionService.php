@@ -390,22 +390,26 @@ class SurplusDistributionService
                 }
             }
 
+            $fundChannel = strtoupper((string) ($options['fund_channel'] ?? 'CASH_111')) === 'BANK_112' ? 'BANK_112' : 'CASH_111';
+
             if ($totalCashPayout > 0) {
-                $income = (float) CashTransactionModel::where('cooperative_id', $lockedPlan->cooperative_id)
+                $channelQuery = CashTransactionModel::where('cooperative_id', $lockedPlan->cooperative_id)
                     ->where('status', 'POSTED')
                     ->whereNull('reversal_of_id')
-                    ->whereIn('transaction_type', ['INCOME', 'RECEIPT'])
-                    ->sum('amount');
-                $expense = (float) CashTransactionModel::where('cooperative_id', $lockedPlan->cooperative_id)
-                    ->where('status', 'POSTED')
-                    ->whereNull('reversal_of_id')
-                    ->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])
-                    ->sum('amount');
+                    ->when(
+                        $fundChannel === 'BANK_112',
+                        fn ($q) => $q->where('fund_channel', 'BANK_112'),
+                        fn ($q) => $q->where(fn ($sub) => $sub->where('fund_channel', 'CASH_111')->orWhereNull('fund_channel'))
+                    );
+
+                $income = (float) (clone $channelQuery)->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
+                $expense = (float) (clone $channelQuery)->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
                 $currentCashBalance = $income - $expense;
 
                 if ($currentCashBalance < $totalCashPayout) {
+                    $channelLabel = $fundChannel === 'BANK_112' ? 'tài khoản ngân hàng (TK 112)' : 'quỹ tiền mặt (TK 111)';
                     throw new DomainException(
-                        'Số dư quỹ hiện tại ('.number_format($currentCashBalance, 0, ',', '.').' đ) không đủ để chi trả thặng dư tiền mặt ('.number_format($totalCashPayout, 0, ',', '.').' đ). Vui lòng nạp quỹ hoặc chuyển xã viên sang tái đầu tư vốn!',
+                        "Số dư {$channelLabel} hiện tại (".number_format($currentCashBalance, 0, ',', '.').' đ) không đủ để chi trả thặng dư tiền mặt ('.number_format($totalCashPayout, 0, ',', '.').' đ). Vui lòng nạp quỹ hoặc chuyển xã viên sang tái đầu tư vốn!',
                         'INSUFFICIENT_CASH_BALANCE',
                         null,
                         422
@@ -495,7 +499,7 @@ class SurplusDistributionService
                         'cooperative_id' => $plan->cooperative_id,
                         'voucher_number' => $voucherNo,
                         'transaction_type' => 'EXPENSE',
-                        'fund_channel' => 'CASH_111',
+                        'fund_channel' => $fundChannel,
                         'counterparty_scope' => 'INTERNAL_MEMBER',
                         'amount' => $payoutAmount,
                         'transaction_date' => $postingDate,
@@ -520,7 +524,7 @@ class SurplusDistributionService
                 reserveAmount: $reserveAmount,
                 cashPayoutTotal: round($totalCashPayout, 2),
                 reinvestTotal: round($reinvestTotal, 2),
-                fundChannel: 'CASH_111'
+                fundChannel: $fundChannel
             );
 
             $lockedPlan->update(['status' => 'EXECUTED']);

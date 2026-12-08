@@ -415,7 +415,8 @@ class ReportController extends BaseController
         }
 
         $year = $request->filled('year') ? (int) $request->input('year') : null;
-        $data = $service->generateStatements($year);
+        $asOfDate = $request->filled('as_of_date') ? (string) $request->input('as_of_date') : null;
+        $data = $service->generateStatements($year, null, $asOfDate);
 
         return $this->success(
             data: $data,

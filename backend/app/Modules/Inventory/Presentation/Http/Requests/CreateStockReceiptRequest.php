@@ -19,6 +19,7 @@ class CreateStockReceiptRequest extends FormRequest
             'custom_receipt_number' => ['nullable', 'string', 'max:100'],
             'supplier_information' => ['nullable', 'array'],
             'evidence_reference' => ['nullable', 'array'],
+            'payment_mode' => ['nullable', 'in:CREDIT_PAYABLE,CASH_111,BANK_112'],
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.material_id' => ['required', 'uuid', 'exists:materials,id'],
             'lines.*.quantity' => ['required', 'numeric', 'gt:0'],

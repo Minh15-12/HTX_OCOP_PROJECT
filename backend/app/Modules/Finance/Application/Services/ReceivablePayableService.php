@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Finance\Application\DTOs\CreateDebtSettlementDTO;
 use Modules\Finance\Application\DTOs\CreateReceivablePayableDTO;
 use Modules\Finance\Application\DTOs\UpdateReceivablePayableDTO;
@@ -24,7 +25,8 @@ class ReceivablePayableService
         private readonly TenantContext $tenantContext,
         private readonly AuditService $auditService,
         private readonly AccountingPeriodService $accountingPeriodService,
-        private readonly JournalPostingService $journalPostingService
+        private readonly JournalPostingService $journalPostingService,
+        private readonly CashTransactionService $cashTransactionService
     ) {}
 
     public function listDebts(array $filters = [], int $perPage = 15, string $sort = '-created_at'): LengthAwarePaginator
@@ -218,6 +220,22 @@ class ReceivablePayableService
                 $txType = $debtModel->debt_type === 'RECEIVABLE' ? 'INCOME' : 'EXPENSE';
                 $fundChannel = $methodUpper === 'BANK_TRANSFER' ? 'BANK_112' : 'CASH_111';
                 $scope = $debtModel->counterparty_type === 'MEMBER' ? 'INTERNAL_MEMBER' : 'EXTERNAL_NON_MEMBER';
+
+                if ($txType === 'EXPENSE') {
+                    DB::table('cooperatives')->where('id', $debtModel->cooperative_id)->lockForUpdate()->first();
+                    $breakdown = $this->cashTransactionService->calculateCashBalanceBreakdown($debtModel->cooperative_id);
+                    $currentBalance = $fundChannel === 'BANK_112' ? $breakdown['bank_112'] : $breakdown['cash_111'];
+                    if ($currentBalance < (float) $dto->amount) {
+                        $channelLabel = $fundChannel === 'BANK_112' ? 'tài khoản ngân hàng (TK 112)' : 'quỹ tiền mặt (TK 111)';
+                        throw new DomainException(
+                            "Số dư {$channelLabel} hiện tại (".number_format($currentBalance, 0, ',', '.').' đ) không đủ để chi trả nợ ('.number_format((float) $dto->amount, 0, ',', '.').' đ)!',
+                            'INSUFFICIENT_CASH_BALANCE',
+                            null,
+                            422
+                        );
+                    }
+                }
+
                 $prefix = $txType === 'INCOME' ? ($methodUpper === 'BANK_TRANSFER' ? 'PT-CK' : 'PT-CT') : ($methodUpper === 'BANK_TRANSFER' ? 'PC-CK' : 'PC-CT');
                 $voucherNumber = strtoupper("{$prefix}-".now()->format('Ymd').'-'.Str::random(4));
 
@@ -288,7 +306,11 @@ class ReceivablePayableService
         float $harvestProduceValue,
         float $serviceFeeRate = 0.025,
         ?string $cooperativeId = null,
-        ?string $settlementBatchId = null
+        ?string $settlementBatchId = null,
+        string $fundChannel = 'CASH_111',
+        ?string $cropSeasonId = null,
+        ?string $seasonName = null,
+        bool $strictCashCheck = false
     ): array {
         if ($harvestProduceValue <= 0) {
             throw new DomainException('Giá trị nông sản thu mua phải lớn hơn 0', 'ERR_FINANCE_INVALID_SETTLEMENT', null, 400);
@@ -299,14 +321,17 @@ class ReceivablePayableService
         $coopId = $this->tenantContext->getCooperativeId() ?: $cooperativeId;
         $batchId = $settlementBatchId ?: (string) Str::uuid();
         $postingDate = now()->toDateString();
+        $requestedChannel = strtoupper(trim($fundChannel));
 
-        return DB::transaction(function () use ($memberId, $serviceFee, $remainingAfterFee, $harvestProduceValue, $coopId, $batchId, $postingDate) {
+        return DB::transaction(function () use ($memberId, $serviceFee, $serviceFeeRate, $remainingAfterFee, $harvestProduceValue, $coopId, $batchId, $postingDate, $requestedChannel, $cropSeasonId, $seasonName, $strictCashCheck) {
             if ($coopId) {
                 $this->accountingPeriodService->assertPostingDateOpen($coopId, $postingDate);
             }
 
             // Lock open RECEIVABLE debts inside transaction to avoid double-offset race conditions
-            $openDebts = ReceivablePayableModel::where('counterparty_id', $memberId)
+            $openDebts = ReceivablePayableModel::where(function ($q) use ($memberId) {
+                $q->where('counterparty_id', $memberId)->orWhere('member_id', $memberId);
+            })
                 ->when($coopId, fn ($q) => $q->where('cooperative_id', $coopId))
                 ->where('debt_type', 'RECEIVABLE')
                 ->whereIn('status', ['OPEN', 'PARTIALLY_SETTLED'])
@@ -318,8 +343,15 @@ class ReceivablePayableService
             $debtOffset = min($totalMemberDebt, $remainingAfterFee);
             $netPayout = round($remainingAfterFee - $debtOffset, 2);
 
+            $resolvedChannel = $requestedChannel === 'BANK_112' ? 'BANK_112' : 'CASH_111';
+            $cashPayoutForGl = 0.0;
+            $deferredPayableAmount = 0.0;
+            $payableDebtId = null;
+
             $batchMeta = [
                 'settlement_batch_id' => $batchId,
+                'crop_season_id' => $cropSeasonId,
+                'season_name' => $seasonName,
                 'gross_produce_value' => round($harvestProduceValue, 2),
                 'service_fee' => $serviceFee,
                 'debt_offset' => round($debtOffset, 2),
@@ -328,25 +360,67 @@ class ReceivablePayableService
 
             $payoutCashTxId = null;
 
-            // If netPayout > 0, record Cash Expense transaction to pay member
+            // If netPayout > 0, pay via selected channel or record Member Payable (TK 336) if explicitly deferred
             if ($netPayout > 0 && $coopId) {
-                $payoutTx = CashTransactionModel::create([
-                    'id' => (string) Str::uuid(),
-                    'cooperative_id' => $coopId,
-                    'voucher_number' => strtoupper('PC-QT-'.now()->format('Ymd').'-'.Str::random(4)),
-                    'transaction_type' => 'EXPENSE',
-                    'fund_channel' => 'CASH_111',
-                    'counterparty_scope' => 'INTERNAL_MEMBER',
-                    'amount' => $netPayout,
-                    'transaction_date' => $postingDate,
-                    'category' => 'QUYET_TOAN_MUA_VU',
-                    'description' => 'Thực chi thanh toán quyết toán nông sản sau cấn trừ nợ',
-                    'member_id' => $memberId,
-                    'status' => 'POSTED',
-                    'evidence_reference' => $batchMeta,
-                    'created_by' => auth()->check() ? auth()->id() : null,
-                ]);
-                $payoutCashTxId = $payoutTx->id;
+                if ($requestedChannel === 'PAYABLE_336') {
+                    $member = MemberModel::find($memberId);
+                    $memberName = $member?->identity_information['full_name'] ?? $member?->member_code ?? 'Xã viên HTX';
+                    $payableDebt = ReceivablePayableModel::create([
+                        'id' => (string) Str::uuid(),
+                        'cooperative_id' => $coopId,
+                        'debt_code' => strtoupper('CN-TRA-QT-'.now()->format('Ymd').'-'.Str::random(4)),
+                        'debt_type' => 'PAYABLE',
+                        'counterparty_type' => 'MEMBER',
+                        'counterparty_id' => $memberId,
+                        'counterparty_name' => $memberName,
+                        'member_id' => $memberId,
+                        'source_transaction_id' => $batchId,
+                        'crop_season_id' => $cropSeasonId,
+                        'original_amount' => $netPayout,
+                        'outstanding_amount' => $netPayout,
+                        'due_date' => now()->addDays(15)->toDateString(),
+                        'status' => 'OPEN',
+                        'description' => 'Phải trả tiền nông sản quyết toán chờ chi'.($seasonName ? " - {$seasonName}" : ''),
+                    ]);
+                    $payableDebtId = $payableDebt->id;
+                    $deferredPayableAmount = $netPayout;
+                } else {
+                    if ($strictCashCheck) {
+                        DB::table('cooperatives')->where('id', $coopId)->lockForUpdate()->first();
+                        $breakdown = $this->cashTransactionService->calculateCashBalanceBreakdown($coopId);
+                        $currentChannelBalance = $resolvedChannel === 'BANK_112' ? $breakdown['bank_112'] : $breakdown['cash_111'];
+                        if ($currentChannelBalance < $netPayout) {
+                            $channelLabel = $resolvedChannel === 'BANK_112' ? 'tài khoản ngân hàng (TK 112)' : 'quỹ tiền mặt (TK 111)';
+                            throw new DomainException(
+                                "Số dư {$channelLabel} hiện tại (".number_format($currentChannelBalance, 0, ',', '.').' đ) không đủ để chi quyết toán ('.number_format($netPayout, 0, ',', '.').' đ)!',
+                                'INSUFFICIENT_CASH_BALANCE',
+                                null,
+                                422
+                            );
+                        }
+                    }
+
+                    $prefix = $resolvedChannel === 'BANK_112' ? 'PC-QTNH-' : 'PC-QT-';
+                    $payoutTx = CashTransactionModel::create([
+                        'id' => (string) Str::uuid(),
+                        'cooperative_id' => $coopId,
+                        'voucher_number' => strtoupper($prefix.now()->format('Ymd').'-'.Str::random(4)),
+                        'transaction_type' => 'EXPENSE',
+                        'fund_channel' => $resolvedChannel,
+                        'counterparty_scope' => 'INTERNAL_MEMBER',
+                        'amount' => $netPayout,
+                        'transaction_date' => $postingDate,
+                        'category' => 'QUYET_TOAN_MUA_VU',
+                        'description' => 'Thực chi thanh toán quyết toán nông sản sau cấn trừ nợ'.($seasonName ? " ({$seasonName})" : ''),
+                        'member_id' => $memberId,
+                        'status' => 'POSTED',
+                        'evidence_reference' => array_merge($batchMeta, ['payout_status' => 'PAID', 'fund_channel' => $resolvedChannel]),
+                        'created_by' => auth()->check() ? auth()->id() : null,
+                        'approved_by' => auth()->check() ? auth()->id() : null,
+                    ]);
+                    $payoutCashTxId = $payoutTx->id;
+                    $cashPayoutForGl = $netPayout;
+                }
             }
 
             $remainingOffsetToApply = $debtOffset;
@@ -384,26 +458,6 @@ class ReceivablePayableService
                 $remainingOffsetToApply = round($remainingOffsetToApply - $offsetAmount, 2);
             }
 
-            // Record HTX service fee as income in cashbook
-            if ($serviceFee > 0 && $coopId) {
-                CashTransactionModel::create([
-                    'id' => (string) Str::uuid(),
-                    'cooperative_id' => $coopId,
-                    'voucher_number' => strtoupper('PT-DV-'.now()->format('Ymd').'-'.Str::random(4)),
-                    'transaction_type' => 'INCOME',
-                    'fund_channel' => 'CASH_111',
-                    'counterparty_scope' => 'INTERNAL_MEMBER',
-                    'amount' => $serviceFee,
-                    'transaction_date' => $postingDate,
-                    'category' => 'FEE_SERVICE',
-                    'description' => 'Thu phí dịch vụ hỗ trợ thu mua nông sản',
-                    'member_id' => $memberId,
-                    'status' => 'POSTED',
-                    'evidence_reference' => $batchMeta,
-                    'created_by' => auth()->check() ? auth()->id() : null,
-                ]);
-            }
-
             if ($coopId) {
                 $this->journalPostingService->postHarvestSettlement(
                     cooperativeId: $coopId,
@@ -413,8 +467,8 @@ class ReceivablePayableService
                     grossProduceValue: $harvestProduceValue,
                     serviceFee: $serviceFee,
                     debtOffset: $debtOffset,
-                    netPayout: $netPayout,
-                    fundChannel: 'CASH_111'
+                    netPayout: $cashPayoutForGl,
+                    fundChannel: $resolvedChannel
                 );
             }
 
@@ -422,16 +476,30 @@ class ReceivablePayableService
                 action: 'HARVEST_SETTLEMENT_PROCESSED',
                 entityType: 'Member',
                 entityId: $memberId,
-                after: $batchMeta,
+                after: array_merge($batchMeta, [
+                    'payout_status' => $deferredPayableAmount > 0 ? 'PENDING_PAYOUT' : 'PAID',
+                    'fund_channel' => $deferredPayableAmount > 0 ? 'PAYABLE_336' : $resolvedChannel,
+                    'payable_debt_id' => $payableDebtId,
+                ]),
                 cooperativeId: $coopId
             );
 
             return [
                 'settlement_batch_id' => $batchId,
+                'member_id' => $memberId,
+                'crop_season_id' => $cropSeasonId,
+                'season_name' => $seasonName,
                 'gross_produce_value' => round($harvestProduceValue, 2),
+                'service_fee_rate' => $serviceFeeRate,
                 'service_fee' => $serviceFee,
                 'total_debt_offset' => round($debtOffset, 2),
                 'net_payout' => $netPayout,
+                'cash_paid' => $cashPayoutForGl,
+                'deferred_payable' => $deferredPayableAmount,
+                'payout_status' => $deferredPayableAmount > 0 ? 'PENDING_PAYOUT' : 'PAID',
+                'fund_channel' => $deferredPayableAmount > 0 ? 'PAYABLE_336' : $resolvedChannel,
+                'payable_debt_id' => $payableDebtId,
+                'cash_transaction_id' => $payoutCashTxId,
                 'remaining_member_debt' => max(0.0, round($totalMemberDebt - $debtOffset, 2)),
             ];
         });

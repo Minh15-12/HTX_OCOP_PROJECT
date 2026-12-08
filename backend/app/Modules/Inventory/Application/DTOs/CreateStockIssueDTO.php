@@ -18,6 +18,8 @@ class CreateStockIssueDTO extends BaseDTO
         public readonly ?string $customIssueNumber = null,
         public readonly ?string $cooperativeId = null,
         public readonly bool $isCredit = false,
-        public readonly ?string $warehouseId = null
+        public readonly ?string $warehouseId = null,
+        public readonly ?string $issueType = null,
+        public readonly string $fundChannel = 'CASH_111'
     ) {}
 }

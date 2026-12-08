@@ -26,6 +26,8 @@ class StockIssueModel extends Model
         'member_id',
         'crop_season_id',
         'is_credit',
+        'issue_type',
+        'fund_channel',
         'purpose',
         'status',
         'packaging_returned_status',

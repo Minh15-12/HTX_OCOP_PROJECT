@@ -71,6 +71,13 @@ class StockIssueController extends BaseController
             );
         }
 
+        $rawIssueType = $request->input('issue_type');
+        $isCredit = $rawIssueType === 'CREDIT_ADVANCE' || (bool) $request->input('is_credit', false);
+        $issueType = $rawIssueType ?: ($isCredit ? 'CREDIT_ADVANCE' : 'SALE_CASH');
+        $fundChannel = $issueType === 'SALE_BANK'
+            ? 'BANK_112'
+            : (string) $request->input('fund_channel', 'CASH_111');
+
         $dto = new CreateStockIssueDTO(
             issueDate: $request->input('issue_date'),
             lines: $lineDtos,
@@ -79,8 +86,10 @@ class StockIssueController extends BaseController
             purpose: $request->input('purpose'),
             customIssueNumber: $request->input('custom_issue_number'),
             cooperativeId: $request->input('cooperative_id'),
-            isCredit: (bool) $request->input('is_credit', false),
-            warehouseId: $request->input('warehouse_id')
+            isCredit: $issueType === 'CREDIT_ADVANCE',
+            warehouseId: $request->input('warehouse_id'),
+            issueType: $issueType,
+            fundChannel: $fundChannel
         );
 
         $issue = $this->issueService->createIssue($dto);

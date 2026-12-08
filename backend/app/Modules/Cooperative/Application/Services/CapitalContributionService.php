@@ -273,7 +273,7 @@ class CapitalContributionService
         $fundChannel = in_array($domainEntity->contributionType, ['CHUYEN_KHOAN', 'BANK_TRANSFER'], true)
             ? 'BANK_112'
             : 'CASH_111';
-        if (in_array($domainEntity->contributionType, ['INITIAL', 'ADDITIONAL', 'TIEN_MAT', 'CHUYEN_KHOAN'])) {
+        if (in_array($domainEntity->contributionType, ['INITIAL', 'ADDITIONAL', 'TIEN_MAT', 'CHUYEN_KHOAN', 'CASH', 'BANK_TRANSFER'], true)) {
             CashTransactionModel::create([
                 'id' => (string) Str::uuid(),
                 'cooperative_id' => $member->cooperative_id,

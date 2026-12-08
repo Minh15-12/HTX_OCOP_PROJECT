@@ -130,6 +130,11 @@ class StockIssueService
                 ];
             }
 
+            $resolvedIssueType = $dto->issueType ?: ($dto->isCredit ? 'CREDIT_ADVANCE' : 'SALE_CASH');
+            $resolvedFundChannel = $resolvedIssueType === 'SALE_BANK'
+                ? 'BANK_112'
+                : ($dto->fundChannel ?: 'CASH_111');
+
             $issue = StockIssueModel::create([
                 'id' => (string) Str::uuid(),
                 'cooperative_id' => $coopId,
@@ -138,7 +143,9 @@ class StockIssueService
                 'issue_date' => $dto->issueDate,
                 'member_id' => $dto->memberId,
                 'crop_season_id' => $dto->cropSeasonId,
-                'is_credit' => $dto->isCredit,
+                'is_credit' => $resolvedIssueType === 'CREDIT_ADVANCE' || $dto->isCredit,
+                'issue_type' => $resolvedIssueType,
+                'fund_channel' => $resolvedFundChannel,
                 'purpose' => $dto->purpose,
                 'status' => 'DRAFT',
                 'total_amount' => $totalAmount,
@@ -370,10 +377,19 @@ class StockIssueService
 
             $lockedIssue->update($updateData);
 
-            // Auto-create Receivable Debt when issued on credit
-            if ($lockedIssue->is_credit && $lockedIssue->member_id && (float) $lockedIssue->total_amount > 0) {
+            $issueType = strtoupper((string) ($lockedIssue->issue_type ?: ($lockedIssue->is_credit ? 'CREDIT_ADVANCE' : 'SALE_CASH')));
+            $fundChannel = $issueType === 'SALE_BANK'
+                ? 'BANK_112'
+                : (strtoupper((string) ($lockedIssue->fund_channel ?? 'CASH_111')) === 'BANK_112' ? 'BANK_112' : 'CASH_111');
+            $totalSaleAmount = (float) $lockedIssue->total_amount;
+
+            // Auto-create Receivable Debt when issued on credit (member or external customer)
+            if (($issueType === 'CREDIT_ADVANCE' || $lockedIssue->is_credit) && $totalSaleAmount > 0) {
                 $member = $lockedIssue->member;
-                $memberName = $member?->identity_information['full_name'] ?? $member?->member_code ?? 'Xã viên HTX';
+                $counterpartyType = $lockedIssue->member_id ? 'MEMBER' : 'CUSTOMER';
+                $counterpartyName = $lockedIssue->member_id
+                    ? ($member?->identity_information['full_name'] ?? $member?->member_code ?? 'Xã viên HTX')
+                    : ($lockedIssue->purpose ?: 'Khách hàng mua vật tư công nợ');
                 $debtCode = strtoupper('CN-THU-'.now()->format('Ymd').'-'.Str::random(4));
 
                 ReceivablePayableModel::create([
@@ -381,43 +397,46 @@ class StockIssueService
                     'cooperative_id' => $lockedIssue->cooperative_id,
                     'debt_code' => $debtCode,
                     'debt_type' => 'RECEIVABLE',
-                    'counterparty_type' => 'MEMBER',
+                    'counterparty_type' => $counterpartyType,
                     'counterparty_id' => $lockedIssue->member_id,
-                    'counterparty_name' => $memberName,
+                    'counterparty_name' => $counterpartyName,
                     'member_id' => $lockedIssue->member_id,
                     'source_transaction_id' => $lockedIssue->id,
                     'crop_season_id' => $lockedIssue->crop_season_id,
-                    'original_amount' => (float) $lockedIssue->total_amount,
-                    'outstanding_amount' => (float) $lockedIssue->total_amount,
+                    'original_amount' => $totalSaleAmount,
+                    'outstanding_amount' => $totalSaleAmount,
                     'due_date' => now()->addDays(90)->toDateString(),
                     'status' => 'OPEN',
                     'description' => "Nợ vật tư trả chậm theo Phiếu xuất [{$lockedIssue->issue_number}]".($lockedIssue->cropSeason ? " - Vụ: {$lockedIssue->cropSeason->name}" : ''),
                 ]);
-            } elseif (!$lockedIssue->is_credit && (float) $lockedIssue->total_amount > 0) {
-                // Auto-record Cash Transaction (Income) when sold for immediate cash
-                $voucherNumber = strtoupper('PT-XK-'.now()->format('Ymd').'-'.Str::random(4));
+            } elseif (in_array($issueType, ['SALE_CASH', 'SALE_BANK'], true) && $totalSaleAmount > 0) {
+                // Auto-record Cash/Bank Transaction (Income) when sold immediately
+                $prefix = $fundChannel === 'BANK_112' ? 'PT-XKNH-' : 'PT-XK-';
+                $voucherNumber = strtoupper($prefix.now()->format('Ymd').'-'.Str::random(4));
                 CashTransactionModel::create([
                     'id' => (string) Str::uuid(),
                     'cooperative_id' => $lockedIssue->cooperative_id,
                     'voucher_number' => $voucherNumber,
                     'transaction_type' => 'INCOME',
-                    'fund_channel' => 'CASH_111',
+                    'fund_channel' => $fundChannel,
                     'counterparty_scope' => $lockedIssue->member_id ? 'INTERNAL_MEMBER' : 'EXTERNAL_NON_MEMBER',
-                    'amount' => (float) $lockedIssue->total_amount,
+                    'amount' => $totalSaleAmount,
                     'transaction_date' => $postingDate,
                     'category' => 'BAN_VAT_TU_NONG_NGHIEP',
                     'description' => "Thu tiền bán vật tư nông nghiệp theo Phiếu xuất kho [{$lockedIssue->issue_number}]",
                     'payer_payee' => $lockedIssue->member?->identity_information['full_name'] ?? $lockedIssue->member?->member_code ?? 'Xã viên/Khách hàng mua vật tư',
                     'member_id' => $lockedIssue->member_id,
                     'status' => 'POSTED',
+                    'evidence_reference' => ['stock_issue_id' => $lockedIssue->id, 'payment_method' => $fundChannel === 'BANK_112' ? 'BANK_TRANSFER' : 'CASH'],
                     'created_by' => $approverId,
+                    'approved_by' => $approverId,
                 ]);
             }
 
             $this->journalPostingService->postStockIssue(
                 issue: $lockedIssue,
                 cogsTotal: round($cogsTotal, 2),
-                receivableTotal: $lockedIssue->is_credit ? (float) $lockedIssue->total_amount : 0.0
+                receivableTotal: $issueType === 'INTERNAL_USE' ? 0.0 : $totalSaleAmount
             );
 
             $this->auditService->log(

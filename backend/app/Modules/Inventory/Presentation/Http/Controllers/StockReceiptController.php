@@ -79,7 +79,8 @@ class StockReceiptController extends BaseController
             supplierInformation: $request->input('supplier_information'),
             evidenceReference: $request->input('evidence_reference'),
             cooperativeId: $request->input('cooperative_id'),
-            warehouseId: $request->input('warehouse_id')
+            warehouseId: $request->input('warehouse_id'),
+            paymentMode: (string) $request->input('payment_mode', 'CREDIT_PAYABLE')
         );
 
         $receipt = $this->receiptService->createReceipt($dto);

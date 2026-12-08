@@ -160,7 +160,9 @@ class HarvestSettlementService
                 harvestProduceValue: $grossProduceValue,
                 serviceFeeRate: $serviceFeeRate,
                 cooperativeId: $coopId,
-                settlementBatchId: $batchId
+                settlementBatchId: $batchId,
+                cropSeasonId: $seasonId,
+                seasonName: $season->name
             );
 
             $settledAt = now()->toIso8601String();
@@ -285,7 +287,9 @@ class HarvestSettlementService
                 harvestProduceValue: $supplementalGross,
                 serviceFeeRate: $serviceFeeRate,
                 cooperativeId: $coopId,
-                settlementBatchId: $batchId
+                settlementBatchId: $batchId,
+                cropSeasonId: $locked->crop_season_id,
+                seasonName: $locked->cropSeason?->name
             );
 
             $qi['withheld_excess_settled'] = true;

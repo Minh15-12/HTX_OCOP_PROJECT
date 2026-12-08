@@ -10,7 +10,10 @@ use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Finance\Application\Services\AccountingPeriodService;
+use Modules\Finance\Application\Services\CashTransactionService;
 use Modules\Finance\Application\Services\JournalPostingService;
+use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
+use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
 use Modules\Inventory\Application\DTOs\CreateStockReceiptDTO;
 use Modules\Inventory\Domain\Entities\StockReceipt;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialBatchModel;
@@ -24,7 +27,8 @@ class StockReceiptService
         private readonly TenantContext $tenantContext,
         private readonly AuditService $auditService,
         private readonly AccountingPeriodService $accountingPeriodService,
-        private readonly JournalPostingService $journalPostingService
+        private readonly JournalPostingService $journalPostingService,
+        private readonly CashTransactionService $cashTransactionService
     ) {}
 
     public function listReceipts(array $filters = [], int $perPage = 15, string $sort = '-receipt_date'): LengthAwarePaginator
@@ -135,6 +139,7 @@ class StockReceiptService
                 'supplier_information' => $dto->supplierInformation,
                 'receipt_date' => $dto->receiptDate,
                 'status' => 'DRAFT',
+                'payment_mode' => $dto->paymentMode ?: 'CREDIT_PAYABLE',
                 'total_amount' => $totalAmount,
                 'evidence_reference' => $dto->evidenceReference,
                 'created_by' => auth()->check() ? auth()->id() : null,
@@ -241,6 +246,59 @@ class StockReceiptService
                 }
             }
 
+            $paymentMode = strtoupper((string) ($lockedReceipt->payment_mode ?? 'CREDIT_PAYABLE'));
+            $totalAmount = (float) $lockedReceipt->total_amount;
+            $supplierInfo = is_array($lockedReceipt->supplier_information) ? $lockedReceipt->supplier_information : [];
+            $supplierName = $supplierInfo['name'] ?? $supplierInfo['supplier_name'] ?? 'Nhà cung cấp vật tư';
+
+            if ($totalAmount > 0 && in_array($paymentMode, ['CASH_111', 'BANK_112'], true)) {
+                DB::table('cooperatives')->where('id', $lockedReceipt->cooperative_id)->lockForUpdate()->first();
+                $breakdown = $this->cashTransactionService->calculateCashBalanceBreakdown($lockedReceipt->cooperative_id);
+                $currentBalance = $paymentMode === 'BANK_112' ? $breakdown['bank_112'] : $breakdown['cash_111'];
+                if ($currentBalance < $totalAmount) {
+                    $channelLabel = $paymentMode === 'BANK_112' ? 'tài khoản ngân hàng (TK 112)' : 'quỹ tiền mặt (TK 111)';
+                    throw new DomainException(
+                        "Số dư {$channelLabel} hiện tại (".number_format($currentBalance, 0, ',', '.').' đ) không đủ để thanh toán ngay phiếu nhập kho ('.number_format($totalAmount, 0, ',', '.').' đ). Vui lòng chọn hình thức Ghi nợ nhà cung cấp (TK 331)!',
+                        'INSUFFICIENT_CASH_BALANCE',
+                        null,
+                        422
+                    );
+                }
+
+                CashTransactionModel::create([
+                    'id' => (string) Str::uuid(),
+                    'cooperative_id' => $lockedReceipt->cooperative_id,
+                    'voucher_number' => strtoupper('PC-NK-'.now()->format('Ymd').'-'.Str::random(4)),
+                    'transaction_type' => 'EXPENSE',
+                    'fund_channel' => $paymentMode,
+                    'counterparty_scope' => 'EXTERNAL_NON_MEMBER',
+                    'amount' => $totalAmount,
+                    'transaction_date' => $postingDate,
+                    'category' => 'MUA_VAT_TU',
+                    'description' => "Chi thanh toán ngay nhập kho [{$lockedReceipt->receipt_number}] từ {$supplierName}",
+                    'payer_payee' => $supplierName,
+                    'status' => 'POSTED',
+                    'evidence_reference' => ['stock_receipt_id' => $lockedReceipt->id, 'payment_method' => $paymentMode === 'BANK_112' ? 'BANK_TRANSFER' : 'CASH'],
+                    'created_by' => $approverId,
+                    'approved_by' => $approverId,
+                ]);
+            } elseif ($totalAmount > 0) {
+                ReceivablePayableModel::create([
+                    'id' => (string) Str::uuid(),
+                    'cooperative_id' => $lockedReceipt->cooperative_id,
+                    'debt_code' => strtoupper('CN-TRA-'.now()->format('Ymd').'-'.Str::random(4)),
+                    'debt_type' => 'PAYABLE',
+                    'counterparty_type' => 'SUPPLIER',
+                    'counterparty_name' => $supplierName,
+                    'source_transaction_id' => $lockedReceipt->id,
+                    'original_amount' => $totalAmount,
+                    'outstanding_amount' => $totalAmount,
+                    'due_date' => now()->addDays(30)->toDateString(),
+                    'status' => 'OPEN',
+                    'description' => "Công nợ phải trả NCC theo Phiếu nhập kho [{$lockedReceipt->receipt_number}]",
+                ]);
+            }
+
             $lockedReceipt->update([
                 'status' => $domainEntity->status,
                 'approved_by' => $approverId,
@@ -266,7 +324,7 @@ class StockReceiptService
                 }
             }
 
-            $this->journalPostingService->postStockReceipt($lockedReceipt, (float) $lockedReceipt->total_amount);
+            $this->journalPostingService->postStockReceipt($lockedReceipt, $totalAmount);
 
             $this->auditService->log(
                 action: 'STOCK_RECEIPT_APPROVED',

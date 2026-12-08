@@ -23,6 +23,7 @@ class StockReceiptModel extends Model
         'supplier_information',
         'receipt_date',
         'status',
+        'payment_mode',
         'total_amount',
         'evidence_reference',
         'created_by',

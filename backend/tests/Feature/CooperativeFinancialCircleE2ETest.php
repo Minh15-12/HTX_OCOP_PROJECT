@@ -294,13 +294,20 @@ class CooperativeFinancialCircleE2ETest extends TestCase
         $this->assertEquals(0.0, (float) $memberDebtUpdated->outstanding_amount);
         $this->assertEquals('SETTLED', $memberDebtUpdated->status);
 
-        // Kiểm tra 4.2: Phí dịch vụ 2.5% ghi nhận thành doanh thu dịch vụ HTX vào Sổ quỹ
-        $feeIncome = CashTransactionModel::where('cooperative_id', $coop->id)
-            ->where('transaction_type', 'INCOME')
-            ->where('category', 'FEE_SERVICE')
+        // Kiểm tra 4.2: Phí dịch vụ 2.5% được hạch toán doanh thu (Có TK 511) trên Sổ cái TT 71/2024 và KHÔNG sinh phiếu thu tiền mặt ảo trên Sổ quỹ
+        $settlementJe = \Modules\Finance\Infrastructure\Persistence\Models\JournalEntryModel::where('cooperative_id', $coop->id)
+            ->where('source_type', 'HARVEST_SETTLEMENT')
             ->first();
-        $this->assertNotNull($feeIncome, 'Chặng 4: Phí dịch vụ HTX phải được hạch toán vào doanh thu Sổ quỹ');
-        $this->assertEquals(3500000.0, (float) $feeIncome->amount);
+        $this->assertNotNull($settlementJe);
+        $feeRevenueLine = \Modules\Finance\Infrastructure\Persistence\Models\JournalLineModel::where('journal_entry_id', $settlementJe->id)
+            ->where('account_code', '511')
+            ->first();
+        $this->assertNotNull($feeRevenueLine, 'Chặng 4: Phí dịch vụ HTX phải được hạch toán vào doanh thu TK 511 trên Sổ cái');
+        $this->assertEquals(3500000.0, (float) $feeRevenueLine->credit_amount);
+        $this->assertNull(
+            CashTransactionModel::where('cooperative_id', $coop->id)->where('category', 'FEE_SERVICE')->first(),
+            'Chặng 4: Không được sinh phiếu thu tiền mặt PT-DV ảo làm lệch Sổ quỹ với TK 111'
+        );
 
         // =========================================================================
         // CHẶNG 5: BÁN HÀNG OCOP, TÍCH LŨY KẾT DƯ & QUY CHUẨN QUỸ PHÁP ĐỊNH

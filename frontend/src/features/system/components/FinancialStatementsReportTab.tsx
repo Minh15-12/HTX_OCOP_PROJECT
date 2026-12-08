@@ -25,6 +25,9 @@ export const FinancialStatementsReportTab: React.FC = () => {
   const b02 = data?.b02_htx || {};
   const b03 = data?.b03_htx || {};
 
+  const currentYear = new Date().getFullYear();
+  const yearOptions = Array.from({ length: 6 }, (_, idx) => currentYear - 3 + idx);
+
   const handleExportPdf = async () => {
     if (!data || exportingPdf) return;
     setExportingPdf(true);
@@ -42,10 +45,15 @@ export const FinancialStatementsReportTab: React.FC = () => {
     const rows = [
       { 'Báo cáo': 'B01-HTX', 'Chỉ tiêu': 'Tiền mặt tại quỹ (TK 111)', 'Số tiền (VNĐ)': b01.cash_111 || 0 },
       { 'Báo cáo': 'B01-HTX', 'Chỉ tiêu': 'Tiền gửi ngân hàng (TK 112)', 'Số tiền (VNĐ)': b01.bank_112 || 0 },
-      { 'Báo cáo': 'B01-HTX', 'Chỉ tiêu': 'Phải thu (TK 131/136)', 'Số tiền (VNĐ)': b01.receivables_131_136 || 0 },
+      { 'Báo cáo': 'B01-HTX', 'Chỉ tiêu': 'Phải thu (TK 131/136/138)', 'Số tiền (VNĐ)': b01.receivables_131_136 || 0 },
+      { 'Báo cáo': 'B01-HTX', 'Chỉ tiêu': 'Hàng tồn kho & nông sản (TK 152/156)', 'Số tiền (VNĐ)': b01.inventory_152_156 || 0 },
+      { 'Báo cáo': 'B01-HTX', 'Chỉ tiêu': 'Tài sản cố định vô hình (TK 213)', 'Số tiền (VNĐ)': b01.intangible_assets_213 || 0 },
       { 'Báo cáo': 'B01-HTX', 'Chỉ tiêu': 'Tổng Tài sản', 'Số tiền (VNĐ)': b01.total_assets || 0 },
-      { 'Báo cáo': 'B01-HTX', 'Chỉ tiêu': 'Phải trả (TK 331/336)', 'Số tiền (VNĐ)': b01.payables_331_336 || 0 },
+      { 'Báo cáo': 'B01-HTX', 'Chỉ tiêu': 'Phải trả (TK 331/336/338)', 'Số tiền (VNĐ)': b01.payables_331_336 || 0 },
       { 'Báo cáo': 'B01-HTX', 'Chỉ tiêu': 'Vốn góp thành viên (TK 411)', 'Số tiền (VNĐ)': b01.equity_411 || 0 },
+      { 'Báo cáo': 'B01-HTX', 'Chỉ tiêu': 'Quỹ đầu tư & Quỹ chung không chia (TK 414)', 'Số tiền (VNĐ)': b01.reserve_fund_414 || 0 },
+      { 'Báo cáo': 'B01-HTX', 'Chỉ tiêu': 'Thặng dư chưa phân phối lũy kế (TK 421)', 'Số tiền (VNĐ)': b01.undistributed_surplus_421 || 0 },
+      { 'Báo cáo': 'B01-HTX', 'Chỉ tiêu': 'Tổng Nguồn vốn & Nợ phải trả', 'Số tiền (VNĐ)': b01.total_liabilities_and_equity || 0 },
       { 'Báo cáo': 'B02-HTX', 'Chỉ tiêu': 'Thu nội bộ (Xã viên)', 'Số tiền (VNĐ)': b02.internal?.revenue || 0 },
       { 'Báo cáo': 'B02-HTX', 'Chỉ tiêu': 'Chi nội bộ', 'Số tiền (VNĐ)': b02.internal?.expense || 0 },
       { 'Báo cáo': 'B02-HTX', 'Chỉ tiêu': 'Thặng dư nội bộ', 'Số tiền (VNĐ)': b02.internal?.surplus || 0 },
@@ -71,7 +79,7 @@ export const FinancialStatementsReportTab: React.FC = () => {
               Bộ Báo cáo Tài chính Hợp tác xã (Thông tư 71/2024/TT-BTC)
             </h2>
             <p className="text-xs text-slate-500">
-              Tổng hợp B01-HTX, B02-HTX (tách Nội bộ / Bên ngoài) và B03-HTX cho kế toán kiểm tra &amp; đối chiếu.
+              Tổng hợp B01-HTX (số dư lũy kế), B02-HTX (tách Nội bộ / Bên ngoài) và B03-HTX cho kế toán kiểm tra &amp; đối chiếu.
             </p>
           </div>
         </div>
@@ -82,7 +90,7 @@ export const FinancialStatementsReportTab: React.FC = () => {
             onChange={(e) => setYear(Number(e.target.value))}
             className="px-3 py-2 border border-slate-200 rounded-xl text-xs font-bold bg-slate-50"
           >
-            {[2024, 2025, 2026, 2027].map((y) => (
+            {yearOptions.map((y) => (
               <option key={y} value={y}>Niên độ {y}</option>
             ))}
           </select>
@@ -140,20 +148,37 @@ export const FinancialStatementsReportTab: React.FC = () => {
         <div id="bctc-report-printable" data-pdf-container="true" className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* B01-HTX */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 space-y-3">
-            <h3 className="text-xs font-black uppercase text-slate-800 border-b border-slate-100 pb-2">
-              B01-HTX — Báo cáo Tình hình Tài chính
-            </h3>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2 gap-2">
+              <h3 className="text-xs font-black uppercase text-slate-800">
+                B01-HTX — Báo cáo Tình hình Tài chính (đến 31/12/{year})
+              </h3>
+              {data?.trial_balance && (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    data.trial_balance.b01_equation_balanced
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-rose-50 text-rose-700 border border-rose-200'
+                  }`}
+                >
+                  {data.trial_balance.b01_equation_balanced ? 'Cân đối Nợ/Có' : 'Lệch cân đối'}
+                </span>
+              )}
+            </div>
             <div className="space-y-2 text-xs">
-              <div className="flex justify-between"><span>Tiền mặt tại quỹ (TK 111)</span><strong>{fmt(b01.cash_111)}</strong></div>
-              <div className="flex justify-between"><span>Tiền gửi ngân hàng (TK 112)</span><strong>{fmt(b01.bank_112)}</strong></div>
-              <div className="flex justify-between"><span>Phải thu (TK 131 / 136)</span><strong>{fmt(b01.receivables_131_136)}</strong></div>
-              <div className="flex justify-between pt-2 border-t border-slate-100 font-bold text-emerald-800">
-                <span>Tổng Tài sản</span><span>{fmt(b01.total_assets)}</span>
+              <div className="flex justify-between gap-2"><span>Tiền mặt tại quỹ (TK 111)</span><strong className="font-mono">{fmt(b01.cash_111)}</strong></div>
+              <div className="flex justify-between gap-2"><span>Tiền gửi ngân hàng (TK 112)</span><strong className="font-mono">{fmt(b01.bank_112)}</strong></div>
+              <div className="flex justify-between gap-2"><span>Phải thu (TK 131 / 136 / 138)</span><strong className="font-mono">{fmt(b01.receivables_131_136)}</strong></div>
+              <div className="flex justify-between gap-2"><span>Hàng tồn kho &amp; nông sản (TK 152 / 156)</span><strong className="font-mono">{fmt(b01.inventory_152_156)}</strong></div>
+              <div className="flex justify-between gap-2"><span>Tài sản cố định vô hình (TK 213)</span><strong className="font-mono">{fmt(b01.intangible_assets_213)}</strong></div>
+              <div className="flex justify-between gap-2 pt-2 border-t border-slate-100 font-bold text-emerald-800">
+                <span>Tổng Tài sản</span><span className="font-mono">{fmt(b01.total_assets)}</span>
               </div>
-              <div className="flex justify-between pt-2"><span>Phải trả (TK 331 / 336)</span><strong>{fmt(b01.payables_331_336)}</strong></div>
-              <div className="flex justify-between"><span>Vốn góp thành viên (TK 411)</span><strong>{fmt(b01.equity_411)}</strong></div>
-              <div className="flex justify-between pt-2 border-t border-slate-100 font-bold text-blue-800">
-                <span>Tổng Nguồn vốn &amp; Nợ phải trả</span><span>{fmt(b01.total_liabilities_and_equity)}</span>
+              <div className="flex justify-between gap-2 pt-2"><span>Phải trả (TK 331 / 336 / 338)</span><strong className="font-mono">{fmt(b01.payables_331_336)}</strong></div>
+              <div className="flex justify-between gap-2"><span>Vốn góp thành viên (TK 411)</span><strong className="font-mono">{fmt(b01.equity_411)}</strong></div>
+              <div className="flex justify-between gap-2"><span>Quỹ chung không chia (TK 414)</span><strong className="font-mono">{fmt(b01.reserve_fund_414)}</strong></div>
+              <div className="flex justify-between gap-2"><span>Thặng dư chưa phân phối lũy kế (TK 421)</span><strong className="font-mono">{fmt(b01.undistributed_surplus_421)}</strong></div>
+              <div className="flex justify-between gap-2 pt-2 border-t border-slate-100 font-bold text-blue-800">
+                <span>Tổng Nguồn vốn &amp; Nợ phải trả</span><span className="font-mono">{fmt(b01.total_liabilities_and_equity)}</span>
               </div>
             </div>
           </div>

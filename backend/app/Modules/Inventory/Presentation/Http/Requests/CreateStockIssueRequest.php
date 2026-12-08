@@ -19,6 +19,8 @@ class CreateStockIssueRequest extends FormRequest
             'member_id' => ['nullable', 'uuid', 'exists:members,id'],
             'crop_season_id' => ['nullable', 'uuid', 'exists:crop_seasons,id'],
             'is_credit' => ['nullable', 'boolean'],
+            'issue_type' => ['nullable', 'in:CREDIT_ADVANCE,SALE_CASH,SALE_BANK,INTERNAL_USE'],
+            'fund_channel' => ['nullable', 'in:CASH_111,BANK_112'],
             'purpose' => ['nullable', 'string', 'max:255'],
             'custom_issue_number' => ['nullable', 'string', 'max:100'],
             'lines' => ['required', 'array', 'min:1'],

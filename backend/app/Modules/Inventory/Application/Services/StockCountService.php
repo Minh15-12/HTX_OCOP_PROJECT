@@ -9,12 +9,14 @@ use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Finance\Application\Services\AccountingPeriodService;
+use Modules\Finance\Application\Services\JournalPostingService;
 use Modules\Inventory\Application\DTOs\CreateStockCountDTO;
 use Modules\Inventory\Domain\Entities\StockCount;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialBatchModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockCountLineModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockCountModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\StockReceiptLineModel;
 
 class StockCountService
 {
@@ -22,7 +24,8 @@ class StockCountService
         private readonly TenantContext $tenantContext,
         private readonly MaterialService $materialService,
         private readonly AuditService $auditService,
-        private readonly AccountingPeriodService $accountingPeriodService
+        private readonly AccountingPeriodService $accountingPeriodService,
+        private readonly JournalPostingService $journalPostingService
     ) {}
 
     public function listCounts(array $filters = [], int $perPage = 15, string $sort = '-count_date'): LengthAwarePaginator
@@ -210,12 +213,25 @@ class StockCountService
             );
 
             $count->loadMissing('lines');
+            $surplusValue = 0.0;
+            $shortageValue = 0.0;
 
             foreach ($count->lines as $line) {
                 $delta = (float) $line->actual_quantity - (float) $line->expected_quantity;
                 if (abs($delta) < 0.0001) {
                     continue;
                 }
+
+                $fallbackUnitCost = (float) (MaterialBatchModel::where('cooperative_id', $count->cooperative_id)
+                    ->where('material_id', $line->material_id)
+                    ->where('unit_cost', '>', 0)
+                    ->orderByDesc('created_at')
+                    ->value('unit_cost')
+                    ?? StockReceiptLineModel::where('material_id', $line->material_id)
+                        ->where('unit_price', '>', 0)
+                        ->orderByDesc('created_at')
+                        ->value('unit_price')
+                    ?? 0.0);
 
                 if ($delta > 0) {
                     $latestBatch = MaterialBatchModel::where('cooperative_id', $count->cooperative_id)
@@ -227,6 +243,7 @@ class StockCountService
 
                     if ($latestBatch) {
                         $latestBatch->increment('quantity', $delta);
+                        $unitCost = (float) ($latestBatch->unit_cost > 0 ? $latestBatch->unit_cost : $fallbackUnitCost);
                     } else {
                         MaterialBatchModel::create([
                             'id' => (string) Str::uuid(),
@@ -235,9 +252,12 @@ class StockCountService
                             'batch_number' => 'KK-'.$count->count_number.'-'.strtoupper(Str::random(3)),
                             'quantity' => $delta,
                             'initial_quantity' => $delta,
+                            'unit_cost' => $fallbackUnitCost,
                             'status' => 'ACTIVE',
                         ]);
+                        $unitCost = $fallbackUnitCost;
                     }
+                    $surplusValue += $delta * $unitCost;
                 } else {
                     $toDeduct = abs($delta);
                     $batches = MaterialBatchModel::where('cooperative_id', $count->cooperative_id)
@@ -255,6 +275,11 @@ class StockCountService
                         $step = min((float) $batch->quantity, $toDeduct);
                         $batch->decrement('quantity', $step);
                         $toDeduct -= $step;
+                        $unitCost = (float) ($batch->unit_cost > 0 ? $batch->unit_cost : $fallbackUnitCost);
+                        $shortageValue += $step * $unitCost;
+                    }
+                    if ($toDeduct > 0) {
+                        $shortageValue += $toDeduct * $fallbackUnitCost;
                     }
                 }
             }
@@ -263,6 +288,12 @@ class StockCountService
                 'status' => $domainEntity->status,
                 'approved_by' => $approverId,
             ]);
+
+            $this->journalPostingService->postStockCountAdjustment(
+                $count,
+                round($shortageValue, 2),
+                round($surplusValue, 2)
+            );
 
             $this->auditService->log(
                 action: 'STOCK_COUNT_APPROVED',
