@@ -40,9 +40,24 @@ class HarvestResource extends JsonResource
             'member_name' => $this->plot?->assignments?->first()?->member?->identity_information['full_name'] ?? null,
             'member_code' => $this->plot?->assignments?->first()?->member?->member_code ?? null,
             'harvest_code' => 'TH-'.strtoupper(substr(str_replace('-', '', $this->id), 0, 8)),
+            'product_name' => $this->cropSeason?->crop ?? $this->cropSeason?->productionUnit?->crop,
+            'puc_code' => $this->cropSeason?->productionUnit?->registration_information['puc_status_code']
+                ?? $this->cropSeason?->productionUnit?->registration_information['puc_code']
+                ?? $this->cropSeason?->productionUnit?->unit_code,
+            'production_unit_name' => $this->cropSeason?->productionUnit?->name,
+            'production_unit_status' => $this->cropSeason?->productionUnit?->registration_information['puc_status']
+                ?? $this->cropSeason?->productionUnit?->status
+                ?? 'ACTIVE',
+            'is_export_eligible' => ($this->cropSeason?->productionUnit?->registration_information['puc_status']
+                ?? $this->cropSeason?->productionUnit?->status
+                ?? 'ACTIVE') === 'ACTIVE',
             'is_phi_cleared' => (bool) ($this->kcs_gate_check['passed'] ?? true),
             'lot_id' => $this->lot_id,
             'lot_code' => $this->lot?->lot_code,
+            'lot_status' => $this->lot?->status,
+            'gtin' => $this->lot?->gtin,
+            'expiry_date' => $this->lot?->expiry_date?->format('Y-m-d'),
+            'is_settled' => (bool) ($this->quality_information['is_settled'] ?? false),
             'is_over_quota' => (bool) ($this->is_over_quota ?? false),
             'quota_excess_kg' => (float) ($this->quota_excess_kg ?? 0),
             'quota_audit_status' => $this->quota_audit_status ?? 'APPROVED',

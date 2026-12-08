@@ -34,21 +34,17 @@ export const HarvestLabelPrintModal: React.FC<HarvestLabelPrintModalProps> = ({
 
   if (!isOpen || !harvest) return null;
 
-  const lotCode = harvest.lot_code || `LOT-TT-01-${harvest.harvest_date.replace(/-/g, '')}-01`;
+  const lotCode = harvest.lot_code || `LOT-${harvest.harvest_date.replace(/-/g, '')}`;
   const qrUrl = `${window.location.origin}/trace/${lotCode}`;
   const coopName = activeCooperative?.display_name || activeCooperative?.legal_name || 'HỢP TÁC XÃ NÔNG NGHIỆP';
-  const coopAddress = activeCooperative?.address || 'Lâm Đồng, Việt Nam';
-  const productName = (harvest as any).product_name || (harvest as any).crop_name || 'Ớt chuông Sweet Palermo Đỏ Đà Lạt';
-  const pucCode = (harvest as any).puc_code || 'PUC-49-015-9923';
+  const coopAddress = activeCooperative?.address || '—';
+  const productName = (harvest as any).product_name || harvest.crop_season_name || 'Nông sản HTX';
+  const pucCode = harvest.puc_code || '—';
 
   // GS1 Application Identifiers (AI)
-  const gtin = (harvest as any).gtin || '8938500000014';
-  const expDateStr = (harvest as any).expiry_date || (() => {
-    const d = new Date(harvest.harvest_date);
-    d.setDate(d.getDate() + 21);
-    return d.toISOString().split('T')[0];
-  })();
-  const expYymmdd = expDateStr.replace(/-/g, '').slice(2, 8);
+  const gtin = harvest.gtin || '0000000000000';
+  const expDateStr = harvest.expiry_date || '—';
+  const expYymmdd = harvest.expiry_date ? harvest.expiry_date.replace(/-/g, '').slice(2, 8) : '000000';
   const gs1BarcodeValue = `(01)${gtin}(10)${lotCode}(15)${expYymmdd}`;
   const gs1HriText = `(01) ${gtin} (10) ${lotCode} (15) ${expYymmdd}`;
 
@@ -91,9 +87,13 @@ export const HarvestLabelPrintModal: React.FC<HarvestLabelPrintModalProps> = ({
         pucCode,
         `${harvest.plot_code} - ${harvest.plot_name}`,
         harvest.harvest_date,
-        `${expDateStr} (Bảo quản 7°C-10°C)`,
-        harvest.quality_grade === 'GRADE_A' ? 'GRADE A (Thượng hạng)' : 'GRADE B',
-        `≥ ${harvest.brix_level || 7.5}°`,
+        harvest.cold_storage_temp_c != null ? `${expDateStr} (Bảo quản ${harvest.cold_storage_temp_c}°C)` : expDateStr,
+        harvest.quality_grade === 'GRADE_A'
+          ? 'GRADE A (Thượng hạng)'
+          : harvest.quality_grade === 'GRADE_B'
+          ? 'GRADE B'
+          : 'REJECT',
+        harvest.brix_level != null ? `${harvest.brix_level}°` : '—',
         qrUrl,
       ],
     ];
@@ -217,11 +217,11 @@ export const HarvestLabelPrintModal: React.FC<HarvestLabelPrintModalProps> = ({
                   {productName}
                 </div>
                 <div className="flex items-center justify-center gap-1.5 text-[8.5px] font-extrabold text-amber-700 mt-0.5 flex-wrap">
-                  <span>⭐⭐⭐⭐ OCOP 4 SAO</span>
-                  <span>•</span>
                   <span>VIETGAP TCVN 11892-1:2017</span>
                   <span>•</span>
                   <span>MÃ PUC: {pucCode}</span>
+                  <span>•</span>
+                  <span>KCS: {harvest.kcs_status}</span>
                 </div>
               </div>
 
@@ -261,12 +261,18 @@ export const HarvestLabelPrintModal: React.FC<HarvestLabelPrintModalProps> = ({
                     <div>
                       <span className="text-slate-500 text-[7.5px] uppercase font-bold block">Phân hạng:</span>
                       <span className="font-black text-emerald-800 text-[9.5px]">
-                        {harvest.quality_grade === 'GRADE_A' ? 'GRADE A' : 'GRADE B'}
+                        {harvest.quality_grade === 'GRADE_A'
+                          ? 'GRADE A'
+                          : harvest.quality_grade === 'GRADE_B'
+                          ? 'GRADE B'
+                          : 'REJECT'}
                       </span>
                     </div>
                     <div>
                       <span className="text-slate-500 text-[7.5px] uppercase font-bold block">Độ ngọt Brix:</span>
-                      <span className="font-bold text-slate-900 text-[9.5px]">≥ {harvest.brix_level || 7.5}°</span>
+                      <span className="font-bold text-slate-900 text-[9.5px]">
+                        {harvest.brix_level != null ? `${harvest.brix_level}°` : '—'}
+                      </span>
                     </div>
                   </div>
 
@@ -292,7 +298,7 @@ export const HarvestLabelPrintModal: React.FC<HarvestLabelPrintModalProps> = ({
               {/* Footer Bar */}
               <div className="border-t border-slate-900 pt-0.5 flex items-center justify-between text-[7.5px] text-slate-600 font-medium">
                 <div className="break-words max-w-[240px]">Đóng gói tại: {coopName}, {coopAddress}</div>
-                <div className="font-mono font-bold whitespace-nowrap">Hotline: {activeCooperative?.phone_number || activeCooperative?.contact_phone || '0263 382 9988'}</div>
+                <div className="font-mono font-bold whitespace-nowrap">Hotline: {activeCooperative?.phone_number || activeCooperative?.contact_phone || '—'}</div>
               </div>
             </div>
           </div>

@@ -14,6 +14,9 @@ class FarmPlotResource extends JsonResource
             'production_unit_id' => $this->production_unit_id,
             'unit_code' => $this->productionUnit?->unit_code,
             'unit_name' => $this->productionUnit?->name,
+            'production_unit_status' => $this->productionUnit?->registration_information['puc_status']
+                ?? $this->productionUnit?->status
+                ?? 'ACTIVE',
             'plot_code' => $this->plot_code,
             'national_cadastral_code' => $this->national_cadastral_code,
             'land_sheet_number' => $this->land_sheet_number,
@@ -33,6 +36,9 @@ class FarmPlotResource extends JsonResource
                 ? 'ACTIVE'
                 : $this->status,
             'quarantine_until' => ($this->quarantine_until && $this->quarantine_until->lt(now()->startOfDay()))
+                ? null
+                : $this->quarantine_until?->format('Y-m-d'),
+            'safe_harvest_date' => ($this->quarantine_until && $this->quarantine_until->lt(now()->startOfDay()))
                 ? null
                 : $this->quarantine_until?->format('Y-m-d'),
             'is_in_quarantine' => $this->isInQuarantine(),

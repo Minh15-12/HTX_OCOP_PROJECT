@@ -398,8 +398,15 @@ export interface HarvestItem {
   harvest_code: string;
   lot_code?: string;
   lot_id?: string;
+  lot_status?: string;
   gtin?: string;
+  expiry_date?: string | null;
+  product_name?: string;
   puc_code?: string;
+  production_unit_name?: string;
+  production_unit_status?: string;
+  is_export_eligible?: boolean;
+  is_settled?: boolean;
   harvest_date: string;
   plot_id: string;
   plot_code: string;

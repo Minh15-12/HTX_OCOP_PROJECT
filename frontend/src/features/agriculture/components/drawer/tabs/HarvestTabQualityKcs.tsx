@@ -133,12 +133,37 @@ export const HarvestTabQualityKcs: React.FC<HarvestTabQualityKcsProps> = ({ harv
             isMono
           />
           <DataFieldRow
-            label="Màu sắc trái chín"
-            value="Đỏ tươi đồng nhất > 95% bề mặt quả"
+            label="Độ chín khi thu hái"
+            value={harvest.harvest_ripeness_percent != null ? `${harvest.harvest_ripeness_percent}%` : 'Chưa ghi nhận'}
+            isMono
           />
           <DataFieldRow
-            label="Độ cứng và độ dày thịt vỏ"
-            value="Vỏ dày > 6mm, giòn ngọt, không nứt nẻ"
+            label="Khử trùng dụng cụ cắt"
+            value={
+              harvest.cutting_tool_sterilized === true
+                ? 'Đã khử trùng (Đạt)'
+                : harvest.cutting_tool_sterilized === false
+                ? 'Chưa khử trùng'
+                : 'Chưa ghi nhận'
+            }
+          />
+          <DataFieldRow
+            label="Chiều dài cuống & Số lớp sọt"
+            value={
+              harvest.stem_length_cm != null || harvest.crate_layer_count != null
+                ? `${harvest.stem_length_cm ?? '—'} cm • ${harvest.crate_layer_count ?? '—'} lớp sọt`
+                : 'Chưa ghi nhận'
+            }
+            isMono
+          />
+          <DataFieldRow
+            label="Kho lạnh & Thời gian vận chuyển"
+            value={
+              harvest.cold_storage_temp_c != null || harvest.cold_storage_humidity_percent != null
+                ? `${harvest.cold_storage_temp_c ?? '—'}°C • ${harvest.cold_storage_humidity_percent ?? '—'}% (${harvest.transport_duration_hours ?? '—'}h)`
+                : 'Chưa ghi nhận'
+            }
+            isMono
           />
         </div>
       </div>
@@ -226,13 +251,28 @@ export const HarvestTabQualityKcs: React.FC<HarvestTabQualityKcsProps> = ({ harv
           </span>
         </h3>
 
-        {harvest.kcs_quick_lab?.evidence_images && harvest.kcs_quick_lab.evidence_images.length > 0 ? (
+        {harvest.scale_slip_photo_url || (harvest.kcs_quick_lab?.evidence_images && harvest.kcs_quick_lab.evidence_images.length > 0) ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-2">
-            {harvest.kcs_quick_lab.evidence_images.map((img, idx) => (
+            {harvest.scale_slip_photo_url && (
+              <div className="rounded-xl border border-emerald-200 p-2.5 bg-emerald-50/40 flex flex-col gap-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-bold text-emerald-900">Phiếu cân trọng lượng thực tế</span>
+                  <span className="text-[10px] font-mono text-emerald-700">{harvest.weighing_slip_code || 'Ảnh cân'}</span>
+                </div>
+                <div className="relative aspect-video rounded-lg overflow-hidden border border-slate-200 bg-white">
+                  <img
+                    src={harvest.scale_slip_photo_url}
+                    alt="Phiếu cân trọng lượng"
+                    className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"
+                  />
+                </div>
+              </div>
+            )}
+            {harvest.kcs_quick_lab?.evidence_images?.map((img, idx) => (
               <div key={idx} className="rounded-xl border border-slate-200 p-2.5 bg-slate-50 flex flex-col gap-2">
                 <div className="flex items-center justify-between text-[11px]">
                   <span className="font-bold text-slate-700">
-                    {img.type === 'TEST_KIT' ? '🧪 Que test kit nhanh BVTV' : '🔬 Đo độ ngọt Brix'}
+                    {img.type === 'TEST_KIT' ? 'Que test kit nhanh BVTV' : 'Đo độ ngọt Brix'}
                   </span>
                   <span className="text-[10px] text-slate-400">
                     {img.uploaded_at ? formatDate(img.uploaded_at) : 'Ảnh hiện trường'}
@@ -246,14 +286,14 @@ export const HarvestTabQualityKcs: React.FC<HarvestTabQualityKcsProps> = ({ harv
                   />
                 </div>
                 {img.caption && (
-                  <p className="text-[10px] text-slate-500 italic truncate">{img.caption}</p>
+                  <p className="text-[10px] text-slate-500 italic break-words">{img.caption}</p>
                 )}
               </div>
             ))}
           </div>
         ) : (
           <div className="text-center py-4 bg-slate-50 rounded-xl border border-dashed border-slate-200 text-slate-500 text-xs">
-            Chưa có hình ảnh que test hoặc đồng hồ Brix đính kèm cho lệnh thu hoạch này
+            Chưa có hình ảnh phiếu cân, que test hoặc đồng hồ Brix đính kèm cho lệnh thu hoạch này
           </div>
         )}
       </div>

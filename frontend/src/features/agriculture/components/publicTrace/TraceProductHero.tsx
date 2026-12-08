@@ -102,7 +102,14 @@ export const TraceProductHero: React.FC<TraceProductHeroProps> = ({ trace, copie
             </div>
 
             <div className="flex flex-col items-center bg-white p-3 rounded-2xl border border-slate-200 shadow-sm shrink-0">
-              <QrCodeSvg value={trace.qr_verify_url || window.location.href} size={96} />
+              <QrCodeSvg
+                value={
+                  trace.qr_verify_url && trace.qr_verify_url.startsWith('http')
+                    ? trace.qr_verify_url
+                    : `${window.location.origin}/trace/${trace.lot_code}`
+                }
+                size={96}
+              />
               <span className="text-[9px] font-mono text-slate-400 mt-1 uppercase font-bold">Mã GS1 Chuẩn</span>
             </div>
           </div>

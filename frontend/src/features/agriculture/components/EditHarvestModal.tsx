@@ -27,6 +27,7 @@ export const EditHarvestModal: React.FC<EditHarvestModalProps> = ({
 }) => {
   const { showToast } = useToast();
   const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   // Form State
   const [harvestDate, setHarvestDate] = useState('');
@@ -34,10 +35,10 @@ export const EditHarvestModal: React.FC<EditHarvestModalProps> = ({
   const [gradeAKg, setGradeAKg] = useState('');
   const [gradeBKg, setGradeBKg] = useState('');
   const [rejectKg, setRejectKg] = useState('0');
-  const [rejectionWeightKg, setRejectionWeightKg] = useState('0');
+  const [, setRejectionWeightKg] = useState('0');
   const [qualityGrade, setQualityGrade] = useState<QualityGrade>('GRADE_A');
-  const [brixLevel, setBrixLevel] = useState('8.0');
-  const [uniformityRate, setUniformityRate] = useState('90.0');
+  const [brixLevel, setBrixLevel] = useState('');
+  const [uniformityRate, setUniformityRate] = useState('');
   const [stageNumber, setStageNumber] = useState('1');
   const [weighingSlipCode, setWeighingSlipCode] = useState('');
 
@@ -48,6 +49,7 @@ export const EditHarvestModal: React.FC<EditHarvestModalProps> = ({
 
   useEffect(() => {
     if (harvest) {
+      setErrorMsg(null);
       setHarvestDate(harvest.harvest_date);
       setQuantityKg(String(harvest.quantity_kg));
       setGradeAKg(String(harvest.grade_a_kg || 0));
@@ -55,8 +57,8 @@ export const EditHarvestModal: React.FC<EditHarvestModalProps> = ({
       setRejectKg(String(harvest.reject_kg || 0));
       setRejectionWeightKg(String(harvest.rejection_weight_kg || 0));
       setQualityGrade(harvest.quality_grade);
-      setBrixLevel(String(harvest.brix_level ?? 7.5));
-      setUniformityRate(String(harvest.uniformity_rate ?? 90));
+      setBrixLevel(harvest.brix_level !== undefined && harvest.brix_level !== null ? String(harvest.brix_level) : '');
+      setUniformityRate(harvest.uniformity_rate !== undefined && harvest.uniformity_rate !== null ? String(harvest.uniformity_rate) : '');
       setStageNumber(String(harvest.stage_number || 1));
       setWeighingSlipCode(harvest.weighing_slip_code || '');
 
@@ -70,27 +72,70 @@ export const EditHarvestModal: React.FC<EditHarvestModalProps> = ({
 
   if (!isOpen || !harvest) return null;
 
+  const totalNum = parseFloat(quantityKg) || 0;
+  const gANum = parseFloat(gradeAKg) || 0;
+  const gBNum = parseFloat(gradeBKg) || 0;
+  const rejNum = parseFloat(rejectKg) || 0;
+  const splitSum = Number((gANum + gBNum + rejNum).toFixed(2));
+  const diffMass = Number((totalNum - splitSum).toFixed(2));
+  const isMassBalanced = totalNum > 0 && Math.abs(diffMass) <= 0.05;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg(null);
+
+    if (totalNum <= 0) {
+      setErrorMsg('Tổng sản lượng thu hoạch phải lớn hơn 0 kg.');
+      return;
+    }
+    if (gANum < 0 || gBNum < 0 || rejNum < 0) {
+      setErrorMsg('Sản lượng phân loại không được âm.');
+      return;
+    }
+    if (quickLabResult !== 'LAB_REJECTED' && !isMassBalanced) {
+      setErrorMsg(
+        `Tổng Grade A + Grade B + Hàng loại (${splitSum} kg) phải khớp Tổng SL cân (${totalNum} kg).`
+      );
+      return;
+    }
+
+    const parsedBrix = brixLevel.trim() ? parseFloat(brixLevel) : undefined;
+    const parsedUniformity = uniformityRate.trim() ? parseFloat(uniformityRate) : undefined;
+
+    if (parsedBrix !== undefined && (Number.isNaN(parsedBrix) || parsedBrix < 0 || parsedBrix > 40)) {
+      setErrorMsg('Độ ngọt Brix phải nằm trong khoảng 0 - 40°.');
+      return;
+    }
+    if (parsedUniformity !== undefined && (Number.isNaN(parsedUniformity) || parsedUniformity < 0 || parsedUniformity > 100)) {
+      setErrorMsg('Độ đồng đều mẫu quả phải nằm trong khoảng 0% - 100%.');
+      return;
+    }
+    if (
+      qualityGrade === 'GRADE_A' &&
+      quickLabResult !== 'LAB_REJECTED' &&
+      ((parsedBrix !== undefined && parsedBrix < 7.0) ||
+        (parsedUniformity !== undefined && parsedUniformity < 90.0))
+    ) {
+      setErrorMsg('Hàng Loại A yêu cầu độ ngọt Brix >= 7.0° và độ đồng đều >= 90%.');
+      return;
+    }
+
     try {
       setSubmitting(true);
-      const total = parseFloat(quantityKg) || 0;
-      const gA = parseFloat(gradeAKg) || 0;
-      const gB = parseFloat(gradeBKg) || 0;
-      const rej = parseFloat(rejectKg) || 0;
-      const brix = parseFloat(brixLevel) || 7.5;
-      const uniformity = parseFloat(uniformityRate) || 90;
+      const effectiveRejectKg = quickLabResult === 'LAB_REJECTED' ? totalNum : rejNum;
+      const effectiveGradeAKg = quickLabResult === 'LAB_REJECTED' ? 0 : gANum;
+      const effectiveGradeBKg = quickLabResult === 'LAB_REJECTED' ? 0 : gBNum;
 
       await updateHarvest(harvest.id, {
         harvest_date: harvestDate,
-        quantity_kg: total,
-        grade_a_kg: gA,
-        grade_b_kg: gB,
-        reject_kg: rej,
-        rejection_weight_kg: rej,
-        quality_grade: qualityGrade,
-        brix_level: brix,
-        uniformity_rate: uniformity,
+        quantity_kg: totalNum,
+        grade_a_kg: effectiveGradeAKg,
+        grade_b_kg: effectiveGradeBKg,
+        reject_kg: effectiveRejectKg,
+        rejection_weight_kg: effectiveRejectKg,
+        quality_grade: quickLabResult === 'LAB_REJECTED' ? 'REJECT' : qualityGrade,
+        brix_level: parsedBrix,
+        uniformity_rate: parsedUniformity,
         stage_number: parseInt(stageNumber, 10) || 1,
         weighing_slip_code: weighingSlipCode.trim() || undefined,
         kcs_status: quickLabResult === 'LAB_PASSED' ? 'PASSED' : 'REJECTED',
@@ -100,7 +145,7 @@ export const EditHarvestModal: React.FC<EditHarvestModalProps> = ({
           residue_ppm: parseFloat(residuePpm) || 0,
           active_substances_tested: harvest.kcs_quick_lab?.active_substances_tested || ['Chlorpyrifos', 'Imidacloprid'],
           tested_at: new Date().toISOString(),
-          tester_name: harvest.kcs_quick_lab?.tester_name || 'Tổ KCS HTX Tân Tiến',
+          tester_name: harvest.kcs_quick_lab?.tester_name || 'Tổ KCS HTX',
         },
       });
 
@@ -108,7 +153,9 @@ export const EditHarvestModal: React.FC<EditHarvestModalProps> = ({
       onSuccess();
       onClose();
     } catch (err: any) {
-      showToast(err.message || 'Cập nhật thu hoạch thất bại', 'error');
+      const msg = err?.response?.data?.error?.message || err?.response?.data?.message || err.message || 'Cập nhật thu hoạch thất bại';
+      setErrorMsg(msg);
+      showToast(msg, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -132,6 +179,7 @@ export const EditHarvestModal: React.FC<EditHarvestModalProps> = ({
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
             className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
           >
@@ -140,7 +188,22 @@ export const EditHarvestModal: React.FC<EditHarvestModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4">
+        <form noValidate onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-4">
+          {errorMsg && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl border border-rose-300 bg-rose-50 text-xs font-bold text-rose-800"
+            >
+              {errorMsg}
+            </div>
+          )}
+
+          {quickLabResult === 'LAB_REJECTED' && (
+            <div className="p-3 rounded-xl border border-rose-300 bg-rose-50/80 text-xs font-semibold text-rose-900">
+              Cảnh báo Quick Lab: Mẫu dương tính tồn dư BVTV — Hệ thống sẽ tự động xếp toàn bộ lô sang hạng <strong>REJECT (Không đạt)</strong>.
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -254,10 +317,33 @@ export const EditHarvestModal: React.FC<EditHarvestModalProps> = ({
 
           {/* Grading & Volume */}
           <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-            <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-              <Wheat className="w-4 h-4 text-emerald-600" />
-              Cấp 3 - Grading: Phân Loại Sản Lượng & Phẩm Cấp
-            </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                <Wheat className="w-4 h-4 text-emerald-600" />
+                Cấp 3 - Grading: Phân Loại Sản Lượng & Phẩm Cấp
+              </h4>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    isMassBalanced ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
+                  }`}
+                >
+                  {isMassBalanced ? `Khớp 100% (${splitSum} kg)` : `Chênh ${diffMass > 0 ? '+' : ''}${diffMass} kg`}
+                </span>
+                {!isMassBalanced && totalNum > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rem = Math.max(0, Number((totalNum - gANum - rejNum).toFixed(2)));
+                      setGradeBKg(String(rem));
+                    }}
+                    className="text-[10px] font-bold text-emerald-700 hover:underline bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md"
+                  >
+                    Cân đối vào B
+                  </button>
+                )}
+              </div>
+            </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
@@ -267,12 +353,7 @@ export const EditHarvestModal: React.FC<EditHarvestModalProps> = ({
                 <input
                   type="number"
                   value={quantityKg}
-                  onChange={(e) => {
-                    const total = parseFloat(e.target.value) || 0;
-                    setQuantityKg(e.target.value);
-                    setGradeAKg(String(Math.round(total * 0.85)));
-                    setGradeBKg(String(Math.round(total * 0.15)));
-                  }}
+                  onChange={(e) => setQuantityKg(e.target.value)}
                   className={inputCls}
                 />
               </div>

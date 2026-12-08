@@ -134,6 +134,20 @@ class HarvestController extends BaseController
         );
     }
 
+    public function destroy(string $id): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.DELETE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xóa bản ghi thu hoạch', status: 403);
+        }
+
+        $this->harvestService->deleteHarvest($id);
+
+        return ApiResponse::success(
+            data: ['id' => $id],
+            message: 'Đã xóa lệnh thu hoạch và thu hồi mã lô GS1 nháp thành công'
+        );
+    }
+
     public function gateCheck(string $id, Request $request): JsonResponse
     {
         if (!Gate::allows('AGRICULTURE.UPDATE')) {

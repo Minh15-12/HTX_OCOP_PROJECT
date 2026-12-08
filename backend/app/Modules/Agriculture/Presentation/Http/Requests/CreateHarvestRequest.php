@@ -31,6 +31,7 @@ class CreateHarvestRequest extends FormRequest
             'reject_kg' => ['nullable', 'numeric', 'min:0'],
             'stage_number' => ['nullable', 'integer', 'min:1'],
             'weighing_slip_code' => ['nullable', 'string', 'max:100'],
+            'scale_slip_photo_url' => ['nullable', 'string'],
             'rejection_weight_kg' => ['nullable', 'numeric', 'min:0'],
             'harvest_ripeness_percent' => ['nullable', 'numeric', 'between:0,100'],
             'cutting_tool_sterilized' => ['nullable', 'boolean'],

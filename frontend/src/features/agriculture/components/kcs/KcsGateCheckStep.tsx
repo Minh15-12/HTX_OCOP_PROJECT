@@ -63,7 +63,7 @@ export const KcsGateCheckStep: React.FC<KcsGateCheckStepProps> = ({
               const safeInfo = p.safe_harvest_date ? ` [Cách ly đến ${p.safe_harvest_date}]` : '';
               return (
                 <option key={p.id} value={p.id} className="py-1">
-                  {p.plot_code} - {p.unit_name || 'Vùng trồng công nghệ cao'}{memberInfo}{safeInfo}
+                  {p.plot_code} - {p.unit_name || 'Vùng sản xuất'}{memberInfo}{safeInfo}
                 </option>
               );
             })}
@@ -101,14 +101,14 @@ export const KcsGateCheckStep: React.FC<KcsGateCheckStepProps> = ({
           <div>
             <span className="text-slate-400 block font-semibold">Vùng trồng / Đơn vị:</span>
             <span className="font-bold text-slate-700 block truncate mt-0.5">
-              {selectedPlot.unit_name || 'Nhà kính Sweet Palermo'}
+              {selectedPlot.unit_name || 'Chưa gắn vùng'}
             </span>
           </div>
 
           <div>
             <span className="text-slate-400 block font-semibold">Diện tích canh tác:</span>
             <span className="font-mono font-bold text-slate-800 block mt-0.5">
-              {selectedPlot.area ? `${selectedPlot.area.toLocaleString()} m²` : '1,500 m²'}
+              {selectedPlot.area ? `${selectedPlot.area.toLocaleString()} m²` : '—'}
             </span>
           </div>
 
@@ -117,7 +117,7 @@ export const KcsGateCheckStep: React.FC<KcsGateCheckStepProps> = ({
             <span className="font-mono font-bold text-emerald-700 block mt-0.5">
               {selectedPlot.max_harvest_quota_kg
                 ? `${selectedPlot.max_harvest_quota_kg.toLocaleString()} kg`
-                : 'Tối đa 9,000 kg'}
+                : 'Chưa cấu hình'}
             </span>
           </div>
         </div>

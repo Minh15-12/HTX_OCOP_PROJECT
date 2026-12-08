@@ -93,25 +93,39 @@ export const HarvestTabTraceability: React.FC<HarvestTabTraceabilityProps> = ({ 
             <Box className="w-4 h-4 text-blue-600" />
             Quy cách đóng gói & Chuỗi cung ứng lạnh
           </span>
-          <span className="text-xs font-bold text-slate-600">Cold Chain 10-12°C</span>
+          <span className="text-xs font-bold text-slate-600">
+            {harvest.cold_storage_temp_c != null ? `Cold Chain ${harvest.cold_storage_temp_c}°C` : 'Chuỗi lạnh'}
+          </span>
         </h3>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-1">
           <DataFieldRow
-            label="Quy cách bao bì hoàn thiện"
-            value="Thùng carton 5 lớp (5.0 kg tịnh), lót màng xốp PE"
+            label="Quy cách xếp sọt & vận chuyển"
+            value={
+              harvest.crate_layer_count != null || harvest.transport_duration_hours != null
+                ? `Tối đa ${harvest.crate_layer_count ?? '—'} lớp sọt • Vận chuyển ${harvest.transport_duration_hours ?? '—'} giờ`
+                : 'Chưa ghi nhận'
+            }
           />
           <DataFieldRow
-            label="Nhiệt độ bảo quản khuyến nghị"
-            value="10°C – 12°C (Độ ẩm 90% – 95%)"
+            label="Nhiệt độ & Độ ẩm kho lạnh"
+            value={
+              harvest.cold_storage_temp_c != null || harvest.cold_storage_humidity_percent != null
+                ? `${harvest.cold_storage_temp_c ?? '—'}°C (Độ ẩm ${harvest.cold_storage_humidity_percent ?? '—'}%)`
+                : 'Chưa ghi nhận'
+            }
           />
           <DataFieldRow
-            label="Hạn sử dụng khuyến nghị"
-            value="21 ngày kể từ ngày đóng gói hoàn thiện"
+            label="Hạn sử dụng lô GS1 (AI 15)"
+            value={harvest.expiry_date || 'Chưa thiết lập hạn dùng'}
           />
           <DataFieldRow
-            label="Tiêu chuẩn phân hạng OCOP"
-            value="OCOP 4 sao tỉnh Lâm Đồng (Hạng A)"
+            label="Phẩm cấp & Điều kiện lưu thông"
+            value={
+              harvest.production_unit_status === 'UNDER_PUC_REVIEW'
+                ? `${harvest.quality_grade} • Chỉ tiêu thụ nội địa (Treo PUC)`
+                : `${harvest.quality_grade} • Đủ điều kiện truy xuất & OCOP`
+            }
             highlight
           />
         </div>

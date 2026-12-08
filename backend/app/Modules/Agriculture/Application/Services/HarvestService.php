@@ -5,6 +5,7 @@ namespace Modules\Agriculture\Application\Services;
 use App\Shared\Domain\Exceptions\DomainException;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Agriculture\Application\DTOs\CreateHarvestDTO;
 use Modules\Agriculture\Application\DTOs\UpdateHarvestDTO;
@@ -15,6 +16,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Product\Infrastructure\Persistence\Models\ProductLotModel;
 
 class HarvestService
 {
@@ -73,8 +75,11 @@ class HarvestService
             throw new DomainException('Bản ghi thu hoạch không tồn tại trong hệ thống', 'HARVEST_NOT_FOUND', null, 404);
         }
 
-        if ($this->tenantContext->hasTenant() && $harvest->cropSeason->productionUnit->cooperative_id !== $this->tenantContext->getCooperativeId()) {
-            throw new DomainException('Bạn không có quyền truy cập dữ liệu thu hoạch của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+        if ($this->tenantContext->hasTenant()) {
+            $ownerCoopId = $harvest->cropSeason?->productionUnit?->cooperative_id;
+            if ($ownerCoopId !== $this->tenantContext->getCooperativeId()) {
+                throw new DomainException('Bạn không có quyền truy cập dữ liệu thu hoạch của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
         }
 
         return $harvest;
@@ -83,6 +88,11 @@ class HarvestService
     public function createHarvest(CreateHarvestDTO $dto): HarvestModel
     {
         $season = $this->seasonService->getSeasonById($dto->cropSeasonId);
+
+        if ($season->status === 'COMPLETED' || $season->status === 'CANCELLED') {
+            throw new DomainException('Không thể ghi nhận thu hoạch cho mùa vụ đã kết thúc hoặc đã hủy', 'SEASON_CLOSED', null, 400);
+        }
+
         $plot = $this->plotService->getPlotById($dto->plotId);
 
         if ($plot->production_unit_id !== $season->production_unit_id) {
@@ -91,6 +101,27 @@ class HarvestService
 
         // --- PHI PRE-HARVEST SAFETY CHECK ---
         $this->verifyPhiSafety($season->id, $plot->id, $dto->harvestDate);
+
+        if ($dto->gradeAKg !== null || $dto->gradeBKg !== null || $dto->rejectKg !== null) {
+            $sumSplit = round((float) ($dto->gradeAKg ?? 0) + (float) ($dto->gradeBKg ?? 0) + (float) ($dto->rejectKg ?? 0), 2);
+            if ($sumSplit > round((float) $dto->quantity + 0.05, 2)) {
+                throw new DomainException(
+                    "Tổng sản lượng phân loại ({$sumSplit} kg) vượt quá tổng sản lượng cân ({$dto->quantity} kg)",
+                    'INVALID_MASS_BALANCE',
+                    null,
+                    422
+                );
+            }
+            if ($dto->gradeAKg !== null && $dto->gradeBKg !== null && $dto->rejectKg !== null
+                && abs($sumSplit - round((float) $dto->quantity, 2)) > 0.05) {
+                throw new DomainException(
+                    "Tổng Grade A + Grade B + Hàng loại ({$sumSplit} kg) phải khớp tổng sản lượng thu hoạch ({$dto->quantity} kg)",
+                    'INVALID_MASS_BALANCE',
+                    null,
+                    422
+                );
+            }
+        }
 
         $domainEntity = new Harvest(
             id: (string) Str::uuid(),
@@ -115,9 +146,15 @@ class HarvestService
         }
 
         $qualityInfo = $dto->qualityInformation ?? [];
-        $qualityInfo['grade_a_kg'] = ($grade === 'GRADE_A') ? ($dto->gradeAKg !== null ? (float) $dto->gradeAKg : (float) $dto->quantity) : 0.0;
-        $qualityInfo['grade_b_kg'] = $dto->gradeBKg !== null ? (float) $dto->gradeBKg : ($grade === 'GRADE_B' ? (float) $dto->quantity : 0.0);
-        $qualityInfo['reject_kg'] = $dto->rejectKg !== null ? (float) $dto->rejectKg : ($grade === 'REJECT' ? (float) $dto->quantity : 0.0);
+        if ($grade === 'REJECT') {
+            $qualityInfo['grade_a_kg'] = 0.0;
+            $qualityInfo['grade_b_kg'] = 0.0;
+            $qualityInfo['reject_kg'] = (float) $dto->quantity;
+        } else {
+            $qualityInfo['grade_a_kg'] = ($grade === 'GRADE_A') ? ($dto->gradeAKg !== null ? (float) $dto->gradeAKg : (float) $dto->quantity) : 0.0;
+            $qualityInfo['grade_b_kg'] = $dto->gradeBKg !== null ? (float) $dto->gradeBKg : ($grade === 'GRADE_B' ? (float) $dto->quantity : 0.0);
+            $qualityInfo['reject_kg'] = $dto->rejectKg !== null ? (float) $dto->rejectKg : 0.0;
+        }
         if ($dto->brixLevel !== null) {
             $qualityInfo['brix_level'] = $dto->brixLevel;
         }
@@ -270,6 +307,24 @@ class HarvestService
         $harvest = $this->getHarvestById($id);
         $before = $harvest->toArray();
 
+        if (($harvest->quality_information['is_settled'] ?? false) === true) {
+            throw new DomainException(
+                'Phiếu thu hoạch đã được quyết toán chi trả cho xã viên, không thể chỉnh sửa sản lượng hoặc phẩm cấp!',
+                'HARVEST_LOCKED_SETTLED',
+                null,
+                409
+            );
+        }
+
+        if ($harvest->lot && in_array($harvest->lot->status, ['RECALLED', 'TRANSFORMED', 'DISTRIBUTED'], true) && $dto->quantity !== null && (float) $dto->quantity !== (float) $harvest->quantity) {
+            throw new DomainException(
+                "Lô GS1 [{$harvest->lot->lot_code}] đang ở trạng thái [{$harvest->lot->status}], không thể chỉnh sửa tổng sản lượng thu hoạch!",
+                'LOT_LOCKED_FOR_EDIT',
+                null,
+                409
+            );
+        }
+
         $updates = [];
         if ($dto->harvestDate !== null) {
             $this->verifyPhiSafety($harvest->crop_season_id, $harvest->plot_id, $dto->harvestDate);
@@ -281,6 +336,23 @@ class HarvestService
                 throw new DomainException('Sản lượng thu hoạch phải lớn hơn 0', 'INVALID_HARVEST_QUANTITY', null, 400);
             }
             $updates['quantity'] = $dto->quantity;
+        }
+
+        $effectiveQty = (float) ($dto->quantity ?? $harvest->quantity);
+        if ($dto->gradeAKg !== null || $dto->gradeBKg !== null || $dto->rejectKg !== null) {
+            $checkA = $dto->gradeAKg !== null ? (float) $dto->gradeAKg : (float) $harvest->grade_a_kg;
+            $checkB = $dto->gradeBKg !== null ? (float) $dto->gradeBKg : (float) $harvest->grade_b_kg;
+            $checkR = $dto->rejectKg !== null ? (float) $dto->rejectKg : (float) $harvest->reject_kg;
+            $sumSplit = round($checkA + $checkB + $checkR, 2);
+            if ($sumSplit > round($effectiveQty + 0.05, 2)
+                || ($dto->gradeAKg !== null && $dto->gradeBKg !== null && $dto->rejectKg !== null && abs($sumSplit - round($effectiveQty, 2)) > 0.05)) {
+                throw new DomainException(
+                    "Tổng Grade A + Grade B + Hàng loại ({$sumSplit} kg) phải khớp tổng sản lượng ({$effectiveQty} kg)",
+                    'INVALID_MASS_BALANCE',
+                    null,
+                    422
+                );
+            }
         }
 
         if ($dto->unit !== null) {
@@ -308,24 +380,36 @@ class HarvestService
             $updates['uniformity_rate'] = $dto->uniformityRate;
         }
 
+        $quickLabStatus = strtoupper((string) ($dto->kcsQuickLab['test_result'] ?? $dto->kcsQuickLab['status'] ?? $harvest->kcs_quick_lab['test_result'] ?? $harvest->kcs_quick_lab['status'] ?? ''));
+        $isLabRejected = $quickLabStatus === 'LAB_REJECTED';
+
         // Handle grade and kg updates if provided
         $currentQuality = $updates['quality_information'] ?? $harvest->quality_information ?? [];
         $qualityChanged = $dto->qualityInformation !== null;
-        $effectiveGrade = $dto->grade ?? $harvest->grade;
-        if ($effectiveGrade !== 'GRADE_A') {
+        $effectiveGrade = $isLabRejected ? 'REJECT' : ($dto->grade ?? $harvest->grade);
+        if ($isLabRejected) {
+            $updates['grade'] = 'REJECT';
+            $updates['kcs_status'] = 'REJECTED';
             $currentQuality['grade_a_kg'] = 0.0;
+            $currentQuality['grade_b_kg'] = 0.0;
+            $currentQuality['reject_kg'] = $effectiveQty;
             $qualityChanged = true;
-        } elseif ($dto->gradeAKg !== null) {
-            $currentQuality['grade_a_kg'] = (float) $dto->gradeAKg;
-            $qualityChanged = true;
-        }
-        if ($dto->gradeBKg !== null) {
-            $currentQuality['grade_b_kg'] = (float) $dto->gradeBKg;
-            $qualityChanged = true;
-        }
-        if ($dto->rejectKg !== null) {
-            $currentQuality['reject_kg'] = (float) $dto->rejectKg;
-            $qualityChanged = true;
+        } else {
+            if ($effectiveGrade !== 'GRADE_A') {
+                $currentQuality['grade_a_kg'] = 0.0;
+                $qualityChanged = true;
+            } elseif ($dto->gradeAKg !== null) {
+                $currentQuality['grade_a_kg'] = (float) $dto->gradeAKg;
+                $qualityChanged = true;
+            }
+            if ($dto->gradeBKg !== null) {
+                $currentQuality['grade_b_kg'] = (float) $dto->gradeBKg;
+                $qualityChanged = true;
+            }
+            if ($dto->rejectKg !== null) {
+                $currentQuality['reject_kg'] = (float) $dto->rejectKg;
+                $qualityChanged = true;
+            }
         }
         if ($dto->brixLevel !== null) {
             $currentQuality['brix_level'] = $dto->brixLevel;
@@ -349,19 +433,80 @@ class HarvestService
         }
 
         if (!empty($updates)) {
-            $harvest->update($updates);
+            DB::transaction(function () use ($harvest, $updates, $dto, $before): void {
+                $harvest->update($updates);
 
-            $this->auditService->log(
-                action: 'HARVEST_UPDATED',
-                entityType: 'Harvest',
-                entityId: $harvest->id,
-                before: $before,
-                after: $harvest->toArray(),
-                cooperativeId: $harvest->cropSeason->productionUnit->cooperative_id
-            );
+                if ($dto->quantity !== null && $harvest->lot && in_array($harvest->lot->status, ['AVAILABLE', 'CREATED'], true)) {
+                    $harvest->lot->update(['quantity' => $dto->quantity]);
+                }
+
+                $this->auditService->log(
+                    action: 'HARVEST_UPDATED',
+                    entityType: 'Harvest',
+                    entityId: $harvest->id,
+                    before: $before,
+                    after: $harvest->fresh()->toArray(),
+                    cooperativeId: $harvest->cropSeason->productionUnit->cooperative_id
+                );
+            });
         }
 
         return $harvest->fresh(['cropSeason.productionUnit', 'plot', 'lot']);
+    }
+
+    public function deleteHarvest(string $id): void
+    {
+        $harvest = $this->getHarvestById($id);
+        $season = $harvest->cropSeason;
+
+        if ($season->status === 'COMPLETED' || $season->status === 'CANCELLED' || $season->logbook_status === 'FROZEN_ARCHIVED') {
+            throw new DomainException('Không thể xóa lệnh thu hoạch thuộc mùa vụ đã kết thúc hoặc đã đóng băng sổ!', 'SEASON_LOCKED', null, 409);
+        }
+
+        if (($harvest->quality_information['is_settled'] ?? false) === true) {
+            throw new DomainException('Lệnh thu hoạch đã được quyết toán chi tiền cho xã viên, không thể xóa!', 'HARVEST_ALREADY_SETTLED', null, 409);
+        }
+
+        $lots = LotModel::query()
+            ->where('harvest_id', $harvest->id)
+            ->when($harvest->lot_id, fn ($q) => $q->orWhere('id', $harvest->lot_id))
+            ->get();
+
+        foreach ($lots as $lot) {
+            if (in_array($lot->status, ['TRANSFORMED', 'DISTRIBUTED', 'RECALLED', 'PACKED'], true)) {
+                throw new DomainException(
+                    "Lô GS1 [{$lot->lot_code}] đang ở trạng thái [{$lot->status}], không thể xóa lệnh thu hoạch gốc!",
+                    'LOT_ALREADY_PROCESSED',
+                    null,
+                    409
+                );
+            }
+            if (LotModel::where('parent_lot_id', $lot->id)->exists()) {
+                throw new DomainException('Lô GS1 đã được chia tách thành lô thành phẩm con, không thể xóa!', 'LOT_HAS_CHILDREN', null, 409);
+            }
+            if (ProductLotModel::where('lot_id', $lot->id)->exists()) {
+                throw new DomainException('Lô GS1 đã gắn vào Sản phẩm OCOP, vui lòng gỡ liên kết trước khi xóa!', 'LOT_LINKED_TO_PRODUCT', null, 409);
+            }
+        }
+
+        $before = $harvest->toArray();
+        $coopId = $season->productionUnit->cooperative_id;
+
+        DB::transaction(function () use ($harvest, $lots, $before, $coopId): void {
+            foreach ($lots as $lot) {
+                $lot->delete();
+            }
+            $harvest->delete();
+
+            $this->auditService->log(
+                action: 'HARVEST_DELETED',
+                entityType: 'Harvest',
+                entityId: $harvest->id,
+                before: $before,
+                after: ['deleted_lot_ids' => $lots->pluck('id')->all(), 'deleted_lot_codes' => $lots->pluck('lot_code')->all()],
+                cooperativeId: $coopId
+            );
+        });
     }
 
     public function gateCheck(string $id, array $params = []): HarvestModel

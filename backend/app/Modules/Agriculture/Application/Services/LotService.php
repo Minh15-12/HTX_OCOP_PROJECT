@@ -89,11 +89,12 @@ class LotService
         $coop = $unit->cooperative;
         $plot = $harvest->plot;
         $memberAssignment = $plot?->memberAssignments?->first();
-        $assignedMember = $memberAssignment?->member?->full_name ?? 'Nguyễn Văn Nông (Xã viên Hòn Bồ)';
+        $assignedMember = $memberAssignment?->member?->full_name;
 
-        $logs = FarmingLogModel::with(['performer', 'material'])
+        $logs = FarmingLogModel::with(['performer', 'material', 'items.material'])
             ->where('crop_season_id', $season->id)
             ->where('plot_id', $plot->id)
+            ->where('status', '!=', 'REJECTED')
             ->where('activity_date', '<=', $harvest->harvest_date->format('Y-m-d'))
             ->orderBy('activity_date', 'desc')
             ->get();
@@ -116,12 +117,12 @@ class LotService
                 'kcs_status' => $harvest->kcs_status ?? 'PENDING_KCS',
                 'kcs_gate_check' => $harvest->kcs_gate_check,
                 'kcs_quick_lab' => $harvest->kcs_quick_lab,
-                'grade' => $harvest->grade ?? 'GRADE_A',
-                'brix_level' => $harvest->brix_level ? (float) $harvest->brix_level : 8.5,
-                'uniformity_rate' => $harvest->uniformity_rate ? (float) $harvest->uniformity_rate : 94.0,
+                'grade' => $harvest->grade ?? 'GRADE_B',
+                'brix_level' => $harvest->brix_level !== null ? (float) $harvest->brix_level : null,
+                'uniformity_rate' => $harvest->uniformity_rate !== null ? (float) $harvest->uniformity_rate : null,
                 'stage_number' => $harvest->stage_number ?? 1,
-                'weighing_slip_code' => $harvest->weighing_slip_code ?? 'PC-SK-101',
-                'rejection_weight_kg' => $harvest->rejection_weight_kg ? (float) $harvest->rejection_weight_kg : 45.0,
+                'weighing_slip_code' => $harvest->weighing_slip_code,
+                'rejection_weight_kg' => $harvest->rejection_weight_kg !== null ? (float) $harvest->rejection_weight_kg : 0.0,
                 'last_spray_date' => $harvest->last_spray_date,
                 'last_active_ingredient' => $harvest->last_active_ingredient,
                 'days_since_last_spray' => $harvest->days_since_last_spray,
@@ -132,22 +133,22 @@ class LotService
                 'crop' => $season->crop,
                 'start_date' => $season->start_date?->format('Y-m-d'),
                 'expected_end_date' => $season->expected_end_date?->format('Y-m-d'),
-                'seed_supplier' => $season->seed_supplier ?? 'Công ty TNHH Syngenta Việt Nam / Giống F1 Bokken',
+                'seed_supplier' => $season->seed_supplier,
                 'seedling_standard_checklist' => $season->seedling_standard_checklist,
                 'buyer_contract_info' => $season->buyer_contract_info,
-                'puc_quota_kg' => $season->puc_quota_kg ? (float) $season->puc_quota_kg : 26250.0,
+                'puc_quota_kg' => $season->puc_quota_kg !== null ? (float) $season->puc_quota_kg : null,
             ],
             'farm_plot' => [
                 'id' => $plot->id,
                 'plot_code' => $plot->plot_code,
                 'plot_name' => $plot->plot_name ?? "Thửa đất {$plot->plot_code}",
                 'area' => (float) $plot->area,
-                'national_cadastral_code' => $plot->national_cadastral_code ?? '49-302-05-128',
-                'land_sheet_number' => $plot->land_sheet_number ?? '05',
-                'land_parcel_number' => $plot->land_parcel_number ?? '128',
-                'greenhouse_type' => $plot->greenhouse_type ?? 'HIGH_TECH_GREENHOUSE',
-                'substrate_bag_count' => $plot->substrate_bag_count ? (int) $plot->substrate_bag_count : 2500,
-                'planting_density_per_sqm' => $plot->planting_density_per_sqm ? (float) $plot->planting_density_per_sqm : 2.5,
+                'national_cadastral_code' => $plot->national_cadastral_code,
+                'land_sheet_number' => $plot->land_sheet_number,
+                'land_parcel_number' => $plot->land_parcel_number,
+                'greenhouse_type' => $plot->greenhouse_type,
+                'substrate_bag_count' => $plot->substrate_bag_count !== null ? (int) $plot->substrate_bag_count : null,
+                'planting_density_per_sqm' => $plot->planting_density_per_sqm !== null ? (float) $plot->planting_density_per_sqm : null,
                 'assigned_member' => $assignedMember,
             ],
             'production_unit' => [
@@ -162,35 +163,41 @@ class LotService
                 'cooperative_code' => $coop?->cooperative_code,
                 'legal_name' => $coop?->legal_name,
             ],
-            'tt02_traceability_logs' => $logs->map(fn ($log) => [
-                'id' => $log->id,
-                'activity_type' => $log->activity_type,
-                'activity_date' => $log->activity_date?->format('Y-m-d'),
-                'description' => $log->description,
-                'plot_code' => $plot->plot_code,
-                'season_code' => $season->name,
-                'material_name' => $log->material?->name ?? ($log->biocontrol_agent_name ? "Thiên địch {$log->biocontrol_agent_name}" : ($log->active_ingredient ? "Thuốc {$log->active_ingredient}" : null)),
-                'material_batch_number' => $log->material_batch_number ?? $log->material_lot_number,
-                'quantity_applied' => $log->quantity_applied ? (float) $log->quantity_applied : null,
-                'unit' => $log->unit,
-                'ec_solution' => $log->ec_solution ? (float) $log->ec_solution : null,
-                'ph_solution' => $log->ph_solution ? (float) $log->ph_solution : null,
-                'fertigation_method' => $log->fertigation_method,
-                'water_volume_liters' => $log->water_volume_liters ? (float) $log->water_volume_liters : null,
-                'pest_target' => $log->pest_target,
-                'pest_density' => $log->pest_density,
-                'biocontrol_agent_name' => $log->biocontrol_agent_name,
-                'biocontrol_release_rate' => $log->biocontrol_release_rate,
-                'active_ingredient' => $log->active_ingredient,
-                'resistance_group' => $log->resistance_group,
-                'phi_days' => $log->phi_days ? (int) $log->phi_days : null,
-                'is_phi_cleared' => (bool) $log->is_phi_cleared,
-                'gps_latitude' => $log->gps_latitude ? (float) $log->gps_latitude : null,
-                'gps_longitude' => $log->gps_longitude ? (float) $log->gps_longitude : null,
-                'attachment_reference' => $log->attachment_reference,
-                'performer_name' => $log->performer?->full_name ?? 'Kỹ sư Nông nghiệp HTX',
-                'recorded_at' => $log->created_at?->toIso8601String(),
-            ]),
+            'tt02_traceability_logs' => $logs->map(function ($log) use ($plot, $season) {
+                $itemNames = $log->items && $log->items->count() > 0
+                    ? $log->items->map(fn ($it) => $it->material?->name ?? $it->material_name)->filter()->implode(' + ')
+                    : null;
+
+                return [
+                    'id' => $log->id,
+                    'activity_type' => $log->activity_type,
+                    'activity_date' => $log->activity_date?->format('Y-m-d'),
+                    'description' => $log->description,
+                    'plot_code' => $plot->plot_code,
+                    'season_code' => $season->name,
+                    'material_name' => $itemNames ?: ($log->material?->name ?? ($log->biocontrol_agent_name ? "Thiên địch {$log->biocontrol_agent_name}" : ($log->active_ingredient ? "Thuốc {$log->active_ingredient}" : null))),
+                    'material_batch_number' => $log->material_batch_number ?? $log->material_lot_number,
+                    'quantity_applied' => $log->quantity_applied ? (float) $log->quantity_applied : null,
+                    'unit' => $log->unit,
+                    'ec_solution' => $log->ec_solution ? (float) $log->ec_solution : null,
+                    'ph_solution' => $log->ph_solution ? (float) $log->ph_solution : null,
+                    'fertigation_method' => $log->fertigation_method,
+                    'water_volume_liters' => $log->water_volume_liters ? (float) $log->water_volume_liters : null,
+                    'pest_target' => $log->pest_target,
+                    'pest_density' => $log->pest_density,
+                    'biocontrol_agent_name' => $log->biocontrol_agent_name,
+                    'biocontrol_release_rate' => $log->biocontrol_release_rate,
+                    'active_ingredient' => $log->active_ingredient,
+                    'resistance_group' => $log->resistance_group,
+                    'phi_days' => $log->phi_days ? (int) $log->phi_days : null,
+                    'is_phi_cleared' => (bool) $log->is_phi_cleared,
+                    'gps_latitude' => $log->gps_latitude ? (float) $log->gps_latitude : null,
+                    'gps_longitude' => $log->gps_longitude ? (float) $log->gps_longitude : null,
+                    'attachment_reference' => $log->attachment_reference,
+                    'performer_name' => $log->performer?->full_name,
+                    'recorded_at' => $log->created_at?->toIso8601String(),
+                ];
+            }),
         ];
     }
 
@@ -312,9 +319,10 @@ class LotService
 
         // Retrieve real farming logs for this plot and season (never fabricate fake stages)
         $logs = ($season && $plot)
-            ? FarmingLogModel::with(['performer', 'material'])
+            ? FarmingLogModel::with(['performer', 'material', 'items.material'])
                 ->where('crop_season_id', $season->id)
                 ->where('plot_id', $plot->id)
+                ->where('status', '!=', 'REJECTED')
                 ->orderBy('activity_date', 'asc')
                 ->get()
             : collect();
@@ -335,6 +343,19 @@ class LotService
                 default => 'Hoạt động kỹ thuật: '.$log->activity_type,
             };
 
+            $itemNames = $log->items && $log->items->count() > 0
+                ? $log->items->map(fn ($it) => $it->material?->name ?? $it->material_name)->filter()->implode(' + ')
+                : null;
+            $itemActiveIngredients = $log->items && $log->items->count() > 0
+                ? $log->items->pluck('active_ingredient')->filter()->unique()->implode(', ')
+                : null;
+            $itemResistance = $log->items && $log->items->count() > 0
+                ? $log->items->pluck('resistance_group')->filter()->unique()->implode(', ')
+                : null;
+            $photoUrl = is_array($log->attachment_reference)
+                ? ($log->attachment_reference['photo_url'] ?? $log->attachment_reference[0] ?? null)
+                : null;
+
             return [
                 'stage_number' => $idx + 1,
                 'stage_name' => $stageName,
@@ -342,7 +363,7 @@ class LotService
                 'activity_type' => $log->activity_type,
                 'description' => $log->description,
                 'performer_name' => $log->performer?->full_name,
-                'materials_used' => $log->material?->name ?? ($log->biocontrol_agent_name ? "Thiên địch {$log->biocontrol_agent_name}" : ($log->active_ingredient ? "Hoạt chất {$log->active_ingredient}" : null)),
+                'materials_used' => $itemNames ?: ($log->material?->name ?? ($log->biocontrol_agent_name ? "Thiên địch {$log->biocontrol_agent_name}" : ($log->active_ingredient ? "Hoạt chất {$log->active_ingredient}" : null))),
                 'material_batch_number' => $log->material_batch_number ?? $log->material_lot_number,
                 'quantity_applied' => $log->quantity_applied !== null ? (float) $log->quantity_applied : null,
                 'unit' => $log->unit,
@@ -354,13 +375,13 @@ class LotService
                 'pest_density' => $log->pest_density,
                 'biocontrol_agent_name' => $log->biocontrol_agent_name,
                 'biocontrol_release_rate' => $log->biocontrol_release_rate,
-                'active_ingredient' => $log->active_ingredient,
-                'resistance_group' => $log->resistance_group,
+                'active_ingredient' => $log->active_ingredient ?: ($itemActiveIngredients ?: null),
+                'resistance_group' => $log->resistance_group ?: ($itemResistance ?: null),
                 'phi_days' => $log->phi_days !== null ? (int) $log->phi_days : null,
                 'is_phi_cleared' => (bool) $log->is_phi_cleared,
                 'location_gps' => ($log->gps_latitude && $log->gps_longitude) ? "{$log->gps_latitude}, {$log->gps_longitude}" : $gpsPlotStr,
-                'photo_url' => $log->attachment_reference['photo_url'] ?? null,
-                'status' => $log->verification_status ?? 'RECORDED',
+                'photo_url' => $photoUrl,
+                'status' => $log->status ?? 'SUBMITTED',
             ];
         })->values()->toArray();
 
@@ -534,7 +555,7 @@ class LotService
             'cold_chain' => $coldChainData,
             'certifications' => $certifications,
             'integrity_hash' => $integrityHash,
-            'qr_verify_url' => "/public/trace/{$lot->lot_code}",
+            'qr_verify_url' => url("/trace/{$lot->lot_code}"),
         ];
     }
 

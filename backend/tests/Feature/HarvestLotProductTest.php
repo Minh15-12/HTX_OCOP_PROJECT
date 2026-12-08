@@ -283,4 +283,156 @@ class HarvestLotProductTest extends TestCase
         $listLotsResponse->assertStatus(200);
         $listLotsResponse->assertJsonPath('data.0.lot_code', 'LOT_TEST_ATTACH_01');
     }
+
+    public function test_delete_harvest_succeeds_and_blocks_processed_settled_or_cross_tenant(): void
+    {
+        $coopA = $this->createCooperative('HTX_DEL_A');
+        $coopB = $this->createCooperative('HTX_DEL_B');
+        $userA = $this->createUserWithPermissions($coopA, ['AGRICULTURE.CREATE', 'AGRICULTURE.READ', 'AGRICULTURE.UPDATE', 'AGRICULTURE.DELETE', 'PRODUCT.CREATE']);
+        $userNoDelete = $this->createUserWithPermissions($coopA, ['AGRICULTURE.READ']);
+        $userB = $this->createUserWithPermissions($coopB, ['AGRICULTURE.DELETE', 'AGRICULTURE.READ']);
+        $ctxA = $this->createAgricultureContext($coopA);
+
+        // 1. Create a harvest with auto-generated lot via API
+        $res = $this->actingAs($userA, 'sanctum')->postJson('/api/v1/harvests', [
+            'crop_season_id' => $ctxA['season']->id,
+            'plot_id' => $ctxA['plot']->id,
+            'harvest_date' => '2026-08-15',
+            'quantity' => 500,
+            'unit' => 'KG',
+            'grade_a_kg' => 400,
+            'grade_b_kg' => 100,
+            'reject_kg' => 0,
+            'brix_level' => 7.6,
+            'uniformity_rate' => 92,
+            'generate_lot' => true,
+        ]);
+        $res->assertStatus(201);
+        $harvestId = $res->json('data.id');
+        $lotId = $res->json('data.lot_id');
+
+        // 2. User without AGRICULTURE.DELETE gets 403
+        $this->actingAs($userNoDelete, 'sanctum')->deleteJson("/api/v1/harvests/{$harvestId}")->assertStatus(403);
+
+        // 3. Cross-tenant user gets 403
+        $crossRes = $this->actingAs($userB, 'sanctum')->deleteJson("/api/v1/harvests/{$harvestId}");
+        $crossRes->assertStatus(403);
+
+        // 4. Valid owner deletes draft harvest -> also removes generated uncommitted lot & logs audit
+        $this->actingAs($userA, 'sanctum')->deleteJson("/api/v1/harvests/{$harvestId}")->assertStatus(200);
+        $this->assertDatabaseMissing('harvests', ['id' => $harvestId]);
+        $this->assertDatabaseMissing('lots', ['id' => $lotId]);
+        $this->assertDatabaseHas('audit_events', [
+            'action' => 'HARVEST_DELETED',
+            'entity_id' => $harvestId,
+        ]);
+
+        // 5. Settled harvest or TRANSFORMED lot cannot be deleted (409)
+        $harvestLocked = HarvestModel::create([
+            'id' => (string) Str::uuid(),
+            'crop_season_id' => $ctxA['season']->id,
+            'plot_id' => $ctxA['plot']->id,
+            'harvest_date' => '2026-08-20',
+            'quantity' => 300,
+            'unit' => 'KG',
+            'quality_information' => ['is_settled' => true],
+        ]);
+        $this->actingAs($userA, 'sanctum')
+            ->deleteJson("/api/v1/harvests/{$harvestLocked->id}")
+            ->assertStatus(409)
+            ->assertJsonPath('error.code', 'HARVEST_ALREADY_SETTLED');
+
+        $harvestTransformed = HarvestModel::create([
+            'id' => (string) Str::uuid(),
+            'crop_season_id' => $ctxA['season']->id,
+            'plot_id' => $ctxA['plot']->id,
+            'harvest_date' => '2026-08-21',
+            'quantity' => 300,
+            'unit' => 'KG',
+        ]);
+        LotModel::create([
+            'id' => (string) Str::uuid(),
+            'lot_code' => 'LOT_LOCKED_TRANS_01',
+            'harvest_id' => $harvestTransformed->id,
+            'quantity' => 300,
+            'unit' => 'KG',
+            'status' => 'TRANSFORMED',
+        ]);
+        $this->actingAs($userA, 'sanctum')
+            ->deleteJson("/api/v1/harvests/{$harvestTransformed->id}")
+            ->assertStatus(409)
+            ->assertJsonPath('error.code', 'LOT_ALREADY_PROCESSED');
+    }
+
+    public function test_harvest_mass_balance_closed_season_and_lab_rejected_patch(): void
+    {
+        $coop = $this->createCooperative('HTX_BAL_01');
+        $user = $this->createUserWithPermissions($coop, ['AGRICULTURE.CREATE', 'AGRICULTURE.READ', 'AGRICULTURE.UPDATE']);
+        $ctx = $this->createAgricultureContext($coop);
+
+        // 1. Invalid mass balance on create -> 422 INVALID_MASS_BALANCE
+        $this->actingAs($user, 'sanctum')->postJson('/api/v1/harvests', [
+            'crop_season_id' => $ctx['season']->id,
+            'plot_id' => $ctx['plot']->id,
+            'harvest_date' => '2026-08-15',
+            'quantity' => 100,
+            'unit' => 'KG',
+            'grade_a_kg' => 90,
+            'grade_b_kg' => 30,
+            'reject_kg' => 0,
+            'brix_level' => 7.5,
+            'uniformity_rate' => 92,
+        ])->assertStatus(422)->assertJsonPath('error.code', 'INVALID_MASS_BALANCE');
+
+        // 2. Valid create then PATCH invalid mass balance -> 422
+        $createRes = $this->actingAs($user, 'sanctum')->postJson('/api/v1/harvests', [
+            'crop_season_id' => $ctx['season']->id,
+            'plot_id' => $ctx['plot']->id,
+            'harvest_date' => '2026-08-15',
+            'quantity' => 100,
+            'unit' => 'KG',
+            'grade_a_kg' => 80,
+            'grade_b_kg' => 20,
+            'reject_kg' => 0,
+            'brix_level' => 7.5,
+            'uniformity_rate' => 92,
+            'generate_lot' => true,
+        ]);
+        $createRes->assertStatus(201);
+        $harvestId = $createRes->json('data.id');
+        $lotId = $createRes->json('data.lot_id');
+
+        $this->actingAs($user, 'sanctum')->patchJson("/api/v1/harvests/{$harvestId}", [
+            'quantity' => 100,
+            'grade_a_kg' => 50,
+            'grade_b_kg' => 20,
+            'reject_kg' => 10,
+        ])->assertStatus(422)->assertJsonPath('error.code', 'INVALID_MASS_BALANCE');
+
+        // 3. Valid PATCH syncs quantity to LotModel, and LAB_REJECTED forces REJECT
+        $this->actingAs($user, 'sanctum')->patchJson("/api/v1/harvests/{$harvestId}", [
+            'quantity' => 120,
+            'grade_a_kg' => 0,
+            'grade_b_kg' => 0,
+            'reject_kg' => 120,
+            'kcs_quick_lab' => ['test_result' => 'LAB_REJECTED', 'residue_level' => 1.2],
+        ])->assertStatus(200)
+            ->assertJsonPath('data.grade', 'REJECT')
+            ->assertJsonPath('data.kcs_status', 'REJECTED');
+
+        $this->assertDatabaseHas('lots', [
+            'id' => $lotId,
+            'quantity' => 120.0,
+        ]);
+
+        // 4. Closed season blocks create -> 400 SEASON_CLOSED
+        $ctx['season']->update(['status' => 'COMPLETED']);
+        $this->actingAs($user, 'sanctum')->postJson('/api/v1/harvests', [
+            'crop_season_id' => $ctx['season']->id,
+            'plot_id' => $ctx['plot']->id,
+            'harvest_date' => '2026-08-15',
+            'quantity' => 100,
+            'unit' => 'KG',
+        ])->assertStatus(400)->assertJsonPath('error.code', 'SEASON_CLOSED');
+    }
 }

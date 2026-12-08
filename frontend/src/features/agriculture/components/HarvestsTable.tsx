@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   ShieldAlert,
   Banknote,
+  Trash2,
 } from 'lucide-react';
 import { formatDate, formatNumber } from '@/utils/formatters';
 import { Pagination } from '@/components/ui/Pagination';
@@ -24,6 +25,7 @@ interface HarvestsTableProps {
   onExportExcel: () => void;
   onViewDetail: (harvest: HarvestItem) => void;
   onEdit: (harvest: HarvestItem) => void;
+  onDelete?: (harvest: HarvestItem) => void;
   onPrintLabel: (harvest: HarvestItem) => void;
   onOpenAddModal: () => void;
   onAuditQuota?: (harvest: HarvestItem) => void;
@@ -37,6 +39,7 @@ export const HarvestsTable: React.FC<HarvestsTableProps> = ({
   onExportExcel,
   onViewDetail,
   onEdit,
+  onDelete,
   onPrintLabel,
   onOpenAddModal,
   onAuditQuota,
@@ -300,10 +303,16 @@ export const HarvestsTable: React.FC<HarvestsTableProps> = ({
                                 className={
                                   item.kcs_quick_lab?.test_result === 'LAB_PASSED'
                                     ? 'text-emerald-700'
+                                    : item.kcs_quick_lab?.test_result === 'LAB_REJECTED'
+                                    ? 'text-rose-700'
                                     : 'text-slate-600'
                                 }
                               >
-                                {item.kcs_quick_lab?.test_result === 'LAB_PASSED' ? 'Âm tính' : 'N/A'}
+                                {item.kcs_quick_lab?.test_result === 'LAB_PASSED'
+                                  ? 'Âm tính'
+                                  : item.kcs_quick_lab?.test_result === 'LAB_REJECTED'
+                                  ? 'Dương tính (Từ chối)'
+                                  : 'Chưa xét nghiệm'}
                               </strong>
                             </span>
                             {item.brix_level != null && (
@@ -312,6 +321,11 @@ export const HarvestsTable: React.FC<HarvestsTableProps> = ({
                               </span>
                             )}
                           </div>
+                          {item.production_unit_status === 'UNDER_PUC_REVIEW' && (
+                            <span className="text-[10px] font-bold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 w-fit">
+                              Treo PUC • Chỉ tiêu thụ nội địa
+                            </span>
+                          )}
                           {(item.days_since_last_spray != null || item.last_active_ingredient) && (
                             <div className="text-[10px] text-emerald-900 font-medium bg-emerald-50/60 px-1.5 py-0.5 rounded border border-emerald-200/60 w-fit">
                               Cách ly: <strong>{item.days_since_last_spray ?? '—'} ngày</strong> &bull; {item.last_active_ingredient || 'Không dùng thuốc'}
@@ -374,6 +388,26 @@ export const HarvestsTable: React.FC<HarvestsTableProps> = ({
                           >
                             <Banknote className="w-3.5 h-3.5 text-emerald-600" />
                           </button>
+                          {onDelete && (
+                            <button
+                              type="button"
+                              onClick={() => onDelete(item)}
+                              disabled={
+                                Boolean(item.is_settled) ||
+                                ['TRANSFORMED', 'DISTRIBUTED', 'RECALLED', 'PACKED'].includes(item.lot_status || '')
+                              }
+                              title={
+                                item.is_settled
+                                  ? 'Đã quyết toán tài chính — không thể xóa'
+                                  : ['TRANSFORMED', 'DISTRIBUTED', 'RECALLED', 'PACKED'].includes(item.lot_status || '')
+                                  ? `Lô GS1 đang ở trạng thái ${item.lot_status} — không thể xóa`
+                                  : 'Xóa phiếu thu hoạch nháp'
+                              }
+                              className="p-1.5 text-slate-400 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

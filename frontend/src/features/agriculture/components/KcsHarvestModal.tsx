@@ -84,10 +84,20 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
   const [, setIsLoadingWindow] = useState(false);
   const [viewMode, setViewMode] = useState<'ALL_IN_ONE' | 'STAGED'>('ALL_IN_ONE');
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
   const kitFileInputRef = useRef<HTMLInputElement>(null);
   const brixFileInputRef = useRef<HTMLInputElement>(null);
   const scaleSlipFileInputRef = useRef<HTMLInputElement>(null);
+
+  // Prefer ACTIVE seasons cleanly
+  const orderedCropSeasons = useMemo(() => {
+    return [...cropSeasons].sort((a, b) => {
+      if (a.status === 'ACTIVE' && b.status !== 'ACTIVE') return -1;
+      if (a.status !== 'ACTIVE' && b.status === 'ACTIVE') return 1;
+      return 0;
+    });
+  }, [cropSeasons]);
 
   // Sync initial plot & season
   useEffect(() => {
@@ -96,7 +106,8 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
       setPlotId(targetPlotId);
       const targetPlot = plots.find((p) => p.id === targetPlotId || p.plot_code === targetPlotId);
       const plotSeasonId = (targetPlot as any)?.active_season_id || (targetPlot as any)?.crop_season_id || '';
-      setCropSeasonId(plotSeasonId || cropSeasons[0]?.id || '');
+      const activeDefault = orderedCropSeasons.find((s) => s.status === 'ACTIVE')?.id || orderedCropSeasons[0]?.id || '';
+      setCropSeasonId(plotSeasonId || activeDefault);
       setHarvestDate(getVietnamDateString());
       setWeighingSlipCode('');
       setQuantityKg('');
@@ -122,19 +133,45 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
       setHarvestWindow(null);
       setViewMode('ALL_IN_ONE');
       setCurrentStep(1);
+      setValidationError(null);
     }
-  }, [isOpen, initialPlotId, plots, user]);
+  }, [isOpen, initialPlotId, plots, orderedCropSeasons, user]);
 
   useEffect(() => {
-    if (isOpen && !cropSeasonId && cropSeasons.length > 0) {
-      setCropSeasonId(cropSeasons[0].id);
+    if (isOpen && !cropSeasonId && orderedCropSeasons.length > 0) {
+      setCropSeasonId(orderedCropSeasons[0].id);
     }
-  }, [isOpen, cropSeasonId, cropSeasons]);
+  }, [isOpen, cropSeasonId, orderedCropSeasons]);
+
+  const selectedSeason = useMemo(
+    () => orderedCropSeasons.find((s) => s.id === cropSeasonId),
+    [orderedCropSeasons, cropSeasonId]
+  );
+
+  const eligiblePlots = useMemo(() => {
+    if (!selectedSeason?.production_unit_id) return plots;
+    const matched = plots.filter((p) => p.production_unit_id === selectedSeason.production_unit_id);
+    return matched.length > 0 ? matched : plots;
+  }, [plots, selectedSeason]);
+
+  useEffect(() => {
+    if (!isOpen || !selectedSeason?.production_unit_id || eligiblePlots.length === 0) return;
+    const isCurrentValid = eligiblePlots.some((p) => p.id === plotId || p.plot_code === plotId);
+    if (!isCurrentValid) {
+      setPlotId(eligiblePlots[0].id);
+    }
+  }, [isOpen, selectedSeason, eligiblePlots, plotId]);
+
+  const isSeasonClosed = Boolean(
+    selectedSeason && (selectedSeason.status === 'COMPLETED' || selectedSeason.status === 'CANCELLED')
+  );
 
   // Current Plot Resolution
   const selectedPlot = useMemo(() => {
-    return plots.find((p) => p.id === plotId || p.plot_code === plotId) || plots[0];
-  }, [plots, plotId]);
+    return eligiblePlots.find((p) => p.id === plotId || p.plot_code === plotId) || eligiblePlots[0] || plots[0];
+  }, [eligiblePlots, plots, plotId]);
+
+  const isUnderPucReview = (selectedPlot as any)?.production_unit_status === 'UNDER_PUC_REVIEW';
 
   // Fetch Harvest Window Advisory
   useEffect(() => {
@@ -247,10 +284,49 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
 
   // Submit Handler
   const handleSubmit = async () => {
-    if (totalWeight <= 0) return;
+    setValidationError(null);
+    if (isSeasonClosed) {
+      setValidationError('Không thể ghi nhận thu hoạch cho mùa vụ đã kết thúc hoặc đã hủy.');
+      return;
+    }
+    if (totalWeight <= 0) {
+      setValidationError('Tổng sản lượng thu hoạch phải lớn hơn 0 kg.');
+      return;
+    }
+    if (!isMassBalanced) {
+      setValidationError('Tổng sản lượng Loại A + Loại B + Hàng loại phải khớp chính xác Tổng sản lượng cân.');
+      return;
+    }
+
+    const parsedBrix = brixLevel.trim() ? parseFloat(brixLevel) : undefined;
+    const parsedUniformity = uniformityRate.trim() ? parseFloat(uniformityRate) : undefined;
+
+    if (parsedBrix !== undefined && (Number.isNaN(parsedBrix) || parsedBrix < 0 || parsedBrix > 40)) {
+      setValidationError('Độ ngọt Brix phải nằm trong khoảng 0 - 40°.');
+      return;
+    }
+    if (parsedUniformity !== undefined && (Number.isNaN(parsedUniformity) || parsedUniformity < 0 || parsedUniformity > 100)) {
+      setValidationError('Độ đồng đều mẫu quả phải nằm trong khoảng 0% - 100%.');
+      return;
+    }
+    if (
+      qualityGrade === 'GRADE_A' &&
+      quickLabResult !== 'LAB_REJECTED' &&
+      ((parsedBrix !== undefined && parsedBrix < 7.0) ||
+        (parsedUniformity !== undefined && parsedUniformity < 90.0))
+    ) {
+      setValidationError(
+        'Hàng Loại A (OCOP/Xuất khẩu) yêu cầu độ ngọt Brix >= 7.0° và độ đồng đều >= 90%. Vui lòng chuyển sang Loại B hoặc kiểm tra lại chỉ số.'
+      );
+      return;
+    }
+
     const resolvedSeasonId =
       cropSeasonId || (selectedPlot as any)?.active_season_id || (selectedPlot as any)?.crop_season_id || '';
-    if (!resolvedSeasonId) return;
+    if (!resolvedSeasonId) {
+      setValidationError('Vui lòng chọn Mùa vụ canh tác hợp lệ.');
+      return;
+    }
 
     await onSubmit({
       plot_id: selectedPlot?.id || plotId,
@@ -263,14 +339,14 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
       grade_b_kg: valGradeB,
       reject_kg: valReject,
       rejection_weight_kg: valReject,
-      brix_level: parseFloat(brixLevel) || 7.5,
-      uniformity_rate: parseFloat(uniformityRate) || 90.0,
+      brix_level: parsedBrix,
+      uniformity_rate: parsedUniformity,
       quality_grade: quickLabResult === 'LAB_REJECTED' ? 'REJECT' : qualityGrade,
       kcs_status: quickLabResult === 'LAB_PASSED' ? 'PASSED' : 'REJECTED',
       kcs_gate_check: {
         passed: !isPhiViolated,
         phi_checked: true,
-        safe_harvest_date: selectedPlot?.safe_harvest_date || harvestDate,
+        safe_harvest_date: effectiveSafeDate || harvestDate,
         harvest_date: harvestDate,
         note: isPhiViolated ? 'Vi phạm ngày an toàn PHI' : 'Đối soát cổng hợp lệ',
       },
@@ -395,7 +471,8 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
                   isSubmitting ||
                   totalWeight <= 0 ||
                   !isMassBalanced ||
-                  isPhiViolated
+                  isPhiViolated ||
+                  isSeasonClosed
                 }
                 className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
               >
@@ -417,6 +494,34 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
       }
     >
       <div className="space-y-4">
+        {validationError && (
+          <div
+            role="alert"
+            className="p-3 bg-rose-50 border border-rose-400 rounded-xl text-xs font-bold text-rose-900 flex items-start gap-2"
+          >
+            <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <span>{validationError}</span>
+          </div>
+        )}
+
+        {isSeasonClosed && (
+          <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl text-xs text-rose-900 font-semibold flex items-start gap-2">
+            <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <span>
+              Mùa vụ đã ở trạng thái <strong>{selectedSeason?.status}</strong> — Hệ thống khóa ghi nhận thu hoạch mới.
+            </span>
+          </div>
+        )}
+
+        {isUnderPucReview && (
+          <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-900 font-semibold flex items-start gap-2">
+            <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              Vùng trồng đang ở trạng thái Đánh giá/Treo mã PUC (UNDER_PUC_REVIEW) — Theo quy định BR-FARM-005, sản lượng thu hoạch chỉ phục vụ tiêu thụ nội địa, chưa đủ điều kiện xuất khẩu.
+            </span>
+          </div>
+        )}
+
         {/* GATE CHECK STATUS BANNER */}
         {isPhiViolated ? (
           <div className="p-3.5 bg-rose-50 border-2 border-rose-500 rounded-2xl text-xs text-rose-900 shadow-sm animate-pulse">
@@ -521,10 +626,10 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
                 onChange={(e) => setCropSeasonId(e.target.value)}
                 className="w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 focus:border-emerald-600 focus:ring-1 focus:ring-emerald-600 outline-none shadow-2xs"
               >
-                {cropSeasons.length === 0 ? (
+                {orderedCropSeasons.length === 0 ? (
                   <option value="">Đang tải danh sách mùa vụ...</option>
                 ) : (
-                  cropSeasons.map((s) => (
+                  orderedCropSeasons.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name} ({s.crop}) — {s.status}
                     </option>
@@ -533,7 +638,7 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
               </select>
             </div>
             <KcsGateCheckStep
-              plots={plots}
+              plots={eligiblePlots}
               plotId={plotId}
               setPlotId={setPlotId}
               selectedPlot={selectedPlot}

@@ -4,7 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Wheat, Plus, ChevronRight, Boxes, Banknote, ShieldAlert, AlertTriangle } from 'lucide-react';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useToast } from '@/components/ui/ToastNotification';
-import { fetchHarvests, createHarvest, auditQuotaHarvest } from '@/services/harvestApi';
+import { fetchHarvests, createHarvest, deleteHarvest, auditQuotaHarvest } from '@/services/harvestApi';
 import { fetchLots } from '@/services/lotApi';
 import { fetchAllPlots, FarmPlot } from '@/services/farmPlotApi';
 import { exportToExcel } from '@/utils/exportUtils';
@@ -33,6 +33,7 @@ export const HarvestsPage: React.FC = () => {
   const [selectedHarvestForPrint, setSelectedHarvestForPrint] = useState<HarvestItem | null>(null);
   const [selectedHarvestForDrawer, setSelectedHarvestForDrawer] = useState<HarvestItem | null>(null);
   const [selectedHarvestForEdit, setSelectedHarvestForEdit] = useState<HarvestItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<HarvestItem | null>(null);
   const [auditQuotaTarget, setAuditQuotaTarget] = useState<HarvestItem | null>(null);
   const [auditQuotaDecision, setAuditQuotaDecision] = useState<'APPROVED' | 'REJECTED'>('APPROVED');
   const [auditQuotaNote, setAuditQuotaNote] = useState('');
@@ -133,6 +134,27 @@ export const HarvestsPage: React.FC = () => {
     },
   });
 
+  // Delete Harvest Mutation
+  const deleteHarvestMutation = useMutation({
+    mutationFn: async (id: string) => {
+      return deleteHarvest(id);
+    },
+    onSuccess: () => {
+      showToast('Đã xóa phiếu thu hoạch và thu hồi mã lô GS1 nháp thành công!');
+      setDeleteTarget(null);
+      queryClient.invalidateQueries({ queryKey: ['harvests'] });
+      queryClient.invalidateQueries({ queryKey: ['gs1-lots'] });
+    },
+    onError: (err: any) => {
+      const msg =
+        err?.response?.data?.error?.message ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Không thể xóa phiếu thu hoạch';
+      showToast(msg, 'error');
+    },
+  });
+
   const handleExportExcel = () => {
     if (rawHarvestList.length === 0) {
       showToast('Không có dữ liệu thu hoạch để xuất!', 'warning');
@@ -146,17 +168,21 @@ export const HarvestsPage: React.FC = () => {
       'Ngày thu hoạch': item.harvest_date,
       'Mã thửa đất': item.plot_code,
       'Tên thửa đất': item.plot_name,
-      'Mùa vụ': item.crop_season_name || 'Vụ Canh Tác OCOP',
+      'Mùa vụ': item.crop_season_name || '—',
       'Tổng sản lượng (kg)': item.quantity_kg,
       'Grade A (kg)': item.grade_a_kg || 0,
       'Grade B (kg)': item.grade_b_kg || 0,
       'Hàng loại (kg)': item.reject_kg || 0,
       'Phẩm cấp KCS': item.quality_grade,
-      'Độ ngọt Brix (°)': item.brix_level ?? 7.5,
-      'Độ đồng đều (%)': item.uniformity_rate ?? 90,
+      'Độ ngọt Brix (°)': item.brix_level ?? '—',
+      'Độ đồng đều (%)': item.uniformity_rate ?? '—',
       'Kiểm soát Gate PHI': item.is_phi_cleared ? 'Đạt an toàn PHI' : 'Vi phạm PHI',
       'Kết quả Quick Lab':
-        item.kcs_quick_lab?.test_result === 'LAB_PASSED' ? 'Âm tính (Pass)' : 'Dương tính (Reject)',
+        item.kcs_quick_lab?.test_result === 'LAB_PASSED'
+          ? 'Âm tính (Pass)'
+          : item.kcs_quick_lab?.test_result === 'LAB_REJECTED'
+          ? 'Dương tính (Reject)'
+          : 'Chưa xét nghiệm',
     }));
 
     exportToExcel(exportData, `Danh_Sach_Thu_Hoach_KCS_GS1_${activeCooperative?.id || 'HTX'}`, 'ThuHoachKCS');
@@ -405,6 +431,7 @@ export const HarvestsPage: React.FC = () => {
               onExportExcel={handleExportExcel}
               onViewDetail={(h) => setSelectedHarvestForDrawer(h)}
               onEdit={(h) => setSelectedHarvestForEdit(h)}
+              onDelete={(h) => setDeleteTarget(h)}
               onPrintLabel={(h) => setSelectedHarvestForPrint(h)}
               onOpenAddModal={() => setIsAddModalOpen(true)}
               onAuditQuota={(h) => {
@@ -466,6 +493,45 @@ export const HarvestsPage: React.FC = () => {
           queryClient.invalidateQueries({ queryKey: ['gs1-lots'] });
         }}
       />
+
+      {/* Delete Harvest Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs text-xs">
+          <div className="w-full max-w-md rounded-2xl bg-white border border-rose-200 shadow-xl p-5 space-y-4">
+            <div className="border-b border-slate-100 pb-3">
+              <h3 className="text-sm font-black text-rose-900">
+                Xác nhận xóa lệnh thu hoạch nháp
+              </h3>
+              <p className="text-slate-600 mt-1 leading-relaxed">
+                Bạn có chắc chắn muốn xóa phiếu <strong className="font-mono">{deleteTarget.harvest_code}</strong>{' '}
+                (Mã lô GS1: <strong className="font-mono">{deleteTarget.lot_code || '—'}</strong>,{' '}
+                <strong>{Number(deleteTarget.quantity_kg || 0).toLocaleString('vi-VN')} kg</strong>)?
+              </p>
+              <p className="text-[11px] text-rose-700 font-semibold mt-1.5">
+                Thao tác sẽ thu hồi mã lô GS1 nháp chưa đóng gói/chưa quyết toán và ghi nhật ký kiểm toán.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleteHarvestMutation.isPending}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                disabled={deleteHarvestMutation.isPending}
+                onClick={() => deleteHarvestMutation.mutate(deleteTarget.id)}
+                className="px-4 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-bold cursor-pointer disabled:opacity-50"
+              >
+                {deleteHarvestMutation.isPending ? 'Đang xóa...' : 'Xác nhận xóa'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* BKS Over-Quota Audit Modal */}
       {auditQuotaTarget && (

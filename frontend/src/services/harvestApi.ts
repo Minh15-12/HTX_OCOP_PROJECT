@@ -44,9 +44,10 @@ export async function createHarvest(payload: HarvestPayload): Promise<HarvestIte
     finalGrade = 'REJECT';
     finalKcsStatus = 'REJECTED';
   } else if (finalGrade === 'GRADE_A') {
-    const brix = payload.brix_level ?? 7.5;
-    const uniformity = payload.uniformity_rate ?? 90;
-    if (brix < 7.0 || uniformity < 90.0) {
+    if (
+      (payload.brix_level !== undefined && payload.brix_level < 7.0) ||
+      (payload.uniformity_rate !== undefined && payload.uniformity_rate < 90.0)
+    ) {
       finalGrade = 'GRADE_B';
     }
   }
@@ -59,17 +60,25 @@ export async function createHarvest(payload: HarvestPayload): Promise<HarvestIte
     unit: 'kg',
     grade: finalGrade,
     quality_grade: finalGrade,
-    brix_level: payload.brix_level,
-    uniformity_rate: payload.uniformity_rate,
+    ...(payload.brix_level !== undefined && { brix_level: Number(payload.brix_level) }),
+    ...(payload.uniformity_rate !== undefined && { uniformity_rate: Number(payload.uniformity_rate) }),
     grade_a_kg: payload.grade_a_kg !== undefined ? Number(payload.grade_a_kg) : undefined,
     grade_b_kg: payload.grade_b_kg !== undefined ? Number(payload.grade_b_kg) : undefined,
     reject_kg: payload.reject_kg !== undefined ? Number(payload.reject_kg) : undefined,
     rejection_weight_kg: payload.rejection_weight_kg !== undefined ? Number(payload.rejection_weight_kg) : Number(payload.reject_kg || 0),
     weighing_slip_code: payload.weighing_slip_code,
+    scale_slip_photo_url: payload.scale_slip_photo_url,
     stage_number: payload.stage_number,
     kcs_status: finalKcsStatus,
     kcs_gate_check: payload.kcs_gate_check,
     kcs_quick_lab: payload.kcs_quick_lab,
+    ...(payload.harvest_ripeness_percent !== undefined && { harvest_ripeness_percent: Number(payload.harvest_ripeness_percent) }),
+    ...(payload.cutting_tool_sterilized !== undefined && { cutting_tool_sterilized: Boolean(payload.cutting_tool_sterilized) }),
+    ...(payload.stem_length_cm !== undefined && { stem_length_cm: Number(payload.stem_length_cm) }),
+    ...(payload.crate_layer_count !== undefined && { crate_layer_count: Number(payload.crate_layer_count) }),
+    ...(payload.transport_duration_hours !== undefined && { transport_duration_hours: Number(payload.transport_duration_hours) }),
+    ...(payload.cold_storage_temp_c !== undefined && { cold_storage_temp_c: Number(payload.cold_storage_temp_c) }),
+    ...(payload.cold_storage_humidity_percent !== undefined && { cold_storage_humidity_percent: Number(payload.cold_storage_humidity_percent) }),
   };
 
   const res: any = await apiClient.post('/harvests', backendPayload);
@@ -113,9 +122,10 @@ export async function updateHarvest(
     finalGrade = 'REJECT';
     finalKcsStatus = 'REJECTED';
   } else if (finalGrade === 'GRADE_A') {
-    const brix = payload.brix_level ?? 7.5;
-    const uniformity = payload.uniformity_rate ?? 90;
-    if (brix < 7.0 || uniformity < 90.0) {
+    if (
+      (payload.brix_level !== undefined && payload.brix_level < 7.0) ||
+      (payload.uniformity_rate !== undefined && payload.uniformity_rate < 90.0)
+    ) {
       finalGrade = 'GRADE_B';
     }
   }
@@ -139,6 +149,10 @@ export async function updateHarvest(
 
   const res: any = await apiClient.patch(`/harvests/${id}`, backendPayload);
   return res?.data?.data || res?.data || res;
+}
+
+export async function deleteHarvest(id: string): Promise<void> {
+  await apiClient.delete(`/harvests/${id}`);
 }
 
 export async function auditQuotaHarvest(
@@ -168,6 +182,7 @@ export const harvestApi = {
   getHarvests: fetchHarvests,
   fetchHarvests,
   fetchHarvestWindow,
+  deleteHarvest,
   auditQuotaHarvest,
   kcsGateCheck,
   kcsQuickLab,
