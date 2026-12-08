@@ -18,6 +18,8 @@ interface CropSeasonDrawerProps {
   onClose: () => void;
   onEdit: (s: CropSeason) => void;
   onCloseSeason?: (s: CropSeason) => void;
+  onTransitionStatus?: (s: CropSeason, nextStatus: 'ACTIVE' | 'HARVESTING' | 'CANCELLED') => void;
+  isTransitioning?: boolean;
 }
 
 export const CropSeasonDrawer: React.FC<CropSeasonDrawerProps> = ({
@@ -26,6 +28,8 @@ export const CropSeasonDrawer: React.FC<CropSeasonDrawerProps> = ({
   onClose,
   onEdit,
   onCloseSeason,
+  onTransitionStatus,
+  isTransitioning = false,
 }) => {
   const [activeTab, setActiveTab] = useState<SeasonTabKey>('overview');
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
@@ -87,6 +91,8 @@ export const CropSeasonDrawer: React.FC<CropSeasonDrawerProps> = ({
           onEdit={onEdit}
           onCloseSeason={onCloseSeason}
           onPrintSeason={() => setIsPrintModalOpen(true)}
+          onTransitionStatus={onTransitionStatus}
+          isTransitioning={isTransitioning}
         />
 
         {/* Horizontal Navigation Tabs */}
@@ -120,6 +126,8 @@ export const CropSeasonDrawer: React.FC<CropSeasonDrawerProps> = ({
             <CropSeasonTabOverview
               season={season}
               onOpenPrintModal={() => setIsPrintModalOpen(true)}
+              onTransitionStatus={onTransitionStatus}
+              isTransitioning={isTransitioning}
             />
           )}
           {activeTab === 'plots' && <CropSeasonTabPlots season={season} />}

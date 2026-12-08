@@ -40,6 +40,7 @@ export const SeasonBomModal: React.FC<SeasonBomModalProps> = ({
 }) => {
   const { showToast } = useToast();
   const [rows, setRows] = useState<BomFormRow[]>([]);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Lấy danh mục vật tư kho
   const { data: materials = [] } = useQuery({
@@ -49,37 +50,54 @@ export const SeasonBomModal: React.FC<SeasonBomModalProps> = ({
   });
 
   useEffect(() => {
-    if (isOpen) {
-      if (existingBoms && existingBoms.length > 0) {
-        setRows(
-          existingBoms.map((b) => ({
-            material_id: b.material_id,
-            stage_phase: b.stage_phase || 'GENERAL',
-            standard_rate_per_sqm: Number(b.standard_rate_per_sqm) || 0,
-            planned_quantity: Number(b.planned_quantity) || 1,
-            estimated_unit_price: Number(b.estimated_unit_price) || 0,
-            estimated_total_cost: Number(b.estimated_total_cost) || 0,
-            notes: b.notes || '',
-          }))
-        );
-      } else {
-        // Khởi tạo hàng trống nếu chưa có BOM
-        const defaultMat = materials[0];
-        const defaultPrice = defaultMat?.unitPrice || 0;
-        setRows([
-          {
-            material_id: defaultMat?.id || '',
-            stage_phase: 'SEEDLING',
-            standard_rate_per_sqm: 0,
-            planned_quantity: 1,
-            estimated_unit_price: defaultPrice,
-            estimated_total_cost: defaultPrice,
-            notes: '',
-          },
-        ]);
-      }
+    if (!isOpen) return;
+    setFormError(null);
+    if (existingBoms && existingBoms.length > 0) {
+      setRows(
+        existingBoms.map((b) => ({
+          material_id: b.material_id,
+          stage_phase: b.stage_phase || 'GENERAL',
+          standard_rate_per_sqm: Number(b.standard_rate_per_sqm) || 0,
+          planned_quantity: Number(b.planned_quantity) || 1,
+          estimated_unit_price: Number(b.estimated_unit_price) || 0,
+          estimated_total_cost: Number(b.estimated_total_cost) || 0,
+          notes: b.notes || '',
+        }))
+      );
+    } else {
+      const defaultMat = materials[0];
+      const defaultPrice = defaultMat?.unitPrice || 0;
+      setRows([
+        {
+          material_id: defaultMat?.id || '',
+          stage_phase: 'SEEDLING',
+          standard_rate_per_sqm: 0,
+          planned_quantity: 1,
+          estimated_unit_price: defaultPrice,
+          estimated_total_cost: defaultPrice,
+          notes: '',
+        },
+      ]);
     }
-  }, [isOpen, existingBoms, materials]);
+  }, [isOpen, existingBoms]);
+
+  useEffect(() => {
+    if (!isOpen || materials.length === 0) return;
+    const defaultMat = materials[0];
+    if (!defaultMat) return;
+    setRows((prev) =>
+      prev.map((r) =>
+        r.material_id
+          ? r
+          : {
+              ...r,
+              material_id: defaultMat.id,
+              estimated_unit_price: r.estimated_unit_price || defaultMat.unitPrice || 0,
+              estimated_total_cost: Math.round((r.planned_quantity || 0) * (r.estimated_unit_price || defaultMat.unitPrice || 0)),
+            }
+      )
+    );
+  }, [isOpen, materials]);
 
   const handleMaterialChange = (idx: number, matId: string) => {
     const mat = materials.find((m) => m.id === matId);
@@ -155,21 +173,24 @@ export const SeasonBomModal: React.FC<SeasonBomModalProps> = ({
       onClose();
     },
     onError: (err: any) => {
-      showToast(err?.message || 'Có lỗi khi lưu dự toán BOM', 'error');
+      const msg = err?.response?.data?.message || err?.message || 'Có lỗi khi lưu dự toán BOM';
+      setFormError(msg);
+      showToast(msg, 'error');
     },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
 
     if (rows.length === 0) {
-      alert('Vui lòng thêm ít nhất một danh mục vật tư dự toán');
+      setFormError('Vui lòng thêm ít nhất một danh mục vật tư dự toán.');
       return;
     }
 
     const invalid = rows.find((r) => !r.material_id || r.planned_quantity <= 0);
     if (invalid) {
-      alert('Vui lòng chọn vật tư và nhập số lượng dự toán lớn hơn 0 cho tất cả các dòng');
+      setFormError('Vui lòng chọn vật tư và nhập số lượng dự toán lớn hơn 0 cho tất cả các dòng.');
       return;
     }
 
@@ -222,8 +243,16 @@ export const SeasonBomModal: React.FC<SeasonBomModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="flex-1 flex flex-col overflow-hidden">
+        <form onSubmit={handleSubmit} noValidate className="flex-1 flex flex-col overflow-hidden">
           <div className="flex-1 overflow-y-auto p-6 space-y-3 custom-scrollbar">
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800"
+              >
+                {formError}
+              </div>
+            )}
             <div className="flex items-center justify-between pb-2 border-b border-slate-200">
               <span className="text-xs font-bold text-slate-700">
                 Danh sách vật tư dự toán ({rows.length} loại)

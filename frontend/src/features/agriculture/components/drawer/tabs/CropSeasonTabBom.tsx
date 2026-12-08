@@ -63,12 +63,19 @@ export const CropSeasonTabBom: React.FC<CropSeasonTabBomProps> = ({ season, onOp
     0
   );
 
+  const isReadOnly = season.status === 'COMPLETED' || season.status === 'CANCELLED';
+
   const totalBudget = boms.reduce((sum, b) => sum + (Number(b.estimated_total_cost) || 0), 0);
   const totalPlannedItems = boms.length;
   const totalIssuedCount = boms.filter((b) => Number(b.issued_quantity) > 0).length;
 
   return (
     <div className="space-y-4">
+      {isReadOnly && (
+        <div className="rounded-xl border border-slate-300 bg-slate-100 px-4 py-2.5 text-xs font-semibold text-slate-700">
+          Mùa vụ đã {season.status === 'COMPLETED' ? 'kết thúc' : 'bị hủy'} — định mức BOM và cấp phát vật tư ở chế độ chỉ đọc.
+        </div>
+      )}
       {/* 1. Header Summary */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="p-3.5 rounded-2xl bg-emerald-800 text-white shadow-xs">
@@ -115,27 +122,31 @@ export const CropSeasonTabBom: React.FC<CropSeasonTabBomProps> = ({ season, onOp
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIsPresetModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold shadow-2xs transition cursor-pointer"
-              title="Nạp định mức phân bón thuốc BVTV theo khuyến nông VietGAP"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-700" />
-              <span>Nạp định mức mẫu</span>
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={() => setIsPresetModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold shadow-2xs transition cursor-pointer"
+                title="Nạp định mức phân bón thuốc BVTV theo khuyến nông VietGAP"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amber-700" />
+                <span>Nạp định mức mẫu</span>
+              </button>
+            )}
 
             {boms.length > 0 && (
               <>
-                <button
-                  type="button"
-                  onClick={() => setIsIssueModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold shadow-2xs transition cursor-pointer"
-                  title="Tạo phiếu xuất kho Mẫu 02-VT từ định mức BOM"
-                >
-                  <Warehouse className="w-3.5 h-3.5 text-blue-700" />
-                  <span>Đề xuất xuất kho</span>
-                </button>
+                {!isReadOnly && (
+                  <button
+                    type="button"
+                    onClick={() => setIsIssueModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold shadow-2xs transition cursor-pointer"
+                    title="Tạo phiếu xuất kho Mẫu 02-VT từ định mức BOM"
+                  >
+                    <Warehouse className="w-3.5 h-3.5 text-blue-700" />
+                    <span>Đề xuất xuất kho</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -161,14 +172,16 @@ export const CropSeasonTabBom: React.FC<CropSeasonTabBomProps> = ({ season, onOp
               </>
             )}
 
-            <button
-              type="button"
-              onClick={() => setIsBomModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-2xs transition cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Lập / Sửa BOM
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={() => setIsBomModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-2xs transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Lập / Sửa BOM
+              </button>
+            )}
           </div>
         </div>
 
@@ -183,14 +196,16 @@ export const CropSeasonTabBom: React.FC<CropSeasonTabBomProps> = ({ season, onOp
             <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
               Lập dự toán BOM giúp HTX chủ động nhập hàng và kiểm soát trần xuất nợ vật tư cho xã viên.
             </p>
-            <button
-              type="button"
-              onClick={() => setIsBomModalOpen(true)}
-              className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-100 text-emerald-800 hover:bg-emerald-200 text-xs font-bold transition cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Lập dự toán BOM ngay
-            </button>
+            {!isReadOnly && (
+              <button
+                type="button"
+                onClick={() => setIsBomModalOpen(true)}
+                className="mt-3.5 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-100 text-emerald-800 hover:bg-emerald-200 text-xs font-bold transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                Lập dự toán BOM ngay
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">

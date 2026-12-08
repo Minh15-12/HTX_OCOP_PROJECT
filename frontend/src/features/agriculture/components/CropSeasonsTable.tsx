@@ -15,6 +15,8 @@ import {
   MoreHorizontal,
   Layers,
   AlertTriangle,
+  Trash2,
+  Ban,
 } from 'lucide-react';
 import { CropSeason, CropSeasonStatus } from '@/services/cropSeasonApi';
 import { ProductionUnit } from '@/services/farmPlotApi';
@@ -55,7 +57,7 @@ const getTimelineProgress = (startDateStr?: string | null, endDateStr?: string |
   if (now < start) {
     return {
       percent: 0,
-      daysLeft: Math.ceil((end - start) / (1000 * 3600 * 24)),
+      daysLeft: Math.ceil((start - now) / (1000 * 3600 * 24)),
       hasStartedByDate: false,
       isOverdue: false,
     };
@@ -77,6 +79,8 @@ interface CropSeasonsTableProps {
   onEditSeason: (season: CropSeason) => void;
   onCloseSeason: (season: CropSeason) => void;
   onActivateSeason?: (season: CropSeason) => void;
+  onTransitionStatus?: (season: CropSeason, nextStatus: 'ACTIVE' | 'HARVESTING' | 'CANCELLED') => void;
+  onDeleteSeason?: (season: CropSeason) => void;
   activatingId?: string | null;
   onOpenCreateModal: () => void;
   onSelectRow?: (season: CropSeason) => void;
@@ -91,6 +95,8 @@ export const CropSeasonsTable: React.FC<CropSeasonsTableProps> = ({
   onEditSeason,
   onCloseSeason,
   onActivateSeason,
+  onTransitionStatus,
+  onDeleteSeason,
   activatingId,
   onOpenCreateModal,
   onSelectRow,
@@ -292,6 +298,7 @@ export const CropSeasonsTable: React.FC<CropSeasonsTableProps> = ({
           <option value="ACTIVE">Đang diễn ra</option>
           <option value="HARVESTING">Đang thu hoạch</option>
           <option value="COMPLETED">Đã kết thúc</option>
+          <option value="CANCELLED">Đã hủy</option>
         </select>
 
         <button
@@ -369,11 +376,15 @@ export const CropSeasonsTable: React.FC<CropSeasonsTableProps> = ({
               pagedSeasons.map((item, rowIndex) => {
                 const isCompleted = item.status === 'COMPLETED';
                 const isPlanned = item.status === 'PLANNED';
+                const isActive = item.status === 'ACTIVE';
+                const isHarvesting = item.status === 'HARVESTING';
                 const isCancelled = item.status === 'CANCELLED';
+                const isClosed = isCompleted || isCancelled;
                 const { percent, daysLeft, hasStartedByDate, isOverdue } = isCompleted
                   ? { percent: 100, daysLeft: 0, hasStartedByDate: true, isOverdue: false }
                   : getTimelineProgress(item.start_date, item.expected_end_date);
 
+                const isStage4Ready = isActive && (percent >= 65 || isOverdue);
                 const isSelected = selectedId === item.id;
                 const isLastRows = rowIndex >= pagedSeasons.length - 2 && pagedSeasons.length > 2;
 
@@ -431,7 +442,7 @@ export const CropSeasonsTable: React.FC<CropSeasonsTableProps> = ({
                       <div className="text-[11px] text-slate-400">Đến: {formatDate(item.expected_end_date)}</div>
                     </td>
 
-                    <td className="py-3.5 px-4 min-w-[155px]">
+                    <td className="py-3.5 px-4 min-w-[165px]">
                       {isPlanned && hasStartedByDate ? (
                         <div className="space-y-1">
                           <div className="flex items-center justify-between text-[11px] text-amber-800 font-bold">
@@ -455,13 +466,13 @@ export const CropSeasonsTable: React.FC<CropSeasonsTableProps> = ({
                         <>
                           <div className="flex items-center justify-between text-[11px] mb-1">
                             <span className="font-bold text-slate-700">{isCancelled ? '—' : `${percent}%`}</span>
-                            <span className={`text-[11px] ${isOverdue && !isCompleted ? 'text-amber-700 font-semibold' : 'text-slate-400'}`}>
+                            <span className={`text-[11px] ${isOverdue && !isClosed ? 'text-amber-700 font-semibold' : 'text-slate-400'}`}>
                               {isCompleted
                                 ? 'Đã hoàn tất'
                                 : isCancelled
                                   ? 'Đã hủy'
                                   : isPlanned
-                                    ? `Còn ${daysLeft} ngày dự kiến`
+                                    ? `Còn ${daysLeft} ngày tới ngày gieo`
                                     : daysLeft > 0
                                       ? `Còn ${daysLeft} ngày`
                                       : 'Quá hạn dự kiến'}
@@ -481,6 +492,18 @@ export const CropSeasonsTable: React.FC<CropSeasonsTableProps> = ({
                               style={{ width: `${isCancelled ? 0 : percent}%` }}
                             />
                           </div>
+                          {isStage4Ready && (
+                            <div className="text-[10px] text-blue-700 font-semibold mt-1 inline-flex items-center gap-1">
+                              <AlertTriangle className="w-3 h-3 text-blue-600 shrink-0" />
+                              {isOverdue ? 'Quá hạn — kiểm tra Thu hoạch/Đóng vụ' : 'Đã tới kỳ thu hoạch rộ & PHI'}
+                            </div>
+                          )}
+                          {isHarvesting && isOverdue && (
+                            <div className="text-[10px] text-amber-700 font-semibold mt-1 inline-flex items-center gap-1">
+                              <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
+                              Quá hạn dự kiến — Cần đối soát &amp; đóng vụ
+                            </div>
+                          )}
                         </>
                       )}
                     </td>
@@ -494,19 +517,52 @@ export const CropSeasonsTable: React.FC<CropSeasonsTableProps> = ({
                         >
                           {statusText[item.status] || item.status}
                         </span>
-                        {isPlanned && hasStartedByDate && onActivateSeason && (
+                        {isPlanned && hasStartedByDate && (onTransitionStatus || onActivateSeason) && (
                           <button
                             type="button"
                             disabled={activatingId === item.id}
                             onClick={(e) => {
                               e.stopPropagation();
-                              onActivateSeason(item);
+                              if (onTransitionStatus) {
+                                onTransitionStatus(item, 'ACTIVE');
+                              } else {
+                                onActivateSeason?.(item);
+                              }
                             }}
                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10.5px] font-bold shadow-2xs transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
                             title="Xác nhận bắt đầu triển khai mùa vụ trên thực địa"
                           >
                             <Play className="w-2.5 h-2.5 fill-current" />
                             {activatingId === item.id ? 'Đang mở...' : 'Bắt đầu vụ'}
+                          </button>
+                        )}
+                        {isStage4Ready && onTransitionStatus && (
+                          <button
+                            type="button"
+                            disabled={activatingId === item.id}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onTransitionStatus(item, 'HARVESTING');
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-[10.5px] font-bold shadow-2xs transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                            title="Chuyển trạng thái sang Đang thu hoạch & kiểm soát PHI"
+                          >
+                            <Wheat className="w-2.5 h-2.5" />
+                            {activatingId === item.id ? 'Đang chuyển...' : 'Chuyển Thu hoạch'}
+                          </button>
+                        )}
+                        {isHarvesting && isOverdue && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onCloseSeason(item);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10.5px] font-bold shadow-2xs transition cursor-pointer whitespace-nowrap"
+                            title="Hoàn tất đối soát và đóng mùa vụ"
+                          >
+                            <Lock className="w-2.5 h-2.5" />
+                            Đóng vụ
                           </button>
                         )}
                       </div>
@@ -560,7 +616,7 @@ export const CropSeasonsTable: React.FC<CropSeasonsTableProps> = ({
                               setOpenMenuId(openMenuId === item.id ? null : item.id);
                             }}
                             className="h-7 w-7 bg-white hover:bg-slate-100 text-slate-600 border border-slate-200 rounded-lg font-bold text-[11px] cursor-pointer transition shadow-2xs inline-flex items-center justify-center"
-                            title="In hồ sơ, Sửa, Đóng vụ..."
+                            title="In hồ sơ, Sửa, Chuyển giai đoạn, Đóng/Xóa vụ..."
                             aria-label="Thao tác khác"
                           >
                             <MoreHorizontal className="w-3.5 h-3.5" />
@@ -569,21 +625,38 @@ export const CropSeasonsTable: React.FC<CropSeasonsTableProps> = ({
                           {openMenuId === item.id && (
                             <div
                               onClick={(e) => e.stopPropagation()}
-                              className={`absolute right-0 z-30 w-44 bg-white rounded-xl border border-slate-200 shadow-xl py-1 text-left text-xs ${
+                              className={`absolute right-0 z-30 w-48 bg-white rounded-xl border border-slate-200 shadow-xl py-1 text-left text-xs ${
                                 isLastRows ? 'bottom-full mb-1' : 'top-full mt-1'
                               }`}
                             >
-                              {isPlanned && onActivateSeason && (
+                              {isPlanned && (onTransitionStatus || onActivateSeason) && (
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setOpenMenuId(null);
-                                    onActivateSeason(item);
+                                    if (onTransitionStatus) {
+                                      onTransitionStatus(item, 'ACTIVE');
+                                    } else {
+                                      onActivateSeason?.(item);
+                                    }
                                   }}
                                   className="w-full px-3 py-2 hover:bg-emerald-50 text-emerald-800 font-bold flex items-center gap-2 cursor-pointer"
                                 >
                                   <Play className="w-3.5 h-3.5" />
                                   Bắt đầu vụ ngay
+                                </button>
+                              )}
+                              {isActive && onTransitionStatus && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    onTransitionStatus(item, 'HARVESTING');
+                                  }}
+                                  className="w-full px-3 py-2 hover:bg-blue-50 text-blue-800 font-bold flex items-center gap-2 cursor-pointer"
+                                >
+                                  <Wheat className="w-3.5 h-3.5" />
+                                  Chuyển sang Thu hoạch
                                 </button>
                               )}
                               {onPrintSeason && (
@@ -599,18 +672,20 @@ export const CropSeasonsTable: React.FC<CropSeasonsTableProps> = ({
                                   In hồ sơ / Xuất PDF
                                 </button>
                               )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  onEditSeason(item);
-                                }}
-                                className="w-full px-3 py-2 hover:bg-slate-50 text-slate-700 font-semibold flex items-center gap-2 cursor-pointer"
-                              >
-                                <Pencil className="w-3.5 h-3.5 text-slate-500" />
-                                Chỉnh sửa mùa vụ
-                              </button>
-                              {!isCompleted && !isCancelled && (
+                              {!isClosed && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    onEditSeason(item);
+                                  }}
+                                  className="w-full px-3 py-2 hover:bg-slate-50 text-slate-700 font-semibold flex items-center gap-2 cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5 text-slate-500" />
+                                  Chỉnh sửa mùa vụ
+                                </button>
+                              )}
+                              {!isClosed && (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -621,6 +696,36 @@ export const CropSeasonsTable: React.FC<CropSeasonsTableProps> = ({
                                 >
                                   <Lock className="w-3.5 h-3.5 text-amber-700" />
                                   Đóng &amp; Khóa sổ vụ
+                                </button>
+                              )}
+                              {!isClosed && onTransitionStatus && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    if (window.confirm(`Bạn có chắc chắn muốn hủy bỏ mùa vụ [${item.name}]? Sau khi hủy, dữ liệu sẽ chuyển sang chế độ chỉ đọc.`)) {
+                                      onTransitionStatus(item, 'CANCELLED');
+                                    }
+                                  }}
+                                  className="w-full px-3 py-2 hover:bg-rose-50 text-rose-700 font-semibold flex items-center gap-2 cursor-pointer"
+                                >
+                                  <Ban className="w-3.5 h-3.5 text-rose-600" />
+                                  Hủy mùa vụ
+                                </button>
+                              )}
+                              {isPlanned && onDeleteSeason && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setOpenMenuId(null);
+                                    if (window.confirm(`Bạn có chắc chắn muốn xóa kế hoạch mùa vụ nháp [${item.name}]?`)) {
+                                      onDeleteSeason(item);
+                                    }
+                                  }}
+                                  className="w-full px-3 py-2 hover:bg-rose-50 text-rose-700 font-bold flex items-center gap-2 cursor-pointer border-t border-slate-100"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 text-rose-600" />
+                                  Xóa mùa vụ nháp
                                 </button>
                               )}
                             </div>

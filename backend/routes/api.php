@@ -194,6 +194,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/crop-seasons/bom-presets', [CropSeasonController::class, 'bomPresets'])->name('api.crop-seasons.bom-presets');
     Route::get('/crop-seasons/{id}', [CropSeasonController::class, 'show'])->name('api.crop-seasons.show');
     Route::patch('/crop-seasons/{id}', [CropSeasonController::class, 'update'])->name('api.crop-seasons.update');
+    Route::delete('/crop-seasons/{id}', [CropSeasonController::class, 'destroy'])->name('api.crop-seasons.destroy');
     Route::post('/crop-seasons/{id}/close', [CropSeasonController::class, 'close'])->name('api.crop-seasons.close');
     Route::get('/crop-seasons/{id}/plots', [CropSeasonController::class, 'plots'])->name('api.crop-seasons.plots');
     Route::post('/crop-seasons/{id}/plots', [CropSeasonController::class, 'allocatePlot'])->name('api.crop-seasons.allocate-plot');

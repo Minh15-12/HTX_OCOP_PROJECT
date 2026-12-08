@@ -34,6 +34,7 @@ export const AllocatePlotModal: React.FC<AllocatePlotModalProps> = ({
   const [expectedHarvestEnd, setExpectedHarvestEnd] = useState<string>('');
   const [targetYieldKg, setTargetYieldKg] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Lấy danh sách thành viên HTX
   const { data: members = [] } = useQuery({
@@ -130,31 +131,39 @@ export const AllocatePlotModal: React.FC<AllocatePlotModalProps> = ({
       onClose();
     },
     onError: (err: any) => {
-      showToast(err?.message || 'Có lỗi khi phân bổ thửa đất vào mùa vụ', 'error');
+      const msg = err?.response?.data?.message || err?.message || 'Có lỗi khi phân bổ thửa đất vào mùa vụ';
+      setFormError(msg);
+      showToast(msg, 'error');
     },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
 
     if (!plotId) {
-      alert('Vui lòng chọn thửa đất tham gia vụ');
+      setFormError('Vui lòng chọn thửa đất tham gia vụ.');
       return;
     }
 
     const area = parseFloat(allocatedArea);
     if (Number.isNaN(area) || area <= 0) {
-      alert('Vui lòng nhập diện tích hợp lệ');
+      setFormError('Vui lòng nhập diện tích tham gia vụ hợp lệ (lớn hơn 0).');
       return;
     }
 
     if (!plantingDate || !expectedHarvestStart || !expectedHarvestEnd) {
-      alert('Vui lòng nhập đầy đủ ngày gieo hạt và khung thời gian thu hoạch');
+      setFormError('Vui lòng nhập đầy đủ ngày gieo hạt và khung thời gian thu hoạch.');
       return;
     }
 
-    if (new Date(expectedHarvestEnd) < new Date(expectedHarvestStart)) {
-      alert('Ngày kết thúc thu hoạch phải sau ngày bắt đầu thu hoạch');
+    if (new Date(expectedHarvestStart) < new Date(plantingDate)) {
+      setFormError('Ngày bắt đầu thu hoạch dự kiến không thể trước ngày xuống giống.');
+      return;
+    }
+
+    if (new Date(expectedHarvestEnd) <= new Date(expectedHarvestStart)) {
+      setFormError('Ngày kết thúc thu hoạch phải sau ngày bắt đầu thu hoạch.');
       return;
     }
 
@@ -219,8 +228,16 @@ export const AllocatePlotModal: React.FC<AllocatePlotModalProps> = ({
           </div>
         )}
 
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <div className="space-y-3.5 px-6 py-5 text-xs max-h-[70vh] overflow-y-auto custom-scrollbar">
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800"
+              >
+                {formError}
+              </div>
+            )}
             {/* 1. Chọn Thửa đất */}
             <div>
               <label className="mb-1 block font-bold text-slate-700">

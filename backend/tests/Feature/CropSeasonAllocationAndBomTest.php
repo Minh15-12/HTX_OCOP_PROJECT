@@ -49,7 +49,7 @@ class CropSeasonAllocationAndBomTest extends TestCase
             'name' => 'Season Role',
         ]);
 
-        foreach (['AGRICULTURE.READ', 'AGRICULTURE.CREATE', 'AGRICULTURE.UPDATE'] as $pCode) {
+        foreach (['AGRICULTURE.READ', 'AGRICULTURE.CREATE', 'AGRICULTURE.UPDATE', 'AGRICULTURE.DELETE'] as $pCode) {
             $permission = PermissionModel::firstOrCreate(
                 ['code' => $pCode],
                 ['id' => (string) Str::uuid(), 'name' => 'Perm '.$pCode, 'module' => 'Agriculture']
@@ -307,5 +307,78 @@ class CropSeasonAllocationAndBomTest extends TestCase
         $materialIds = array_map(fn ($i) => $i['material']['material_id'], $items);
         $this->assertCount(4, array_unique($materialIds));
         $this->assertNotContains($tool->id, $materialIds);
+    }
+
+    public function test_delete_season_only_allows_planned_draft_without_data(): void
+    {
+        // Active season cannot be deleted
+        $delActive = $this->actingAs($this->user)
+            ->withHeader('X-Cooperative-Id', $this->coop->id)
+            ->deleteJson("/api/v1/crop-seasons/{$this->season->id}");
+        $delActive->assertStatus(400)
+            ->assertJsonPath('error.code', 'CANNOT_DELETE_ACTIVE_SEASON');
+
+        // Draft PLANNED season can be deleted cleanly
+        $draft = CropSeasonModel::create([
+            'id' => (string) Str::uuid(),
+            'production_unit_id' => $this->unit->id,
+            'name' => 'Vụ Nháp Xóa Test',
+            'crop' => 'Ớt chuông',
+            'start_date' => '2026-12-01',
+            'expected_end_date' => '2027-03-01',
+            'status' => 'PLANNED',
+        ]);
+
+        $delDraft = $this->actingAs($this->user)
+            ->withHeader('X-Cooperative-Id', $this->coop->id)
+            ->deleteJson("/api/v1/crop-seasons/{$draft->id}");
+        $delDraft->assertStatus(200);
+        $this->assertDatabaseMissing('crop_seasons', ['id' => $draft->id]);
+    }
+
+    public function test_closed_season_blocks_plot_allocation_and_bom_mutations(): void
+    {
+        $this->season->update(['status' => 'COMPLETED', 'actual_end_date' => now()->toDateString()]);
+
+        $allocRes = $this->actingAs($this->user)
+            ->withHeader('X-Cooperative-Id', $this->coop->id)
+            ->postJson("/api/v1/crop-seasons/{$this->season->id}/plots", [
+                'plot_id' => $this->plot->id,
+                'allocated_area' => 3000,
+                'planting_date' => '2026-01-15',
+                'expected_harvest_start' => '2026-03-30',
+                'expected_harvest_end' => '2026-10-31',
+            ]);
+        $allocRes->assertStatus(400)
+            ->assertJsonPath('error.code', 'SEASON_CLOSED');
+
+        $bomRes = $this->actingAs($this->user)
+            ->withHeader('X-Cooperative-Id', $this->coop->id)
+            ->postJson("/api/v1/crop-seasons/{$this->season->id}/boms", [
+                'items' => [
+                    [
+                        'material_id' => $this->material->id,
+                        'planned_quantity' => 10,
+                    ],
+                ],
+            ]);
+        $bomRes->assertStatus(400)
+            ->assertJsonPath('error.code', 'SEASON_CLOSED');
+    }
+
+    public function test_crop_rejects_first_harvest_days_greater_than_growth_duration(): void
+    {
+        $res = $this->actingAs($this->user)
+            ->withHeader('X-Cooperative-Id', $this->coop->id)
+            ->postJson('/api/v1/crops', [
+                'crop_code' => 'CROP-INVALID-'.Str::random(4),
+                'name' => 'Giống lỗi chu kỳ',
+                'category' => 'Rau củ quả OCOP',
+                'growth_duration_days' => 90,
+                'days_to_first_harvest' => 120,
+            ]);
+
+        $res->assertStatus(422)
+            ->assertJsonPath('error.code', 'INVALID_CROP_DURATION');
     }
 }

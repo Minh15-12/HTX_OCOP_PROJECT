@@ -22,6 +22,7 @@ use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueModel;
 
 class CropSeasonService
 {
@@ -263,6 +264,51 @@ class CropSeasonService
         return $seasonModel->fresh('productionUnit');
     }
 
+    public function deleteSeason(string $id): void
+    {
+        $season = $this->getSeasonById($id);
+
+        if ($season->status !== 'PLANNED') {
+            throw new DomainException(
+                'Chỉ có thể xóa kế hoạch mùa vụ ở trạng thái Chưa bắt đầu (PLANNED). Với mùa vụ đã triển khai, vui lòng dùng chức năng Hủy hoặc Đóng vụ.',
+                'CANNOT_DELETE_ACTIVE_SEASON',
+                null,
+                400
+            );
+        }
+
+        $hasLogs = FarmingLogModel::where('crop_season_id', $season->id)->exists();
+        $hasHarvests = HarvestModel::where('crop_season_id', $season->id)->exists();
+        $hasIssues = StockIssueModel::where('crop_season_id', $season->id)->exists();
+        $hasReconciliations = SeasonMaterialReconciliationModel::where('crop_season_id', $season->id)->exists();
+
+        if ($hasLogs || $hasHarvests || $hasIssues || $hasReconciliations) {
+            throw new DomainException(
+                'Không thể xóa mùa vụ đã phát sinh nhật ký canh tác, thu hoạch, phiếu xuất kho hoặc đối soát vật tư.',
+                'CANNOT_DELETE_SEASON_WITH_DATA',
+                null,
+                400
+            );
+        }
+
+        $before = $season->toArray();
+        $coopId = $season->productionUnit->cooperative_id;
+
+        DB::transaction(function () use ($season) {
+            CropSeasonPlotModel::where('crop_season_id', $season->id)->delete();
+            CropSeasonBomModel::where('crop_season_id', $season->id)->delete();
+            $season->delete();
+        });
+
+        $this->auditService->log(
+            action: 'CROP_SEASON_DELETED',
+            entityType: 'CropSeason',
+            entityId: $id,
+            before: $before,
+            cooperativeId: $coopId
+        );
+    }
+
     public function getAllocatedPlots(string $seasonId): Collection
     {
         $season = $this->getSeasonById($seasonId);
@@ -276,6 +322,9 @@ class CropSeasonService
     public function allocatePlot(string $seasonId, array $data): CropSeasonPlotModel
     {
         $season = $this->getSeasonById($seasonId);
+        if (in_array($season->status, ['COMPLETED', 'CANCELLED'], true)) {
+            throw new DomainException('Không thể phân bổ thửa đất cho mùa vụ đã kết thúc hoặc đã hủy', 'SEASON_CLOSED', null, 400);
+        }
         $plot = FarmPlotModel::find($data['plot_id']);
 
         if (!$plot) {
@@ -332,6 +381,9 @@ class CropSeasonService
     public function removePlotAllocation(string $seasonId, string $plotId): void
     {
         $season = $this->getSeasonById($seasonId);
+        if (in_array($season->status, ['COMPLETED', 'CANCELLED'], true)) {
+            throw new DomainException('Không thể hủy phân bổ thửa đất của mùa vụ đã kết thúc hoặc đã hủy', 'SEASON_CLOSED', null, 400);
+        }
 
         $allocation = CropSeasonPlotModel::where('crop_season_id', $season->id)
             ->where('plot_id', $plotId)
@@ -377,6 +429,9 @@ class CropSeasonService
     public function saveSeasonBom(string $seasonId, array $items): Collection
     {
         $season = $this->getSeasonById($seasonId);
+        if (in_array($season->status, ['COMPLETED', 'CANCELLED'], true)) {
+            throw new DomainException('Không thể chỉnh sửa định mức vật tư (BOM) cho mùa vụ đã kết thúc hoặc đã hủy', 'SEASON_CLOSED', null, 400);
+        }
 
         return DB::transaction(function () use ($season, $items) {
             CropSeasonBomModel::where('crop_season_id', $season->id)->delete();
@@ -463,6 +518,9 @@ class CropSeasonService
     public function bulkAllocatePlots(string $seasonId, array $plotIds, array $commonData = []): Collection
     {
         $season = $this->getSeasonById($seasonId);
+        if (in_array($season->status, ['COMPLETED', 'CANCELLED'], true)) {
+            throw new DomainException('Không thể phân bổ hàng loạt thửa đất cho mùa vụ đã kết thúc hoặc đã hủy', 'SEASON_CLOSED', null, 400);
+        }
 
         if (empty($plotIds)) {
             throw new DomainException('Danh sách thửa đất phân bổ không được rỗng', 'EMPTY_PLOT_IDS', null, 400);

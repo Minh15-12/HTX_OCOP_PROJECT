@@ -45,6 +45,7 @@ export const BulkAllocatePlotsModal: React.FC<BulkAllocatePlotsModalProps> = ({
   const [expectedHarvestEnd, setExpectedHarvestEnd] = useState('');
   const [cropVariety, setCropVariety] = useState('');
   const [notes, setNotes] = useState('Phân bổ rải vụ theo kế hoạch vùng sản xuất');
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Lọc danh sách các thửa đất chưa được phân bổ
   const availablePlots = useMemo(() => {
@@ -63,6 +64,7 @@ export const BulkAllocatePlotsModal: React.FC<BulkAllocatePlotsModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      setFormError(null);
       const defaultStart = season.start_date ? season.start_date.slice(0, 10) : new Date().toISOString().slice(0, 10);
       const harvestStart = new Date(defaultStart);
       harvestStart.setDate(harvestStart.getDate() + 75);
@@ -143,9 +145,28 @@ export const BulkAllocatePlotsModal: React.FC<BulkAllocatePlotsModalProps> = ({
       onClose();
     },
     onError: (err: any) => {
-      showToast(err?.message || 'Có lỗi khi phân bổ hàng loạt thửa đất', 'error');
+      const msg = err?.response?.data?.message || err?.message || 'Có lỗi khi phân bổ hàng loạt thửa đất';
+      setFormError(msg);
+      showToast(msg, 'error');
     },
   });
+
+  const handleConfirmBulk = () => {
+    setFormError(null);
+    if (!plantingDate || !expectedHarvestStart || !expectedHarvestEnd) {
+      setFormError('Vui lòng nhập đầy đủ ngày xuống giống và thời gian thu hoạch dự kiến.');
+      return;
+    }
+    if (new Date(expectedHarvestStart) < new Date(plantingDate)) {
+      setFormError('Ngày bắt đầu thu hoạch không thể trước ngày xuống giống.');
+      return;
+    }
+    if (new Date(expectedHarvestEnd) <= new Date(expectedHarvestStart)) {
+      setFormError('Ngày kết thúc thu hoạch phải sau ngày bắt đầu thu hoạch.');
+      return;
+    }
+    bulkMutation.mutate();
+  };
 
   if (!isOpen) return null;
 
@@ -186,6 +207,14 @@ export const BulkAllocatePlotsModal: React.FC<BulkAllocatePlotsModalProps> = ({
 
         {/* Content Body */}
         <div className="p-6 overflow-y-auto flex-1 space-y-4 text-xs">
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800"
+            >
+              {formError}
+            </div>
+          )}
           {/* 1. Common Parameters */}
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
             <div className="font-bold text-slate-800 flex items-center gap-2 text-xs">
@@ -378,7 +407,7 @@ export const BulkAllocatePlotsModal: React.FC<BulkAllocatePlotsModalProps> = ({
           <button
             type="button"
             disabled={selectedPlotIds.length === 0 || bulkMutation.isPending}
-            onClick={() => bulkMutation.mutate()}
+            onClick={handleConfirmBulk}
             className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed shadow-md transition cursor-pointer"
           >
             {bulkMutation.isPending ? (

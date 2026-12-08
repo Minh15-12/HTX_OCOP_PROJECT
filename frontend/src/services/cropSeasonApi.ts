@@ -98,6 +98,10 @@ export async function closeCropSeason(id: string): Promise<CropSeason> {
   return res.data?.data || res.data;
 }
 
+export async function deleteCropSeason(id: string): Promise<void> {
+  await apiClient.delete(`/crop-seasons/${id}`);
+}
+
 export async function fetchSeasonMaterialReconciliations(seasonId: string, refresh = false): Promise<any[]> {
   const res: any = await apiClient.get(`/crop-seasons/${seasonId}/material-reconciliations`, {
     params: refresh ? { refresh: 1 } : undefined,

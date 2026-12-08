@@ -80,6 +80,8 @@ export const CropSeasonTabPlots: React.FC<CropSeasonTabPlotsProps> = ({ season }
     }
   };
 
+  const isReadOnly = season.status === 'COMPLETED' || season.status === 'CANCELLED';
+
   // Tính toán số liệu tổng hợp
   const totalAllocatedArea = allocatedPlots.reduce((sum, p) => sum + (Number(p.allocated_area) || 0), 0);
   const totalTargetYield = allocatedPlots.reduce((sum, p) => sum + (Number(p.target_yield_kg) || 0), 0);
@@ -88,6 +90,11 @@ export const CropSeasonTabPlots: React.FC<CropSeasonTabPlotsProps> = ({ season }
 
   return (
     <div className="space-y-4">
+      {isReadOnly && (
+        <div className="rounded-xl border border-slate-300 bg-slate-100 px-4 py-2.5 text-xs font-semibold text-slate-700">
+          Mùa vụ đã {season.status === 'COMPLETED' ? 'kết thúc' : 'bị hủy'} — danh sách thửa đất phân bổ ở chế độ chỉ đọc.
+        </div>
+      )}
       {/* 1. Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200">
@@ -139,25 +146,27 @@ export const CropSeasonTabPlots: React.FC<CropSeasonTabPlotsProps> = ({ season }
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setIsBulkModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold shadow-2xs transition cursor-pointer"
-            >
-              <CheckSquare className="w-3.5 h-3.5 text-teal-700" />
-              <span>Phân bổ hàng loạt</span>
-            </button>
+          {!isReadOnly && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setIsBulkModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-200 text-xs font-bold shadow-2xs transition cursor-pointer"
+              >
+                <CheckSquare className="w-3.5 h-3.5 text-teal-700" />
+                <span>Phân bổ hàng loạt</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setIsAllocateModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-2xs transition cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Thêm đơn lẻ</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setIsAllocateModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-2xs transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Thêm đơn lẻ</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {loadingAllocated ? (
@@ -171,24 +180,26 @@ export const CropSeasonTabPlots: React.FC<CropSeasonTabPlotsProps> = ({ season }
             <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
               Hãy chọn &quot;Phân bổ hàng loạt&quot; để tick chọn nhanh nhiều thửa đất trong vùng, hoặc thêm từng thửa lẻ.
             </p>
-            <div className="mt-3.5 flex items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsBulkModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 text-white hover:bg-emerald-800 text-xs font-bold shadow-sm transition cursor-pointer"
-              >
-                <CheckSquare className="w-4 h-4" />
-                Phân bổ hàng loạt nhanh
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsAllocateModalOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-bold transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                Thêm đơn lẻ
-              </button>
-            </div>
+            {!isReadOnly && (
+              <div className="mt-3.5 flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsBulkModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 text-white hover:bg-emerald-800 text-xs font-bold shadow-sm transition cursor-pointer"
+                >
+                  <CheckSquare className="w-4 h-4" />
+                  Phân bổ hàng loạt nhanh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsAllocateModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 text-xs font-bold transition cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  Thêm đơn lẻ
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-3">
@@ -240,14 +251,16 @@ export const CropSeasonTabPlots: React.FC<CropSeasonTabPlotsProps> = ({ season }
                       <span className="text-[11px] font-mono font-bold text-slate-600 bg-white px-2.5 py-1 rounded-lg border border-slate-200 shadow-2xs">
                         Đợt rải vụ #{idx + 1}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(item.plot_id, item.plot_code)}
-                        className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition cursor-pointer"
-                        title="Hủy phân bổ thửa đất"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {!isReadOnly && (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(item.plot_id, item.plot_code)}
+                          className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 flex items-center justify-center transition cursor-pointer"
+                          title="Hủy phân bổ thửa đất"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
 

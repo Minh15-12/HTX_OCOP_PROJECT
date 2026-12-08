@@ -33,8 +33,10 @@ export const CropSeasonModal: React.FC<CropSeasonModalProps> = ({
   const [pucQuotaKg, setPucQuotaKg] = useState('');
   const [buyerName, setBuyerName] = useState('');
   const [phcCode, setPhcCode] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
+    setFormError(null);
     if (seasonToEdit) {
       setName(seasonToEdit.name);
       setUnitId(seasonToEdit.production_unit_id);
@@ -72,32 +74,42 @@ export const CropSeasonModal: React.FC<CropSeasonModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     if (!name.trim() || !unitId || !crop.trim() || !startDate || !expectedEndDate) {
-      alert('Vui lòng điền đầy đủ tất cả các trường bắt buộc');
+      setFormError('Vui lòng điền đầy đủ tất cả các trường bắt buộc (Tên mùa vụ, Vùng sản xuất, Cây trồng, Ngày bắt đầu/kết thúc).');
       return;
     }
 
     if (new Date(expectedEndDate) <= new Date(startDate)) {
-      alert('Ngày dự kiến kết thúc phải sau ngày bắt đầu gieo trồng');
+      setFormError('Ngày dự kiến kết thúc phải sau ngày bắt đầu gieo trồng.');
       return;
     }
 
-    await onSubmit(
-      {
-        name: name.trim(),
-        production_unit_id: unitId,
-        crop: crop.trim(),
-        start_date: startDate,
-        expected_end_date: expectedEndDate,
-        seed_supplier: seedSupplier.trim() || null,
-        puc_quota_kg: pucQuotaKg ? parseFloat(pucQuotaKg) : null,
-        buyer_contract_info: (buyerName.trim() || phcCode.trim()) ? {
-          buyer_name: buyerName.trim(),
-          phc_code: phcCode.trim() || null,
-        } : null,
-      },
-      seasonToEdit?.id
-    );
+    if (pucQuotaKg && Number(pucQuotaKg) < 0) {
+      setFormError('Hạn mức sản lượng PUC Quota không được nhỏ hơn 0.');
+      return;
+    }
+
+    try {
+      await onSubmit(
+        {
+          name: name.trim(),
+          production_unit_id: unitId,
+          crop: crop.trim(),
+          start_date: startDate,
+          expected_end_date: expectedEndDate,
+          seed_supplier: seedSupplier.trim() || null,
+          puc_quota_kg: pucQuotaKg ? parseFloat(pucQuotaKg) : null,
+          buyer_contract_info: (buyerName.trim() || phcCode.trim()) ? {
+            buyer_name: buyerName.trim(),
+            phc_code: phcCode.trim() || null,
+          } : null,
+        },
+        seasonToEdit?.id
+      );
+    } catch (err: any) {
+      setFormError(err?.response?.data?.message || err?.message || 'Có lỗi xảy ra khi lưu thông tin mùa vụ.');
+    }
   };
 
   const inputCls =
@@ -130,8 +142,16 @@ export const CropSeasonModal: React.FC<CropSeasonModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit}>
-          <div className="space-y-3.5 px-6 py-5 text-xs">
+        <form onSubmit={handleSubmit} noValidate>
+          <div className="space-y-3.5 px-6 py-5 text-xs max-h-[75vh] overflow-y-auto">
+            {formError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800"
+              >
+                {formError}
+              </div>
+            )}
             <div>
               <label className="mb-1 block font-bold text-slate-700">Tên mùa vụ *</label>
               <input

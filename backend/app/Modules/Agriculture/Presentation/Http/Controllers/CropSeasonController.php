@@ -130,6 +130,20 @@ class CropSeasonController extends BaseController
         );
     }
 
+    public function destroy(string $id): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.DELETE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xóa kế hoạch mùa vụ', status: 403);
+        }
+
+        $this->seasonService->deleteSeason($id);
+
+        return ApiResponse::success(
+            data: null,
+            message: 'Đã xóa kế hoạch mùa vụ thành công'
+        );
+    }
+
     public function plots(string $id): JsonResponse
     {
         if (!Gate::allows('AGRICULTURE.READ')) {

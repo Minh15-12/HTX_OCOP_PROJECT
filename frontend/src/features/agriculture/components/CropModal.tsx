@@ -30,8 +30,10 @@ export const CropModal: React.FC<CropModalProps> = ({
   const [origin, setOrigin] = useState('');
   const [description, setDescription] = useState('');
   const [status, setStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
+    setFormError(null);
     if (cropToEdit) {
       setCropCode(cropToEdit.crop_code);
       setName(cropToEdit.name);
@@ -71,28 +73,46 @@ export const CropModal: React.FC<CropModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) {
-      alert('Vui lòng nhập tên giống cây trồng');
+    setFormError(null);
+    if (!cropCode.trim() || !name.trim()) {
+      setFormError('Vui lòng nhập đầy đủ Mã giống cây và Tên giống cây trồng.');
       return;
     }
-    await onSubmit(
-      {
-        crop_code: cropCode.trim().toUpperCase(),
-        name: name.trim(),
-        scientific_name: scientificName.trim(),
-        category,
-        growth_duration_days: Number(growthDuration) || 120,
-        days_to_first_harvest: Number(daysToFirstHarvest) || 75,
-        standard_yield_ton_ha: Number(yieldTonHa) || 70,
-        planting_density_per_sqm: plantingDensity ? Number(plantingDensity) : null,
-        default_phi_days: Number(defaultPhi) ?? 7,
-        quality_standard: qualityStandard.trim(),
-        origin: origin.trim(),
-        description: description.trim(),
-        status,
-      },
-      cropToEdit?.id
-    );
+    if (Number(growthDuration) < 1) {
+      setFormError('Chu kỳ sinh trưởng phải lớn hơn hoặc bằng 1 ngày.');
+      return;
+    }
+    if (Number(daysToFirstHarvest) < 1 || Number(daysToFirstHarvest) > Number(growthDuration)) {
+      setFormError('Số ngày thu bói phải từ 1 ngày và không vượt quá tổng chu kỳ sinh trưởng.');
+      return;
+    }
+    if (Number(defaultPhi) < 0) {
+      setFormError('Thời gian cách ly PHI không được nhỏ hơn 0.');
+      return;
+    }
+    try {
+      await onSubmit(
+        {
+          crop_code: cropCode.trim().toUpperCase(),
+          name: name.trim(),
+          scientific_name: scientificName.trim(),
+          category,
+          growth_duration_days: Number(growthDuration) || 120,
+          days_to_first_harvest: Number(daysToFirstHarvest) || 75,
+          standard_yield_ton_ha: Number(yieldTonHa) || 70,
+          planting_density_per_sqm: plantingDensity ? Number(plantingDensity) : null,
+          default_phi_days: Number(defaultPhi) ?? 7,
+          quality_standard: qualityStandard.trim(),
+          origin: origin.trim(),
+          description: description.trim(),
+          status,
+        },
+        cropToEdit?.id
+      );
+    } catch (err: any) {
+      const apiMsg = err?.response?.data?.message || err?.message || 'Lưu giống cây thất bại.';
+      setFormError(apiMsg);
+    }
   };
 
   return (
@@ -127,7 +147,15 @@ export const CropModal: React.FC<CropModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3.5 text-xs">
+        <form onSubmit={handleSubmit} noValidate className="space-y-3.5 text-xs">
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800"
+            >
+              {formError}
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-slate-700 font-bold mb-1">Mã giống cây *</label>

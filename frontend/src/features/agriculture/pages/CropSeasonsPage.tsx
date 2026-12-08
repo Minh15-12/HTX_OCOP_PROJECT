@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { CalendarDays, ChevronRight, Plus, Sprout } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import { CalendarDays, ChevronRight, Plus, Sprout, AlertTriangle } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useToast } from '@/components/ui/ToastNotification';
@@ -8,6 +8,7 @@ import {
   createCropSeason,
   updateCropSeason,
   closeCropSeason,
+  deleteCropSeason,
   CropSeason,
   CropSeasonFormData,
   CropSeasonBomItem,
@@ -60,6 +61,34 @@ export const CropSeasonsPage: React.FC = () => {
     queryFn: () => fetchCropSeasons({ per_page: 50 }),
   });
 
+  const activeSelectedSeason = useMemo(() => {
+    if (!selectedSeason) return null;
+    return seasons.find((s) => s.id === selectedSeason.id) || selectedSeason;
+  }, [seasons, selectedSeason]);
+
+  const stageAttentionAlerts = useMemo(() => {
+    const now = Date.now();
+    const pendingActivation = seasons.filter((s) => {
+      if (s.status !== 'PLANNED' || !s.start_date) return false;
+      const start = new Date(s.start_date).getTime();
+      return !Number.isNaN(start) && now >= start;
+    });
+    const readyForHarvest = seasons.filter((s) => {
+      if (s.status !== 'ACTIVE' || !s.start_date || !s.expected_end_date) return false;
+      const start = new Date(s.start_date).getTime();
+      const end = new Date(s.expected_end_date).getTime();
+      if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return false;
+      const pct = ((now - start) / (end - start)) * 100;
+      return pct >= 65;
+    });
+    const overdueSeasons = seasons.filter((s) => {
+      if ((s.status !== 'ACTIVE' && s.status !== 'HARVESTING') || !s.expected_end_date) return false;
+      const end = new Date(s.expected_end_date).getTime();
+      return !Number.isNaN(end) && now >= end;
+    });
+    return { pendingActivation, readyForHarvest, overdueSeasons };
+  }, [seasons]);
+
   const { data: units = [] } = useQuery<ProductionUnit[]>({
     queryKey: ['productionUnits'],
     queryFn: () => fetchProductionUnits({ per_page: 50 }),
@@ -96,7 +125,7 @@ export const CropSeasonsPage: React.FC = () => {
       );
     },
     onError: (err: any) => {
-      showToast(err?.message || 'Có lỗi khi lưu thông tin mùa vụ', 'error');
+      showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi lưu thông tin mùa vụ', 'error');
     },
   });
 
@@ -110,24 +139,52 @@ export const CropSeasonsPage: React.FC = () => {
       showToast('Đã đóng và kết thúc mùa vụ thành công! (BR-FARM-002)');
     },
     onError: (err: any) => {
-      showToast(err?.message || 'Có lỗi khi đóng mùa vụ', 'error');
+      showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi đóng mùa vụ', 'error');
     },
   });
 
-  const activateSeasonMutation = useMutation({
-    mutationFn: async (season: CropSeason) => {
+  const transitionSeasonMutation = useMutation({
+    mutationFn: async ({
+      season,
+      nextStatus,
+    }: {
+      season: CropSeason;
+      nextStatus: 'ACTIVE' | 'HARVESTING' | 'CANCELLED';
+    }) => {
       setActivatingId(season.id);
-      return updateCropSeason(season.id, { status: 'ACTIVE' });
+      return updateCropSeason(season.id, { status: nextStatus });
     },
-    onSuccess: (_, season) => {
+    onSuccess: (_, { season, nextStatus }) => {
       queryClient.invalidateQueries({ queryKey: ['cropSeasons'] });
-      showToast(`Đã kích hoạt mùa vụ [${season.name}] sang trạng thái Đang diễn ra!`);
+      const label =
+        nextStatus === 'ACTIVE'
+          ? 'Đang diễn ra'
+          : nextStatus === 'HARVESTING'
+            ? 'Đang thu hoạch'
+            : 'Đã hủy';
+      showToast(`Đã chuyển mùa vụ [${season.name}] sang trạng thái ${label}!`);
     },
     onError: (err: any) => {
-      showToast(err?.message || 'Không thể kích hoạt mùa vụ', 'error');
+      showToast(err?.response?.data?.message || err?.message || 'Không thể chuyển trạng thái mùa vụ', 'error');
     },
     onSettled: () => {
       setActivatingId(null);
+    },
+  });
+
+  const deleteSeasonMutation = useMutation({
+    mutationFn: async (season: CropSeason) => {
+      return deleteCropSeason(season.id);
+    },
+    onSuccess: (_, season) => {
+      queryClient.invalidateQueries({ queryKey: ['cropSeasons'] });
+      if (selectedSeason?.id === season.id) {
+        setSelectedSeason(null);
+      }
+      showToast(`Đã xóa kế hoạch mùa vụ nháp [${season.name}]!`);
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể xóa mùa vụ', 'error');
     },
   });
 
@@ -276,6 +333,36 @@ export const CropSeasonsPage: React.FC = () => {
       {/* TAB 1: SEASONS */}
       {activeTab === 'SEASONS' && (
         <div className="space-y-4 pt-1">
+          {(stageAttentionAlerts.pendingActivation.length > 0 ||
+            stageAttentionAlerts.readyForHarvest.length > 0 ||
+            stageAttentionAlerts.overdueSeasons.length > 0) && (
+            <div
+              role="status"
+              className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs text-amber-950 flex flex-wrap items-center gap-x-5 gap-y-2"
+            >
+              <span className="inline-flex items-center gap-1.5 font-extrabold text-amber-900">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                Cảnh báo chuyển tiếp giai đoạn mùa vụ:
+              </span>
+              {stageAttentionAlerts.pendingActivation.length > 0 && (
+                <span>
+                  • <strong>{stageAttentionAlerts.pendingActivation.length}</strong> vụ đã tới/qua ngày gieo nhưng chưa{' '}
+                  <em>Bắt đầu vụ</em>
+                </span>
+              )}
+              {stageAttentionAlerts.readyForHarvest.length > 0 && (
+                <span className="text-blue-900">
+                  • <strong>{stageAttentionAlerts.readyForHarvest.length}</strong> vụ đã vào giai đoạn thu hoạch rộ (cần kiểm tra PHI &amp; chuyển <em>Đang thu hoạch</em>)
+                </span>
+              )}
+              {stageAttentionAlerts.overdueSeasons.length > 0 && (
+                <span className="text-rose-900">
+                  • <strong>{stageAttentionAlerts.overdueSeasons.length}</strong> vụ đã quá hạn kết thúc dự kiến (cần đối soát &amp; <em>Đóng vụ</em>)
+                </span>
+              )}
+            </div>
+          )}
+
           {viewMode === 'TABLE' ? (
             <>
               <CropSeasonsStats seasons={seasons} />
@@ -285,8 +372,12 @@ export const CropSeasonsPage: React.FC = () => {
                 units={units}
                 isLoading={loadingSeasons}
                 onSelectRow={(s) => setSelectedSeason(s)}
-                selectedId={selectedSeason?.id}
-                onActivateSeason={(s) => activateSeasonMutation.mutate(s)}
+                selectedId={activeSelectedSeason?.id}
+                onActivateSeason={(s) => transitionSeasonMutation.mutate({ season: s, nextStatus: 'ACTIVE' })}
+                onTransitionStatus={(s, nextStatus) =>
+                  transitionSeasonMutation.mutate({ season: s, nextStatus })
+                }
+                onDeleteSeason={(s) => deleteSeasonMutation.mutate(s)}
                 activatingId={activatingId}
                 onEditSeason={(s) => {
                   setSelectedSeason(null);
@@ -334,8 +425,8 @@ export const CropSeasonsPage: React.FC = () => {
 
       {/* Season Drawer & Modals */}
       <CropSeasonDrawer
-        season={selectedSeason}
-        isOpen={!!selectedSeason}
+        season={activeSelectedSeason}
+        isOpen={!!activeSelectedSeason}
         onClose={() => setSelectedSeason(null)}
         onEdit={(s) => {
           setSelectedSeason(null);
@@ -346,6 +437,10 @@ export const CropSeasonsPage: React.FC = () => {
           setSelectedSeason(null);
           setCloseTarget(s);
         }}
+        onTransitionStatus={(s, nextStatus) =>
+          transitionSeasonMutation.mutate({ season: s, nextStatus })
+        }
+        isTransitioning={transitionSeasonMutation.isPending}
       />
 
       <CropSeasonModal

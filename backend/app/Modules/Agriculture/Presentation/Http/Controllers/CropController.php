@@ -130,6 +130,16 @@ class CropController extends BaseController
             'status' => 'nullable|in:ACTIVE,INACTIVE',
         ]);
 
+        $growthDays = (int) ($validated['growth_duration_days'] ?? 120);
+        $firstHarvestDays = (int) ($validated['days_to_first_harvest'] ?? 75);
+        if ($firstHarvestDays > $growthDays) {
+            return ApiResponse::error(
+                'INVALID_CROP_DURATION',
+                'Số ngày thu bói không thể lớn hơn tổng chu kỳ sinh trưởng',
+                status: 422
+            );
+        }
+
         $id = (string) Str::uuid();
         $now = now();
 
@@ -140,8 +150,8 @@ class CropController extends BaseController
             'scientific_name' => $validated['scientific_name'] ?? null,
             'category' => $validated['category'],
             'description' => $validated['description'] ?? null,
-            'growth_duration_days' => $validated['growth_duration_days'] ?? 120,
-            'days_to_first_harvest' => $validated['days_to_first_harvest'] ?? 75,
+            'growth_duration_days' => $growthDays,
+            'days_to_first_harvest' => $firstHarvestDays,
             'standard_yield_ton_ha' => $validated['standard_yield_ton_ha'] ?? 70,
             'planting_density_per_sqm' => $validated['planting_density_per_sqm'] ?? null,
             'default_phi_days' => $validated['default_phi_days'] ?? 7,
@@ -185,14 +195,24 @@ class CropController extends BaseController
             'status' => 'nullable|in:ACTIVE,INACTIVE',
         ]);
 
+        $nextGrowth = (int) ($validated['growth_duration_days'] ?? ($crop->growth_duration_days ?? 120));
+        $nextFirstHarvest = (int) ($validated['days_to_first_harvest'] ?? ($crop->days_to_first_harvest ?? 75));
+        if ($nextFirstHarvest > $nextGrowth) {
+            return ApiResponse::error(
+                'INVALID_CROP_DURATION',
+                'Số ngày thu bói không thể lớn hơn tổng chu kỳ sinh trưởng',
+                status: 422
+            );
+        }
+
         DB::table('crops')->where('id', $id)->update([
             'crop_code' => $validated['crop_code'] ?? $crop->crop_code,
             'name' => $validated['name'] ?? $crop->name,
             'scientific_name' => array_key_exists('scientific_name', $validated) ? $validated['scientific_name'] : $crop->scientific_name,
             'category' => $validated['category'] ?? $crop->category,
             'description' => array_key_exists('description', $validated) ? $validated['description'] : $crop->description,
-            'growth_duration_days' => $validated['growth_duration_days'] ?? ($crop->growth_duration_days ?? 120),
-            'days_to_first_harvest' => $validated['days_to_first_harvest'] ?? ($crop->days_to_first_harvest ?? 75),
+            'growth_duration_days' => $nextGrowth,
+            'days_to_first_harvest' => $nextFirstHarvest,
             'standard_yield_ton_ha' => $validated['standard_yield_ton_ha'] ?? ($crop->standard_yield_ton_ha ?? 70),
             'planting_density_per_sqm' => array_key_exists('planting_density_per_sqm', $validated) ? $validated['planting_density_per_sqm'] : ($crop->planting_density_per_sqm ?? null),
             'default_phi_days' => $validated['default_phi_days'] ?? ($crop->default_phi_days ?? 7),

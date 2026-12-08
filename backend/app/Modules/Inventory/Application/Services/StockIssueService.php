@@ -127,6 +127,16 @@ class StockIssueService
             throw new DomainException("Mã phiếu xuất kho [{$issueNumber}] đã tồn tại", 'DUPLICATE_ISSUE_NUMBER', null, 409);
         }
 
+        if (!empty($dto->cropSeasonId)) {
+            $cropSeason = \Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel::with('productionUnit')->find($dto->cropSeasonId);
+            if (!$cropSeason || $cropSeason->productionUnit?->cooperative_id !== $coopId) {
+                throw new DomainException('Mùa vụ liên kết không tồn tại hoặc không thuộc HTX hiện tại', 'CROP_SEASON_NOT_FOUND', null, 404);
+            }
+            if (in_array($cropSeason->status, ['COMPLETED', 'CANCELLED'], true)) {
+                throw new DomainException('Không thể lập phiếu xuất vật tư cho mùa vụ đã kết thúc hoặc đã hủy', 'SEASON_CLOSED', null, 400);
+            }
+        }
+
         $issueModel = DB::transaction(function () use ($dto, $coopId, $issueNumber) {
             $totalAmount = 0.0;
             $linesToInsert = [];

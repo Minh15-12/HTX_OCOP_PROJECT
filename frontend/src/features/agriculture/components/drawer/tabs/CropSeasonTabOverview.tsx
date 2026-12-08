@@ -20,6 +20,8 @@ import {
 interface CropSeasonTabOverviewProps {
   season: CropSeason;
   onOpenPrintModal?: () => void;
+  onTransitionStatus?: (season: CropSeason, nextStatus: 'ACTIVE' | 'HARVESTING' | 'CANCELLED') => void;
+  isTransitioning?: boolean;
 }
 
 function buildDynamicStages(totalDays: number, firstHarvestDay: number) {
@@ -68,15 +70,24 @@ function buildDynamicStages(totalDays: number, firstHarvestDay: number) {
   ];
 }
 
-export const CropSeasonTabOverview: React.FC<CropSeasonTabOverviewProps> = ({ season, onOpenPrintModal }) => {
+export const CropSeasonTabOverview: React.FC<CropSeasonTabOverviewProps> = ({
+  season,
+  onOpenPrintModal,
+  onTransitionStatus,
+  isTransitioning = false,
+}) => {
   const startDate = new Date(season.start_date);
   const endDate = new Date(season.expected_end_date);
   const actualEndDate = season.actual_end_date ? new Date(season.actual_end_date) : null;
   const now = new Date();
 
   const totalDays = Math.max(1, Math.ceil((endDate.getTime() - startDate.getTime()) / (1000 * 3600 * 24)));
+  const isPlanned = season.status === 'PLANNED';
+  const isCancelled = season.status === 'CANCELLED';
   const isCompleted = season.status === 'COMPLETED';
-  const isPastExpected = now.getTime() >= endDate.getTime();
+  const isHarvesting = season.status === 'HARVESTING';
+  const hasStartedByDate = !Number.isNaN(startDate.getTime()) && now.getTime() >= startDate.getTime();
+  const isPastExpected = !Number.isNaN(endDate.getTime()) && now.getTime() >= endDate.getTime();
 
   const { data: crops = [] } = useQuery<CropItem[]>({
     queryKey: ['crops'],
@@ -94,7 +105,9 @@ export const CropSeasonTabOverview: React.FC<CropSeasonTabOverviewProps> = ({ se
 
   // Tuổi cây nông học thực tế
   let currentAgeDays: number;
-  if (actualEndDate && !Number.isNaN(actualEndDate.getTime())) {
+  if (isPlanned) {
+    currentAgeDays = 0;
+  } else if (actualEndDate && !Number.isNaN(actualEndDate.getTime())) {
     const actualElapsed = Math.ceil((actualEndDate.getTime() - startDate.getTime()) / (1000 * 3600 * 24));
     currentAgeDays = Math.max(1, Math.min(totalDays, actualElapsed));
   } else if (isCompleted || isPastExpected) {
@@ -105,10 +118,12 @@ export const CropSeasonTabOverview: React.FC<CropSeasonTabOverviewProps> = ({ se
   }
 
   // Xác định giai đoạn hiện tại theo khung ngày động
-  const foundStageIdx = stages.findIndex(
-    (s) => currentAgeDays >= s.minDay && currentAgeDays <= s.maxDay
-  );
-  const currentStageIndex = foundStageIdx >= 0 ? foundStageIdx : stages.length - 1;
+  const foundStageIdx =
+    isPlanned || isCancelled
+      ? -1
+      : stages.findIndex((s) => currentAgeDays >= s.minDay && currentAgeDays <= s.maxDay);
+  const currentStageIndex =
+    isPlanned || isCancelled ? -1 : foundStageIdx >= 0 ? foundStageIdx : stages.length - 1;
 
   // Lấy dữ liệu cân đối cung cầu hợp đồng bao tiêu
   const { data: balance } = useQuery<SupplyDemandBalance>({
@@ -125,8 +140,96 @@ export const CropSeasonTabOverview: React.FC<CropSeasonTabOverviewProps> = ({ se
     }
   };
 
+  const daysUntilStart = Math.max(0, Math.ceil((startDate.getTime() - now.getTime()) / (1000 * 3600 * 24)));
+  const isReadyForHarvestTransition =
+    season.status === 'ACTIVE' && (currentStageIndex >= 3 || isPastExpected || (balance?.total_actual_harvested_kg ?? 0) > 0);
+
   return (
     <div className="space-y-4">
+      {/* 0. CẢNH BÁO CHUYỂN TIẾP GIAI ĐOẠN & TRẠNG THÁI MÙA VỤ */}
+      {isPlanned && hasStartedByDate && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-extrabold">Cảnh báo chuyển tiếp giai đoạn: Đã đến ngày xuống giống!</p>
+              <p className="text-[11.5px] text-amber-800 mt-0.5">
+                Mùa vụ dự kiến bắt đầu từ {formatDate(season.start_date)} nhưng vẫn đang ở trạng thái <strong>Chưa bắt đầu (PLANNED)</strong>. Cần kích hoạt sang <strong>Đang diễn ra (ACTIVE)</strong> để ghi nhận tiến độ sinh trưởng.
+              </p>
+            </div>
+          </div>
+          {onTransitionStatus && (
+            <button
+              type="button"
+              disabled={isTransitioning}
+              onClick={() => onTransitionStatus(season, 'ACTIVE')}
+              className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs shadow-xs cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              {isTransitioning ? 'Đang kích hoạt...' : 'Bắt đầu vụ ngay'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {isPlanned && !hasStartedByDate && (
+        <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-3.5 flex items-start gap-2.5 text-xs text-blue-900">
+          <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+          <div>
+            <strong>Kế hoạch chờ khởi chạy:</strong> Còn <strong>{daysUntilStart} ngày</strong> nữa đến ngày xuống giống ({formatDate(season.start_date)}). Hãy hoàn tất giao khoán thửa đất và lập dự toán vật tư (BOM) trước khi kích hoạt.
+          </div>
+        </div>
+      )}
+
+      {isReadyForHarvestTransition && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-blue-300 bg-blue-50 p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-blue-950"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-extrabold">Cảnh báo chuyển tiếp giai đoạn: Chu kỳ bước vào Thu hoạch rộ &amp; Kiểm soát PHI</p>
+              <p className="text-[11.5px] text-blue-800 mt-0.5">
+                Cây trồng đã đạt giai đoạn thu hoạch (hoặc đã phát sinh lệnh thu hoạch). Vui lòng rà soát thời gian cách ly thuốc BVTV (PHI) và chuyển mùa vụ sang trạng thái <strong>Đang thu hoạch (HARVESTING)</strong>.
+              </p>
+            </div>
+          </div>
+          {onTransitionStatus && (
+            <button
+              type="button"
+              disabled={isTransitioning}
+              onClick={() => onTransitionStatus(season, 'HARVESTING')}
+              className="px-3.5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs shadow-xs cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              {isTransitioning ? 'Đang chuyển...' : 'Chuyển sang Thu hoạch'}
+            </button>
+          )}
+        </div>
+      )}
+
+      {(season.status === 'ACTIVE' || isHarvesting) && isPastExpected && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-rose-300 bg-rose-50 p-3.5 flex items-start gap-2.5 text-xs text-rose-900"
+        >
+          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          <div>
+            <strong>Cảnh báo quá hạn kết thúc dự kiến:</strong> Đã qua ngày dự kiến kết thúc ({formatDate(season.expected_end_date)}). Vui lòng hoàn tất thu hoạch, đối soát vật tư (Mẫu 02-VT) và thực hiện <strong>Đóng &amp; Khóa sổ vụ</strong>.
+          </div>
+        </div>
+      )}
+
+      {(isCompleted || isCancelled) && (
+        <div className="rounded-2xl border border-slate-300 bg-slate-100 p-3.5 flex items-start gap-2.5 text-xs text-slate-700">
+          <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+          <div>
+            Mùa vụ đang ở trạng thái <strong>{isCompleted ? 'Đã kết thúc (COMPLETED)' : 'Đã hủy (CANCELLED)'}</strong> — Toàn bộ thông tin kế hoạch, phân bổ thửa đất và BOM được khóa chỉ đọc để bảo toàn dữ liệu quyết toán.
+          </div>
+        </div>
+      )}
       {/* 1. THẺ CÂN ĐỐI HỢP ĐỒNG BAO TIÊU (SUPPLY-DEMAND BALANCE) */}
       <div className="bg-gradient-to-br from-slate-900 to-slate-800 rounded-2xl p-5 text-white shadow-md relative overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-700/80">
@@ -229,8 +332,8 @@ export const CropSeasonTabOverview: React.FC<CropSeasonTabOverviewProps> = ({ se
         {/* 4 Stages Grid (2x2 readable layout, no text truncation) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {stages.map((st, idx) => {
-            const isCurrent = idx === currentStageIndex && !isCompleted && !isPastExpected;
-            const isPassed = isCompleted || isPastExpected || idx < currentStageIndex;
+            const isCurrent = !isPlanned && !isCancelled && idx === currentStageIndex && !isCompleted && !isPastExpected;
+            const isPassed = !isPlanned && !isCancelled && (isCompleted || isPastExpected || idx < currentStageIndex);
 
             return (
               <div

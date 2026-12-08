@@ -18,6 +18,8 @@ interface CropSeasonDrawerHeaderProps {
   onEdit: (s: CropSeason) => void;
   onCloseSeason?: (s: CropSeason) => void;
   onPrintSeason?: () => void;
+  onTransitionStatus?: (s: CropSeason, nextStatus: 'ACTIVE' | 'HARVESTING' | 'CANCELLED') => void;
+  isTransitioning?: boolean;
 }
 
 const statusText: Record<string, string> = {
@@ -29,18 +31,18 @@ const statusText: Record<string, string> = {
 };
 
 const getTimelineProgress = (startDateStr?: string | null, endDateStr?: string | null) => {
-  if (!startDateStr || !endDateStr) return { percent: 0, daysLeft: 0 };
+  if (!startDateStr || !endDateStr) return { percent: 0, daysLeft: 0, hasStarted: false };
   const start = new Date(startDateStr).getTime();
   const end = new Date(endDateStr).getTime();
   const now = Date.now();
-  if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return { percent: 0, daysLeft: 0 };
-  if (now <= start) return { percent: 0, daysLeft: Math.ceil((end - now) / (1000 * 3600 * 24)) };
-  if (now >= end) return { percent: 100, daysLeft: 0 };
+  if (Number.isNaN(start) || Number.isNaN(end) || end <= start) return { percent: 0, daysLeft: 0, hasStarted: false };
+  if (now < start) return { percent: 0, daysLeft: Math.ceil((start - now) / (1000 * 3600 * 24)), hasStarted: false };
+  if (now >= end) return { percent: 100, daysLeft: 0, hasStarted: true };
   const total = end - start;
   const elapsed = now - start;
   const percent = Math.min(100, Math.max(0, Math.round((elapsed / total) * 100)));
   const daysLeft = Math.max(0, Math.ceil((end - now) / (1000 * 3600 * 24)));
-  return { percent, daysLeft };
+  return { percent, daysLeft, hasStarted: true };
 };
 
 export const CropSeasonDrawerHeader: React.FC<CropSeasonDrawerHeaderProps> = ({
@@ -49,10 +51,14 @@ export const CropSeasonDrawerHeader: React.FC<CropSeasonDrawerHeaderProps> = ({
   onEdit,
   onCloseSeason,
   onPrintSeason,
+  onTransitionStatus,
+  isTransitioning = false,
 }) => {
   const isCompleted = season.status === 'COMPLETED';
-  const { percent, daysLeft } = isCompleted
-    ? { percent: 100, daysLeft: 0 }
+  const isCancelled = season.status === 'CANCELLED';
+  const isClosed = isCompleted || isCancelled;
+  const { percent, daysLeft, hasStarted } = isCompleted
+    ? { percent: 100, daysLeft: 0, hasStarted: true }
     : getTimelineProgress(season.start_date, season.expected_end_date);
 
   return (
@@ -76,6 +82,8 @@ export const CropSeasonDrawerHeader: React.FC<CropSeasonDrawerHeaderProps> = ({
                     ? 'bg-blue-100 text-blue-800 border-blue-200 font-bold animate-pulse'
                     : season.status === 'COMPLETED'
                     ? 'bg-slate-100 text-slate-700 border-slate-200'
+                    : season.status === 'CANCELLED'
+                    ? 'bg-rose-100 text-rose-700 border-rose-200'
                     : 'bg-amber-100 text-amber-800 border-amber-200'
                 }`}
               >
@@ -96,6 +104,32 @@ export const CropSeasonDrawerHeader: React.FC<CropSeasonDrawerHeaderProps> = ({
 
         {/* Action buttons */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {season.status === 'PLANNED' && onTransitionStatus && (
+            <button
+              type="button"
+              disabled={isTransitioning}
+              onClick={() => onTransitionStatus(season, 'ACTIVE')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition shadow-2xs cursor-pointer disabled:opacity-50"
+              title="Kích hoạt bắt đầu triển khai mùa vụ"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Bắt đầu vụ</span>
+            </button>
+          )}
+
+          {season.status === 'ACTIVE' && onTransitionStatus && (
+            <button
+              type="button"
+              disabled={isTransitioning}
+              onClick={() => onTransitionStatus(season, 'HARVESTING')}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold transition shadow-2xs cursor-pointer disabled:opacity-50"
+              title="Chuyển mùa vụ sang giai đoạn Đang thu hoạch"
+            >
+              <Wheat className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Chuyển Thu hoạch</span>
+            </button>
+          )}
+
           {onPrintSeason && (
             <button
               type="button"
@@ -108,7 +142,7 @@ export const CropSeasonDrawerHeader: React.FC<CropSeasonDrawerHeaderProps> = ({
             </button>
           )}
 
-          {!isCompleted && onCloseSeason && (
+          {!isClosed && onCloseSeason && (
             <button
               type="button"
               onClick={() => onCloseSeason(season)}
@@ -119,14 +153,16 @@ export const CropSeasonDrawerHeader: React.FC<CropSeasonDrawerHeaderProps> = ({
               <span className="hidden sm:inline">Đóng vụ</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => onEdit(season)}
-            className="p-1.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
-            title="Chỉnh sửa kế hoạch mùa vụ"
-          >
-            <Pencil className="w-4 h-4" />
-          </button>
+          {!isClosed && (
+            <button
+              type="button"
+              onClick={() => onEdit(season)}
+              className="p-1.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+              title="Chỉnh sửa kế hoạch mùa vụ"
+            >
+              <Pencil className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -143,15 +179,23 @@ export const CropSeasonDrawerHeader: React.FC<CropSeasonDrawerHeaderProps> = ({
         <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
           <span>Tiến độ chu kỳ sinh trưởng</span>
           <span className="font-mono text-emerald-800 font-bold">
-            {percent}% ({isCompleted ? 'Đã hoàn tất' : daysLeft > 0 ? `Còn ${daysLeft} ngày` : 'Đã quá hạn vụ'})
+            {isCompleted
+              ? '100% (Đã hoàn tất)'
+              : isCancelled
+                ? 'Đã hủy'
+                : season.status === 'PLANNED'
+                  ? hasStarted
+                    ? `${percent}% lịch (Chờ kích hoạt)`
+                    : `0% (Còn ${daysLeft} ngày tới ngày gieo)`
+                  : `${percent}% (${daysLeft > 0 ? `Còn ${daysLeft} ngày` : 'Đã quá hạn dự kiến'})`}
           </span>
         </div>
         <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
           <div
             className={`h-full rounded-full transition-all duration-500 ${
-              isCompleted ? 'bg-slate-400' : percent > 85 ? 'bg-amber-500' : 'bg-emerald-600'
+              isCompleted ? 'bg-slate-400' : isCancelled ? 'bg-rose-400' : percent > 85 ? 'bg-amber-500' : 'bg-emerald-600'
             }`}
-            style={{ width: `${percent}%` }}
+            style={{ width: `${isCancelled ? 0 : percent}%` }}
           />
         </div>
       </div>
