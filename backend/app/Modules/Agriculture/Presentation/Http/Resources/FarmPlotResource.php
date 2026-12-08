@@ -13,6 +13,9 @@ class FarmPlotResource extends JsonResource
             'id' => $this->id,
             'production_unit_id' => $this->production_unit_id,
             'unit_code' => $this->productionUnit?->unit_code,
+            'puc_code' => $this->productionUnit?->registration_information['puc_status_code']
+                ?? $this->productionUnit?->registration_information['puc_code']
+                ?? $this->productionUnit?->unit_code,
             'unit_name' => $this->productionUnit?->name,
             'production_unit_status' => $this->productionUnit?->registration_information['puc_status']
                 ?? $this->productionUnit?->status

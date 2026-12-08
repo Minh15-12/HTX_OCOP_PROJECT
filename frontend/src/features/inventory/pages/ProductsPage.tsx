@@ -238,8 +238,22 @@ export const ProductsPage: React.FC = () => {
       ) {
         return false;
       }
-      const hPuc = String((h as any).puc_code || harvestPlot?.unit_code || '').trim().toUpperCase();
-      if (targetPucs.length > 0 && hPuc && !targetPucs.includes(hPuc)) return false;
+      const hPucCandidates = [
+        (h as any).puc_code,
+        (h as any).unit_code,
+        harvestPlot?.unit_code,
+        (harvestPlot as any)?.puc_code,
+      ]
+        .flatMap((v) => String(v || '').split(','))
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+      if (
+        targetPucs.length > 0 &&
+        hPucCandidates.length > 0 &&
+        !hPucCandidates.some((code) => targetPucs.includes(code))
+      ) {
+        return false;
+      }
       return true;
     });
     setSelectedLotId(validLotHarvest?.lot_id || '');

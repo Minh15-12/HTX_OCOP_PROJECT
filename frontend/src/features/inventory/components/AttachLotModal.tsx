@@ -68,9 +68,21 @@ function getLotIneligibilityReason(h: HarvestItem, product?: ProductItem, plots:
     .split(',')
     .map((s) => s.trim().toUpperCase())
     .filter(Boolean);
-  const harvestPuc = String((h as any).puc_code || harvestPlot?.unit_code || '').trim().toUpperCase();
-  if (productPucs.length > 0 && harvestPuc && !productPucs.includes(harvestPuc)) {
-    return `Khác PUC (${harvestPuc})`;
+  const harvestPucCandidates = [
+    (h as any).puc_code,
+    (h as any).unit_code,
+    harvestPlot?.unit_code,
+    (harvestPlot as any)?.puc_code,
+  ]
+    .flatMap((v) => String(v || '').split(','))
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean);
+  if (
+    productPucs.length > 0 &&
+    harvestPucCandidates.length > 0 &&
+    !harvestPucCandidates.some((code) => productPucs.includes(code))
+  ) {
+    return `Khác PUC (${harvestPucCandidates[0]})`;
   }
   return null;
 }

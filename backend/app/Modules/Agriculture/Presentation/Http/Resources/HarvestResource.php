@@ -41,6 +41,8 @@ class HarvestResource extends JsonResource
             'member_code' => $this->plot?->assignments?->first()?->member?->member_code ?? null,
             'harvest_code' => 'TH-'.strtoupper(substr(str_replace('-', '', $this->id), 0, 8)),
             'product_name' => $this->cropSeason?->crop ?? $this->cropSeason?->productionUnit?->crop,
+            'production_unit_id' => $this->cropSeason?->production_unit_id,
+            'unit_code' => $this->cropSeason?->productionUnit?->unit_code,
             'puc_code' => $this->cropSeason?->productionUnit?->registration_information['puc_status_code']
                 ?? $this->cropSeason?->productionUnit?->registration_information['puc_code']
                 ?? $this->cropSeason?->productionUnit?->unit_code,
