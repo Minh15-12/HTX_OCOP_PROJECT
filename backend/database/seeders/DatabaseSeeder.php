@@ -25,6 +25,7 @@ class DatabaseSeeder extends Seeder
             DurableToolAndInventorySeeder::class,
             OcopRealDossierAnalyticsSeeder::class,
             EnrichWebGisPolygonsSeeder::class,
+            HistoricalFullLifecycleSeeder::class,
         ]);
     }
 }
