@@ -61,34 +61,56 @@ class StockReceiptController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền lập phiếu nhập kho mới', status: 403);
         }
 
-        $lineDtos = [];
-        foreach ($request->input('lines') as $line) {
-            $lineDtos[] = new StockReceiptLineDTO(
-                materialId: $line['material_id'],
-                quantity: (float) $line['quantity'],
-                unitPrice: isset($line['unit_price']) ? (float) $line['unit_price'] : 0.0,
-                batchCode: $line['batch_code'] ?? null,
-                expiryDate: $line['expiry_date'] ?? null
-            );
-        }
-
-        $dto = new CreateStockReceiptDTO(
-            receiptDate: $request->input('receipt_date'),
-            lines: $lineDtos,
-            customReceiptNumber: $request->input('custom_receipt_number'),
-            supplierInformation: $request->input('supplier_information'),
-            evidenceReference: $request->input('evidence_reference'),
-            cooperativeId: $request->input('cooperative_id'),
-            warehouseId: $request->input('warehouse_id'),
-            paymentMode: (string) $request->input('payment_mode', 'CREDIT_PAYABLE')
-        );
-
+        $dto = $this->buildDtoFromRequest($request);
         $receipt = $this->receiptService->createReceipt($dto);
 
         return ApiResponse::success(
             data: new StockReceiptResource($receipt),
             message: 'Khởi tạo phiếu nhập kho thành công',
             status: 201
+        );
+    }
+
+    public function update(CreateStockReceiptRequest $request, string $id): JsonResponse
+    {
+        if (!Gate::allows('INVENTORY.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền chỉnh sửa phiếu nhập kho', status: 403);
+        }
+
+        $dto = $this->buildDtoFromRequest($request);
+        $receipt = $this->receiptService->updateDraftReceipt($id, $dto);
+
+        return ApiResponse::success(
+            data: new StockReceiptResource($receipt),
+            message: 'Cập nhật phiếu nhập kho nháp thành công'
+        );
+    }
+
+    public function destroy(string $id): JsonResponse
+    {
+        if (!Gate::allows('INVENTORY.DELETE') && !Gate::allows('INVENTORY.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xóa phiếu nhập kho nháp', status: 403);
+        }
+
+        $this->receiptService->deleteDraftReceipt($id);
+
+        return ApiResponse::success(
+            data: null,
+            message: 'Đã xóa phiếu nhập kho nháp thành công'
+        );
+    }
+
+    public function cancel(string $id): JsonResponse
+    {
+        if (!Gate::allows('INVENTORY.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền hủy phiếu nhập kho', status: 403);
+        }
+
+        $receipt = $this->receiptService->cancelReceipt($id);
+
+        return ApiResponse::success(
+            data: new StockReceiptResource($receipt),
+            message: 'Đã hủy phiếu nhập kho thành công'
         );
     }
 
@@ -117,6 +139,31 @@ class StockReceiptController extends BaseController
         return ApiResponse::success(
             data: new StockReceiptResource($receipt),
             message: 'Phê duyệt phiếu nhập kho và nhập tồn thành công'
+        );
+    }
+
+    private function buildDtoFromRequest(CreateStockReceiptRequest $request): CreateStockReceiptDTO
+    {
+        $lineDtos = [];
+        foreach ($request->input('lines') as $line) {
+            $lineDtos[] = new StockReceiptLineDTO(
+                materialId: $line['material_id'],
+                quantity: (float) $line['quantity'],
+                unitPrice: isset($line['unit_price']) ? (float) $line['unit_price'] : 0.0,
+                batchCode: $line['batch_code'] ?? null,
+                expiryDate: $line['expiry_date'] ?? null
+            );
+        }
+
+        return new CreateStockReceiptDTO(
+            receiptDate: $request->input('receipt_date'),
+            lines: $lineDtos,
+            customReceiptNumber: $request->input('custom_receipt_number'),
+            supplierInformation: $request->input('supplier_information'),
+            evidenceReference: $request->input('evidence_reference'),
+            cooperativeId: $request->input('cooperative_id'),
+            warehouseId: $request->input('warehouse_id'),
+            paymentMode: (string) $request->input('payment_mode', 'CREDIT_PAYABLE')
         );
     }
 }

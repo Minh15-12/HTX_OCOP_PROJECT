@@ -18,6 +18,8 @@ class CreateMaterialRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'category' => ['required', 'string', 'max:100'],
             'unit' => ['required', 'string', 'max:30'],
+            'account_code' => ['nullable', 'string', 'max:20'],
+            'is_durable_tool' => ['nullable', 'boolean'],
             'safety_information' => ['nullable', 'array'],
             'reorder_threshold' => ['nullable', 'numeric', 'gte:0'],
         ];

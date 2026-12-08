@@ -13,6 +13,8 @@ class CreateMaterialDTO extends BaseDTO
         public readonly string $unit,
         public readonly ?array $safetyInformation = null,
         public readonly float $reorderThreshold = 0.0,
-        public readonly ?string $cooperativeId = null
+        public readonly ?string $cooperativeId = null,
+        public readonly ?string $accountCode = null,
+        public readonly ?bool $isDurableTool = null
     ) {}
 }

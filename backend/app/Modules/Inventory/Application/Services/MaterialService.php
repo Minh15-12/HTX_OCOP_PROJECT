@@ -2,6 +2,7 @@
 
 namespace Modules\Inventory\Application\Services;
 
+use App\Shared\Domain\Constants\ProhibitedPesticides;
 use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -25,7 +26,7 @@ class MaterialService
 
     public function listMaterials(array $filters = [], int $perPage = 15, string $sort = '-created_at'): LengthAwarePaginator
     {
-        $query = MaterialModel::with(['cooperative', 'batches']);
+        $query = MaterialModel::with(['cooperative', 'batches.warehouse']);
 
         if ($this->tenantContext->hasTenant()) {
             $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
@@ -59,7 +60,48 @@ class MaterialService
             $query->orderBy('created_at', 'desc');
         }
 
-        return $query->paginate(min(max($perPage, 1), 100));
+        $paginator = $query->paginate(min(max($perPage, 1), 100));
+        $materialIds = $paginator->getCollection()->pluck('id')->all();
+
+        if (!empty($materialIds)) {
+            $receiptSums = StockReceiptLineModel::whereIn('material_id', $materialIds)
+                ->whereHas('stockReceipt', fn ($q) => $q->where('status', 'APPROVED'))
+                ->select('material_id', DB::raw('SUM(quantity) as total_qty'))
+                ->groupBy('material_id')
+                ->pluck('total_qty', 'material_id');
+
+            $issueSums = StockIssueLineModel::whereIn('material_id', $materialIds)
+                ->whereHas('stockIssue', fn ($q) => $q->where('status', 'APPROVED'))
+                ->select('material_id', DB::raw('SUM(quantity) as total_qty'))
+                ->groupBy('material_id')
+                ->pluck('total_qty', 'material_id');
+
+            $countAdjSums = StockCountLineModel::whereIn('material_id', $materialIds)
+                ->whereHas('stockCount', fn ($q) => $q->where('status', 'APPROVED'))
+                ->select('material_id', DB::raw('SUM(difference) as total_diff'))
+                ->groupBy('material_id')
+                ->pluck('total_diff', 'material_id');
+
+            $latestPrices = StockReceiptLineModel::whereIn('material_id', $materialIds)
+                ->where('unit_price', '>', 0)
+                ->orderByDesc('created_at')
+                ->get(['material_id', 'unit_price'])
+                ->unique('material_id')
+                ->pluck('unit_price', 'material_id');
+
+            foreach ($paginator->getCollection() as $mat) {
+                $avail = max(
+                    0.0,
+                    (float) ($receiptSums[$mat->id] ?? 0)
+                    - (float) ($issueSums[$mat->id] ?? 0)
+                    + (float) ($countAdjSums[$mat->id] ?? 0)
+                );
+                $mat->setAttribute('_available_stock', $avail);
+                $mat->setAttribute('_latest_unit_price', isset($latestPrices[$mat->id]) ? (float) $latestPrices[$mat->id] : 0.0);
+            }
+        }
+
+        return $paginator;
     }
 
     public function getMaterialById(string $id): MaterialModel
@@ -133,12 +175,17 @@ class MaterialService
             throw new DomainException("Mã SKU vật tư [{$domainEntity->sku}] đã tồn tại trong Hợp tác xã", 'DUPLICATE_MATERIAL_SKU', null, 409);
         }
 
+        $isDurableTool = $dto->isDurableTool ?? (strtoupper($domainEntity->category) === 'TOOL');
+        $accountCode = $dto->accountCode ?: ($isDurableTool ? '1525' : '1521');
+
         $material = MaterialModel::create([
             'id' => $domainEntity->id,
             'cooperative_id' => $domainEntity->cooperativeId,
             'sku' => $domainEntity->sku,
             'name' => $domainEntity->name,
             'category' => $domainEntity->category,
+            'account_code' => $accountCode,
+            'is_durable_tool' => $isDurableTool,
             'unit' => $domainEntity->unit,
             'safety_information' => $domainEntity->safetyInformation,
             'reorder_threshold' => $domainEntity->reorderThreshold,
@@ -180,6 +227,12 @@ class MaterialService
         if ($dto->status !== null) {
             $updates['status'] = $dto->status;
         }
+        if ($dto->accountCode !== null) {
+            $updates['account_code'] = $dto->accountCode;
+        }
+        if ($dto->isDurableTool !== null) {
+            $updates['is_durable_tool'] = $dto->isDurableTool;
+        }
 
         if (!empty($updates)) {
             if (isset($updates['name']) || isset($updates['safety_information'])) {
@@ -206,30 +259,24 @@ class MaterialService
 
     public function validateProhibitedSubstances(?string $name, ?array $safetyInformation): void
     {
-        $bannedSubstances = [
-            'PARAQUAT', '2,4-D', 'GLYPHOSATE', 'METHAMIDOPHOS', 'CARBOFURAN',
-            'CHLORDANE', 'ENDOSULFAN', 'HOAT_CHAT_CAM',
-        ];
-
-        $textToSearch = strtoupper(($name ?? '').' '.json_encode($safetyInformation ?? []));
+        $textToSearch = ($name ?? '').' '.json_encode($safetyInformation ?? [], JSON_UNESCAPED_UNICODE);
         $cooperativeId = $this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null;
 
-        foreach ($bannedSubstances as $banned) {
-            if (str_contains($textToSearch, $banned)) {
-                $this->auditService->log(
-                    action: 'PROHIBITED_SUBSTANCE_DETECTED',
-                    entityType: 'Material',
-                    after: ['name' => $name, 'banned_substance' => $banned],
-                    cooperativeId: $cooperativeId
-                );
+        $bannedMatch = ProhibitedPesticides::detectMatch($textToSearch);
+        if ($bannedMatch !== null) {
+            $this->auditService->log(
+                action: 'PROHIBITED_SUBSTANCE_DETECTED',
+                entityType: 'Material',
+                after: ['name' => $name, 'banned_substance' => $bannedMatch],
+                cooperativeId: $cooperativeId
+            );
 
-                throw new DomainException(
-                    "Vật tư hoặc chế phẩm chứa hoạt chất cấm [{$banned}] theo quy định của Bộ NN&PTNT",
-                    'ERR_SUPPLY_PROHIBITED_SUBSTANCE',
-                    null,
-                    422
-                );
-            }
+            throw new DomainException(
+                "Vật tư hoặc chế phẩm chứa hoạt chất cấm [{$bannedMatch}] theo Thông tư 75/2025/TT-BNNMT",
+                'ERR_SUPPLY_PROHIBITED_SUBSTANCE',
+                null,
+                422
+            );
         }
 
         if (!empty($safetyInformation['is_prohibited'])) {

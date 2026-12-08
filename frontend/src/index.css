@@ -169,6 +169,16 @@
     box-shadow: none !important;
     border: none !important;
   }
+  thead {
+    display: table-header-group !important;
+  }
+  tfoot {
+    display: table-row-group !important;
+  }
+  tr, .break-inside-avoid {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
 }
 
 

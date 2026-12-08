@@ -192,4 +192,58 @@ class ToolTrackingService
 
         return $tracking->fresh(['member', 'plot', 'material', 'creator']);
     }
+
+    public function getToolByIdOrSerial(string $idOrSerial): MemberToolTrackingModel
+    {
+        $query = MemberToolTrackingModel::with(['member', 'plot', 'material', 'creator']);
+        if ($this->tenantContext->hasTenant()) {
+            $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
+        }
+
+        $tool = $query->where(function ($q) use ($idOrSerial) {
+            $q->where('id', $idOrSerial)->orWhere('serial_number', $idOrSerial);
+        })->first();
+
+        if (!$tool) {
+            throw new \App\Shared\Domain\Exceptions\DomainException(
+                'Không tìm thấy nông cụ định danh (TK 005) trong HTX',
+                'TOOL_TRACKING_NOT_FOUND',
+                null,
+                404
+            );
+        }
+
+        return $tool;
+    }
+
+    public function updateTool(string $id, array $data): MemberToolTrackingModel
+    {
+        $coopId = $this->tenantContext->getCooperativeId();
+        $tracking = MemberToolTrackingModel::where('cooperative_id', $coopId)->findOrFail($id);
+        $before = $tracking->toArray();
+
+        $allowed = array_intersect_key($data, array_flip([
+            'farm_plot_id',
+            'serial_number',
+            'device_type',
+            'brand',
+            'quantity',
+            'assigned_date',
+            'note',
+        ]));
+
+        if (!empty($allowed)) {
+            $tracking->update($allowed);
+            $this->auditService->log(
+                action: 'TOOL_METADATA_UPDATED_TK005',
+                entityType: 'MemberToolTracking',
+                entityId: $tracking->id,
+                before: $before,
+                after: $tracking->toArray(),
+                cooperativeId: $coopId
+            );
+        }
+
+        return $tracking->fresh(['member', 'plot', 'material', 'creator']);
+    }
 }

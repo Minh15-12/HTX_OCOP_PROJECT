@@ -32,10 +32,18 @@ class StockIssue
         if ($this->status === 'APPROVED') {
             return; // Idempotent approval
         }
-        if ($this->status !== 'SUBMITTED' && $this->status !== 'DRAFT') {
-            throw new DomainException('Trạng thái phiếu xuất kho không hợp lệ để duyệt', 'INVALID_ISSUE_STATE');
+        if ($this->status !== 'SUBMITTED') {
+            throw new DomainException('Phiếu xuất kho phải được gửi duyệt (SUBMITTED) trước khi phê duyệt', 'INVALID_ISSUE_STATE', null, 422);
         }
         $this->status = 'APPROVED';
         $this->approvedBy = $userId;
+    }
+
+    public function cancel(): void
+    {
+        if (!in_array($this->status, ['DRAFT', 'SUBMITTED'], true)) {
+            throw new DomainException('Chỉ có thể hủy phiếu xuất kho chưa phê duyệt (DRAFT/SUBMITTED)', 'INVALID_ISSUE_STATE', null, 422);
+        }
+        $this->status = 'CANCELLED';
     }
 }

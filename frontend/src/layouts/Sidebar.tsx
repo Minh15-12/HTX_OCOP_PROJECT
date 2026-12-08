@@ -4,6 +4,8 @@ import { navigationConfig, NavItem } from '@/router/navigation';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useAuthStore } from '@/stores/authStore';
 import { cn } from '@/utils/cn';
+import { useQuery } from '@tanstack/react-query';
+import { apiClient } from '@/services/apiClient';
 import { Sprout, Settings, X } from 'lucide-react';
 
 interface SidebarProps {
@@ -110,10 +112,44 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
     });
   };
 
+  const canViewInventoryBadge =
+    isAdmin ||
+    userRoleNames.some((r) =>
+      ['STOREKEEPER', 'ROLE_STOREKEEPER', 'ACCOUNTANT', 'ROLE_ACCOUNTANT', 'HTX_STAFF', 'ROLE_HTX_STAFF'].includes(r)
+    );
+
+  const { data: pendingSummary } = useQuery({
+    queryKey: ['inventoryPendingSummary'],
+    queryFn: async () => {
+      try {
+        const res: any = await apiClient.get('/inventory/pending-summary');
+        return res?.data?.data || res?.data || { total_pending_actions: 0 };
+      } catch {
+        return { total_pending_actions: 0 };
+      }
+    },
+    enabled: Boolean(user) && canViewInventoryBadge,
+    staleTime: 30000,
+    refetchInterval: 60000,
+  });
+
+  const pendingInventoryCount = Number(pendingSummary?.total_pending_actions || 0);
+
   const visibleGroups = navigationConfig
     .map((group) => ({
       ...group,
-      items: group.items.filter(isItemVisible),
+      items: group.items.filter(isItemVisible).map((item) => {
+        if (item.path === '/inventory/materials' && pendingInventoryCount > 0) {
+          return {
+            ...item,
+            badge: {
+              text: String(pendingInventoryCount),
+              color: 'amber' as const,
+            },
+          };
+        }
+        return item;
+      }),
     }))
     .filter((group) => group.items.length > 0);
 

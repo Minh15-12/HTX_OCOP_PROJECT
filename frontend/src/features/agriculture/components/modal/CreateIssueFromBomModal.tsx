@@ -3,16 +3,13 @@ import {
   X,
   FileText,
   Warehouse,
-  Calendar,
-  Users,
   CheckCircle2,
-  DollarSign,
-  AlertCircle,
-  Package,
+  PackageCheck,
 } from 'lucide-react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CropSeason, CropSeasonBomItem } from '@/services/cropSeasonApi';
 import { inventoryApi } from '@/services/inventoryApi';
+import { warehouseService } from '@/services/warehouseService';
 import { useToast } from '@/components/ui/ToastNotification';
 import { getVietnamDateString } from '@/utils/formatters';
 
@@ -46,16 +43,24 @@ export const CreateIssueFromBomModal: React.FC<CreateIssueFromBomModalProps> = (
 
   const [selectedPhase, setSelectedPhase] = useState<string>('ALL');
   const [selectedMemberId, setSelectedMemberId] = useState<string>('');
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>('');
   const [isCredit, setIsCredit] = useState<boolean>(true);
+  const [autoSubmit, setAutoSubmit] = useState<boolean>(true);
   const [issueDate, setIssueDate] = useState<string>(() => getVietnamDateString());
   const [purpose, setPurpose] = useState<string>('');
+  const [lineQuantities, setLineQuantities] = useState<Record<string, number>>({});
 
-  // Lấy danh sách các xã viên tham gia vụ
+  const { data: warehousesList = [] } = useQuery({
+    queryKey: ['warehouses'],
+    queryFn: () => warehouseService.getWarehouses(),
+    enabled: isOpen,
+  });
+
   const seasonMembers = useMemo(() => {
     const map = new Map<string, { id: string; name: string }>();
     allocatedPlots.forEach((p) => {
       const mId = p.member_id || p.member?.id;
-      const mName = p.member_name || p.member?.user?.name || p.member?.code;
+      const mName = p.member_name || p.member?.user?.name || p.member?.identity_information?.full_name || p.member?.code;
       if (mId && mName && !map.has(mId)) {
         map.set(mId, { id: mId, name: mName });
       }
@@ -68,59 +73,90 @@ export const CreateIssueFromBomModal: React.FC<CreateIssueFromBomModalProps> = (
       setSelectedPhase('ALL');
       setSelectedMemberId(seasonMembers[0]?.id || '');
       setIsCredit(true);
+      setAutoSubmit(true);
       setIssueDate(getVietnamDateString());
       setPurpose(`Cấp phát vật tư nông nghiệp phục vụ ${season.name}`);
+      const initialQty: Record<string, number> = {};
+      boms.forEach((b) => {
+        const rem = Math.max(0, Number(b.planned_quantity || 0) - Number(b.issued_quantity || 0));
+        if (rem > 0) initialQty[b.material_id] = rem;
+      });
+      setLineQuantities(initialQty);
     }
-  }, [isOpen, season, seasonMembers]);
+  }, [isOpen, season, seasonMembers, boms]);
 
-  // Lọc các dòng BOM theo giai đoạn đã chọn
-  const filteredBoms = useMemo(() => {
-    if (selectedPhase === 'ALL') return boms;
-    return boms.filter((b) => b.stage_phase === selectedPhase);
+  React.useEffect(() => {
+    if (isOpen && !selectedWarehouseId && warehousesList.length > 0) {
+      setSelectedWarehouseId(warehousesList[0].id);
+    }
+  }, [isOpen, warehousesList, selectedWarehouseId]);
+
+  const remainingBoms = useMemo(() => {
+    return boms.filter((b) => {
+      const matchesPhase = selectedPhase === 'ALL' || b.stage_phase === selectedPhase;
+      const remaining = Math.max(0, Number(b.planned_quantity || 0) - Number(b.issued_quantity || 0));
+      return matchesPhase && remaining > 0;
+    });
   }, [boms, selectedPhase]);
 
-  // Tính tổng giá trị phiếu xuất
-  const totalIssueAmount = filteredBoms.reduce((sum, b) => {
-    const remainingQty = Math.max(0, Number(b.planned_quantity || 0) - Number(b.issued_quantity || 0));
-    return sum + remainingQty * (Number(b.estimated_unit_price) || 0);
-  }, 0);
+  const activeLines = useMemo(() => {
+    return remainingBoms
+      .map((b) => {
+        const maxRemaining = Math.max(0, Number(b.planned_quantity || 0) - Number(b.issued_quantity || 0));
+        const customQty = lineQuantities[b.material_id];
+        const qty = customQty !== undefined ? Math.max(0, Math.min(customQty, maxRemaining)) : maxRemaining;
+        return {
+          bom: b,
+          maxRemaining,
+          qty,
+          unitPrice: Number(b.estimated_unit_price) || 0,
+        };
+      })
+      .filter((item) => item.qty > 0);
+  }, [remainingBoms, lineQuantities]);
+
+  const totalIssueAmount = activeLines.reduce((sum, item) => sum + item.qty * item.unitPrice, 0);
 
   const createIssueMutation = useMutation({
     mutationFn: async () => {
-      const lines = filteredBoms
-        .map((b) => {
-          const remainingQty = Math.max(0, Number(b.planned_quantity || 0) - Number(b.issued_quantity || 0));
-          return {
-            material_id: b.material_id,
-            quantity: remainingQty > 0 ? remainingQty : Number(b.planned_quantity || 1),
-            unit_price: Number(b.estimated_unit_price) || 0,
-            batch_code: undefined,
-          };
-        })
-        .filter((l) => l.quantity > 0);
+      const lines = activeLines.map((item) => ({
+        material_id: item.bom.material_id,
+        quantity: item.qty,
+        unit_price: item.unitPrice,
+      }));
 
       if (lines.length === 0) {
-        throw new Error('Không có dòng vật tư nào hợp lệ để tạo phiếu xuất kho');
+        throw new Error('Không còn vật tư chưa xuất hoặc số lượng đều bằng 0.');
       }
 
       return inventoryApi.createStockIssue({
         issue_date: issueDate,
+        warehouse_id: selectedWarehouseId || undefined,
         member_id: selectedMemberId || undefined,
         crop_season_id: season.id,
+        issue_type: isCredit ? 'CREDIT_ADVANCE' : 'SALE_CASH',
         is_credit: isCredit,
-        purpose: purpose.trim() || `Xuất vật tư theo định mức mùa vụ ${season.name}`,
-        lines: lines as any,
+        auto_submit: autoSubmit,
+        purpose: purpose || `Xuất vật tư định mức BOM vụ ${season.name}`,
+        lines,
       });
     },
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['seasonBoms', season.id] });
       queryClient.invalidateQueries({ queryKey: ['stockIssues'] });
-      showToast(`Đã khởi tạo Phiếu xuất kho [${res?.id || res?.issue_number || 'Mới'}] thành công! Chờ thủ kho duyệt.`);
+      queryClient.invalidateQueries({ queryKey: ['inventoryPendingSummary'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      const code = res?.id || res?.issueCode || 'Mới';
+      showToast(
+        autoSubmit
+          ? `Đã lập & gửi duyệt Phiếu [${code}]! Thông báo đã gửi tới Thủ kho và Kế toán.`
+          : `Đã lưu nháp Phiếu xuất kho [${code}] thành công.`
+      );
       onSuccess();
       onClose();
     },
     onError: (err: any) => {
-      showToast(err?.message || 'Có lỗi khi tạo phiếu xuất kho', 'error');
+      showToast(err?.response?.data?.message || err?.message || 'Có lỗi khi tạo phiếu xuất kho', 'error');
     },
   });
 
@@ -148,7 +184,7 @@ export const CreateIssueFromBomModal: React.FC<CreateIssueFromBomModalProps> = (
                 Lập Đề xuất Xuất kho Vật tư theo Định mức BOM
               </h3>
               <p className="text-xs text-slate-500">
-                Tự động chuyển định mức phân bón, thuốc sang Phiếu xuất kho Mẫu 02-VT.
+                Chỉ hiển thị vật tư còn định mức chưa xuất (BOM còn lại &gt; 0) và tự động gửi Thủ kho phê duyệt.
               </p>
             </div>
           </div>
@@ -163,9 +199,8 @@ export const CreateIssueFromBomModal: React.FC<CreateIssueFromBomModalProps> = (
 
         {/* Content Body */}
         <div className="p-6 overflow-y-auto flex-1 space-y-4 text-xs">
-          {/* 1. Lọc Giai đoạn & Thông tin phiếu */}
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Giai đoạn sinh trưởng *</label>
                 <select
@@ -174,15 +209,27 @@ export const CreateIssueFromBomModal: React.FC<CreateIssueFromBomModalProps> = (
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-bold text-slate-800 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                 >
                   {PHASES.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {p.label}
-                    </option>
+                    <option key={p.value} value={p.value}>{p.label}</option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Ngày lập phiếu xuất kho *</label>
+                <label className="block font-bold text-slate-700 mb-1">Kho xuất vật tư *</label>
+                <select
+                  value={selectedWarehouseId}
+                  onChange={(e) => setSelectedWarehouseId(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-semibold text-slate-800 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                >
+                  <option value="">-- Tự động chọn kho --</option>
+                  {warehousesList.map((w: any) => (
+                    <option key={w.id} value={w.id}>{w.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Ngày lập phiếu xuất *</label>
                 <input
                   type="date"
                   value={issueDate}
@@ -203,22 +250,20 @@ export const CreateIssueFromBomModal: React.FC<CreateIssueFromBomModalProps> = (
                 >
                   <option value="">-- Xuất chung cho đội kỹ thuật toàn vùng --</option>
                   {seasonMembers.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
+                    <option key={m.id} value={m.id}>{m.name}</option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Phương thức thanh toán *</label>
+                <label className="block font-bold text-slate-700 mb-1">Hình thức thanh toán *</label>
                 <select
                   value={isCredit ? 'CREDIT' : 'CASH'}
                   onChange={(e) => setIsCredit(e.target.value === 'CREDIT')}
                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-bold text-emerald-800 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
                 >
-                  <option value="CREDIT">Ứng trước vật tư / Trả chậm (Ghi nợ tự động)</option>
-                  <option value="CASH">Thu tiền ngay (Tự động vào Sổ quỹ)</option>
+                  <option value="CREDIT">Ứng trước vật tư / Trả chậm (Ghi nợ TK 131 tự động)</option>
+                  <option value="CASH">Thu tiền ngay (Tự động vào Sổ quỹ TK 111)</option>
                 </select>
               </div>
             </div>
@@ -233,45 +278,72 @@ export const CreateIssueFromBomModal: React.FC<CreateIssueFromBomModalProps> = (
                 className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl font-medium text-slate-800 text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none"
               />
             </div>
+
+            <label className="flex items-center gap-2 pt-1 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoSubmit}
+                onChange={(e) => setAutoSubmit(e.target.checked)}
+                className="w-4 h-4 accent-emerald-700 rounded"
+              />
+              <span className="font-bold text-emerald-900">
+                Gửi duyệt ngay cho Thủ kho & Kế toán (phát thông báo & hiện thẻ chờ duyệt tại Kho Vật tư)
+              </span>
+            </label>
           </div>
 
-          {/* 2. Danh mục vật tư xuất kho */}
           <div className="space-y-2">
             <div className="flex items-center justify-between font-bold text-slate-800">
-              <span>Danh mục Vật tư được đưa vào Phiếu xuất ({filteredBoms.length} món)</span>
+              <span>Vật tư còn định mức cần xuất ({remainingBoms.length} món)</span>
               <span className="text-emerald-800 font-mono">
-                Tổng dự kiến: {totalIssueAmount.toLocaleString()} VNĐ
+                Tổng dự kiến: {totalIssueAmount.toLocaleString('vi-VN')} VNĐ
               </span>
             </div>
 
             <div className="border border-slate-200 rounded-2xl overflow-hidden divide-y divide-slate-100">
-              {filteredBoms.length === 0 ? (
-                <div className="p-6 text-center text-slate-400">
-                  Không có vật tư nào thuộc giai đoạn này trong bảng BOM.
+              {remainingBoms.length === 0 ? (
+                <div className="p-6 text-center text-emerald-700 font-semibold space-y-1">
+                  <PackageCheck className="w-7 h-7 mx-auto text-emerald-500" />
+                  <p>Đã xuất đủ 100% định mức BOM cho giai đoạn này!</p>
                 </div>
               ) : (
-                filteredBoms.map((b) => {
+                remainingBoms.map((b) => {
                   const planned = Number(b.planned_quantity || 0);
                   const issued = Number(b.issued_quantity || 0);
-                  const remaining = Math.max(0, planned - issued);
+                  const maxRemaining = Math.max(0, planned - issued);
+                  const qty = lineQuantities[b.material_id] ?? maxRemaining;
                   const price = Number(b.estimated_unit_price || 0);
-                  const cost = remaining * price;
+                  const cost = qty * price;
 
                   return (
                     <div key={b.id} className="p-3 bg-white hover:bg-slate-50/70 transition flex items-center justify-between gap-3">
-                      <div>
-                        <div className="font-bold text-slate-900">{b.material_name}</div>
+                      <div className="min-w-0 flex-1">
+                        <div className="font-bold text-slate-900 break-words">{b.material_name}</div>
                         <div className="text-[11px] text-slate-500 font-mono">
-                          {b.sku} &bull; {b.unit} &bull; Kế hoạch: {planned} | Đã xuất: {issued}
+                          {b.sku} &bull; {b.unit} &bull; KH: {planned} | Đã xuất: {issued} | Còn lại: {maxRemaining}
                         </div>
                       </div>
 
-                      <div className="text-right">
-                        <div className="font-black font-mono text-emerald-800 text-xs">
-                          Xuất: {remaining > 0 ? remaining : planned} {b.unit}
-                        </div>
-                        <div className="text-[10.5px] font-mono text-slate-400">
-                          ~{cost.toLocaleString()} đ
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right">
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              min={0}
+                              max={maxRemaining}
+                              step="0.01"
+                              value={qty}
+                              onChange={(e) => {
+                                const val = Math.max(0, Math.min(maxRemaining, Number(e.target.value) || 0));
+                                setLineQuantities((prev) => ({ ...prev, [b.material_id]: val }));
+                              }}
+                              className="w-20 px-2 py-1 text-right font-mono font-bold border border-slate-300 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                            />
+                            <span className="text-slate-600 font-semibold">{b.unit}</span>
+                          </div>
+                          <div className="text-[10.5px] font-mono text-slate-400 mt-0.5">
+                            ~{cost.toLocaleString('vi-VN')} đ
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -294,16 +366,16 @@ export const CreateIssueFromBomModal: React.FC<CreateIssueFromBomModalProps> = (
 
           <button
             type="button"
-            disabled={filteredBoms.length === 0 || createIssueMutation.isPending}
+            disabled={activeLines.length === 0 || createIssueMutation.isPending}
             onClick={() => createIssueMutation.mutate()}
             className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-50 disabled:cursor-not-allowed shadow-md transition cursor-pointer"
           >
             {createIssueMutation.isPending ? (
-              <span>Đang tạo phiếu xuất kho...</span>
+              <span>Đang gửi đề xuất...</span>
             ) : (
               <>
-                <FileText className="w-4 h-4" />
-                <span>Khởi tạo Phiếu xuất kho Mẫu 02-VT</span>
+                {autoSubmit ? <CheckCircle2 className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
+                <span>{autoSubmit ? 'Lập & Gửi duyệt Phiếu 02-VT' : 'Lưu nháp Phiếu 02-VT'}</span>
               </>
             )}
           </button>

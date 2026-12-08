@@ -39,9 +39,9 @@ const STATUS_META = {
 
 interface MaterialsTableProps {
   items: Material[];
-  onEdit: (item: Material) => void;
-  onDelete: (item: Material) => void;
-  onStockMove: (item: Material, type: 'IN' | 'OUT') => void;
+  onEdit?: (item: Material) => void;
+  onDelete?: (item: Material) => void;
+  onStockMove?: (item: Material, type: 'IN' | 'OUT') => void;
   initialStatusFilter?: string;
   onSelectRow?: (item: Material) => void;
   selectedId?: string;
@@ -374,51 +374,62 @@ export const MaterialsTable: React.FC<MaterialsTableProps> = ({
                     </td>
                     <td className="py-3 px-4 text-center">
                       <div className="flex items-center justify-center gap-1">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onStockMove(it, 'IN');
-                          }}
-                          title="Nhập thêm hàng"
-                          className="p-1.5 hover:bg-emerald-50 text-emerald-700 rounded-lg transition-colors cursor-pointer"
-                        >
-                          <ArrowDownRight className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onStockMove(it, 'OUT');
-                          }}
-                          disabled={it.stockQty <= 0}
-                          title="Xuất kho cấp phát"
-                          className="p-1.5 hover:bg-blue-50 disabled:opacity-30 text-blue-700 rounded-lg transition-colors cursor-pointer"
-                        >
-                          <ArrowUpRight className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onEdit(it);
-                          }}
-                          title="Chỉnh sửa vật tư"
-                          className="p-1.5 hover:bg-slate-100 text-slate-600 rounded-lg transition-colors cursor-pointer"
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDelete(it);
-                          }}
-                          title="Xóa vật tư"
-                          className="p-1.5 hover:bg-rose-50 text-rose-600 rounded-lg transition-colors cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {onStockMove && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onStockMove(it, 'IN');
+                              }}
+                              title="Nhập thêm hàng"
+                              className="p-1.5 hover:bg-emerald-50 text-emerald-700 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <ArrowDownRight className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onStockMove(it, 'OUT');
+                              }}
+                              disabled={it.stockQty <= 0}
+                              title="Xuất kho cấp phát"
+                              className="p-1.5 hover:bg-blue-50 disabled:opacity-30 text-blue-700 rounded-lg transition-colors cursor-pointer"
+                            >
+                              <ArrowUpRight className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
+                        {onEdit && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onEdit(it);
+                            }}
+                            title="Chỉnh sửa vật tư"
+                            className="p-1.5 hover:bg-slate-100 text-slate-600 rounded-lg transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                        )}
+                        {onDelete && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDelete(it);
+                            }}
+                            title="Xóa vật tư"
+                            className="p-1.5 hover:bg-rose-50 text-rose-600 rounded-lg transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                        {!onStockMove && !onEdit && !onDelete && (
+                          <span className="text-[11px] text-slate-400">Chỉ xem</span>
+                        )}
                       </div>
                     </td>
                   </tr>

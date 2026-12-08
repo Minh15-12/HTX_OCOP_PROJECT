@@ -61,30 +61,56 @@ class StockCountController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền lập phiếu kiểm kê kho mới', status: 403);
         }
 
-        $lineDtos = [];
-        foreach ($request->input('lines') as $line) {
-            $lineDtos[] = new StockCountLineDTO(
-                materialId: $line['material_id'],
-                actualQuantity: (float) $line['actual_quantity'],
-                reason: $line['reason'] ?? null
-            );
-        }
-
-        $dto = new CreateStockCountDTO(
-            countDate: $request->input('count_date'),
-            lines: $lineDtos,
-            reason: $request->input('reason'),
-            scope: $request->input('scope'),
-            customCountNumber: $request->input('custom_count_number'),
-            cooperativeId: $request->input('cooperative_id')
-        );
-
+        $dto = $this->buildDtoFromRequest($request);
         $count = $this->countService->createCount($dto);
 
         return ApiResponse::success(
             data: new StockCountResource($count),
             message: 'Khởi tạo phiếu kiểm kê kho thành công',
             status: 201
+        );
+    }
+
+    public function update(CreateStockCountRequest $request, string $id): JsonResponse
+    {
+        if (!Gate::allows('INVENTORY.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền chỉnh sửa phiếu kiểm kê kho', status: 403);
+        }
+
+        $dto = $this->buildDtoFromRequest($request);
+        $count = $this->countService->updateDraftCount($id, $dto);
+
+        return ApiResponse::success(
+            data: new StockCountResource($count),
+            message: 'Cập nhật phiếu kiểm kê kho nháp thành công'
+        );
+    }
+
+    public function destroy(string $id): JsonResponse
+    {
+        if (!Gate::allows('INVENTORY.DELETE') && !Gate::allows('INVENTORY.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xóa phiếu kiểm kê nháp', status: 403);
+        }
+
+        $this->countService->deleteDraftCount($id);
+
+        return ApiResponse::success(
+            data: null,
+            message: 'Đã xóa phiếu kiểm kê kho nháp thành công'
+        );
+    }
+
+    public function cancel(string $id): JsonResponse
+    {
+        if (!Gate::allows('INVENTORY.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền hủy phiếu kiểm kê kho', status: 403);
+        }
+
+        $count = $this->countService->cancelCount($id);
+
+        return ApiResponse::success(
+            data: new StockCountResource($count),
+            message: 'Đã hủy phiếu kiểm kê kho thành công'
         );
     }
 
@@ -113,6 +139,27 @@ class StockCountController extends BaseController
         return ApiResponse::success(
             data: new StockCountResource($count),
             message: 'Phê duyệt phiếu kiểm kê kho thành công'
+        );
+    }
+
+    private function buildDtoFromRequest(CreateStockCountRequest $request): CreateStockCountDTO
+    {
+        $lineDtos = [];
+        foreach ($request->input('lines') as $line) {
+            $lineDtos[] = new StockCountLineDTO(
+                materialId: $line['material_id'],
+                actualQuantity: (float) $line['actual_quantity'],
+                reason: $line['reason'] ?? null
+            );
+        }
+
+        return new CreateStockCountDTO(
+            countDate: $request->input('count_date'),
+            lines: $lineDtos,
+            reason: $request->input('reason'),
+            scope: $request->input('scope'),
+            customCountNumber: $request->input('custom_count_number'),
+            cooperativeId: $request->input('cooperative_id')
         );
     }
 }

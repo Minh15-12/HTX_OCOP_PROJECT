@@ -23,6 +23,7 @@ class CreateStockIssueRequest extends FormRequest
             'fund_channel' => ['nullable', 'in:CASH_111,BANK_112'],
             'purpose' => ['nullable', 'string', 'max:255'],
             'custom_issue_number' => ['nullable', 'string', 'max:100'],
+            'auto_submit' => ['nullable', 'boolean'],
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.material_id' => ['required', 'uuid', 'exists:materials,id'],
             'lines.*.quantity' => ['required', 'numeric', 'gt:0'],

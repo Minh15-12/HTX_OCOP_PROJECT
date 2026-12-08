@@ -5,6 +5,7 @@ export interface AppNotification {
   type: string;
   title: string;
   message: string;
+  action_url?: string | null;
   read: boolean;
   read_at?: string | null;
   created_at: string;
@@ -27,6 +28,7 @@ export const notificationService = {
       type: item.type || 'info',
       title: item.title || item.data?.title || 'Thông báo hệ thống',
       message: item.message || item.data?.message || '',
+      action_url: item.action_url || item.data?.action_url || null,
       read: Boolean(item.read ?? item.read_at),
       read_at: item.read_at || null,
       created_at: item.created_at || new Date().toISOString(),

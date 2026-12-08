@@ -3,6 +3,7 @@
 namespace Modules\Inventory\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use App\Shared\Support\VietnameseNumberConverter;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -20,8 +21,10 @@ use Modules\Inventory\Domain\Entities\StockIssue;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialBatchModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MemberToolTrackingModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\StockCountModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueLineModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\StockReceiptModel;
 
 class StockIssueService
 {
@@ -30,12 +33,13 @@ class StockIssueService
         private readonly MaterialService $materialService,
         private readonly AuditService $auditService,
         private readonly AccountingPeriodService $accountingPeriodService,
-        private readonly JournalPostingService $journalPostingService
+        private readonly JournalPostingService $journalPostingService,
+        private readonly StockPendingNotifier $stockPendingNotifier
     ) {}
 
     public function listIssues(array $filters = [], int $perPage = 15, string $sort = '-issue_date'): LengthAwarePaginator
     {
-        $query = StockIssueModel::with(['cooperative', 'member', 'creator', 'approver', 'lines.material']);
+        $query = StockIssueModel::with(['cooperative', 'warehouse', 'member', 'cropSeason', 'creator', 'approver', 'lines.material']);
 
         if ($this->tenantContext->hasTenant()) {
             $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
@@ -45,10 +49,33 @@ class StockIssueService
             $query->where('status', $filters['status']);
         }
 
+        if (!empty($filters['crop_season_id'])) {
+            $query->where('crop_season_id', $filters['crop_season_id']);
+        }
+
+        if (!empty($filters['member_id'])) {
+            $query->where('member_id', $filters['member_id']);
+        }
+
+        if (!empty($filters['warehouse_id'])) {
+            $query->where('warehouse_id', $filters['warehouse_id']);
+        }
+
+        if (isset($filters['is_credit']) && $filters['is_credit'] !== '' && $filters['is_credit'] !== null) {
+            $query->where('is_credit', filter_var($filters['is_credit'], FILTER_VALIDATE_BOOLEAN));
+        }
+
+        if (!empty($filters['from_bom']) && filter_var($filters['from_bom'], FILTER_VALIDATE_BOOLEAN)) {
+            $query->whereNotNull('crop_season_id');
+        }
+
         if (!empty($filters['search'])) {
             $search = '%'.trim($filters['search']).'%';
             $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
-            $query->where('issue_number', $likeOp, $search);
+            $query->where(function ($q) use ($search, $likeOp) {
+                $q->where('issue_number', $likeOp, $search)
+                    ->orWhere('purpose', $likeOp, $search);
+            });
         }
 
         $sortDirection = str_starts_with($sort, '-') ? 'desc' : 'asc';
@@ -66,7 +93,7 @@ class StockIssueService
 
     public function getIssueById(string $id): StockIssueModel
     {
-        $query = StockIssueModel::with(['cooperative', 'member', 'creator', 'approver', 'lines.material']);
+        $query = StockIssueModel::with(['cooperative', 'warehouse', 'member', 'cropSeason', 'creator', 'approver', 'lines.material']);
 
         if ($this->tenantContext->hasTenant()) {
             $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
@@ -100,7 +127,7 @@ class StockIssueService
             throw new DomainException("Mã phiếu xuất kho [{$issueNumber}] đã tồn tại", 'DUPLICATE_ISSUE_NUMBER', null, 409);
         }
 
-        return DB::transaction(function () use ($dto, $coopId, $issueNumber) {
+        $issueModel = DB::transaction(function () use ($dto, $coopId, $issueNumber) {
             $totalAmount = 0.0;
             $linesToInsert = [];
 
@@ -165,8 +192,17 @@ class StockIssueService
                 cooperativeId: $coopId
             );
 
-            return $issue->load(['lines.material', 'creator', 'member']);
+            $created = $issue->load(['lines.material', 'creator', 'member', 'cropSeason', 'warehouse']);
+
+            return $created;
         });
+
+        // Apply autoSubmit after transaction commit if requested (e.g., from BOM credit flow)
+        if ($dto->autoSubmit) {
+            return $this->submitIssue($issueModel->id);
+        }
+
+        return $issueModel;
     }
 
     public function submitIssue(string $id): StockIssueModel
@@ -192,7 +228,10 @@ class StockIssueService
             cooperativeId: $issue->cooperative_id
         );
 
-        return $issue->fresh(['lines.material', 'creator', 'member']);
+        $actorId = auth()->check() ? auth()->id() : null;
+        $this->stockPendingNotifier->notifyIssueSubmitted($issue, $actorId);
+
+        return $issue->fresh(['lines.material', 'creator', 'member', 'cropSeason', 'warehouse']);
     }
 
     public function approveIssue(string $id): StockIssueModel
@@ -203,6 +242,16 @@ class StockIssueService
             return $issue; // Idempotent approval
         }
 
+        $approverId = auth()->check() ? auth()->id() : null;
+        if ($approverId && $issue->created_by && $approverId === $issue->created_by) {
+            throw new DomainException(
+                'Vi phạm nguyên tắc Bất kiêm nhiệm (SoD): Người lập phiếu xuất kho không được tự phê duyệt phiếu của chính mình!',
+                'SEPARATION_OF_DUTIES_VIOLATION',
+                null,
+                403
+            );
+        }
+
         $domainEntity = new StockIssue(
             id: $issue->id,
             cooperativeId: $issue->cooperative_id,
@@ -211,13 +260,32 @@ class StockIssueService
             status: $issue->status
         );
 
-        $approverId = auth()->check() ? auth()->id() : null;
         $domainEntity->approve($approverId ?: 'SYSTEM');
 
         return DB::transaction(function () use ($issue, $domainEntity, $approverId) {
-            $lockedIssue = StockIssueModel::with(['lines.material', 'member', 'cropSeason'])->where('id', $issue->id)->lockForUpdate()->first();
+            $lockedIssue = StockIssueModel::with(['lines.material', 'member', 'cropSeason', 'warehouse'])->where('id', $issue->id)->lockForUpdate()->first();
             if (!$lockedIssue || $lockedIssue->status === 'APPROVED') {
                 return $lockedIssue ?: $issue;
+            }
+
+            // INV-RULE-005: Block approval while an unapproved StockCount session is open on the cooperative/warehouse
+            $hasOpenStockCount = StockCountModel::where('cooperative_id', $lockedIssue->cooperative_id)
+                ->whereIn('status', ['DRAFT', 'COMPLETED'])
+                ->lockForUpdate()
+                ->get()
+                ->contains(function (StockCountModel $sc) use ($lockedIssue) {
+                    $scopeWarehouseId = is_array($sc->scope) ? ($sc->scope['warehouse_id'] ?? null) : null;
+
+                    return !$scopeWarehouseId || !$lockedIssue->warehouse_id || $scopeWarehouseId === $lockedIssue->warehouse_id;
+                });
+
+            if ($hasOpenStockCount) {
+                throw new DomainException(
+                    'Kho đang có đợt kiểm kê chưa hoàn tất/chốt sổ (INV-RULE-005). Vui lòng phê duyệt hoặc hủy phiếu kiểm kê trước khi xuất kho!',
+                    'INV_STOCK_COUNT_LOCKED',
+                    null,
+                    422
+                );
             }
 
             $postingDate = $lockedIssue->issue_date?->format('Y-m-d') ?? now()->toDateString();
@@ -316,6 +384,19 @@ class StockIssueService
                     throw new DomainException(
                         "Tồn kho khả dụng chưa hết hạn của [{$mat->name}] không đủ để xuất theo quy chuẩn an toàn VietGAP (các lô còn lại đã hết hạn)!",
                         'MATERIAL_BATCH_EXPIRED',
+                        null,
+                        400
+                    );
+                }
+
+                $hasBatchesForMaterial = MaterialBatchModel::where('cooperative_id', $lockedIssue->cooperative_id)
+                    ->where('material_id', $line->material_id)
+                    ->exists();
+
+                if ($needed > 0 && $hasBatchesForMaterial) {
+                    throw new DomainException(
+                        "Tồn kho khả dụng chưa hết hạn tại kho được chọn của [{$mat->name}] không đủ để xuất ({$line->quantity} {$mat->unit})!",
+                        'INSUFFICIENT_STOCK',
                         null,
                         400
                     );
@@ -490,6 +571,11 @@ class StockIssueService
         $issue = $this->getIssueById($id);
         $coop = $issue->cooperative;
         $member = $issue->member;
+        $memberInfo = is_array($member?->identity_information) ? $member->identity_information : [];
+        $recipientName = $memberInfo['full_name'] ?? $member?->member_code ?? ($issue->purpose ?: 'Khách hàng / Nội bộ HTX');
+        $recipientCode = $member?->member_code ?? null;
+        $recipientIdCard = $memberInfo['id_card_number'] ?? $memberInfo['cccd'] ?? null;
+        $recipientAddress = $memberInfo['address'] ?? null;
 
         $lines = $issue->lines->map(function ($line, $index) {
             $mat = $line->material;
@@ -499,7 +585,7 @@ class StockIssueService
                 'name' => $mat?->name ?? 'Vật tư nông nghiệp',
                 'sku' => $mat?->sku ?? 'N/A',
                 'account_code' => $mat?->account_code ?: '1521',
-                'batch_code' => $line->batch_code ?: 'LOT-DEFAULT',
+                'batch_code' => $line->batch_code ?: 'FEFO-AUTO',
                 'unit' => $mat?->unit ?? 'đơn vị',
                 'quantity_requested' => (float) $line->quantity,
                 'quantity_issued' => (float) $line->quantity,
@@ -514,22 +600,23 @@ class StockIssueService
             'issue_number' => $issue->issue_number,
             'issue_date' => $issue->issue_date?->format('d/m/Y'),
             'cooperative' => [
-                'legal_name' => $coop?->legal_name ?? 'HỢP TÁC XÃ NÔNG NGHIỆP TÂN TIẾN',
-                'tax_code' => $coop?->tax_code ?? '5801234567',
-                'address' => $coop?->address ?? 'Thành phố Đà Lạt, Tỉnh Lâm Đồng',
+                'legal_name' => $coop?->legal_name ?? 'Hợp tác xã',
+                'tax_code' => $coop?->tax_code ?? null,
+                'address' => $coop?->address ?? null,
             ],
             'recipient' => [
-                'full_name' => $member?->full_name ?? 'Hộ Xã viên Nguyễn Văn Nông',
-                'member_code' => $member?->member_code ?? 'XV-001',
-                'id_card_number' => $member?->id_card_number ?? '068075001234',
-                'address' => $member?->address ?? 'Vùng trồng Chuyên canh Sweet Palermo',
+                'full_name' => $recipientName,
+                'member_code' => $recipientCode,
+                'id_card_number' => $recipientIdCard,
+                'address' => $recipientAddress,
             ],
-            'purpose' => $issue->purpose ?: 'Cấp phát vật tư phục vụ chăm sóc vụ mùa VietGAP',
-            'export_warehouse' => 'Kho Vật tư Trung tâm HTX (Hub Store)',
+            'purpose' => $issue->purpose ?: ($issue->cropSeason ? "Cấp phát vật tư mùa vụ: {$issue->cropSeason->name}" : 'Xuất kho vật tư nông nghiệp'),
+            'export_warehouse' => $issue->warehouse?->name ?? 'Kho vật tư HTX',
             'is_credit' => (bool) $issue->is_credit,
+            'issue_type' => $issue->issue_type ?: ($issue->is_credit ? 'CREDIT_ADVANCE' : 'SALE_CASH'),
             'lines' => $lines,
             'total_amount' => (float) $issue->total_amount,
-            'total_amount_in_words' => number_format((float) $issue->total_amount, 0, ',', '.').' đồng chẵn',
+            'total_amount_in_words' => VietnameseNumberConverter::toCurrencyWords((float) $issue->total_amount),
             'packaging_return' => [
                 'status' => $issue->packaging_returned_status ?? 'NOT_REQUIRED',
                 'expected' => (int) ($issue->empty_bottles_expected ?? 0),
@@ -538,11 +625,157 @@ class StockIssueService
             ],
             'signers' => [
                 'creator' => $issue->creator?->full_name ?? 'Người Lập Phiếu',
-                'recipient' => $member?->full_name ?? 'Hộ Xã Viên Nhận Hàng',
-                'storekeeper' => 'Thủ Kho Trung Tâm',
+                'recipient' => $recipientName,
+                'storekeeper' => $issue->approver?->full_name ?? 'Thủ Kho',
                 'accountant' => 'Kế Toán Trưởng',
                 'director' => 'Giám Đốc Hợp Tác Xã',
             ],
+        ];
+    }
+
+    public function updateDraftIssue(string $id, CreateStockIssueDTO $dto): StockIssueModel
+    {
+        $issue = $this->getIssueById($id);
+        if ($issue->status !== 'DRAFT') {
+            throw new DomainException('Chỉ được chỉnh sửa phiếu xuất kho ở trạng thái DRAFT', 'INVALID_ISSUE_STATE', null, 422);
+        }
+        if (empty($dto->lines)) {
+            throw new DomainException('Phiếu xuất kho phải chứa ít nhất 1 dòng vật tư', 'EMPTY_ISSUE_LINES', null, 400);
+        }
+
+        return DB::transaction(function () use ($issue, $dto) {
+            $before = $issue->toArray();
+            $totalAmount = 0.0;
+            $issue->lines()->delete();
+
+            foreach ($dto->lines as $lineDto) {
+                if ($lineDto->quantity <= 0) {
+                    throw new DomainException('Số lượng xuất phải lớn hơn 0', 'INVALID_LINE_QUANTITY', null, 400);
+                }
+                $material = MaterialModel::where('cooperative_id', $issue->cooperative_id)
+                    ->where('id', $lineDto->materialId)
+                    ->first();
+                if (!$material) {
+                    throw new DomainException("Vật tư [{$lineDto->materialId}] không tồn tại trong HTX", 'MATERIAL_NOT_FOUND', null, 404);
+                }
+                $lineAmount = $lineDto->quantity * $lineDto->unitPrice;
+                $totalAmount += $lineAmount;
+                StockIssueLineModel::create([
+                    'id' => (string) Str::uuid(),
+                    'stock_issue_id' => $issue->id,
+                    'material_id' => $material->id,
+                    'quantity' => $lineDto->quantity,
+                    'unit_price' => $lineDto->unitPrice,
+                    'batch_code' => $lineDto->batchCode,
+                    'line_amount' => $lineAmount,
+                ]);
+            }
+
+            $resolvedIssueType = $dto->issueType ?: ($dto->isCredit ? 'CREDIT_ADVANCE' : 'SALE_CASH');
+            $resolvedFundChannel = $resolvedIssueType === 'SALE_BANK' ? 'BANK_112' : ($dto->fundChannel ?: 'CASH_111');
+
+            $issue->update([
+                'warehouse_id' => $dto->warehouseId ?? $issue->warehouse_id,
+                'issue_date' => $dto->issueDate,
+                'member_id' => $dto->memberId,
+                'crop_season_id' => $dto->cropSeasonId,
+                'is_credit' => $resolvedIssueType === 'CREDIT_ADVANCE' || $dto->isCredit,
+                'issue_type' => $resolvedIssueType,
+                'fund_channel' => $resolvedFundChannel,
+                'purpose' => $dto->purpose,
+                'total_amount' => $totalAmount,
+            ]);
+
+            $this->auditService->log(
+                action: 'STOCK_ISSUE_UPDATED',
+                entityType: 'StockIssue',
+                entityId: $issue->id,
+                before: $before,
+                after: $issue->toArray(),
+                cooperativeId: $issue->cooperative_id
+            );
+
+            return $issue->fresh(['lines.material', 'warehouse', 'creator', 'member', 'cropSeason']);
+        });
+    }
+
+    public function deleteDraftIssue(string $id): void
+    {
+        $issue = $this->getIssueById($id);
+        if ($issue->status !== 'DRAFT') {
+            throw new DomainException('Chỉ có thể xóa phiếu xuất kho nháp (DRAFT)', 'INVALID_ISSUE_STATE', null, 422);
+        }
+
+        DB::transaction(function () use ($issue) {
+            $before = $issue->toArray();
+            $issue->lines()->delete();
+            $issue->delete();
+
+            $this->auditService->log(
+                action: 'STOCK_ISSUE_DELETED',
+                entityType: 'StockIssue',
+                entityId: $issue->id,
+                before: $before,
+                cooperativeId: $issue->cooperative_id
+            );
+        });
+    }
+
+    public function cancelIssue(string $id): StockIssueModel
+    {
+        $issue = $this->getIssueById($id);
+        $domainEntity = new StockIssue(
+            id: $issue->id,
+            cooperativeId: $issue->cooperative_id,
+            issueNumber: $issue->issue_number,
+            issueDate: $issue->issue_date->format('Y-m-d'),
+            status: $issue->status
+        );
+        $domainEntity->cancel();
+        $issue->update(['status' => $domainEntity->status]);
+
+        $this->auditService->log(
+            action: 'STOCK_ISSUE_CANCELLED',
+            entityType: 'StockIssue',
+            entityId: $issue->id,
+            after: $issue->toArray(),
+            cooperativeId: $issue->cooperative_id
+        );
+
+        return $issue->fresh(['lines.material', 'warehouse', 'creator', 'approver', 'member', 'cropSeason']);
+    }
+
+    public function getPendingSummary(): array
+    {
+        $coopId = $this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null;
+
+        $pendingIssuesQuery = StockIssueModel::where('status', 'SUBMITTED');
+        $pendingBomIssuesQuery = StockIssueModel::where('status', 'SUBMITTED')->whereNotNull('crop_season_id');
+        $pendingCreditIssuesQuery = StockIssueModel::where('status', 'SUBMITTED')->where('is_credit', true);
+        $pendingReceiptsQuery = StockReceiptModel::where('status', 'SUBMITTED');
+        $openCountsQuery = StockCountModel::whereIn('status', ['DRAFT', 'COMPLETED']);
+
+        if ($coopId) {
+            $pendingIssuesQuery->where('cooperative_id', $coopId);
+            $pendingBomIssuesQuery->where('cooperative_id', $coopId);
+            $pendingCreditIssuesQuery->where('cooperative_id', $coopId);
+            $pendingReceiptsQuery->where('cooperative_id', $coopId);
+            $openCountsQuery->where('cooperative_id', $coopId);
+        }
+
+        $pendingIssuesCount = $pendingIssuesQuery->count();
+        $pendingBomIssuesCount = $pendingBomIssuesQuery->count();
+        $pendingCreditIssuesCount = $pendingCreditIssuesQuery->count();
+        $pendingReceiptsCount = $pendingReceiptsQuery->count();
+        $openStockCountsCount = $openCountsQuery->count();
+
+        return [
+            'pending_issues_count' => $pendingIssuesCount,
+            'pending_bom_issues_count' => $pendingBomIssuesCount,
+            'pending_credit_issues_count' => $pendingCreditIssuesCount,
+            'pending_receipts_count' => $pendingReceiptsCount,
+            'open_stock_counts_count' => $openStockCountsCount,
+            'total_pending_actions' => $pendingIssuesCount + $pendingReceiptsCount,
         ];
     }
 }

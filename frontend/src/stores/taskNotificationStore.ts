@@ -8,6 +8,8 @@ export type TaskActionType =
   | 'REFUND_CAPITAL'
   | 'APPROVE_MEMBER'
   | 'RESTOCK_INVENTORY'
+  | 'APPROVE_STOCK_ISSUE'
+  | 'APPROVE_STOCK_RECEIPT'
   | 'DISPATCH_BIOLOGICAL'
   | 'UPLOAD_EVIDENCE'
   | 'VIEW_PLOT_QUARANTINE'
@@ -76,6 +78,8 @@ export interface TaskDerivationContext {
   pendingMembers?: any[];
   lowStockMaterials?: any[];
   pendingOcopApplications?: any[];
+  pendingStockIssues?: any[];
+  pendingStockReceipts?: any[];
   plots?: any[];
   products?: any[];
   receivables?: any[];
@@ -107,6 +111,8 @@ export function deriveActionableTasks(
     pendingMembers = [],
     lowStockMaterials = [],
     pendingOcopApplications = [],
+    pendingStockIssues = [],
+    pendingStockReceipts = [],
     plots = [],
     products = [],
     receivables = [],
@@ -329,6 +335,58 @@ export function deriveActionableTasks(
       meta: {
         materialName: mat.materialName,
         materialCode: mat.materialCode,
+      },
+    });
+  });
+
+  // 6b. Phân hệ KHO VẬT TƯ: Phiếu xuất kho (bao gồm phiếu xuất nợ từ BOM mùa vụ) đang chờ duyệt
+  pendingStockIssues.forEach((iss) => {
+    const isBomCredit = Boolean(iss.crop_season_id || iss.is_credit);
+    const seasonLabel = iss.crop_season_name ? ` — Vụ: ${iss.crop_season_name}` : '';
+    const memberLabel = iss.member_name ? ` cho ${iss.member_name}` : '';
+    const amountVal = Number(iss.total_amount || 0);
+    generated.push({
+      id: `task-issue-${iss.id}`,
+      title: `Duyệt phiếu ${isBomCredit ? 'xuất nợ BOM' : 'xuất kho'} ${iss.issue_number || ''}${seasonLabel}`,
+      description: `Phiếu đề nghị xuất kho${memberLabel} trị giá ${amountVal.toLocaleString('vi-VN')} ₫ đang chờ Thủ kho kiểm tra FEFO & phê duyệt xuất kho.`,
+      category: 'INVENTORY',
+      categoryLabel: 'Kho Vật tư & BOM',
+      priority: isBomCredit ? 'CRITICAL' : 'HIGH',
+      priorityLabel: isBomCredit ? 'Xuất nợ BOM chờ duyệt' : 'Phiếu xuất chờ duyệt',
+      status: 'PENDING',
+      dueLabel: iss.issue_date ? `Ngày lập ${iss.issue_date}` : 'Chờ xử lý ngay',
+      timeAgo: 'Chờ duyệt xuất kho',
+      link: `/inventory/materials?tab=issues&status=SUBMITTED&highlight=${iss.id}`,
+      actionType: 'APPROVE_STOCK_ISSUE',
+      actionLabel: 'Mở phiếu chờ duyệt',
+      quickAction: false,
+      meta: {
+        memberName: iss.member_name,
+        amount: amountVal,
+      },
+    });
+  });
+
+  // 6c. Phân hệ KHO VẬT TƯ: Phiếu nhập kho đang chờ KCS & duyệt nhập tồn
+  pendingStockReceipts.forEach((rcp) => {
+    const amountVal = Number(rcp.total_amount || 0);
+    generated.push({
+      id: `task-receipt-${rcp.id}`,
+      title: `Duyệt phiếu nhập kho ${rcp.receipt_number || ''}`,
+      description: `Phiếu nhập kho ngày ${rcp.receipt_date || '—'} trị giá ${amountVal.toLocaleString('vi-VN')} ₫ đang chờ kiểm tra và phê duyệt nhập tồn.`,
+      category: 'INVENTORY',
+      categoryLabel: 'Quản lý Kho vật tư',
+      priority: 'HIGH',
+      priorityLabel: 'Phiếu nhập chờ duyệt',
+      status: 'PENDING',
+      dueLabel: rcp.receipt_date || 'Trong ngày',
+      timeAgo: 'Chờ duyệt nhập kho',
+      link: `/inventory/materials?tab=receipts&status=SUBMITTED&highlight=${rcp.id}`,
+      actionType: 'APPROVE_STOCK_RECEIPT',
+      actionLabel: 'Kiểm tra & Duyệt nhập',
+      quickAction: false,
+      meta: {
+        amount: amountVal,
       },
     });
   });

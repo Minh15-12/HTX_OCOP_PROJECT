@@ -23,7 +23,15 @@ class StockIssueController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem phiếu xuất kho', status: 403);
         }
 
-        $filters = $request->only(['status', 'search']);
+        $filters = $request->only([
+            'status',
+            'search',
+            'crop_season_id',
+            'member_id',
+            'warehouse_id',
+            'is_credit',
+            'from_bom',
+        ]);
         $perPage = (int) $request->input('per_page', 15);
         $sort = (string) $request->input('sort', '-issue_date');
 
@@ -38,6 +46,18 @@ class StockIssueController extends BaseController
                 'total' => $paginator->total(),
                 'last_page' => $paginator->lastPage(),
             ]
+        );
+    }
+
+    public function pendingSummary(): JsonResponse
+    {
+        if (!Gate::allows('INVENTORY.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem tổng hợp phiếu chờ duyệt', status: 403);
+        }
+
+        return ApiResponse::success(
+            data: $this->issueService->getPendingSummary(),
+            message: 'Lấy thống kê phiếu kho chờ duyệt thành công'
         );
     }
 
@@ -61,43 +81,56 @@ class StockIssueController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền lập phiếu xuất kho mới', status: 403);
         }
 
-        $lineDtos = [];
-        foreach ($request->input('lines') as $line) {
-            $lineDtos[] = new StockIssueLineDTO(
-                materialId: $line['material_id'],
-                quantity: (float) $line['quantity'],
-                unitPrice: isset($line['unit_price']) ? (float) $line['unit_price'] : 0.0,
-                batchCode: $line['batch_code'] ?? null
-            );
-        }
-
-        $rawIssueType = $request->input('issue_type');
-        $isCredit = $rawIssueType === 'CREDIT_ADVANCE' || (bool) $request->input('is_credit', false);
-        $issueType = $rawIssueType ?: ($isCredit ? 'CREDIT_ADVANCE' : 'SALE_CASH');
-        $fundChannel = $issueType === 'SALE_BANK'
-            ? 'BANK_112'
-            : (string) $request->input('fund_channel', 'CASH_111');
-
-        $dto = new CreateStockIssueDTO(
-            issueDate: $request->input('issue_date'),
-            lines: $lineDtos,
-            memberId: $request->input('member_id'),
-            cropSeasonId: $request->input('crop_season_id'),
-            purpose: $request->input('purpose'),
-            customIssueNumber: $request->input('custom_issue_number'),
-            cooperativeId: $request->input('cooperative_id'),
-            isCredit: $issueType === 'CREDIT_ADVANCE',
-            warehouseId: $request->input('warehouse_id'),
-            issueType: $issueType,
-            fundChannel: $fundChannel
-        );
-
+        $dto = $this->buildDtoFromRequest($request);
         $issue = $this->issueService->createIssue($dto);
 
         return ApiResponse::success(
             data: new StockIssueResource($issue),
-            message: 'Khởi tạo phiếu xuất kho thành công',
+            message: $dto->autoSubmit ? 'Đã lập và gửi duyệt phiếu xuất kho thành công' : 'Khởi tạo phiếu xuất kho thành công',
             status: 201
+        );
+    }
+
+    public function update(CreateStockIssueRequest $request, string $id): JsonResponse
+    {
+        if (!Gate::allows('INVENTORY.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền chỉnh sửa phiếu xuất kho', status: 403);
+        }
+
+        $dto = $this->buildDtoFromRequest($request);
+        $issue = $this->issueService->updateDraftIssue($id, $dto);
+
+        return ApiResponse::success(
+            data: new StockIssueResource($issue),
+            message: 'Cập nhật phiếu xuất kho nháp thành công'
+        );
+    }
+
+    public function destroy(string $id): JsonResponse
+    {
+        if (!Gate::allows('INVENTORY.DELETE') && !Gate::allows('INVENTORY.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xóa phiếu xuất kho nháp', status: 403);
+        }
+
+        $this->issueService->deleteDraftIssue($id);
+
+        return ApiResponse::success(
+            data: null,
+            message: 'Đã xóa phiếu xuất kho nháp thành công'
+        );
+    }
+
+    public function cancel(string $id): JsonResponse
+    {
+        if (!Gate::allows('INVENTORY.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền hủy phiếu xuất kho', status: 403);
+        }
+
+        $issue = $this->issueService->cancelIssue($id);
+
+        return ApiResponse::success(
+            data: new StockIssueResource($issue),
+            message: 'Đã hủy phiếu xuất kho thành công'
         );
     }
 
@@ -163,6 +196,41 @@ class StockIssueController extends BaseController
         return ApiResponse::success(
             data: new StockIssueResource($issue),
             message: 'Ghi nhận thu hồi vỏ bao bì thuốc BVTV thành công'
+        );
+    }
+
+    private function buildDtoFromRequest(CreateStockIssueRequest $request): CreateStockIssueDTO
+    {
+        $lineDtos = [];
+        foreach ($request->input('lines') as $line) {
+            $lineDtos[] = new StockIssueLineDTO(
+                materialId: $line['material_id'],
+                quantity: (float) $line['quantity'],
+                unitPrice: isset($line['unit_price']) ? (float) $line['unit_price'] : 0.0,
+                batchCode: $line['batch_code'] ?? null
+            );
+        }
+
+        $rawIssueType = $request->input('issue_type');
+        $isCredit = $rawIssueType === 'CREDIT_ADVANCE' || (bool) $request->input('is_credit', false);
+        $issueType = $rawIssueType ?: ($isCredit ? 'CREDIT_ADVANCE' : 'SALE_CASH');
+        $fundChannel = $issueType === 'SALE_BANK'
+            ? 'BANK_112'
+            : (string) $request->input('fund_channel', 'CASH_111');
+
+        return new CreateStockIssueDTO(
+            issueDate: $request->input('issue_date'),
+            lines: $lineDtos,
+            memberId: $request->input('member_id'),
+            cropSeasonId: $request->input('crop_season_id'),
+            purpose: $request->input('purpose'),
+            customIssueNumber: $request->input('custom_issue_number'),
+            cooperativeId: $request->input('cooperative_id'),
+            isCredit: $issueType === 'CREDIT_ADVANCE',
+            warehouseId: $request->input('warehouse_id'),
+            issueType: $issueType,
+            fundChannel: $fundChannel,
+            autoSubmit: $request->boolean('auto_submit', false)
         );
     }
 }

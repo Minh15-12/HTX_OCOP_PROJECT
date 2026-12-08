@@ -11,30 +11,44 @@ class MaterialResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        /** @var MaterialService $service */
-        $service = app(MaterialService::class);
-        $availableStock = $service->calculateAvailableStock($this->id);
+        $preloadedStock = $this->resource->getAttribute('_available_stock');
+        if ($preloadedStock !== null) {
+            $availableStock = (float) $preloadedStock;
+        } else {
+            /** @var MaterialService $service */
+            $service = app(MaterialService::class);
+            $availableStock = $service->calculateAvailableStock($this->id);
+        }
 
         // Resolve unit_price: priority 1: safety_information['unit_price'], priority 2: latest stock receipt line
         $unitPrice = 0.0;
         if (isset($this->safety_information['unit_price']) && is_numeric($this->safety_information['unit_price'])) {
             $unitPrice = (float) $this->safety_information['unit_price'];
         } else {
-            $latestLinePrice = StockReceiptLineModel::where('material_id', $this->id)
-                ->where('unit_price', '>', 0)
-                ->orderByDesc('created_at')
-                ->value('unit_price');
-            if ($latestLinePrice !== null) {
-                $unitPrice = (float) $latestLinePrice;
+            $preloadedPrice = $this->resource->getAttribute('_latest_unit_price');
+            if ($preloadedPrice !== null) {
+                $unitPrice = (float) $preloadedPrice;
+            } else {
+                $latestLinePrice = StockReceiptLineModel::where('material_id', $this->id)
+                    ->where('unit_price', '>', 0)
+                    ->orderByDesc('created_at')
+                    ->value('unit_price');
+                if ($latestLinePrice !== null) {
+                    $unitPrice = (float) $latestLinePrice;
+                }
             }
         }
 
         $supplierName = $this->safety_information['supplier_name']
             ?? $this->safety_information['supplier']
-            ?? 'Nhà cung cấp HTX Tân Tiến';
+            ?? null;
+
+        $warehouseNames = $this->relationLoaded('batches')
+            ? $this->batches->where('quantity', '>', 0)->pluck('warehouse.name')->filter()->unique()->values()->implode(', ')
+            : '';
 
         $warehouseName = $this->safety_information['warehouse_name']
-            ?? 'Kho Vật Tư & Nông Sản Trung Tâm Đà Lạt';
+            ?? ($warehouseNames !== '' ? $warehouseNames : null);
 
         $description = $this->safety_information['description']
             ?? $this->safety_information['dosage']
@@ -42,7 +56,8 @@ class MaterialResource extends JsonResource
 
         $expiryDate = $this->safety_information['expiry_date'] ?? null;
         if (!$expiryDate && $this->relationLoaded('batches') && $this->batches->isNotEmpty()) {
-            $expiryDate = $this->batches->sortBy('expired_at')->first()?->expired_at?->format('Y-m-d');
+            $expiryDate = $this->batches->where('quantity', '>', 0)->sortBy('expired_at')->first()?->expired_at?->format('Y-m-d')
+                ?? $this->batches->sortBy('expired_at')->first()?->expired_at?->format('Y-m-d');
         }
 
         return [
@@ -69,9 +84,12 @@ class MaterialResource extends JsonResource
             'status' => $this->status,
             'batches' => $this->relationLoaded('batches') ? $this->batches->map(fn ($b) => [
                 'id' => $b->id,
+                'warehouse_id' => $b->warehouse_id,
+                'warehouse_name' => $b->warehouse?->name,
                 'batch_code' => $b->batch_number,
                 'quantity' => (float) $b->quantity,
                 'initial_quantity' => (float) $b->initial_quantity,
+                'unit_cost' => (float) $b->unit_cost,
                 'manufacture_date' => $b->manufactured_at?->format('Y-m-d'),
                 'expired_at' => $b->expired_at?->format('Y-m-d'),
                 'status' => $b->status,

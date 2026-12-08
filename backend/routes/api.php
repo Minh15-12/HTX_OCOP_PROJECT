@@ -30,6 +30,7 @@ use Modules\Identity\Presentation\Http\Controllers\RoleController;
 use Modules\Identity\Presentation\Http\Controllers\SystemBackupController;
 use Modules\Identity\Presentation\Http\Controllers\SystemSettingController;
 use Modules\Identity\Presentation\Http\Controllers\UserController;
+use Modules\Inventory\Presentation\Http\Controllers\MaterialBatchController;
 use Modules\Inventory\Presentation\Http\Controllers\MaterialController;
 use Modules\Inventory\Presentation\Http\Controllers\MaterialReconciliationController;
 use Modules\Inventory\Presentation\Http\Controllers\StockCountController;
@@ -270,25 +271,38 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/materials/{id}', [MaterialController::class, 'show'])->name('api.materials.show');
     Route::patch('/materials/{id}', [MaterialController::class, 'update'])->name('api.materials.update');
 
+    // Material Batches FEFO APIs
+    Route::get('/material-batches', [MaterialBatchController::class, 'index'])->name('api.material-batches.index');
+    Route::post('/material-batches/{id}/dispose', [MaterialBatchController::class, 'dispose'])->name('api.material-batches.dispose');
+
     // Stock Receipt APIs (Section 22 of 12_API_SPECIFICATION.md)
     Route::get('/stock-receipts', [StockReceiptController::class, 'index'])->name('api.stock-receipts.index');
     Route::post('/stock-receipts', [StockReceiptController::class, 'store'])->name('api.stock-receipts.store');
     Route::get('/stock-receipts/{id}', [StockReceiptController::class, 'show'])->name('api.stock-receipts.show');
+    Route::patch('/stock-receipts/{id}', [StockReceiptController::class, 'update'])->name('api.stock-receipts.update');
+    Route::delete('/stock-receipts/{id}', [StockReceiptController::class, 'destroy'])->name('api.stock-receipts.destroy');
     Route::post('/stock-receipts/{id}/submit', [StockReceiptController::class, 'submit'])->name('api.stock-receipts.submit');
     Route::post('/stock-receipts/{id}/approve', [StockReceiptController::class, 'approve'])->name('api.stock-receipts.approve');
+    Route::post('/stock-receipts/{id}/cancel', [StockReceiptController::class, 'cancel'])->name('api.stock-receipts.cancel');
 
     // Stock Issue APIs (Section 23 of 12_API_SPECIFICATION.md)
+    Route::get('/inventory/pending-summary', [StockIssueController::class, 'pendingSummary'])->name('api.inventory.pending-summary');
     Route::get('/stock-issues', [StockIssueController::class, 'index'])->name('api.stock-issues.index');
     Route::post('/stock-issues', [StockIssueController::class, 'store'])->name('api.stock-issues.store');
     Route::get('/stock-issues/{id}', [StockIssueController::class, 'show'])->name('api.stock-issues.show');
+    Route::patch('/stock-issues/{id}', [StockIssueController::class, 'update'])->name('api.stock-issues.update');
+    Route::delete('/stock-issues/{id}', [StockIssueController::class, 'destroy'])->name('api.stock-issues.destroy');
     Route::post('/stock-issues/{id}/submit', [StockIssueController::class, 'submit'])->name('api.stock-issues.submit');
     Route::post('/stock-issues/{id}/approve', [StockIssueController::class, 'approve'])->name('api.stock-issues.approve');
+    Route::post('/stock-issues/{id}/cancel', [StockIssueController::class, 'cancel'])->name('api.stock-issues.cancel');
     Route::get('/stock-issues/{id}/voucher-02', [StockIssueController::class, 'printVoucher02'])->name('api.stock-issues.voucher-02');
     Route::post('/stock-issues/{id}/return-packaging', [StockIssueController::class, 'returnPackaging'])->name('api.stock-issues.return-packaging');
 
     // Off-balance Account 005 (Tool tracking) & Material Reconciliation
     Route::get('/tool-trackings', [ToolTrackingController::class, 'index'])->name('api.tool-trackings.index');
     Route::post('/tool-trackings', [ToolTrackingController::class, 'store'])->name('api.tool-trackings.store');
+    Route::get('/tool-trackings/{id}', [ToolTrackingController::class, 'show'])->name('api.tool-trackings.show');
+    Route::patch('/tool-trackings/{id}', [ToolTrackingController::class, 'update'])->name('api.tool-trackings.update');
     Route::patch('/tool-trackings/{id}/status', [ToolTrackingController::class, 'updateStatus'])->name('api.tool-trackings.status');
     Route::get('/inventory/reconciliation', [MaterialReconciliationController::class, 'reconcile'])->name('api.inventory.reconciliation');
 
@@ -296,8 +310,11 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/stock-counts', [StockCountController::class, 'index'])->name('api.stock-counts.index');
     Route::post('/stock-counts', [StockCountController::class, 'store'])->name('api.stock-counts.store');
     Route::get('/stock-counts/{id}', [StockCountController::class, 'show'])->name('api.stock-counts.show');
+    Route::patch('/stock-counts/{id}', [StockCountController::class, 'update'])->name('api.stock-counts.update');
+    Route::delete('/stock-counts/{id}', [StockCountController::class, 'destroy'])->name('api.stock-counts.destroy');
     Route::post('/stock-counts/{id}/complete', [StockCountController::class, 'complete'])->name('api.stock-counts.complete');
     Route::post('/stock-counts/{id}/approve', [StockCountController::class, 'approve'])->name('api.stock-counts.approve');
+    Route::post('/stock-counts/{id}/cancel', [StockCountController::class, 'cancel'])->name('api.stock-counts.cancel');
 
     // Cash Transaction APIs (Section 25 of 12_API_SPECIFICATION.md)
     Route::get('/cash-transactions', [CashTransactionController::class, 'index'])->name('api.cash-transactions.index');

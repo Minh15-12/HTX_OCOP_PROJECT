@@ -10,17 +10,20 @@ use Modules\Cooperative\Infrastructure\Persistence\Models\MeetingModel;
 use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\StockReceiptModel;
 use Modules\Notification\Domain\Notifications\ExpiringOcopNotification;
 use Modules\Notification\Domain\Notifications\LowStockNotification;
 use Modules\Notification\Domain\Notifications\OverdueReceivableNotification;
 use Modules\Notification\Domain\Notifications\QuarantinePlotNotification;
+use Modules\Notification\Domain\Notifications\StockPendingNotification;
 use Modules\Notification\Domain\Notifications\UpcomingMeetingNotification;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 
 class SystemNotificationGeneratorService
 {
     /**
-     * Quét và sinh thông báo tự động từ dữ liệu thực tế trên 5 phân hệ
+     * Quét và sinh thông báo tự động từ dữ liệu thực tế trên 6 phân hệ
      */
     public function generateNotifications(?string $cooperativeId = null): array
     {
@@ -31,6 +34,7 @@ class SystemNotificationGeneratorService
             'overdue_receivables' => 0,
             'upcoming_meetings' => 0,
             'expiring_ocop' => 0,
+            'pending_stock_documents' => 0,
         ];
 
         // 1. Xác định danh sách người dùng nhận thông báo
@@ -172,6 +176,54 @@ class SystemNotificationGeneratorService
             }
         } catch (\Throwable $e) {
             Log::warning('Lỗi quét thông báo OCOP 36 tháng: '.$e->getMessage());
+        }
+
+        // 7. PHÂN HỆ KHO VẬT TƯ: Phiếu xuất kho (bao gồm phiếu từ BOM) & Phiếu nhập kho đang chờ phê duyệt
+        try {
+            $pendingIssuesQuery = StockIssueModel::with(['cropSeason', 'member'])->where('status', 'SUBMITTED');
+            $pendingReceiptsQuery = StockReceiptModel::where('status', 'SUBMITTED');
+            if ($cooperativeId) {
+                $pendingIssuesQuery->where('cooperative_id', $cooperativeId);
+                $pendingReceiptsQuery->where('cooperative_id', $cooperativeId);
+            }
+
+            foreach ($pendingIssuesQuery->limit(15)->get() as $issue) {
+                $notif = new StockPendingNotification(
+                    documentType: 'STOCK_ISSUE',
+                    documentId: $issue->id,
+                    documentNumber: $issue->issue_number,
+                    totalAmount: (float) $issue->total_amount,
+                    cropSeasonId: $issue->crop_season_id,
+                    cropSeasonName: $issue->cropSeason?->name,
+                    isCredit: (bool) $issue->is_credit,
+                    memberName: $issue->member?->identity_information['full_name'] ?? $issue->member?->member_code
+                );
+                foreach ($targetUsers as $user) {
+                    if (!$this->hasRecentNotification($user, 'STOCK_ISSUE_PENDING', 'issue_id', $issue->id)) {
+                        $user->notify(clone $notif);
+                        $generatedCount++;
+                        $stats['pending_stock_documents']++;
+                    }
+                }
+            }
+
+            foreach ($pendingReceiptsQuery->limit(15)->get() as $receipt) {
+                $notif = new StockPendingNotification(
+                    documentType: 'STOCK_RECEIPT',
+                    documentId: $receipt->id,
+                    documentNumber: $receipt->receipt_number,
+                    totalAmount: (float) $receipt->total_amount
+                );
+                foreach ($targetUsers as $user) {
+                    if (!$this->hasRecentNotification($user, 'STOCK_RECEIPT_PENDING', 'receipt_id', $receipt->id)) {
+                        $user->notify(clone $notif);
+                        $generatedCount++;
+                        $stats['pending_stock_documents']++;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Lỗi quét thông báo phiếu kho chờ duyệt: '.$e->getMessage());
         }
 
         return [

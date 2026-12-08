@@ -14,6 +14,7 @@ class StockIssueResource extends JsonResource
             'cooperative_id' => $this->cooperative_id,
             'cooperative_name' => $this->cooperative?->legal_name,
             'warehouse_id' => $this->warehouse_id,
+            'warehouse_name' => $this->warehouse?->name,
             'issue_number' => $this->issue_number,
             'issue_date' => $this->issue_date?->format('Y-m-d'),
             'member_id' => $this->member_id,

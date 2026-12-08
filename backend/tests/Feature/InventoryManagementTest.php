@@ -204,29 +204,36 @@ class InventoryManagementTest extends TestCase
         $matResp = $this->actingAs($user, 'sanctum')->getJson("/api/v1/materials/{$material->id}");
         $matResp->assertJsonPath('data.available_stock', 100);
 
+        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE']);
+
         // 1. Attempt Stock Issue of 150 LIT (Insufficient stock!)
         $excessIssueResp = $this->actingAs($user, 'sanctum')->postJson('/api/v1/stock-issues', [
             'issue_date' => '2026-09-02',
+            'auto_submit' => true,
             'lines' => [
                 ['material_id' => $material->id, 'quantity' => 150.0],
             ],
         ]);
         $excessIssueId = $excessIssueResp->json('data.id');
 
-        $excessApproveResp = $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-issues/{$excessIssueId}/approve");
+        // Self-approval must be blocked by SoD (403)
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-issues/{$excessIssueId}/approve")->assertStatus(403);
+
+        $excessApproveResp = $this->actingAs($approver, 'sanctum')->postJson("/api/v1/stock-issues/{$excessIssueId}/approve");
         $excessApproveResp->assertStatus(400);
         $excessApproveResp->assertJsonPath('error.code', 'INSUFFICIENT_STOCK');
 
         // 2. Stock Issue of 30 LIT (Valid!)
         $validIssueResp = $this->actingAs($user, 'sanctum')->postJson('/api/v1/stock-issues', [
             'issue_date' => '2026-09-02',
+            'auto_submit' => true,
             'lines' => [
                 ['material_id' => $material->id, 'quantity' => 30.0],
             ],
         ]);
         $validIssueId = $validIssueResp->json('data.id');
 
-        $validApproveResp = $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-issues/{$validIssueId}/approve");
+        $validApproveResp = $this->actingAs($approver, 'sanctum')->postJson("/api/v1/stock-issues/{$validIssueId}/approve");
         $validApproveResp->assertStatus(200);
 
         // Remaining available stock must be 70 LIT (100 - 30)
@@ -433,18 +440,21 @@ class InventoryManagementTest extends TestCase
             'line_amount' => 50000000,
         ]);
 
+        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE']);
+
         // Issue 15 triệu (exceeds 10M credit limit!)
         $issueResp = $this->actingAs($user, 'sanctum')->postJson('/api/v1/stock-issues', [
             'issue_date' => '2026-09-02',
             'member_id' => $member->id,
             'is_credit' => true,
+            'auto_submit' => true,
             'lines' => [
                 ['material_id' => $material->id, 'quantity' => 300.0, 'unit_price' => 50000], // 15 triệu
             ],
         ]);
         $issueId = $issueResp->json('data.id');
 
-        $approveResp = $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-issues/{$issueId}/approve");
+        $approveResp = $this->actingAs($approver, 'sanctum')->postJson("/api/v1/stock-issues/{$issueId}/approve");
         $approveResp->assertStatus(422);
         $approveResp->assertJsonPath('error.code', 'ERR_MEMBER_CREDIT_LIMIT_EXCEEDED');
     }
@@ -453,6 +463,7 @@ class InventoryManagementTest extends TestCase
     {
         $coop = $this->createCooperative();
         $user = $this->createUserWithPermissions($coop, ['INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE']);
+        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE']);
 
         $material = MaterialModel::create([
             'id' => (string) Str::uuid(),
@@ -493,13 +504,14 @@ class InventoryManagementTest extends TestCase
         // Attempt to issue
         $issueResp = $this->actingAs($user, 'sanctum')->postJson('/api/v1/stock-issues', [
             'issue_date' => '2026-10-31',
+            'auto_submit' => true,
             'lines' => [
                 ['material_id' => $material->id, 'quantity' => 10.0, 'unit_price' => 50000],
             ],
         ]);
         $issueId = $issueResp->json('data.id');
 
-        $approveResp = $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-issues/{$issueId}/approve");
+        $approveResp = $this->actingAs($approver, 'sanctum')->postJson("/api/v1/stock-issues/{$issueId}/approve");
         $approveResp->assertStatus(400);
         $approveResp->assertJsonPath('error.code', 'MATERIAL_BATCH_EXPIRED');
     }
@@ -545,11 +557,14 @@ class InventoryManagementTest extends TestCase
             'line_amount' => 20000000,
         ]);
 
+        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE']);
+
         // 1. Valid credit advance: 30 bao x 200k = 6.000.000đ (<= 10M limit)
         $issueResp1 = $this->actingAs($user, 'sanctum')->postJson('/api/v1/stock-issues', [
             'issue_date' => '2026-09-05',
             'member_id' => $member->id,
             'is_credit' => true,
+            'auto_submit' => true,
             'purpose' => 'Cấp nợ vật tư đầu vụ',
             'lines' => [
                 ['material_id' => $material->id, 'quantity' => 30.0, 'unit_price' => 200000],
@@ -557,7 +572,7 @@ class InventoryManagementTest extends TestCase
         ]);
         $issueId1 = $issueResp1->json('data.id');
 
-        $approveResp1 = $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-issues/{$issueId1}/approve");
+        $approveResp1 = $this->actingAs($approver, 'sanctum')->postJson("/api/v1/stock-issues/{$issueId1}/approve");
         $approveResp1->assertStatus(200);
 
         // Assert Receivable record created
@@ -575,6 +590,7 @@ class InventoryManagementTest extends TestCase
             'issue_date' => '2026-09-06',
             'member_id' => $member->id,
             'is_credit' => true,
+            'auto_submit' => true,
             'purpose' => 'Cấp nợ vượt trần',
             'lines' => [
                 ['material_id' => $material->id, 'quantity' => 30.0, 'unit_price' => 200000],
@@ -582,7 +598,7 @@ class InventoryManagementTest extends TestCase
         ]);
         $issueId2 = $issueResp2->json('data.id');
 
-        $approveResp2 = $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-issues/{$issueId2}/approve");
+        $approveResp2 = $this->actingAs($approver, 'sanctum')->postJson("/api/v1/stock-issues/{$issueId2}/approve");
         $approveResp2->assertStatus(422);
         $approveResp2->assertJsonPath('error.code', 'ERR_MEMBER_CREDIT_LIMIT_EXCEEDED');
     }

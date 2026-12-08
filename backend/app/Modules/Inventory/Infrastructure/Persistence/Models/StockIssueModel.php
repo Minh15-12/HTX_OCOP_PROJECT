@@ -55,6 +55,11 @@ class StockIssueModel extends Model
         return $this->belongsTo(CooperativeModel::class, 'cooperative_id');
     }
 
+    public function warehouse(): BelongsTo
+    {
+        return $this->belongsTo(WarehouseModel::class, 'warehouse_id');
+    }
+
     public function member(): BelongsTo
     {
         return $this->belongsTo(MemberModel::class, 'member_id');

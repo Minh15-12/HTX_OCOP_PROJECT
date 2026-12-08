@@ -75,7 +75,19 @@ class CooperativeFinancialCircleE2ETest extends TestCase
 
         $user->roles()->attach($role->id);
 
-        return ['coop' => $coop, 'user' => $user];
+        $approver = UserModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop->id,
+            'username' => 'storekeeper_'.Str::random(5),
+            'full_name' => 'Trần Thủ Kho',
+            'email' => 'storekeeper.e2e.'.Str::random(5).'@htx.vn',
+            'password' => bcrypt('Secret123!'),
+            'role_id' => $role->id,
+            'status' => 'ACTIVE',
+        ]);
+        $approver->roles()->attach($role->id);
+
+        return ['coop' => $coop, 'user' => $user, 'approver' => $approver];
     }
 
     public function test_complete_6_stages_cooperative_financial_circle(): void
@@ -83,6 +95,7 @@ class CooperativeFinancialCircleE2ETest extends TestCase
         $ctx = $this->createCooperativeContext();
         $coop = $ctx['coop'];
         $user = $ctx['user'];
+        $approver = $ctx['approver'];
 
         // =========================================================================
         // CHẶNG 1: HUY ĐỘNG VỐN ĐIỀU LỆ, GHI SỔ QUỸ, CẤP HẠN MỨC & TRÍCH XUẤT OCOP
@@ -223,6 +236,7 @@ class CooperativeFinancialCircleE2ETest extends TestCase
             'issue_date' => '2026-02-15',
             'member_id' => $member->id,
             'is_credit' => true,
+            'auto_submit' => true,
             'purpose' => 'Cấp nợ vật tư trả chậm đầu vụ',
             'lines' => [
                 [
@@ -235,8 +249,8 @@ class CooperativeFinancialCircleE2ETest extends TestCase
         $issueResp->assertStatus(201);
         $issueId = $issueResp->json('data.id');
 
-        // Phê duyệt xuất kho -> Tự động sinh công nợ
-        $approveIssueResp = $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-issues/{$issueId}/approve");
+        // Phê duyệt xuất kho (SoD: người duyệt khác người tạo) -> Tự động sinh công nợ
+        $approveIssueResp = $this->actingAs($approver, 'sanctum')->postJson("/api/v1/stock-issues/{$issueId}/approve");
         $approveIssueResp->assertStatus(200);
 
         // Kiểm tra 2.1: Công nợ phải thu (Receivable) của Xã viên tự động sinh ra

@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { X, Plus, Trash2, AlertCircle, ClipboardCheck, ArrowRight, Loader2 } from 'lucide-react';
+import { X, Plus, Trash2, ClipboardCheck, Loader2 } from 'lucide-react';
 import { Material } from '../../../types/inventory';
 import { inventoryApi } from '@/services/inventoryApi';
+import { warehouseService, Warehouse } from '@/services/warehouseService';
 import { useToast } from '@/components/ui/ToastNotification';
 import { getVietnamDateString } from '@/utils/formatters';
 
@@ -27,6 +28,8 @@ export const CreateStockCountModal: React.FC<CreateStockCountModalProps> = ({
   const { showToast } = useToast();
   const [countDate, setCountDate] = useState<string>(() => getVietnamDateString());
   const [reason, setReason] = useState<string>('');
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>('');
   const [lines, setLines] = useState<CountLineState[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -35,6 +38,17 @@ export const CreateStockCountModal: React.FC<CreateStockCountModalProps> = ({
       setCountDate(getVietnamDateString());
       setReason('');
       setLines([]);
+      warehouseService
+        .getWarehouses()
+        .then((list) => {
+          const active = list.filter((w) => w.status === 'ACTIVE');
+          const resolved = active.length > 0 ? active : list;
+          setWarehouses(resolved);
+          if (resolved.length > 0) {
+            setSelectedWarehouseId((prev) => prev || resolved[0].id);
+          }
+        })
+        .catch(() => setWarehouses([]));
     }
   }, [isOpen]);
 
@@ -60,15 +74,25 @@ export const CreateStockCountModal: React.FC<CreateStockCountModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (lines.length === 0) {
-      alert('Vui lòng chọn ít nhất 1 mặt hàng để kiểm kê');
+      showToast('Vui lòng chọn ít nhất 1 mặt hàng để kiểm kê', 'error');
       return;
     }
+
+    const selectedWarehouse = warehouses.find((w) => w.id === selectedWarehouseId);
 
     try {
       setIsSubmitting(true);
       await inventoryApi.createStockCount({
         count_date: countDate,
         reason: reason.trim(),
+        scope: selectedWarehouse
+          ? {
+              warehouse_id: selectedWarehouse.id,
+              warehouse_name: selectedWarehouse.name,
+            }
+          : {
+              warehouse_name: 'Toàn hệ thống kho',
+            },
         lines: lines.map((l) => ({
           material_id: l.materialId,
           actual_quantity: Number(l.actualQuantity),
@@ -118,7 +142,22 @@ export const CreateStockCountModal: React.FC<CreateStockCountModalProps> = ({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto space-y-4 pr-1">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="block text-slate-700 font-bold mb-1 text-xs">Kho kiểm kê</label>
+              <select
+                value={selectedWarehouseId}
+                onChange={(e) => setSelectedWarehouseId(e.target.value)}
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 text-xs focus:ring-2 focus:ring-emerald-500/20"
+              >
+                <option value="">Toàn hệ thống kho</option>
+                {warehouses.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} ({w.warehouse_code})
+                  </option>
+                ))}
+              </select>
+            </div>
             <div>
               <label className="block text-slate-700 font-bold mb-1 text-xs">Ngày kiểm kê *</label>
               <input

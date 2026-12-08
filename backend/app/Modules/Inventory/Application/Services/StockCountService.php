@@ -306,4 +306,105 @@ class StockCountService
             return $count->fresh(['lines.material', 'creator', 'approver']);
         });
     }
+
+    public function updateDraftCount(string $id, CreateStockCountDTO $dto): StockCountModel
+    {
+        $count = $this->getCountById($id);
+        if ($count->status !== 'DRAFT') {
+            throw new DomainException('Chỉ được chỉnh sửa phiếu kiểm kê ở trạng thái DRAFT', 'INVALID_COUNT_STATE', null, 422);
+        }
+        if (empty($dto->lines)) {
+            throw new DomainException('Phiếu kiểm kê kho phải chứa ít nhất 1 dòng vật tư', 'EMPTY_COUNT_LINES', null, 400);
+        }
+
+        return DB::transaction(function () use ($count, $dto) {
+            $before = $count->toArray();
+            $count->lines()->delete();
+
+            foreach ($dto->lines as $lineDto) {
+                if ($lineDto->actualQuantity < 0) {
+                    throw new DomainException('Số lượng kiểm kê thực tế không được âm', 'INVALID_COUNT_QUANTITY', null, 400);
+                }
+                $material = MaterialModel::where('cooperative_id', $count->cooperative_id)
+                    ->where('id', $lineDto->materialId)
+                    ->first();
+                if (!$material) {
+                    throw new DomainException("Vật tư [{$lineDto->materialId}] không tồn tại trong HTX", 'MATERIAL_NOT_FOUND', null, 404);
+                }
+                $expectedQuantity = $this->materialService->calculateAvailableStock($material->id);
+                StockCountLineModel::create([
+                    'id' => (string) Str::uuid(),
+                    'stock_count_id' => $count->id,
+                    'material_id' => $material->id,
+                    'expected_quantity' => $expectedQuantity,
+                    'actual_quantity' => $lineDto->actualQuantity,
+                    'difference' => $lineDto->actualQuantity - $expectedQuantity,
+                    'reason' => $lineDto->reason,
+                ]);
+            }
+
+            $count->update([
+                'count_date' => $dto->countDate,
+                'reason' => $dto->reason,
+                'scope' => $dto->scope ?? $count->scope,
+            ]);
+
+            $this->auditService->log(
+                action: 'STOCK_COUNT_UPDATED',
+                entityType: 'StockCount',
+                entityId: $count->id,
+                before: $before,
+                after: $count->toArray(),
+                cooperativeId: $count->cooperative_id
+            );
+
+            return $count->fresh(['lines.material', 'creator', 'approver']);
+        });
+    }
+
+    public function deleteDraftCount(string $id): void
+    {
+        $count = $this->getCountById($id);
+        if ($count->status !== 'DRAFT') {
+            throw new DomainException('Chỉ có thể xóa phiếu kiểm kê nháp (DRAFT)', 'INVALID_COUNT_STATE', null, 422);
+        }
+
+        DB::transaction(function () use ($count) {
+            $before = $count->toArray();
+            $count->lines()->delete();
+            $count->delete();
+
+            $this->auditService->log(
+                action: 'STOCK_COUNT_DELETED',
+                entityType: 'StockCount',
+                entityId: $count->id,
+                before: $before,
+                cooperativeId: $count->cooperative_id
+            );
+        });
+    }
+
+    public function cancelCount(string $id): StockCountModel
+    {
+        $count = $this->getCountById($id);
+        $domainEntity = new StockCount(
+            id: $count->id,
+            cooperativeId: $count->cooperative_id,
+            countNumber: $count->count_number,
+            countDate: $count->count_date->format('Y-m-d'),
+            status: $count->status
+        );
+        $domainEntity->cancel();
+        $count->update(['status' => $domainEntity->status]);
+
+        $this->auditService->log(
+            action: 'STOCK_COUNT_CANCELLED',
+            entityType: 'StockCount',
+            entityId: $count->id,
+            after: $count->toArray(),
+            cooperativeId: $count->cooperative_id
+        );
+
+        return $count->fresh(['lines.material', 'creator', 'approver']);
+    }
 }

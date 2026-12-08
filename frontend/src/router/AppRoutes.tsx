@@ -24,6 +24,7 @@ const LotTraceabilityPage = lazy(() => import('@/features/agriculture/pages/LotT
 const PublicTraceabilityPage = lazy(() => import('@/features/agriculture/pages/PublicTraceabilityPage').then(m => ({ default: m.PublicTraceabilityPage })));
 const ProductsPage = lazy(() => import('@/features/inventory/pages/ProductsPage').then(m => ({ default: m.ProductsPage })));
 const MaterialsPage = lazy(() => import('@/features/inventory/pages/MaterialsPage').then(m => ({ default: m.MaterialsPage })));
+const ToolDetailPage = lazy(() => import('@/features/inventory/pages/ToolDetailPage').then(m => ({ default: m.ToolDetailPage })));
 const CriteriaPage = lazy(() => import('@/features/ocop/pages/CriteriaPage').then(m => ({ default: m.CriteriaPage })));
 const DossiersPage = lazy(() => import('@/features/ocop/pages/DossiersPage').then(m => ({ default: m.DossiersPage })));
 const DossierDetailPage = lazy(() => import('@/features/ocop/pages/DossierDetailPage').then(m => ({ default: m.DossierDetailPage })));
@@ -97,8 +98,9 @@ export const AppRoutes: React.FC = () => {
             </Route>
 
             {/* Inventory & Products Module */}
-            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_STAFF', 'STOREKEEPER', 'AGRICULTURE_OFFICER']} />}>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_STAFF', 'STOREKEEPER', 'ACCOUNTANT', 'AGRICULTURE_OFFICER']} />}>
               <Route path="/inventory/materials" element={<MaterialsPage />} />
+              <Route path="/tools/:serial" element={<ToolDetailPage />} />
             </Route>
             <Route path="/inventory/products" element={<ProductsPage />} />
 

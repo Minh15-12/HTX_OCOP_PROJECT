@@ -139,6 +139,19 @@ class DashboardReportService
                 'total_inventory_value' => $totalInventoryValue,
                 'total_materials' => (clone $materialsQuery)->count(),
                 'total_warehouses' => (clone $warehousesQuery)->count(),
+                'pending_issues_count' => DB::table('stock_issues')
+                    ->when($coopId, fn ($q) => $q->where('cooperative_id', $coopId))
+                    ->where('status', 'SUBMITTED')
+                    ->count(),
+                'pending_bom_issues_count' => DB::table('stock_issues')
+                    ->when($coopId, fn ($q) => $q->where('cooperative_id', $coopId))
+                    ->where('status', 'SUBMITTED')
+                    ->whereNotNull('crop_season_id')
+                    ->count(),
+                'pending_receipts_count' => DB::table('stock_receipts')
+                    ->when($coopId, fn ($q) => $q->where('cooperative_id', $coopId))
+                    ->where('status', 'SUBMITTED')
+                    ->count(),
             ],
             'products' => [
                 'total_products' => $totalProducts,

@@ -14,6 +14,7 @@ class StockReceiptResource extends JsonResource
             'cooperative_id' => $this->cooperative_id,
             'cooperative_name' => $this->cooperative?->legal_name,
             'warehouse_id' => $this->warehouse_id,
+            'warehouse_name' => $this->warehouse?->name,
             'receipt_number' => $this->receipt_number,
             'receipt_date' => $this->receipt_date?->format('Y-m-d'),
             'supplier_information' => $this->supplier_information,

@@ -71,15 +71,15 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
     let iconBg = 'bg-blue-50';
     let badge = 'Hệ thống';
     let badgeClass = 'bg-blue-100 text-blue-800';
-    let link = '/dashboard';
+    let link = sn.action_url || '/dashboard';
 
     const typeStr = (sn.type || '').toLowerCase();
     if (typeStr.includes('stock') || typeStr.includes('inventory')) {
       icon = <AlertCircle className="w-4 h-4 text-amber-600" />;
       iconBg = 'bg-amber-50';
-      badge = 'Kho vật tư';
+      badge = typeStr.includes('pending') ? 'Phiếu chờ duyệt' : 'Kho vật tư';
       badgeClass = 'bg-amber-100 text-amber-800';
-      link = '/inventory/materials';
+      link = sn.action_url || (typeStr.includes('receipt') ? '/inventory/materials?tab=receipts&status=SUBMITTED' : '/inventory/materials?tab=issues&status=SUBMITTED');
     } else if (typeStr.includes('ocop') || typeStr.includes('certificate')) {
       icon = <Award className="w-4 h-4 text-purple-600" />;
       iconBg = 'bg-purple-50';

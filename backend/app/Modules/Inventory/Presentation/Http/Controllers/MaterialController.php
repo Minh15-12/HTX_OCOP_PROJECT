@@ -69,7 +69,9 @@ class MaterialController extends BaseController
             unit: $request->input('unit'),
             safetyInformation: $request->input('safety_information'),
             reorderThreshold: (float) $request->input('reorder_threshold', 0.0),
-            cooperativeId: $request->input('cooperative_id')
+            cooperativeId: $request->input('cooperative_id'),
+            accountCode: $request->input('account_code'),
+            isDurableTool: $request->has('is_durable_tool') ? $request->boolean('is_durable_tool') : null
         );
 
         $material = $this->materialService->createMaterial($dto);
@@ -93,7 +95,9 @@ class MaterialController extends BaseController
             unit: $request->input('unit'),
             safetyInformation: $request->input('safety_information'),
             reorderThreshold: $request->has('reorder_threshold') ? (float) $request->input('reorder_threshold') : null,
-            status: $request->input('status')
+            status: $request->input('status'),
+            accountCode: $request->input('account_code'),
+            isDurableTool: $request->has('is_durable_tool') ? $request->boolean('is_durable_tool') : null
         );
 
         $material = $this->materialService->updateMaterial($id, $dto);

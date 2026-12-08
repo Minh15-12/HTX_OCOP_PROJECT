@@ -37,4 +37,12 @@ class StockCount
         $this->status = 'APPROVED';
         $this->approvedBy = $userId;
     }
+
+    public function cancel(): void
+    {
+        if (!in_array($this->status, ['DRAFT', 'COMPLETED'], true)) {
+            throw new DomainException('Chỉ có thể hủy phiếu kiểm kê chưa phê duyệt chốt sổ', 'INVALID_COUNT_STATE', null, 422);
+        }
+        $this->status = 'CANCELLED';
+    }
 }

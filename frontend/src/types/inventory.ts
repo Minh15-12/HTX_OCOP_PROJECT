@@ -32,9 +32,18 @@ export interface StockReceipt {
   qty: number;
   unit: string;
   unitPrice?: number;
+  totalAmount?: number;
+  paymentMode?: 'CREDIT_PAYABLE' | 'CASH_111' | 'BANK_112' | string;
+  warehouseId?: string;
+  warehouseName?: string;
+  supplierName?: string;
+  lines?: any[];
   date: string; // YYYY-MM-DD
   note: string;
   person: string;
+  createdBy?: string;
+  approvedBy?: string;
+  approverName?: string;
 
   // Luồng mở rộng: Cấp phát Mùa vụ & Xã viên/Vùng trồng
   seasonId?: string;
@@ -57,12 +66,17 @@ export interface MaterialBatch {
   id: string;
   materialId: string;
   materialName: string;
+  materialSku?: string;
+  warehouseId?: string;
+  warehouseName?: string;
   batchCode: string;
   quantity: number;
+  initialQuantity?: number;
+  unitCost?: number;
   unit: string;
   manufactureDate?: string;
   expiredAt?: string;
-  status: 'ACTIVE' | 'NEAR_EXPIRY' | 'EXPIRED';
+  status: 'ACTIVE' | 'NEAR_EXPIRY' | 'EXPIRED' | 'DISPOSED';
   daysUntilExpiry?: number;
 }
 
@@ -73,13 +87,22 @@ export interface StockIssue {
   warehouseName?: string;
   memberId?: string;
   memberName?: string;
+  cropSeasonId?: string;
+  cropSeasonName?: string;
   issueType: 'SALE_CASH' | 'CREDIT_ADVANCE' | 'INTERNAL_USE';
+  fundChannel?: 'CASH_111' | 'BANK_112' | string;
   isCredit?: boolean;
   totalAmount: number;
   issueDate: string;
-  status: 'DRAFT' | 'APPROVED' | 'COMPLETED' | 'CANCELLED';
+  status: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'COMPLETED' | 'CANCELLED';
   itemsCount?: number;
+  lines?: any[];
+  purpose?: string;
   note?: string;
+  createdBy?: string;
+  creatorName?: string;
+  approvedBy?: string;
+  approverName?: string;
 
   // Quản lý thu hồi vỏ bao bì thuốc BVTV (TTLT 05/2016 & Tiêu chí OCOP)
   packagingReturnedStatus?: 'NOT_REQUIRED' | 'PENDING' | 'PARTIALLY_RETURNED' | 'COMPLETED';
@@ -95,13 +118,17 @@ export interface StockCount {
   warehouseId?: string;
   warehouseName?: string;
   countDate: string;
-  status: 'DRAFT' | 'COMPLETED' | 'APPROVED';
+  status: 'DRAFT' | 'COMPLETED' | 'APPROVED' | 'CANCELLED';
   totalItems: number;
   discrepancyCount: number;
+  lines?: any[];
+  scope?: Record<string, any>;
   note?: string;
+  creatorName?: string;
+  approverName?: string;
 }
 
-// Quản lý Nông cụ ngoài bảng TK 005 (Thông tư 71/2024/TT-BTC & Thông tư 88/2021/TT-BTC)
+// Quản lý Nông cụ ngoài bảng TK 005 (Thông tư 71/2024/TT-BTC)
 export type ToolDeviceType = 'MEASURING_DEVICE' | 'MECHANICAL_TOOL' | 'PROTECTIVE_EQUIPMENT';
 export type ToolCalibrationStatus = 'CALIBRATED' | 'DUE_SOON' | 'OVERDUE';
 

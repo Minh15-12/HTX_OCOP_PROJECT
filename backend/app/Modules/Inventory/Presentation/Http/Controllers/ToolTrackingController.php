@@ -100,4 +100,42 @@ class ToolTrackingController extends BaseController
             message: $msg
         );
     }
+
+    public function show(string $id): JsonResponse
+    {
+        if (!Gate::allows('INVENTORY.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem chi tiết nông cụ', status: 403);
+        }
+
+        $tool = $this->toolService->getToolByIdOrSerial($id);
+
+        return ApiResponse::success(
+            data: new MemberToolTrackingResource($tool),
+            message: 'Lấy chi tiết nông cụ định danh (TK 005) thành công'
+        );
+    }
+
+    public function update(Request $request, string $id): JsonResponse
+    {
+        if (!Gate::allows('INVENTORY.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền cập nhật thông tin nông cụ', status: 403);
+        }
+
+        $validated = $request->validate([
+            'farm_plot_id' => 'nullable|uuid',
+            'serial_number' => 'nullable|string|max:100',
+            'device_type' => 'nullable|string|max:100',
+            'brand' => 'nullable|string|max:100',
+            'quantity' => 'nullable|integer|min:1',
+            'assigned_date' => 'nullable|date',
+            'note' => 'nullable|string|max:500',
+        ]);
+
+        $tool = $this->toolService->updateTool($id, $validated);
+
+        return ApiResponse::success(
+            data: new MemberToolTrackingResource($tool),
+            message: 'Cập nhật thông tin nông cụ định danh (TK 005) thành công'
+        );
+    }
 }

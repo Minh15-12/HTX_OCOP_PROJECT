@@ -21,8 +21,9 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
     code: mode === 'add' ? `VT-${Date.now().toString().slice(-5)}` : '',
     name: '',
     category: 'Phân bón',
+    accountCode: '1521',
+    isDurableTool: false,
     unit: 'kg',
-    stockQty: 0,
     minSafetyStock: 0,
     unitPrice: 0,
     supplierName: '',
@@ -36,6 +37,16 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
   });
 
   const isValid = Boolean(formData.code?.trim() && formData.name?.trim() && formData.unit?.trim());
+
+  const handleCategoryChange = (nextCategory: MaterialCategory) => {
+    const isTool = nextCategory === 'Nông cụ';
+    setFormData({
+      ...formData,
+      category: nextCategory,
+      isDurableTool: isTool,
+      accountCode: isTool ? '1525' : nextCategory === 'Vật tư đóng gói' ? '1523' : '1521',
+    });
+  };
 
   return (
     <div
@@ -52,13 +63,14 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               {mode === 'add'
-                ? 'Khai báo vật tư mới vào danh mục quản lý kho HTX'
+                ? 'Khai báo danh mục chuẩn kế toán TT 71/2024 (tồn kho chỉ tăng khi duyệt Phiếu nhập kho)'
                 : `Mã vật tư: ${initialData.code || initialData.id}`}
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 transition-colors"
+            className="p-1 rounded-lg text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -67,9 +79,7 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
         <div className="px-5 py-4 overflow-y-auto space-y-3.5 text-sm">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Mã SKU (*)
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Mã SKU (*)</label>
               <input
                 type="text"
                 value={formData.code || ''}
@@ -81,9 +91,7 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Tên vật tư - nông cụ (*)
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Tên vật tư - nông cụ (*)</label>
               <input
                 type="text"
                 value={formData.name || ''}
@@ -99,28 +107,22 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
               <label className="block text-xs font-semibold text-slate-700 mb-1">Phân loại (*)</label>
               <select
                 value={formData.category || 'Phân bón'}
-                onChange={(e) =>
-                  setFormData({ ...formData, category: e.target.value as MaterialCategory })
-                }
+                onChange={(e) => handleCategoryChange(e.target.value as MaterialCategory)}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-medium"
               >
                 {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
+                  <option key={c} value={c}>{c}</option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Đơn vị tính (*)
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Đơn vị tính (*)</label>
               <input
                 type="text"
                 value={formData.unit || ''}
                 onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
-                placeholder="kg / cái / chai (1L)"
+                placeholder="kg / bao / chai (1L) / cái"
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-medium"
               />
             </div>
@@ -128,56 +130,93 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Số lượng tồn kho ban đầu
-              </label>
-              <input
-                type="number"
-                min="0"
-                value={formData.stockQty ?? 0}
-                onChange={(e) =>
-                  setFormData({ ...formData, stockQty: Number(e.target.value) || 0 })
-                }
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Tài khoản kế toán (TT 71/2024)</label>
+              <select
+                value={formData.accountCode || '1521'}
+                onChange={(e) => setFormData({ ...formData, accountCode: e.target.value })}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none font-mono text-xs font-bold"
-              />
+              >
+                <option value="1521">1521 — Phân bón / Vật tư NN chính</option>
+                <option value="1522">1522 — Thuốc BVTV / Chế phẩm sinh học</option>
+                <option value="1523">1523 — Vật tư bao bì đóng gói</option>
+                <option value="1525">1525 — Công cụ dụng cụ (Theo dõi TK 005)</option>
+              </select>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Ngưỡng tồn an toàn (*)
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Ngưỡng tồn an toàn (*)</label>
               <input
                 type="number"
                 min="0"
                 value={formData.minSafetyStock ?? 0}
-                onChange={(e) =>
-                  setFormData({ ...formData, minSafetyStock: Number(e.target.value) || 0 })
-                }
+                onChange={(e) => setFormData({ ...formData, minSafetyStock: Number(e.target.value) || 0 })}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none font-mono text-xs font-bold"
               />
             </div>
           </div>
 
+          <label className="flex items-center gap-2 p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 text-xs font-semibold text-amber-900 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={Boolean(formData.isDurableTool)}
+              onChange={(e) => setFormData({ ...formData, isDurableTool: e.target.checked })}
+              className="w-4 h-4 accent-emerald-700 rounded"
+            />
+            <span>Công cụ dụng cụ lâu bền (tự động ghi nhận ngoài bảng TK 005 khi xuất cho xã viên)</span>
+          </label>
+
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Đơn giá tham chiếu (VNĐ)
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Đơn giá tham chiếu (VNĐ)</label>
               <input
                 type="number"
                 min="0"
                 value={formData.unitPrice ?? 0}
-                onChange={(e) =>
-                  setFormData({ ...formData, unitPrice: Number(e.target.value) || 0 })
-                }
+                onChange={(e) => setFormData({ ...formData, unitPrice: Number(e.target.value) || 0 })}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none font-mono text-xs font-bold"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Hạn sử dụng (HSD)
-              </label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Hoạt chất chính (kiểm tra TT 75/2025)</label>
+              <input
+                type="text"
+                value={formData.activeIngredient || ''}
+                onChange={(e) => setFormData({ ...formData, activeIngredient: e.target.value })}
+                placeholder="VD: Abamectin, Azoxystrobin..."
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none text-xs"
+              />
+            </div>
+          </div>
+
+          {formData.category === 'Thuốc BVTV Sinh học' && (
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Thời gian cách ly VietGAP (PHI — ngày)</label>
+              <input
+                type="number"
+                min="0"
+                value={formData.phiDays ?? ''}
+                onChange={(e) => setFormData({ ...formData, phiDays: e.target.value ? Number(e.target.value) : undefined })}
+                placeholder="VD: 7 ngày"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none font-mono text-xs"
+              />
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Nhà cung cấp tham chiếu</label>
+              <input
+                type="text"
+                value={formData.supplierName || ''}
+                onChange={(e) => setFormData({ ...formData, supplierName: e.target.value })}
+                placeholder="Tên nhà cung cấp..."
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Hạn sử dụng mặc định</label>
               <input
                 type="date"
                 value={formData.expiryDate || ''}
@@ -187,43 +226,13 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Nhà cung cấp
-              </label>
-              <input
-                type="text"
-                value={formData.supplierName || ''}
-                onChange={(e) => setFormData({ ...formData, supplierName: e.target.value })}
-                placeholder="Công ty Bio Việt..."
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none text-xs"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Tên kho lưu trữ
-              </label>
-              <input
-                type="text"
-                value={formData.warehouseName || ''}
-                onChange={(e) => setFormData({ ...formData, warehouseName: e.target.value })}
-                placeholder="Kho vật tư chính..."
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none text-xs"
-              />
-            </div>
-          </div>
-
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Ghi chú & Đặc tả kỹ thuật
-            </label>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Ghi chú & Đặc tả kỹ thuật</label>
             <textarea
               rows={2}
               value={formData.description || ''}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              placeholder="Ghi chú thành phần, chỉ dẫn bón lót hoặc cách bảo quản..."
+              placeholder="Ghi chú thành phần, chỉ dẫn sử dụng hoặc cách bảo quản..."
               className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none text-xs"
             />
           </div>
@@ -232,7 +241,7 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl text-slate-700 font-bold text-xs transition-colors"
+              className="px-4 py-2 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl text-slate-700 font-bold text-xs transition-colors cursor-pointer"
             >
               Hủy bỏ
             </button>
@@ -240,7 +249,7 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
               type="button"
               onClick={() => onSave(formData)}
               disabled={!isValid}
-              className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition-all active:scale-98"
+              className="px-5 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
             >
               {mode === 'add' ? 'Thêm mới vật tư' : 'Lưu cập nhật'}
             </button>

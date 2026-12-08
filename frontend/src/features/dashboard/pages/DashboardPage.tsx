@@ -67,6 +67,32 @@ export const DashboardPage: React.FC = () => {
 
   const lowStockCount = materials.filter((m) => m.stockQty < m.minSafetyStock).length;
 
+  const { data: pendingStockIssues = [] } = useQuery({
+    queryKey: ['pendingStockIssuesDashboard'],
+    queryFn: async () => {
+      try {
+        const res: any = await apiClient.get('/stock-issues', { params: { status: 'SUBMITTED', per_page: 25 } });
+        return Array.isArray(res?.data?.data) ? res.data.data : res?.data || [];
+      } catch {
+        return [];
+      }
+    },
+    staleTime: 30000,
+  });
+
+  const { data: pendingStockReceipts = [] } = useQuery({
+    queryKey: ['pendingStockReceiptsDashboard'],
+    queryFn: async () => {
+      try {
+        const res: any = await apiClient.get('/stock-receipts', { params: { status: 'SUBMITTED', per_page: 25 } });
+        return Array.isArray(res?.data?.data) ? res.data.data : res?.data || [];
+      } catch {
+        return [];
+      }
+    },
+    staleTime: 30000,
+  });
+
   // 4. OCOP Applications Query
   const { data: ocopApplications = [] } = useQuery({
     queryKey: ['ocopApplicationsDashboard'],
@@ -200,6 +226,8 @@ export const DashboardPage: React.FC = () => {
       pendingMembers,
       lowStockMaterials: lowStockItems,
       pendingOcopApplications: draftOcopApps,
+      pendingStockIssues,
+      pendingStockReceipts,
       plots,
       products,
       receivables,
@@ -207,7 +235,7 @@ export const DashboardPage: React.FC = () => {
       meetings,
     });
     syncLiveTasks(liveTasks);
-  }, [members, materials, ocopApplications, plots, products, receivables, harvests, meetings]);
+  }, [members, materials, ocopApplications, pendingStockIssues, pendingStockReceipts, plots, products, receivables, harvests, meetings]);
 
   const [taskFilter, setTaskFilter] = useState<'PENDING' | 'CRITICAL' | 'COMPLETED' | 'ALL'>('PENDING');
   const [activeTask, setActiveTask] = useState<TaskItem | null>(null);

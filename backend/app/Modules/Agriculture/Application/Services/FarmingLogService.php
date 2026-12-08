@@ -2,6 +2,7 @@
 
 namespace Modules\Agriculture\Application\Services;
 
+use App\Shared\Domain\Constants\ProhibitedPesticides;
 use App\Shared\Domain\Exceptions\DomainException;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -25,39 +26,7 @@ class FarmingLogService
     /**
      * Danh mục 31 hoạt chất thuốc BVTV CẤM SỬ DỤNG tại Việt Nam theo Thông tư 75/2025/TT-BNNMT
      */
-    public const BANNED_ACTIVE_INGREDIENTS = [
-        'carbosulfan',
-        'benfuracarb',
-        'chlorpyrifos',
-        'chlorpyrifos ethyl',
-        'chlorpyrifos methyl',
-        'paraquat',
-        '2,4-d',
-        'fipronil',
-        'carbofuran',
-        'endosulfan',
-        'methomyl',
-        'diazinon',
-        'trichlorfon',
-        'monocrotophos',
-        'phosphamidon',
-        'parathion',
-        'methyl parathion',
-        'aldicarb',
-        'chlordimeform',
-        'dicrotophos',
-        'lindane',
-        'ddt',
-        'arsenic',
-        'cadmium',
-        'lead',
-        'mercury',
-        'hexachlorobenzene',
-        'dieldrin',
-        'aldrin',
-        'heptachlor',
-        'mirex',
-    ];
+    public const BANNED_ACTIVE_INGREDIENTS = ProhibitedPesticides::BANNED_ACTIVE_INGREDIENTS;
 
     public function __construct(
         private readonly TenantContext $tenantContext,

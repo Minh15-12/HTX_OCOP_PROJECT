@@ -13,6 +13,7 @@ use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 use Modules\Finance\Infrastructure\Persistence\Models\JournalEntryModel;
 use Modules\Finance\Infrastructure\Persistence\Models\JournalLineModel;
 use Modules\Finance\Infrastructure\Persistence\Models\SurplusDistributionPlanModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\MaterialBatchModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockCountModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockReceiptModel;
@@ -362,6 +363,27 @@ class JournalPostingService
             description: "Điều chỉnh chênh lệch kiểm kê kho [{$count->count_number}]",
             lines: $lines,
             entryNumber: 'JE-KK-'.$count->count_number
+        );
+    }
+
+    public function postBatchDisposal(MaterialBatchModel $batch, float $disposedValue, string $reason): ?JournalEntryModel
+    {
+        $amount = $this->normalizeMoney($disposedValue);
+        if ($this->compareMoney($amount, '0.00') <= 0) {
+            return null;
+        }
+
+        return $this->postEntry(
+            cooperativeId: $batch->cooperative_id,
+            postingDate: now()->toDateString(),
+            sourceType: 'MATERIAL_BATCH_DISPOSAL',
+            sourceId: $batch->id,
+            description: "Tiêu hủy / thanh lý lô vật tư [{$batch->batch_number}] - {$reason}",
+            lines: [
+                ['account_code' => '632', 'debit_amount' => $amount, 'credit_amount' => '0.00', 'material_id' => $batch->material_id],
+                ['account_code' => '152', 'debit_amount' => '0.00', 'credit_amount' => $amount, 'material_id' => $batch->material_id],
+            ],
+            entryNumber: 'JE-HUY-'.$batch->batch_number
         );
     }
 

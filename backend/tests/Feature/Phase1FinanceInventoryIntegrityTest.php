@@ -235,6 +235,7 @@ class Phase1FinanceInventoryIntegrityTest extends TestCase
             'issue_date' => '2026-02-01',
             'issue_type' => 'SALE_CASH',
             'is_credit' => false,
+            'auto_submit' => true,
             'lines' => [
                 ['material_id' => $material->id, 'quantity' => 20, 'unit_price' => 120000],
             ],
@@ -246,6 +247,7 @@ class Phase1FinanceInventoryIntegrityTest extends TestCase
             'warehouse_id' => $warehouse->id,
             'issue_date' => '2026-02-02',
             'issue_type' => 'SALE_BANK',
+            'auto_submit' => true,
             'lines' => [
                 ['material_id' => $material->id, 'quantity' => 10, 'unit_price' => 120000],
             ],
@@ -257,6 +259,7 @@ class Phase1FinanceInventoryIntegrityTest extends TestCase
             'warehouse_id' => $warehouse->id,
             'issue_date' => '2026-02-03',
             'issue_type' => 'INTERNAL_USE',
+            'auto_submit' => true,
             'lines' => [
                 ['material_id' => $material->id, 'quantity' => 5, 'unit_price' => 100000],
             ],

@@ -42,6 +42,11 @@ class StockReceiptModel extends Model
         return $this->belongsTo(CooperativeModel::class, 'cooperative_id');
     }
 
+    public function warehouse(): BelongsTo
+    {
+        return $this->belongsTo(WarehouseModel::class, 'warehouse_id');
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(UserModel::class, 'created_by');

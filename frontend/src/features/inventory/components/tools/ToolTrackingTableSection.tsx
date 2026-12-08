@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import {
   Wrench,
   Search,
@@ -9,6 +10,8 @@ import {
   Award,
   AlertCircle,
   Clock,
+  Eye,
+  XCircle,
 } from 'lucide-react';
 import { MemberToolTracking } from '../../../../types/inventory';
 
@@ -198,7 +201,13 @@ export const ToolTrackingTableSection: React.FC<ToolTrackingTableSectionProps> =
                       )}
                     </td>
                     <td className="py-3 px-4 font-mono font-bold text-emerald-950">
-                      {item.serial_number || 'Chưa gán serial'}
+                      <Link
+                        to={`/tools/${encodeURIComponent(item.serial_number || item.id)}`}
+                        className="hover:underline text-emerald-700"
+                        title="Mở trang hồ sơ & bảo trì nông cụ"
+                      >
+                        {item.serial_number || item.id}
+                      </Link>
                     </td>
                     <td className="py-3 px-4">
                       {item.device_type || item.brand ? (
@@ -218,7 +227,14 @@ export const ToolTrackingTableSection: React.FC<ToolTrackingTableSectionProps> =
                     <td className="py-3 px-4">{getCalibrationBadge(item)}</td>
                     <td className="py-3 px-4">{getStatusBadge(item.status)}</td>
                     <td className="py-3 px-4 text-center">
-                      <div className="flex items-center justify-center gap-1.5">
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        <Link
+                          to={`/tools/${encodeURIComponent(item.serial_number || item.id)}`}
+                          className="p-1 hover:bg-slate-100 text-slate-600 rounded-lg transition-colors"
+                          title="Xem chi tiết & sửa thông tin nông cụ"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </Link>
                         <button
                           type="button"
                           onClick={() => onOpenQrModal(item)}
@@ -242,6 +258,7 @@ export const ToolTrackingTableSection: React.FC<ToolTrackingTableSectionProps> =
                         {item.status === 'IN_USE' && (
                           <>
                             <button
+                              type="button"
                               onClick={() => onOpenReplace(item)}
                               className="inline-flex items-center gap-1 px-2 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-[11px] rounded-lg transition-colors cursor-pointer"
                               title="Đổi mới 1:1 khi nông cụ bị hỏng kỹ thuật"
@@ -250,16 +267,42 @@ export const ToolTrackingTableSection: React.FC<ToolTrackingTableSectionProps> =
                               <span>Đổi 1:1</span>
                             </button>
                             <button
+                              type="button"
                               onClick={() => onUpdateStatus(item.id, 'MAINTENANCE')}
                               className="p-1 hover:bg-amber-50 text-amber-700 rounded-lg transition-colors cursor-pointer"
                               title="Chuyển sang bảo dưỡng định kỳ"
                             >
                               <Wrench className="w-3.5 h-3.5" />
                             </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`Xác nhận thu hồi hỏng nông cụ ${item.material_name}?`)) {
+                                  onUpdateStatus(item.id, 'DAMAGED_RETURNED');
+                                }
+                              }}
+                              className="p-1 hover:bg-rose-50 text-rose-600 rounded-lg transition-colors cursor-pointer"
+                              title="Báo hỏng & thu hồi về kho"
+                            >
+                              <AlertTriangle className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`Xác nhận báo mất nông cụ ${item.material_name}?`)) {
+                                  onUpdateStatus(item.id, 'LOST');
+                                }
+                              }}
+                              className="p-1 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors cursor-pointer"
+                              title="Báo mất nông cụ"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                            </button>
                           </>
                         )}
                         {item.status === 'MAINTENANCE' && (
                           <button
+                            type="button"
                             onClick={() => onUpdateStatus(item.id, 'IN_USE')}
                             className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[11px] rounded-lg transition-colors cursor-pointer"
                             title="Hoàn tất bảo dưỡng, đưa lại sử dụng"

@@ -159,7 +159,7 @@ export const navigationConfig: NavGroup[] = [
         title: 'Vật tư & Nông cụ',
         path: '/inventory/materials',
         icon: Warehouse,
-        roles: ['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_STAFF', 'STOREKEEPER'],
+        roles: ['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_STAFF', 'STOREKEEPER', 'ACCOUNTANT', 'AGRICULTURE_OFFICER'],
       },
       {
         title: 'Sản phẩm OCOP',
@@ -180,7 +180,6 @@ export const navigationConfig: NavGroup[] = [
         title: 'Hồ sơ & Tự đánh giá',
         path: '/ocop/dossiers',
         icon: Award,
-        badge: { text: '1', color: 'green' },
       },
       {
         title: 'Kho Minh chứng số',

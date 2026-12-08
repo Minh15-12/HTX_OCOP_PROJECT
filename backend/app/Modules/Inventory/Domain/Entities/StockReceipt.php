@@ -38,4 +38,12 @@ class StockReceipt
         $this->status = 'APPROVED';
         $this->approvedBy = $userId;
     }
+
+    public function cancel(): void
+    {
+        if (!in_array($this->status, ['DRAFT', 'SUBMITTED'], true)) {
+            throw new DomainException('Chỉ có thể hủy phiếu nhập kho chưa phê duyệt (DRAFT/SUBMITTED)', 'INVALID_RECEIPT_STATE', null, 422);
+        }
+        $this->status = 'CANCELLED';
+    }
 }

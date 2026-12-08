@@ -13,8 +13,8 @@ const formatNumber = (n: number) => (n || 0).toLocaleString('vi-VN');
 
 export const MaterialTabHistory: React.FC<MaterialTabHistoryProps> = ({ material }) => {
   const { data: receipts = [], isLoading } = useQuery<StockReceipt[]>({
-    queryKey: ['stockReceipts'],
-    queryFn: () => inventoryApi.getStockReceipts(),
+    queryKey: ['stockMovements'],
+    queryFn: () => inventoryApi.getStockMovements(),
   });
 
   // Filter history items related to this material
