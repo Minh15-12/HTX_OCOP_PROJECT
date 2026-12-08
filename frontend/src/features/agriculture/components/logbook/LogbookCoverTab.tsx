@@ -84,17 +84,34 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
       </div>
 
       {/* Selector Chọn Thửa Đất Canh Tác */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2 text-slate-700 font-medium text-sm">
-          <Layers className="w-4 h-4 text-emerald-600" />
-          <span>Lô / Thửa canh tác đang xem:</span>
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-slate-700 font-semibold text-sm shrink-0 whitespace-nowrap">
+            <Layers className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>Lô / Thửa canh tác đang xem ({plots.length}):</span>
+          </div>
+          {plots.length > 8 && (
+            <select
+              aria-label="Chọn nhanh lô thửa canh tác"
+              value={currentPlot?.id || ''}
+              onChange={(e) => onSelectPlot(e.target.value)}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500 max-w-xs"
+            >
+              {plots.map((plot) => (
+                <option key={plot.id} value={plot.id}>
+                  Thửa {plot.plot_code}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 max-h-36 overflow-y-auto pr-1">
           {plots.map((plot) => (
             <button
               key={plot.id}
+              type="button"
               onClick={() => onSelectPlot(plot.id)}
-              className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition cursor-pointer ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 whitespace-nowrap ${
                 currentPlot?.id === plot.id
                   ? 'bg-emerald-600 text-white shadow-sm'
                   : 'bg-slate-100 hover:bg-slate-200 text-slate-700'

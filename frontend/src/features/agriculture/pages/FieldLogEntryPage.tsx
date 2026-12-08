@@ -13,6 +13,7 @@ import {
   MapPin,
   Calendar,
   AlertTriangle,
+  Search,
 } from 'lucide-react';
 import { FieldPlotSelectorCard, FieldPlotItem } from '../components/field/FieldPlotSelectorCard';
 import { FieldLogQuickForm } from '../components/field/FieldLogQuickForm';
@@ -34,6 +35,7 @@ export const FieldLogEntryPage: React.FC = () => {
 
   const [selectedPlot, setSelectedPlot] = useState<FieldPlotItem | null>(null);
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
+  const [plotSearch, setPlotSearch] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [offlineCount, setOfflineCount] = useState<number>(0);
   const [isSyncingOffline, setIsSyncingOffline] = useState<boolean>(false);
@@ -187,6 +189,17 @@ export const FieldLogEntryPage: React.FC = () => {
       };
     });
   }, [rawPlots, isFarmer, user, selectedMemberFilter]);
+
+  const displayedPlots = useMemo(() => {
+    const q = plotSearch.trim().toLowerCase();
+    if (!q) return plots;
+    return plots.filter(
+      (p) =>
+        p.plot_code.toLowerCase().includes(q) ||
+        p.name.toLowerCase().includes(q) ||
+        (p.assigned_member_name && p.assigned_member_name.toLowerCase().includes(q))
+    );
+  }, [plots, plotSearch]);
 
   useEffect(() => {
     if (plots.length > 0 && (!selectedPlot || !plots.some((p) => p.id === selectedPlot.id))) {
@@ -388,7 +401,19 @@ export const FieldLogEntryPage: React.FC = () => {
             </h2>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {plots.length > 6 && (
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={plotSearch}
+                  onChange={(e) => setPlotSearch(e.target.value)}
+                  placeholder="Tìm mã thửa..."
+                  className="pl-8 pr-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 w-40 sm:w-48"
+                />
+              </div>
+            )}
             {isManagerOrOfficer && assignedMembersList.length > 0 && (
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-bold text-slate-500 whitespace-nowrap">Lọc xã viên:</span>
@@ -410,15 +435,19 @@ export const FieldLogEntryPage: React.FC = () => {
           </div>
         </div>
 
-        {plots.length === 0 ? (
+        {displayedPlots.length === 0 ? (
           <div className="p-8 text-center rounded-2xl bg-white border border-slate-200 text-slate-500 text-xs">
             {isFarmer
               ? 'Tài khoản xã viên của bạn hiện chưa được phân công thửa đất canh tác nào. Vui lòng liên hệ Cán bộ Kỹ thuật HTX để được phân công thửa.'
-              : 'Không tìm thấy thửa đất nào phù hợp với bộ lọc xã viên đã chọn.'}
+              : 'Không tìm thấy thửa đất nào phù hợp với điều kiện lọc đã chọn.'}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-            {plots.map((plot) => (
+          <div
+            className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 ${
+              displayedPlots.length > 6 ? 'max-h-[340px] overflow-y-auto pr-1 custom-scrollbar' : ''
+            }`}
+          >
+            {displayedPlots.map((plot) => (
               <FieldPlotSelectorCard
                 key={plot.id}
                 plot={plot}
