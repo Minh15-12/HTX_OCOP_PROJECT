@@ -201,7 +201,11 @@ class ToolTrackingService
         }
 
         $tool = $query->where(function ($q) use ($idOrSerial) {
-            $q->where('id', $idOrSerial)->orWhere('serial_number', $idOrSerial);
+            if (Str::isUuid($idOrSerial)) {
+                $q->where('id', $idOrSerial)->orWhere('serial_number', $idOrSerial);
+            } else {
+                $q->where('serial_number', $idOrSerial);
+            }
         })->first();
 
         if (!$tool) {

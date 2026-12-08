@@ -41,7 +41,7 @@ export const ToolDetailPage: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => navigate('/inventory/materials?tab=tools')}
+            onClick={() => navigate('/inventory/materials?tab=tools_005')}
             className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-xs font-bold text-white cursor-pointer"
           >
             Quay về Kho & Nông cụ
@@ -55,7 +55,7 @@ export const ToolDetailPage: React.FC = () => {
     <div className="max-w-3xl mx-auto py-6 px-4 space-y-5 animate-fade-in">
       <div className="flex items-center justify-between">
         <Link
-          to="/inventory/materials?tab=tools"
+          to="/inventory/materials?tab=tools_005"
           className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-emerald-700"
         >
           <ArrowLeft className="w-4 h-4" />

@@ -618,13 +618,20 @@ class DurableToolAndInventorySeeder extends Seeder
                 'count_number' => $countNumber,
                 'count_date' => '2026-03-31',
                 'scope' => json_encode(['warehouse_id' => $warehouseId, 'categories' => ['FERTILIZER', 'PESTICIDE', 'TOOL']]),
-                'status' => 'COMPLETED',
+                'status' => 'APPROVED',
                 'reason' => 'Kiểm kê định kỳ cuối quý I/2026 đối soát tồn thực tế với thẻ kho Mẫu 02-VT theo Thông tư 71/2024/TT-BTC',
                 'created_by' => $thuKhoId,
                 'approved_by' => $giamDocId,
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
+        } elseif ($stockCount->status === 'COMPLETED' && !empty($stockCount->approved_by)) {
+            DB::table('stock_counts')
+                ->where('id', $stockCount->id)
+                ->update(['status' => 'APPROVED', 'updated_at' => $now]);
+        }
+
+        if (!$stockCount) {
 
             // Thêm các dòng kiểm kê thực tế
             $countLinesData = [

@@ -134,7 +134,7 @@ export const inventoryApi = {
   },
 
   async getMaterials(): Promise<Material[]> {
-    const res = await apiClient.get<any>('/materials', { params: { per_page: 100 } });
+    const res = await apiClient.get<any>('/materials', { params: { per_page: 100, status: 'ACTIVE' } });
     const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
     return data.map(mapApiMaterialToFrontend);
   },

@@ -225,6 +225,7 @@ class SystemReferenceSeeder extends Seeder
             // STOREKEEPER: Warehouse, material stock receipts/issues and stocktaking
             'STOREKEEPER' => [
                 'COOPERATIVE.READ', 'COOP.READ',
+                'MEMBER.READ', 'AGRICULTURE.READ',
                 'PRODUCT.READ',
                 'INVENTORY.READ', 'INVENTORY.CREATE', 'INVENTORY.UPDATE', 'INVENTORY.DELETE',
                 'INVENTORY.RECEIPT.CREATE', 'INVENTORY.ISSUE.CREATE', 'INVENTORY.COUNT.CREATE',

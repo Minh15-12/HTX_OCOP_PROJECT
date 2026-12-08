@@ -159,6 +159,11 @@ class AuthServiceProvider extends ServiceProvider
                     // STOREKEEPER (HTX Inventory Manager - SoD: No financial disbursements)
                     if ($user->hasRole('STOREKEEPER')) {
                         $storekeeperAbilities = [
+                            'COOPERATIVE.READ',
+                            'COOP.READ',
+                            'MEMBER.READ',
+                            'AGRICULTURE.READ',
+                            'PRODUCT.READ',
                             'INVENTORY.READ',
                             'INVENTORY.VIEW',
                             'INVENTORY.CREATE',
