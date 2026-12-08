@@ -59,6 +59,20 @@ export const MembersTable: React.FC<MembersTableProps> = ({
   setCurrentPage,
   pageSize = 6,
 }) => {
+  const isOverdueCapital = (m: Member): boolean => {
+    const isActiveOrSuspended = m.status === 'ACTIVE' || m.status === 'SUSPENDED';
+    const hasCapitalCommitment =
+      m.member_type !== 'LIEN_KET_KHONG_GOP_VON' && (m.committed_capital ?? 0) > 0;
+
+    return Boolean(
+      isActiveOrSuspended &&
+        hasCapitalCommitment &&
+        m.capital_status === 'CHUA_DU' &&
+        m.join_date &&
+        new Date().getTime() - new Date(m.join_date).getTime() > 180 * 24 * 60 * 60 * 1000
+    );
+  };
+
   // Filter logic
   const filteredMembers = members.filter((m) => {
     const matchesSearch =
@@ -77,20 +91,18 @@ export const MembersTable: React.FC<MembersTableProps> = ({
         : typeFilter === 'LIEN_KET_GOP_VON'
         ? m.member_type === 'LIEN_KET_GOP_VON' || m.member_type === 'LIEN_KET' || m.member_type === 'ASSOCIATED'
         : m.member_type === typeFilter;
-    const isOverdue =
-      m.capital_status === 'CHUA_DU' &&
-      m.join_date &&
-      new Date().getTime() - new Date(m.join_date).getTime() > 180 * 24 * 60 * 60 * 1000;
 
     const matchesStatus =
       statusFilter === 'ALL'
         ? true
         : statusFilter === 'OVERDUE_CAPITAL'
-        ? isOverdue
+        ? isOverdueCapital(m)
         : statusFilter === 'PENDING'
         ? isPendingMember
-        : statusFilter === 'INACTIVE'
-        ? m.status === 'INACTIVE' || m.status === 'TERMINATED'
+        : statusFilter === 'PENDING_TERMINATION'
+        ? m.status === 'PENDING_TERMINATION' || m.status === 'LEAVING'
+        : statusFilter === 'TERMINATED'
+        ? m.status === 'TERMINATED' || m.status === 'INACTIVE'
         : m.status === statusFilter;
 
     return matchesSearch && matchesType && matchesStatus;
@@ -125,14 +137,17 @@ export const MembersTable: React.FC<MembersTableProps> = ({
             className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-[12.5px] text-slate-700 font-medium focus:outline-none cursor-pointer"
           >
             <option value="ALL">Trạng thái: Tất cả</option>
-            <option value="ACTIVE">Đang hoạt động</option>
-            <option value="OVERDUE_CAPITAL">⚠️ Quá hạn nộp vốn 6 tháng</option>
-            <option value="PENDING">Chờ duyệt</option>
-            <option value="REJECTED">Bị từ chối</option>
-            <option value="SUSPENDED">Tạm đình chỉ</option>
-            <option value="PENDING_TERMINATION">Chờ quyết toán</option>
-            <option value="TERMINATED">Đã chấm dứt tư cách</option>
-            <option value="INACTIVE">Đã ngưng hoạt động / Đã rút khỏi HTX</option>
+            <optgroup label="Trạng thái thành viên">
+              <option value="PENDING">Chờ duyệt</option>
+              <option value="ACTIVE">Đang hoạt động</option>
+              <option value="SUSPENDED">Tạm đình chỉ</option>
+              <option value="PENDING_TERMINATION">Chờ quyết toán</option>
+              <option value="TERMINATED">Đã chấm dứt tư cách</option>
+              <option value="REJECTED">Đã từ chối</option>
+            </optgroup>
+            <optgroup label="Cảnh báo nghiệp vụ">
+              <option value="OVERDUE_CAPITAL">⚠️ Quá hạn nộp vốn 6 tháng</option>
+            </optgroup>
           </select>
 
           <select
@@ -235,13 +250,13 @@ export const MembersTable: React.FC<MembersTableProps> = ({
                         <span className="pill-badge pill-amber">Chờ duyệt</span>
                       )}
                       {(m.status === 'INACTIVE' || m.status === 'TERMINATED') && (
-                        <span className="pill-badge pill-slate bg-slate-100 text-slate-600 border border-slate-200">Đã chấm dứt</span>
+                        <span className="pill-badge pill-slate bg-slate-100 text-slate-600 border border-slate-200">Đã chấm dứt tư cách</span>
                       )}
-                      {m.status === 'REJECTED' && <span className="pill-badge pill-red">Từ chối duyệt</span>}
+                      {m.status === 'REJECTED' && <span className="pill-badge pill-red">Đã từ chối</span>}
                       {m.status === 'SUSPENDED' && (
                         <span className="pill-badge bg-orange-100 text-orange-700 border border-orange-200 font-bold">Tạm đình chỉ</span>
                       )}
-                      {m.status === 'PENDING_TERMINATION' && (
+                      {(m.status === 'PENDING_TERMINATION' || m.status === 'LEAVING') && (
                         <span className="pill-badge bg-purple-100 text-purple-700 border border-purple-200 font-bold">Chờ quyết toán</span>
                       )}
 
@@ -253,13 +268,11 @@ export const MembersTable: React.FC<MembersTableProps> = ({
                       )}
 
                       {/* BR-COOP-006 Overdue 6-Month Warning */}
-                      {m.capital_status === 'CHUA_DU' &&
-                        m.join_date &&
-                        new Date().getTime() - new Date(m.join_date).getTime() > 180 * 24 * 60 * 60 * 1000 && (
-                          <span className="px-1.5 py-0.5 bg-rose-100 text-rose-800 text-[10px] font-extrabold rounded border border-rose-300 flex items-center gap-1">
-                            <AlertTriangle className="w-3 h-3 text-rose-600" /> Quá hạn 6 tháng
-                          </span>
-                        )}
+                      {isOverdueCapital(m) && (
+                        <span className="px-1.5 py-0.5 bg-rose-100 text-rose-800 text-[10px] font-extrabold rounded border border-rose-300 flex items-center gap-1">
+                          <AlertTriangle className="w-3 h-3 text-rose-600" /> Quá hạn 6 tháng
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td className="py-3 px-3 text-center">
@@ -336,7 +349,7 @@ export const MembersTable: React.FC<MembersTableProps> = ({
                           </button>
                         </>
                       )}
-                      {m.status === 'PENDING_TERMINATION' && (
+                      {(m.status === 'PENDING_TERMINATION' || m.status === 'LEAVING') && (
                         <button
                           onClick={(e) => {
                             e.stopPropagation();

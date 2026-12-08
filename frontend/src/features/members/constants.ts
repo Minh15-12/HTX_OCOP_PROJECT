@@ -14,11 +14,12 @@ export const MEMBER_STATUS_LABELS: Record<MemberStatus, string> = {
   PENDING: 'Chờ duyệt',
   INACTIVE: 'Ngưng hoạt động',
   SUSPENDED: 'Tạm đình chỉ',
-  TERMINATED: 'Đã chấm dứt',
+  TERMINATED: 'Đã chấm dứt tư cách',
   REJECTED: 'Đã từ chối',
   DRAFT: 'Bản nháp',
   PROSPECTIVE: 'Tiềm năng',
-  PENDING_TERMINATION: 'Chờ chấm dứt',
+  LEAVING: 'Chờ quyết toán',
+  PENDING_TERMINATION: 'Chờ quyết toán',
 };
 
 export const CAPITAL_FORM_LABELS: Record<CapitalForm, string> = {
