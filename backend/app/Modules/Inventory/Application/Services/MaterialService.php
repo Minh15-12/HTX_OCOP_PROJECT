@@ -187,6 +187,8 @@ class MaterialService
             'account_code' => $accountCode,
             'is_durable_tool' => $isDurableTool,
             'unit' => $domainEntity->unit,
+            'usage_unit' => $dto->usageUnit ?: $domainEntity->unit,
+            'conversion_factor' => $dto->conversionFactor > 0 ? $dto->conversionFactor : 1.0,
             'safety_information' => $domainEntity->safetyInformation,
             'reorder_threshold' => $domainEntity->reorderThreshold,
             'status' => $domainEntity->status,
@@ -217,6 +219,12 @@ class MaterialService
         }
         if ($dto->unit !== null) {
             $updates['unit'] = $dto->unit;
+        }
+        if ($dto->usageUnit !== null) {
+            $updates['usage_unit'] = $dto->usageUnit;
+        }
+        if ($dto->conversionFactor !== null && $dto->conversionFactor > 0) {
+            $updates['conversion_factor'] = $dto->conversionFactor;
         }
         if ($dto->safetyInformation !== null) {
             $updates['safety_information'] = $dto->safetyInformation;

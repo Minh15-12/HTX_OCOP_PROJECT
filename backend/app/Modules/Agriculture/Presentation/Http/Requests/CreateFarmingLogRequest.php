@@ -41,6 +41,7 @@ class CreateFarmingLogRequest extends FormRequest
             'quantity_applied' => ['nullable', 'numeric', 'min:0'],
             'unit' => ['nullable', 'string', 'max:30'],
             'phi_days' => ['nullable', 'integer', 'min:0'],
+            'is_external_purchase' => ['nullable', 'boolean'],
             'gps_latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'gps_longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'gps_lat' => ['nullable', 'numeric', 'between:-90,90'],
@@ -56,6 +57,7 @@ class CreateFarmingLogRequest extends FormRequest
             'items.*.quantity_applied' => ['required_with:items', 'numeric', 'min:0'],
             'items.*.unit' => ['required_with:items', 'string', 'max:50'],
             'items.*.phi_days' => ['nullable', 'integer', 'min:0'],
+            'items.*.is_external_purchase' => ['nullable', 'boolean'],
             'items.*.material_lot_number' => ['nullable', 'string', 'max:100'],
             'items.*.material_export_slip_code' => ['nullable', 'string', 'max:100'],
         ];

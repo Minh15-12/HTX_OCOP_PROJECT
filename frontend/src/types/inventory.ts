@@ -9,6 +9,8 @@ export interface Material {
   isDurableTool?: boolean; // CCDC lâu bền theo dõi ngoài bảng TK 005
   stockQty: number;
   unit: string;
+  usageUnit?: string;
+  conversionFactor?: number;
   minSafetyStock: number;
   unitPrice: number;
   supplierName?: string;
@@ -210,13 +212,22 @@ export interface MaterialReconciliationItem {
   category: string;
   account_code: string;
   unit: string;
+  usage_unit?: string;
+  conversion_factor?: number;
   total_issued_qty: number;
   total_used_qty: number;
+  verified_used_qty?: number;
+  unverified_used_qty?: number;
+  external_purchase_qty?: number;
+  unit_mismatch?: boolean;
+  unit_mismatch_details?: string[];
   variance_qty: number;
   variance_percent: number;
   unit_price: number;
   total_issued_cost: number;
   actual_cost: number;
+  issues_count?: number;
+  logs_count?: number;
   status: 'BALANCED' | 'OVER_USED' | 'UNDER_USED';
   recommendation: string;
 }

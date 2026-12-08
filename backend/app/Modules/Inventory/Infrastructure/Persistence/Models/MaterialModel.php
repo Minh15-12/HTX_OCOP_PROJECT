@@ -23,6 +23,8 @@ class MaterialModel extends Model
         'account_code',
         'is_durable_tool',
         'unit',
+        'usage_unit',
+        'conversion_factor',
         'safety_information',
         'reorder_threshold',
         'status',
@@ -32,6 +34,7 @@ class MaterialModel extends Model
         'is_durable_tool' => 'boolean',
         'safety_information' => 'array',
         'reorder_threshold' => 'decimal:4',
+        'conversion_factor' => 'decimal:4',
     ];
 
     public function cooperative(): BelongsTo

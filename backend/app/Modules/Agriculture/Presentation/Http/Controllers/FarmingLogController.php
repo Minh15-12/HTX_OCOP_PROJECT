@@ -97,7 +97,8 @@ class FarmingLogController extends BaseController
             clientUuid: $request->input('client_uuid'),
             items: $request->input('items'),
             voiceRawText: $request->input('voice_raw_text'),
-            status: $request->input('status')
+            status: $request->input('status'),
+            isExternalPurchase: $request->boolean('is_external_purchase', false)
         );
 
         $log = $this->logService->createLog($dto);

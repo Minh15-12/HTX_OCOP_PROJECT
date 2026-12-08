@@ -73,7 +73,7 @@ export const QuickLogGpsAndCamera: React.FC<QuickLogGpsAndCameraProps> = ({
       <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5">
         <label className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
           <Camera className="w-4 h-4 text-emerald-600" />
-          6. Chụp ảnh / Tải minh chứng thực địa (Thông tư 02)
+          6. Chụp ảnh / Tải minh chứng thực địa (TCVN 12850:2019 &amp; VietGAP)
         </label>
 
         <div className="flex flex-wrap items-center gap-3">

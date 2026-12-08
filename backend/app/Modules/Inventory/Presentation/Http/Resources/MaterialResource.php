@@ -68,6 +68,8 @@ class MaterialResource extends JsonResource
             'name' => $this->name,
             'category' => $this->category,
             'unit' => $this->unit,
+            'usage_unit' => $this->usage_unit ?? $this->unit,
+            'conversion_factor' => (float) ($this->conversion_factor ?? 1.0),
             'is_durable_tool' => (bool) $this->is_durable_tool,
             'account_code' => $this->account_code ?? ($this->is_durable_tool ? '1525' : '1521'),
             'reorder_threshold' => (float) $this->reorder_threshold,

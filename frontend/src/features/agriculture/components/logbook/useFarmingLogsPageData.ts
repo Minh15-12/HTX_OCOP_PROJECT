@@ -199,6 +199,22 @@ export function useFarmingLogsPageData() {
     }
   };
 
+  const [isRefreshingReconciliation, setIsRefreshingReconciliation] = useState<boolean>(false);
+
+  const handleRefreshReconciliation = async () => {
+    if (!currentSeason?.id) return;
+    try {
+      setIsRefreshingReconciliation(true);
+      const fresh = await fetchSeasonMaterialReconciliations(currentSeason.id, true);
+      queryClient.setQueryData(['season-reconciliations', currentSeason.id], fresh);
+      showToast('Đã đồng bộ lại số liệu 3 chiều từ Kho & Nhật ký!', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể đồng bộ số liệu đối soát.', 'error');
+    } finally {
+      setIsRefreshingReconciliation(false);
+    }
+  };
+
   const handleSaveReconciliation = async (items: any[]) => {
     if (!currentSeason?.id) return;
     try {
@@ -439,6 +455,8 @@ export function useFarmingLogsPageData() {
     paginatedLogs,
     stats,
     handleCreateFastLog,
+    handleRefreshReconciliation,
+    isRefreshingReconciliation,
     handleSaveReconciliation,
     handleFreezeLogbook,
     handlePrintCover,

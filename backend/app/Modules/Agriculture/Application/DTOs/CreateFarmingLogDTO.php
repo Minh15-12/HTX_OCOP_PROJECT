@@ -39,6 +39,7 @@ class CreateFarmingLogDTO extends BaseDTO
         public readonly ?string $clientUuid = null,
         public readonly ?array $items = null,
         public readonly ?string $voiceRawText = null,
-        public readonly ?string $status = null
+        public readonly ?string $status = null,
+        public readonly bool $isExternalPurchase = false
     ) {}
 }

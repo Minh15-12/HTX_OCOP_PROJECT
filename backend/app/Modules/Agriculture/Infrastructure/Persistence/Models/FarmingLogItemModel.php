@@ -23,6 +23,7 @@ class FarmingLogItemModel extends Model
         'quantity_applied',
         'unit',
         'phi_days',
+        'is_external_purchase',
         'material_lot_number',
         'material_export_slip_code',
     ];
@@ -30,6 +31,7 @@ class FarmingLogItemModel extends Model
     protected $casts = [
         'quantity_applied' => 'decimal:4',
         'phi_days' => 'integer',
+        'is_external_purchase' => 'boolean',
     ];
 
     public function farmingLog(): BelongsTo

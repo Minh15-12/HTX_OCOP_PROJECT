@@ -273,6 +273,7 @@ export interface FarmingLogItem {
   dosage_per_ha?: string;
   unit: string;
   phi_days?: number;
+  is_external_purchase?: boolean;
   material_lot_number?: string;
   material_export_slip_code?: string;
 }
@@ -306,6 +307,7 @@ export interface FarmingLogPayload {
   quantity_applied?: number;
   unit?: string;
   phi_days?: number;
+  is_external_purchase?: boolean;
   gps_latitude?: number;
   gps_longitude?: number;
   attachment_reference?: string[];
@@ -327,6 +329,14 @@ export interface SeasonMaterialReconciliation {
   opening_balance: number;
   received_from_coop: number;
   used_in_logbook: number;
+  verified_used_qty?: number;
+  unverified_used_qty?: number;
+  external_purchase_qty?: number;
+  unit_mismatch?: boolean;
+  unit_mismatch_details?: string[];
+  expected_bottles?: number;
+  issues_count?: number;
+  logs_count?: number;
   actual_closing_balance: number;
   calculated_balance: number;
   variance: number;

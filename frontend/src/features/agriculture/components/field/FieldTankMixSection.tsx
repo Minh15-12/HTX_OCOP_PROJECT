@@ -85,7 +85,7 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                     <option value="">-- Chọn thuốc/vật tư từ Kho HTX (hoặc nhập tay bên dưới) --</option>
                     {warehouseMaterials.map((m: any) => (
                       <option key={m.id} value={m.id}>
-                        {m.name} {m.phiDays ? `(PHI: ${m.phiDays} ngày)` : ''} — Tồn: {m.stockQuantity ?? 0} {m.unit}
+                        {m.name} {m.phiDays ? `(PHI: ${m.phiDays} ngày)` : ''} — Tồn: {m.stockQty ?? 0} {m.unit}
                       </option>
                     ))}
                   </select>
@@ -100,6 +100,15 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                   placeholder="Nhập tên thuốc thương mại hoặc hoạt chất..."
                   className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-800"
                 />
+                <label className="flex items-center gap-1.5 mt-1 text-[10.5px] text-slate-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(item.is_external_purchase)}
+                    onChange={(e) => onUpdateItem(idx, 'is_external_purchase', e.target.checked)}
+                    className="w-3.5 h-3.5 accent-amber-600 rounded"
+                  />
+                  <span>Vật tư tự mua ngoài (không đối trừ vào kho HTX)</span>
+                </label>
                 <div className="flex items-center gap-1 flex-wrap mt-1.5">
                   <span className="text-[9.5px] font-bold text-rose-800">Gợi ý VietGAP:</span>
                   {PESTICIDE_PHI_DICTIONARY.slice(0, 5).map((dict) => (
@@ -141,7 +150,8 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                 <span className="text-[10px] text-slate-400 block">Số lượng</span>
                 <input
                   type="number"
-                  step="0.1"
+                  step="0.01"
+                  min="0"
                   value={item.quantity_applied}
                   onChange={(e) => onUpdateItem(idx, 'quantity_applied', parseFloat(e.target.value) || 0)}
                   className="w-full rounded-lg border border-slate-200 px-2 py-1 font-mono font-bold"
@@ -149,12 +159,25 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
               </div>
               <div>
                 <span className="text-[10px] text-slate-400 block">Đơn vị</span>
-                <input
-                  type="text"
-                  value={item.unit}
-                  onChange={(e) => onUpdateItem(idx, 'unit', e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 px-2 py-1 font-bold"
-                />
+                {(() => {
+                  const mat = warehouseMaterials.find((m: any) => m.id === item.material_id);
+                  const opts = Array.from(
+                    new Set([item.unit, mat?.usageUnit, mat?.unit, 'Lít', 'ml', 'Kg', 'g', 'Chai', 'Gói', 'Bao'].filter(Boolean) as string[])
+                  );
+                  return (
+                    <select
+                      value={item.unit}
+                      onChange={(e) => onUpdateItem(idx, 'unit', e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 px-2 py-1 font-bold bg-white"
+                    >
+                      {opts.map((u) => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
+                    </select>
+                  );
+                })()}
               </div>
               <div>
                 <span className="text-[10px] text-slate-400 block">Số lô bao bì (Lot)</span>

@@ -102,7 +102,7 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Phân loại (*)</label>
               <select
@@ -117,13 +117,41 @@ export const MaterialFormModal: React.FC<MaterialFormModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">Đơn vị tính (*)</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">ĐVT Kho (*)</label>
               <input
                 type="text"
                 value={formData.unit || ''}
                 onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
-                placeholder="kg / bao / chai (1L) / cái"
+                placeholder="kg / Lít / Chai"
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-medium"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">ĐVT Dùng (Nhật ký)</label>
+              <input
+                type="text"
+                value={formData.usageUnit ?? ''}
+                onChange={(e) => setFormData({ ...formData, usageUnit: e.target.value })}
+                placeholder="g / ml / kg"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-medium"
+              />
+            </div>
+
+            <div>
+              <label
+                className="block text-xs font-semibold text-slate-700 mb-1"
+                title="1 ĐVT Kho = Hệ số × ĐVT Dùng (VD: 1 kg = 1000 g)"
+              >
+                Hệ số quy đổi
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.0001"
+                value={formData.conversionFactor ?? 1}
+                onChange={(e) => setFormData({ ...formData, conversionFactor: Number(e.target.value) || 1 })}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:outline-none font-mono text-xs font-bold"
               />
             </div>
           </div>

@@ -98,8 +98,10 @@ export async function closeCropSeason(id: string): Promise<CropSeason> {
   return res.data?.data || res.data;
 }
 
-export async function fetchSeasonMaterialReconciliations(seasonId: string): Promise<any[]> {
-  const res: any = await apiClient.get(`/crop-seasons/${seasonId}/material-reconciliations`);
+export async function fetchSeasonMaterialReconciliations(seasonId: string, refresh = false): Promise<any[]> {
+  const res: any = await apiClient.get(`/crop-seasons/${seasonId}/material-reconciliations`, {
+    params: refresh ? { refresh: 1 } : undefined,
+  });
   const list = res.data?.data || res.data || [];
   return Array.isArray(list) ? list : [];
 }

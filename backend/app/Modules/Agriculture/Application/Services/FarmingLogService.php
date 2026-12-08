@@ -286,6 +286,7 @@ class FarmingLogService
                 'quantity_applied' => $dto->quantityApplied,
                 'unit' => $dto->unit,
                 'phi_days' => $effectivePhi,
+                'is_external_purchase' => $dto->isExternalPurchase,
                 'gps_latitude' => $dto->gpsLatitude,
                 'gps_longitude' => $dto->gpsLongitude,
                 'gps_distance_to_edge_meters' => $geoCheck['distance'],
@@ -308,6 +309,7 @@ class FarmingLogService
                         'quantity_applied' => $item['quantity_applied'] ?? 1,
                         'unit' => $item['unit'] ?? 'Lít',
                         'phi_days' => $item['phi_days'] ?? 0,
+                        'is_external_purchase' => (bool) ($item['is_external_purchase'] ?? $dto->isExternalPurchase),
                         'material_lot_number' => $item['material_lot_number'] ?? null,
                         'material_export_slip_code' => $item['material_export_slip_code'] ?? null,
                     ]);

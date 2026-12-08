@@ -1,7 +1,17 @@
 import React from 'react';
 import { Droplets } from 'lucide-react';
+import { Material } from '@/types/inventory';
 
 interface FieldFertigationSectionProps {
+  warehouseMaterials: Material[];
+  fertMaterialId: string;
+  onSelectFertMaterial: (id: string) => void;
+  fertQuantityApplied: string;
+  onChangeFertQuantityApplied: (v: string) => void;
+  fertUnit: string;
+  onChangeFertUnit: (v: string) => void;
+  fertIsExternalPurchase: boolean;
+  onChangeFertIsExternalPurchase: (v: boolean) => void;
   ecSolution: string;
   onChangeEcSolution: (v: string) => void;
   ecDrain: string;
@@ -15,6 +25,15 @@ interface FieldFertigationSectionProps {
 }
 
 export const FieldFertigationSection: React.FC<FieldFertigationSectionProps> = ({
+  warehouseMaterials,
+  fertMaterialId,
+  onSelectFertMaterial,
+  fertQuantityApplied,
+  onChangeFertQuantityApplied,
+  fertUnit,
+  onChangeFertUnit,
+  fertIsExternalPurchase,
+  onChangeFertIsExternalPurchase,
   ecSolution,
   onChangeEcSolution,
   ecDrain,
@@ -26,13 +45,77 @@ export const FieldFertigationSection: React.FC<FieldFertigationSectionProps> = (
   tankCompositionB,
   onChangeTankCompositionB,
 }) => {
+  const selectedMat = warehouseMaterials.find((m) => m.id === fertMaterialId);
+  const unitOptions = Array.from(
+    new Set([fertUnit, selectedMat?.usageUnit, selectedMat?.unit, 'kg', 'g', 'Lít', 'ml', 'bao', 'gói', 'chai'].filter(Boolean) as string[])
+  );
+
   return (
     <div className="p-4.5 rounded-2xl bg-teal-50/70 border border-teal-200 space-y-4">
       <div className="flex items-center gap-2 text-teal-900 border-b border-teal-200/60 pb-2.5">
         <Droplets className="w-4 h-4 text-teal-700" />
         <h4 className="text-xs font-black uppercase tracking-wider">
-          Chỉ số Dinh dưỡng Tưới nhỏ giọt Nhà kính (Fertigation High-Tech)
+          Dinh dưỡng &amp; Phân bón Tưới nhỏ giọt (Fertigation)
         </h4>
+      </div>
+
+      {/* Chọn phân bón chuẩn kho HTX */}
+      <div className="p-3 bg-white rounded-xl border border-teal-200/80 space-y-2.5">
+        <div>
+          <label className="block text-[11px] font-bold text-teal-900 mb-1">
+            Chọn Phân bón từ Danh mục Kho HTX (để đối soát cuối vụ)
+          </label>
+          <select
+            value={fertMaterialId}
+            onChange={(e) => onSelectFertMaterial(e.target.value)}
+            className="w-full rounded-xl border border-teal-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-teal-500"
+          >
+            <option value="">-- Chọn phân bón từ kho HTX (tùy chọn hoặc tự mua ngoài) --</option>
+            {warehouseMaterials.map((m) => (
+              <option key={m.id} value={m.id}>
+                [{m.code}] {m.name} — ĐVT kho: {m.unit} (Tồn: {m.stockQty})
+              </option>
+            ))}
+          </select>
+          <label className="flex items-center gap-1.5 mt-1.5 text-[11px] text-slate-600 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={fertIsExternalPurchase}
+              onChange={(e) => onChangeFertIsExternalPurchase(e.target.checked)}
+              className="w-3.5 h-3.5 accent-amber-600 rounded"
+            />
+            <span>Phân bón tự mua ngoài (không đối trừ vào kho HTX)</span>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-[11px] font-bold text-teal-900 mb-1">Số lượng sử dụng</label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              value={fertQuantityApplied}
+              onChange={(e) => onChangeFertQuantityApplied(e.target.value)}
+              placeholder="VD: 500 hoặc 2.5"
+              className="w-full rounded-xl border border-teal-300 bg-white px-3 py-2 text-xs font-mono font-bold text-slate-800 outline-none focus:ring-2 focus:ring-teal-500"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-teal-900 mb-1">Đơn vị tính</label>
+            <select
+              value={fertUnit}
+              onChange={(e) => onChangeFertUnit(e.target.value)}
+              className="w-full rounded-xl border border-teal-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-teal-500"
+            >
+              {unitOptions.map((u) => (
+                <option key={u} value={u}>
+                  {u}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

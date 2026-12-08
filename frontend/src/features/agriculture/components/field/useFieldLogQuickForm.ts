@@ -44,6 +44,10 @@ export function useFieldLogQuickForm({
   const [voiceRawText, setVoiceRawText] = useState<string>('');
 
   const [fertigationMethod] = useState<'DRIP_EMITTER' | 'DRENCH' | 'FOLIAR'>('DRIP_EMITTER');
+  const [fertMaterialId, setFertMaterialId] = useState<string>('');
+  const [fertQuantityApplied, setFertQuantityApplied] = useState<string>('');
+  const [fertUnit, setFertUnit] = useState<string>('kg');
+  const [fertIsExternalPurchase, setFertIsExternalPurchase] = useState<boolean>(false);
   const [ecSolution, setEcSolution] = useState<string>('');
   const [ecDrain, setEcDrain] = useState<string>('');
   const [phSolution, setPhSolution] = useState<string>('');
@@ -291,6 +295,14 @@ export function useFieldLogQuickForm({
     }
   };
 
+  const handleSelectFertMaterial = (nextId: string) => {
+    setFertMaterialId(nextId);
+    const mat = warehouseMaterials.find((m) => m.id === nextId);
+    if (mat) {
+      setFertUnit(mat.usageUnit || mat.unit || 'kg');
+    }
+  };
+
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError(null);
@@ -320,6 +332,8 @@ export function useFieldLogQuickForm({
       return;
     }
 
+    const selectedFertMat = warehouseMaterials.find((m) => m.id === fertMaterialId);
+
     const payload: FarmingLogPayload = {
       crop_season_id: selectedSeasonId,
       plot_id: selectedPlotId,
@@ -332,6 +346,12 @@ export function useFieldLogQuickForm({
       attachment_reference: photos.length > 0 ? photos : undefined,
       performed_by: user?.id || undefined,
       fertigation_method: activityType === 'FERTILIZATION' ? fertigationMethod : undefined,
+      material_id: activityType === 'FERTILIZATION' && fertMaterialId ? fertMaterialId : undefined,
+      material_name: activityType === 'FERTILIZATION' && selectedFertMat ? selectedFertMat.name : undefined,
+      quantity_applied:
+        activityType === 'FERTILIZATION' && fertQuantityApplied ? parseFloat(fertQuantityApplied) : undefined,
+      unit: activityType === 'FERTILIZATION' ? fertUnit : undefined,
+      is_external_purchase: activityType === 'FERTILIZATION' ? fertIsExternalPurchase : undefined,
       ec_solution: activityType === 'FERTILIZATION' && ecSolution ? parseFloat(ecSolution) : undefined,
       ec_drain: activityType === 'FERTILIZATION' && ecDrain ? parseFloat(ecDrain) : undefined,
       ph_solution: activityType === 'FERTILIZATION' && phSolution ? parseFloat(phSolution) : undefined,
@@ -357,6 +377,8 @@ export function useFieldLogQuickForm({
       await onSubmit(payload);
       setDescription('');
       setPhotos([]);
+      setFertMaterialId('');
+      setFertQuantityApplied('');
       onSuccess();
     } catch (err: any) {
       if (err?.message?.includes('Network') || err?.message?.includes('Failed to fetch')) {
@@ -377,6 +399,14 @@ export function useFieldLogQuickForm({
     description,
     setDescription,
     isVoiceRecording,
+    fertMaterialId,
+    handleSelectFertMaterial,
+    fertQuantityApplied,
+    setFertQuantityApplied,
+    fertUnit,
+    setFertUnit,
+    fertIsExternalPurchase,
+    setFertIsExternalPurchase,
     ecSolution,
     setEcSolution,
     ecDrain,

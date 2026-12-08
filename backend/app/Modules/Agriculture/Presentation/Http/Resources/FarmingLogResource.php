@@ -55,6 +55,7 @@ class FarmingLogResource extends JsonResource
             'quantity_applied' => $this->quantity_applied ? (float) $this->quantity_applied : null,
             'unit' => $this->unit,
             'phi_days' => $this->phi_days,
+            'is_external_purchase' => (bool) $this->is_external_purchase,
             'gps_latitude' => $this->gps_latitude ? (float) $this->gps_latitude : null,
             'gps_longitude' => $this->gps_longitude ? (float) $this->gps_longitude : null,
             'gps_distance_to_edge_meters' => $this->gps_distance_to_edge_meters ? (float) $this->gps_distance_to_edge_meters : null,

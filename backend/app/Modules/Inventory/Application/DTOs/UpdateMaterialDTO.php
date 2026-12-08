@@ -14,6 +14,8 @@ class UpdateMaterialDTO extends BaseDTO
         public readonly ?float $reorderThreshold = null,
         public readonly ?string $status = null,
         public readonly ?string $accountCode = null,
-        public readonly ?bool $isDurableTool = null
+        public readonly ?bool $isDurableTool = null,
+        public readonly ?string $usageUnit = null,
+        public readonly ?float $conversionFactor = null
     ) {}
 }

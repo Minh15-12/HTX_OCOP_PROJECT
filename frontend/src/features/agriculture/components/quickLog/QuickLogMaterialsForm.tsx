@@ -1,11 +1,16 @@
 import React, { useState } from 'react';
 import { Layers, ShieldAlert, CheckCircle, Sparkles } from 'lucide-react';
-import { PREDEFINED_MATERIALS } from '../../data/predefinedMaterials';
+import { Material } from '@/types/inventory';
 import { PESTICIDE_PHI_DICTIONARY, suggestPhiDays } from '../../data/pesticidePhiDictionary';
 
 interface QuickLogMaterialsFormProps {
-  materialKey: string;
-  onMaterialChange: (key: string) => void;
+  materials: Material[];
+  materialId: string;
+  onSelectMaterial: (id: string) => void;
+  isExternalPurchase: boolean;
+  onChangeExternalPurchase: (val: boolean) => void;
+  materialName: string;
+  setMaterialName: (val: string) => void;
   materialSku: string;
   setMaterialSku: (val: string) => void;
   materialBatchNumber: string;
@@ -20,8 +25,13 @@ interface QuickLogMaterialsFormProps {
 }
 
 export const QuickLogMaterialsForm: React.FC<QuickLogMaterialsFormProps> = ({
-  materialKey,
-  onMaterialChange,
+  materials,
+  materialId,
+  onSelectMaterial,
+  isExternalPurchase,
+  onChangeExternalPurchase,
+  materialName,
+  setMaterialName,
   materialSku,
   setMaterialSku,
   materialBatchNumber,
@@ -36,6 +46,11 @@ export const QuickLogMaterialsForm: React.FC<QuickLogMaterialsFormProps> = ({
 }) => {
   const [selectedIngredient, setSelectedIngredient] = useState<string>('');
   const [suggestionNote, setSuggestionNote] = useState<string>('');
+
+  const selectedMat = materials.find((m) => m.id === materialId);
+  const unitOptions = Array.from(
+    new Set([selectedMat?.usageUnit || selectedMat?.unit, selectedMat?.unit, 'Lít', 'ml', 'Kg', 'g', 'Chai', 'Gói', 'Bao'].filter(Boolean) as string[])
+  );
 
   const handleSelectIngredient = (ingredientName: string) => {
     setSelectedIngredient(ingredientName);
@@ -53,7 +68,7 @@ export const QuickLogMaterialsForm: React.FC<QuickLogMaterialsFormProps> = ({
           <Layers className="w-4 h-4 text-emerald-600" />
           4. Chọn Vật Tư / Phân Bón / Chế Phẩm
         </span>
-        <span className="text-[11px] text-slate-400">Tự động điền SKU &amp; Số Lô</span>
+        <span className="text-[11px] text-slate-400">Liên kết trực tiếp Danh mục Kho HTX</span>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -62,16 +77,35 @@ export const QuickLogMaterialsForm: React.FC<QuickLogMaterialsFormProps> = ({
             Danh mục vật tư kho HTX
           </label>
           <select
-            value={materialKey}
-            onChange={(e) => onMaterialChange(e.target.value)}
+            value={materialId}
+            onChange={(e) => onSelectMaterial(e.target.value)}
             className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-800 outline-none focus:border-emerald-500"
           >
-            {PREDEFINED_MATERIALS.map((m) => (
-              <option key={m.key} value={m.key}>
-                {m.name}
+            <option value="">-- Chọn vật tư từ kho HTX --</option>
+            {materials.map((m) => (
+              <option key={m.id} value={m.id}>
+                [{m.code}] {m.name} (Tồn: {m.stockQty} {m.unit})
               </option>
             ))}
           </select>
+          <label className="flex items-center gap-2 mt-1.5 text-[11px] text-slate-600 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isExternalPurchase}
+              onChange={(e) => onChangeExternalPurchase(e.target.checked)}
+              className="w-3.5 h-3.5 accent-amber-600 rounded"
+            />
+            <span>Vật tư tự mua ngoài / không từ kho HTX</span>
+          </label>
+          {!materialId && (
+            <input
+              type="text"
+              value={materialName}
+              onChange={(e) => setMaterialName(e.target.value)}
+              placeholder="Nhập tên vật tư sử dụng..."
+              className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-emerald-500"
+            />
+          )}
         </div>
 
         <div>
@@ -104,7 +138,8 @@ export const QuickLogMaterialsForm: React.FC<QuickLogMaterialsFormProps> = ({
           </label>
           <input
             type="number"
-            step="0.1"
+            step="0.01"
+            min="0"
             value={quantityApplied}
             onChange={(e) => setQuantityApplied(e.target.value)}
             placeholder="2.5"
@@ -119,11 +154,11 @@ export const QuickLogMaterialsForm: React.FC<QuickLogMaterialsFormProps> = ({
             onChange={(e) => setUnit(e.target.value)}
             className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-medium text-slate-800 outline-none focus:border-emerald-500"
           >
-            <option value="Lít">Lít (Dung dịch/Nước)</option>
-            <option value="Kg">Kg (Dạng bột/Hạt)</option>
-            <option value="Chai">Chai</option>
-            <option value="Gói">Gói</option>
-            <option value="Cuộn">Cuộn (Dây quấn)</option>
+            {unitOptions.map((u) => (
+              <option key={u} value={u}>
+                {u}
+              </option>
+            ))}
           </select>
         </div>
 

@@ -17,6 +17,8 @@ class UpdateMaterialRequest extends FormRequest
             'name' => ['sometimes', 'string', 'max:255'],
             'category' => ['sometimes', 'string', 'max:100'],
             'unit' => ['sometimes', 'string', 'max:30'],
+            'usage_unit' => ['nullable', 'string', 'max:30'],
+            'conversion_factor' => ['nullable', 'numeric', 'gt:0'],
             'account_code' => ['nullable', 'string', 'max:20'],
             'is_durable_tool' => ['nullable', 'boolean'],
             'safety_information' => ['nullable', 'array'],

@@ -103,8 +103,10 @@ export const FarmingLogsPage: React.FC = () => {
           season={data.currentSeason}
           reconciliations={data.reconciliations}
           onSaveReconciliation={data.handleSaveReconciliation}
+          onRefreshReconciliation={data.handleRefreshReconciliation}
           onFreezeLogbook={data.handleFreezeLogbook}
           isSaving={data.isSavingReconciliation}
+          isRefreshing={data.isRefreshingReconciliation}
           isFreezing={data.isFreezingLogbook}
         />
       )}

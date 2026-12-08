@@ -54,6 +54,8 @@ export const mapApiMaterialToFrontend = (item: any): Material => {
     isDurableTool: isDurable,
     stockQty: Number(item.available_stock ?? item.current_stock ?? item.stock_qty ?? item.stockQty ?? 0),
     unit: item.unit || 'kg',
+    usageUnit: item.usage_unit || item.unit || 'kg',
+    conversionFactor: Number(item.conversion_factor ?? 1),
     minSafetyStock: Number(item.min_safety_stock ?? item.reorder_threshold ?? item.minSafetyStock ?? 0),
     unitPrice: Number(item.unit_price ?? safety.unit_price ?? item.latest_unit_price ?? item.unitPrice ?? 0),
     supplierName: item.supplier_name || safety.supplier_name || item.supplierName || '',
@@ -143,6 +145,8 @@ export const inventoryApi = {
       name: payload.name,
       category: toBackendCategory(payload.category),
       unit: payload.unit,
+      usage_unit: payload.usageUnit || payload.unit,
+      conversion_factor: Number(payload.conversionFactor ?? 1) > 0 ? Number(payload.conversionFactor) : 1,
       account_code: payload.accountCode || (payload.isDurableTool ? '1525' : '1521'),
       is_durable_tool: payload.isDurableTool ?? (payload.category === 'Nông cụ'),
       reorder_threshold: Number(payload.minSafetyStock ?? 0),
@@ -165,6 +169,10 @@ export const inventoryApi = {
     if (payload.name !== undefined) backendPayload.name = payload.name;
     if (payload.category !== undefined) backendPayload.category = toBackendCategory(payload.category);
     if (payload.unit !== undefined) backendPayload.unit = payload.unit;
+    if (payload.usageUnit !== undefined) backendPayload.usage_unit = payload.usageUnit;
+    if (payload.conversionFactor !== undefined && Number(payload.conversionFactor) > 0) {
+      backendPayload.conversion_factor = Number(payload.conversionFactor);
+    }
     if (payload.accountCode !== undefined) backendPayload.account_code = payload.accountCode;
     if (payload.isDurableTool !== undefined) backendPayload.is_durable_tool = payload.isDurableTool;
     if (payload.minSafetyStock !== undefined) backendPayload.reorder_threshold = Number(payload.minSafetyStock);
@@ -523,8 +531,33 @@ export const inventoryApi = {
     return res.data?.data || res.data;
   },
 
-  async getMaterialReconciliation(cropSeasonId: string): Promise<MaterialReconciliationReport> {
-    const res = await apiClient.get<any>('/inventory/reconciliation', { params: { crop_season_id: cropSeasonId } });
+  async getMaterialReconciliation(
+    cropSeasonId: string,
+    memberId?: string,
+    includeEvidence = false
+  ): Promise<MaterialReconciliationReport> {
+    const res = await apiClient.get<any>('/inventory/reconciliation', {
+      params: {
+        crop_season_id: cropSeasonId,
+        ...(memberId ? { member_id: memberId } : {}),
+        ...(includeEvidence ? { include_evidence: 1 } : {}),
+      },
+    });
+    return res.data?.data || res.data;
+  },
+
+  async getMaterialReconciliationEvidence(
+    cropSeasonId: string,
+    materialId?: string,
+    memberId?: string
+  ): Promise<any> {
+    const res = await apiClient.get<any>('/inventory/reconciliation/evidence', {
+      params: {
+        crop_season_id: cropSeasonId,
+        ...(materialId ? { material_id: materialId } : {}),
+        ...(memberId ? { member_id: memberId } : {}),
+      },
+    });
     return res.data?.data || res.data;
   },
 };

@@ -305,6 +305,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::patch('/tool-trackings/{id}', [ToolTrackingController::class, 'update'])->name('api.tool-trackings.update');
     Route::patch('/tool-trackings/{id}/status', [ToolTrackingController::class, 'updateStatus'])->name('api.tool-trackings.status');
     Route::get('/inventory/reconciliation', [MaterialReconciliationController::class, 'reconcile'])->name('api.inventory.reconciliation');
+    Route::get('/inventory/reconciliation/evidence', [MaterialReconciliationController::class, 'evidence'])->name('api.inventory.reconciliation.evidence');
 
     // Stock Count APIs (Section 24 of 12_API_SPECIFICATION.md)
     Route::get('/stock-counts', [StockCountController::class, 'index'])->name('api.stock-counts.index');

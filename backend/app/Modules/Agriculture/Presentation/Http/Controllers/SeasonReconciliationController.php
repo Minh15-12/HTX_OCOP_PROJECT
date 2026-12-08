@@ -17,13 +17,14 @@ class SeasonReconciliationController extends Controller
         private readonly SeasonReconciliationService $service
     ) {}
 
-    public function index(string $seasonId): JsonResponse
+    public function index(Request $request, string $seasonId): JsonResponse
     {
         if (!Gate::allows('AGRICULTURE.READ')) {
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem thông tin đối soát vật tư mùa vụ', status: 403);
         }
 
-        $records = $this->service->getReconciliationsBySeason($seasonId);
+        $forceRefresh = filter_var($request->input('refresh', false), FILTER_VALIDATE_BOOLEAN);
+        $records = $this->service->getReconciliationsBySeason($seasonId, $forceRefresh);
 
         return ApiResponse::success(
             data: SeasonMaterialReconciliationResource::collection($records),

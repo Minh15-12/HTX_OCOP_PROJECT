@@ -9,6 +9,8 @@ class SeasonMaterialReconciliationResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $live = $this->resource->getAttribute('_live_metrics') ?? [];
+
         return [
             'id' => $this->id,
             'cooperative_id' => $this->cooperative_id,
@@ -20,6 +22,14 @@ class SeasonMaterialReconciliationResource extends JsonResource
             'opening_balance' => (float) $this->opening_balance,
             'received_from_coop' => (float) $this->received_from_coop,
             'used_in_logbook' => (float) $this->used_in_logbook,
+            'verified_used_qty' => (float) ($live['verified_used_qty'] ?? $this->used_in_logbook),
+            'unverified_used_qty' => (float) ($live['unverified_used_qty'] ?? 0),
+            'external_purchase_qty' => (float) ($live['external_purchase_qty'] ?? 0),
+            'unit_mismatch' => (bool) ($live['unit_mismatch'] ?? false),
+            'unit_mismatch_details' => $live['unit_mismatch_details'] ?? [],
+            'expected_bottles' => (int) ($live['expected_bottles'] ?? 0),
+            'issues_count' => (int) ($live['issues_count'] ?? 0),
+            'logs_count' => (int) ($live['logs_count'] ?? 0),
             'actual_closing_balance' => (float) $this->actual_closing_balance,
             'calculated_balance' => (float) ($this->opening_balance + $this->received_from_coop - $this->used_in_logbook),
             'variance' => (float) $this->variance,

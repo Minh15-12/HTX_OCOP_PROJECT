@@ -1,17 +1,13 @@
 import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   X,
   Droplets,
-  Plus,
-  AlertTriangle,
   Beaker,
-  Thermometer,
-  Calendar,
-  Layers,
-  Save
 } from 'lucide-react';
 import type { FarmPlot, FarmingLogPayload } from '@/types/agriculture';
 import type { CropSeason } from '@/services/cropSeasonApi';
+import { inventoryApi } from '@/services/inventoryApi';
 import { getVietnamDateString } from '@/utils/formatters';
 
 interface FertigationEntryModalProps {
@@ -37,13 +33,39 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
   const [ecSolution, setEcSolution] = useState<string>('');
   const [ecDrain, setEcDrain] = useState<string>('');
   const [phSolution, setPhSolution] = useState<string>('');
+  const [materialId, setMaterialId] = useState<string>('');
   const [materialName, setMaterialName] = useState<string>('');
+  const [isExternalPurchase, setIsExternalPurchase] = useState<boolean>(false);
   const [materialLotNumber, setMaterialLotNumber] = useState<string>('');
   const [materialExportSlipCode, setMaterialExportSlipCode] = useState<string>('');
   const [quantityApplied, setQuantityApplied] = useState<string>('');
   const [unit, setUnit] = useState<string>('kg');
   const [description, setDescription] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  const { data: materials = [] } = useQuery({
+    queryKey: ['materials', 'for-log-modals'],
+    queryFn: () => inventoryApi.getMaterials(),
+    enabled: isOpen,
+  });
+
+  const fertilizerOptions = React.useMemo(
+    () => materials.filter((m) => m.category === 'Phân bón' || m.category === 'Vật tư đóng gói' || m.status === 'ACTIVE'),
+    [materials]
+  );
+
+  const selectedMaterial = React.useMemo(
+    () => materials.find((m) => m.id === materialId),
+    [materials, materialId]
+  );
+
+  const unitOptions = React.useMemo(() => {
+    const base = ['kg', 'g', 'Lít', 'ml', 'bao', 'gói', 'chai'];
+    if (selectedMaterial) {
+      return Array.from(new Set([selectedMaterial.usageUnit || selectedMaterial.unit, selectedMaterial.unit, ...base].filter(Boolean)));
+    }
+    return base;
+  }, [selectedMaterial]);
 
   React.useEffect(() => {
     if (isOpen) {
@@ -53,7 +75,9 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
       setEcSolution('');
       setEcDrain('');
       setPhSolution('');
+      setMaterialId('');
       setMaterialName('');
+      setIsExternalPurchase(false);
       setMaterialLotNumber('');
       setMaterialExportSlipCode('');
       setQuantityApplied('');
@@ -63,6 +87,17 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
   }, [isOpen, selectedPlotId, plots]);
 
   if (!isOpen) return null;
+
+  const handleSelectMaterial = (nextId: string) => {
+    setMaterialId(nextId);
+    const mat = materials.find((m) => m.id === nextId);
+    if (mat) {
+      setMaterialName(mat.name);
+      setUnit(mat.usageUnit || mat.unit || 'kg');
+    } else {
+      setMaterialName('');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,9 +114,11 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
         ec_solution: ecSolution ? parseFloat(ecSolution) : undefined,
         ec_drain: ecDrain ? parseFloat(ecDrain) : undefined,
         ph_solution: phSolution ? parseFloat(phSolution) : undefined,
-        material_name: materialName,
-        material_lot_number: materialLotNumber,
-        material_export_slip_code: materialExportSlipCode,
+        material_id: materialId || undefined,
+        material_name: materialName || selectedMaterial?.name,
+        is_external_purchase: isExternalPurchase,
+        material_lot_number: materialLotNumber || undefined,
+        material_export_slip_code: materialExportSlipCode || undefined,
         quantity_applied: quantityApplied ? parseFloat(quantityApplied) : undefined,
         unit: unit,
         description: description,
@@ -102,13 +139,14 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
               <Droplets className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-bold text-base">Ghi Lượt Dinh Dưỡng & Tưới Fertigation</h3>
-              <p className="text-xs text-slate-400">Kiểm soát EC, pH & xuất kho theo VietGAP</p>
+              <h3 className="font-bold text-base">Ghi Lượt Dinh Dưỡng &amp; Tưới Fertigation</h3>
+              <p className="text-xs text-slate-400">Kiểm soát EC, pH &amp; liên kết vật tư kho HTX</p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="text-slate-400 hover:text-white p-1 rounded-lg transition"
+            className="text-slate-400 hover:text-white p-1 rounded-lg transition cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -159,7 +197,7 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
                   type="button"
                   key={m.id}
                   onClick={() => setFertigationMethod(m.id as any)}
-                  className={`py-2 px-2 text-xs font-semibold rounded-lg border text-center transition ${
+                  className={`py-2 px-2 text-xs font-semibold rounded-lg border text-center transition cursor-pointer ${
                     fertigationMethod === m.id
                       ? 'bg-emerald-50 border-emerald-600 text-emerald-800 shadow-xs'
                       : 'border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -214,17 +252,45 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
             </div>
           </div>
 
-          {/* Tên phân bón & Số lượng */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Tên phân bón / Công thức dinh dưỡng *</label>
-            <input
-              type="text"
-              value={materialName}
-              onChange={(e) => setMaterialName(e.target.value)}
-              placeholder="VD: NPK 15-5-25 + Ca-B"
-              required
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500"
-            />
+          {/* Chọn phân bón chuẩn từ Kho HTX */}
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-slate-700">
+              Chọn phân bón / vật tư từ Danh mục Kho HTX *
+            </label>
+            <select
+              value={materialId}
+              onChange={(e) => handleSelectMaterial(e.target.value)}
+              required={!isExternalPurchase}
+              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white focus:ring-2 focus:ring-emerald-500"
+            >
+              <option value="">-- Chọn phân bón trong kho HTX để tự động đối soát --</option>
+              {fertilizerOptions.map((m) => (
+                <option key={m.id} value={m.id}>
+                  [{m.code}] {m.name} — ĐVT kho: {m.unit} (Tồn: {m.stockQty})
+                </option>
+              ))}
+            </select>
+
+            <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isExternalPurchase}
+                onChange={(e) => setIsExternalPurchase(e.target.checked)}
+                className="w-3.5 h-3.5 accent-amber-600 rounded"
+              />
+              <span>Vật tư hộ tự mua ngoài (không đối trừ vào tồn kho HTX)</span>
+            </label>
+
+            {!materialId && (
+              <input
+                type="text"
+                value={materialName}
+                onChange={(e) => setMaterialName(e.target.value)}
+                placeholder="Nhập tên phân bón tự mua ngoài..."
+                required={isExternalPurchase}
+                className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-emerald-500"
+              />
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -233,7 +299,8 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
               <div className="flex gap-1.5">
                 <input
                   type="number"
-                  step="0.1"
+                  step="0.01"
+                  min="0.01"
                   value={quantityApplied}
                   onChange={(e) => setQuantityApplied(e.target.value)}
                   required
@@ -242,13 +309,23 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
                 <select
                   value={unit}
                   onChange={(e) => setUnit(e.target.value)}
-                  className="px-2 py-2 border border-slate-200 rounded-lg text-xs bg-slate-50 text-slate-700"
+                  className="px-2 py-2 border border-slate-200 rounded-lg text-xs bg-slate-50 text-slate-700 font-semibold"
                 >
-                  <option value="kg">kg</option>
-                  <option value="lít">lít</option>
-                  <option value="bao">bao</option>
+                  {unitOptions.map((u) => (
+                    <option key={u} value={u}>
+                      {u}
+                    </option>
+                  ))}
                 </select>
               </div>
+              {selectedMaterial && (
+                <p className="text-[10.5px] text-slate-400 mt-1">
+                  ĐVT chuẩn kho: <strong>{selectedMaterial.unit}</strong>
+                  {selectedMaterial.usageUnit && selectedMaterial.usageUnit !== selectedMaterial.unit
+                    ? ` (1 ${selectedMaterial.unit} = ${selectedMaterial.conversionFactor || 1} ${selectedMaterial.usageUnit})`
+                    : ''}
+                </p>
+              )}
             </div>
 
             <div>
@@ -289,14 +366,14 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition"
+              className="flex-1 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-xl transition cursor-pointer"
             >
               Hủy
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="flex-1 py-2.5 text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-md transition"
+              className="flex-1 py-2.5 text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-md transition cursor-pointer disabled:opacity-50"
             >
               {isSubmitting ? 'Đang lưu...' : 'Lưu Lượt Dinh Dưỡng'}
             </button>

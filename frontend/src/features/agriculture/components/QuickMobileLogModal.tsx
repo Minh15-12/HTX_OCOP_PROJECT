@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   X,
   Sprout,
@@ -8,11 +9,12 @@ import {
 import type { ActivityType, FarmingLogPayload } from '@/types/agriculture';
 import { ACTIVITY_TYPES_META } from '@/types/agriculture';
 import { createFarmingLog, calculateSafeHarvestDate } from '@/services/farmingLogApi';
-import { getAllStoredPlots } from '@/services/farmPlotApi';
-import { getStoredSeasons, CropSeason } from '@/services/cropSeasonApi';
+import { fetchAllPlots } from '@/services/farmPlotApi';
+import { fetchCropSeasons, CropSeason } from '@/services/cropSeasonApi';
+import { inventoryApi } from '@/services/inventoryApi';
 import { useToast } from '@/components/ui/ToastNotification';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { compressImage } from '../utils/imageCompressor';
-import { PREDEFINED_MATERIALS } from '../data/predefinedMaterials';
 import { QuickLogMaterialsForm } from './quickLog/QuickLogMaterialsForm';
 import { QuickLogGpsAndCamera } from './quickLog/QuickLogGpsAndCamera';
 import { QuickLogActivitySelector } from './quickLog/QuickLogActivitySelector';
@@ -34,16 +36,15 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
   preselectedSeasonId,
 }) => {
   const { showToast } = useToast();
+  const { activeCooperative } = useTenantContextStore();
 
-  const [plots, setPlots] = useState<{ id: string; plot_code: string; name: string }[]>([]);
-  const [seasons, setSeasons] = useState<CropSeason[]>([]);
   const [cropSeasonId, setCropSeasonId] = useState<string>(preselectedSeasonId || '');
   const [activityType, setActivityType] = useState<ActivityType>('SPRAYING');
   const [plotId, setPlotId] = useState<string>('');
   const [activityDate, setActivityDate] = useState<string>(() => getVietnamDateString());
   const [description, setDescription] = useState<string>('');
-  const [materialKey, setMaterialKey] = useState<string>('');
-  const [materialId, setMaterialId] = useState<string | undefined>(undefined);
+  const [materialId, setMaterialId] = useState<string>('');
+  const [isExternalPurchase, setIsExternalPurchase] = useState<boolean>(false);
   const [materialName, setMaterialName] = useState<string>('');
   const [materialSku, setMaterialSku] = useState<string>('');
   const [materialBatchNumber, setMaterialBatchNumber] = useState<string>('');
@@ -62,70 +63,73 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
   const [photos, setPhotos] = useState<string[]>([]);
   const [isCompressingPhoto, setIsCompressingPhoto] = useState<boolean>(false);
   const [performerName, setPerformerName] = useState<string>(
-    () => tokenStorage.getUser()?.full_name || 'Kỹ thuật viên HTX'
+    () => tokenStorage.getUser()?.full_name || ''
   );
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  // Safe harvest date calculation
+  const { data: rawPlots = [] } = useQuery({
+    queryKey: ['farmPlots', 'quick-log'],
+    queryFn: () => fetchAllPlots(),
+    enabled: isOpen,
+  });
+
+  const { data: seasons = [] } = useQuery<CropSeason[]>({
+    queryKey: ['cropSeasons', 'quick-log'],
+    queryFn: () => fetchCropSeasons(),
+    enabled: isOpen,
+  });
+
+  const { data: materials = [] } = useQuery({
+    queryKey: ['materials', 'quick-log'],
+    queryFn: () => inventoryApi.getMaterials(),
+    enabled: isOpen,
+  });
+
+  const plots = React.useMemo(
+    () =>
+      (Array.isArray(rawPlots) ? rawPlots : []).map((p: any) => ({
+        id: p.id,
+        plot_code: p.plot_code,
+        name: `${p.plot_code} - ${p.unit_name || p.production_unit_name || 'Vùng trồng'}`,
+      })),
+    [rawPlots]
+  );
+
   const safeHarvestDate = calculateSafeHarvestDate(activityDate, phiDays);
 
   useEffect(() => {
     if (isOpen) {
-      const storedPlots = getAllStoredPlots();
-      const plotOptions = storedPlots.map((p) => ({
-        id: p.id,
-        plot_code: p.plot_code,
-        name: `${p.plot_code} - ${p.unit_name || 'Nhà kính Sweet Palermo'}`,
-      }));
-      setPlots(plotOptions);
-      if (plotOptions.length > 0 && !plotId) {
-        setPlotId(plotOptions[0].id);
+      if (plots.length > 0 && !plotId) {
+        setPlotId(plots[0].id);
       }
-
-      const storedSeasons = getStoredSeasons();
-      setSeasons(storedSeasons);
-      if (storedSeasons.length > 0 && !cropSeasonId) {
-        setCropSeasonId(storedSeasons[0].id);
+      if (seasons.length > 0 && !cropSeasonId) {
+        setCropSeasonId(preselectedSeasonId || seasons[0].id);
       }
       setValidationError(null);
     }
-  }, [isOpen]);
+  }, [isOpen, plots, seasons, preselectedSeasonId, plotId, cropSeasonId]);
 
-  // Handle material selector change
-  const handleMaterialChange = (key: string) => {
-    setMaterialKey(key);
-    const found = PREDEFINED_MATERIALS.find((m) => m.key === key);
-    if (found && key !== 'other') {
-      setMaterialId(found.materialId);
+  const handleSelectMaterial = (id: string) => {
+    setMaterialId(id);
+    const found = materials.find((m) => m.id === id);
+    if (found) {
       setMaterialName(found.name);
-      setMaterialSku(found.sku);
-      setMaterialBatchNumber(found.batchNumber);
-      setPhiDays(found.defaultPhi);
-      setUnit(found.unit);
-    } else if (key === 'other') {
-      setMaterialId(undefined);
+      setMaterialSku(found.code || '');
+      setPhiDays(found.phiDays || 0);
+      setUnit(found.usageUnit || found.unit || 'Lít');
+    } else {
       setMaterialName('');
       setMaterialSku('');
-      setMaterialBatchNumber('');
       setPhiDays(0);
-      setUnit('Kg');
     }
   };
 
-  const handleSelectActivity = (key: ActivityType) => {
-    setActivityType(key);
-  };
-
-  // 1-Tap Geolocation Handler
   const handleGetGps = () => {
     setGpsLoading(true);
     setGpsError(null);
     if (!navigator.geolocation) {
-      setGpsLatitude(11.9501);
-      setGpsLongitude(108.4712);
-      setGpsAccuracy(15);
-      setGpsError('Thiết bị không có GPS. Đã lấy tọa độ vùng trồng Hòn Bồ HTX Tân Tiến.');
+      setGpsError('Thiết bị không hỗ trợ định vị GPS. Vui lòng sử dụng điện thoại/trình duyệt có GPS.');
       setGpsLoading(false);
       return;
     }
@@ -137,20 +141,14 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
         setGpsAccuracy(Math.round(pos.coords.accuracy));
         setGpsLoading(false);
       },
-      () => {
-        setGpsLatitude(11.9501);
-        setGpsLongitude(108.4712);
-        setGpsAccuracy(10);
-        setGpsError(
-          'Không truy cập được GPS thiết bị. Đã gán tọa độ vùng trồng Hòn Bồ P12 HTX Tân Tiến (11.9501, 108.4712).'
-        );
+      (err) => {
+        setGpsError(`Không truy cập được GPS thiết bị (${err.message}). Vui lòng cấp quyền vị trí để ghi nhận tọa độ thật.`);
         setGpsLoading(false);
       },
       { enableHighAccuracy: true, timeout: 8000 }
     );
   };
 
-  // Photo upload handler with Canvas compression
   const handlePhotoCapture = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
@@ -160,8 +158,7 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
       setIsCompressingPhoto(true);
       const compressedDataUrl = await compressImage(file, 1024, 1024, 0.75);
       setPhotos((prev) => [...prev, compressedDataUrl]);
-    } catch (err) {
-      console.warn('Canvas compression failed, falling back to direct reader:', err);
+    } catch {
       const reader = new FileReader();
       reader.onloadend = () => {
         if (typeof reader.result === 'string') {
@@ -183,55 +180,59 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
     e.preventDefault();
     setValidationError(null);
 
-    if (activityType === 'SPRAYING') {
-      if (
-        gpsLatitude === null ||
-        gpsLongitude === null ||
-        isNaN(gpsLatitude) ||
-        isNaN(gpsLongitude)
-      ) {
-        setValidationError(
-          'Quy tắc an toàn BR-FARM-003 & TCVN 12850:2019: Hoạt động Phun thuốc BVTV BẮT BUỘC phải có tọa độ GPS tại hiện trường! Vui lòng bấm nút "📍 Lấy GPS 1 chạm" bên dưới.'
-        );
-        return;
-      }
+    if (!cropSeasonId) {
+      setValidationError('Vui lòng chọn Mùa vụ canh tác.');
+      return;
     }
-
     if (!plotId) {
       setValidationError('Vui lòng chọn Thửa đất canh tác.');
       return;
+    }
+
+    if (activityType === 'SPRAYING') {
+      if (gpsLatitude === null || gpsLongitude === null || isNaN(gpsLatitude) || isNaN(gpsLongitude)) {
+        setValidationError(
+          'Quy tắc an toàn BR-FARM-003 & TCVN 12850:2019: Hoạt động Phun thuốc BVTV BẮT BUỘC phải có tọa độ GPS thực địa!'
+        );
+        return;
+      }
+      if (photos.length === 0) {
+        setValidationError(
+          'Quy tắc an toàn BR-FARM-003: Hoạt động Phun thuốc BVTV BẮT BUỘC phải chụp ít nhất 1 ảnh hiện trường!'
+        );
+        return;
+      }
     }
 
     setIsSubmitting(true);
 
     try {
       const payload: FarmingLogPayload = {
-        crop_season_id: cropSeasonId || 'c05e8db9-6fb6-4fe6-8110-b73cc109fab3',
+        crop_season_id: cropSeasonId,
         plot_id: plotId,
         activity_type: activityType,
         activity_date: activityDate,
         description:
-          description ||
-          `Ghi nhận ${ACTIVITY_TYPES_META[activityType].label} tại nhà kính Sweet Palermo`,
-        material_id: materialId,
+          description.trim() ||
+          `Ghi nhận ${ACTIVITY_TYPES_META[activityType].label}`,
+        material_id: materialId || undefined,
         material_name: materialName || undefined,
         material_sku: materialSku || undefined,
         material_batch_number: materialBatchNumber || undefined,
+        is_external_purchase: isExternalPurchase,
         quantity_applied: quantityApplied ? parseFloat(quantityApplied) : undefined,
         unit: unit || 'Lít',
         phi_days: phiDays,
         gps_latitude: gpsLatitude !== null ? gpsLatitude : undefined,
         gps_longitude: gpsLongitude !== null ? gpsLongitude : undefined,
-        attachment_reference:
-          photos.length > 0 ? photos : ['/images/logs/evidence-default.jpg'],
-        performed_by: performerName,
+        attachment_reference: photos.length > 0 ? photos : undefined,
       };
 
       await createFarmingLog(payload);
 
       showToast(
         phiDays > 0
-          ? `Ghi nhật ký phun thuốc thành công! Thửa đất đã tự động chuyển sang trạng thái CÁCH LY PHI đến ${safeHarvestDate}.`
+          ? `Ghi nhật ký phun thuốc thành công! Thửa đất đã chuyển sang CÁCH LY PHI đến ${safeHarvestDate}.`
           : 'Ghi nhận nhật ký canh tác thành công theo chuẩn TCVN 12850:2019 & VietGAP!',
         'success'
       );
@@ -250,7 +251,6 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-2 sm:p-4 backdrop-blur-sm overflow-y-auto">
       <div className="relative w-full max-w-2xl overflow-hidden rounded-3xl border border-white/60 bg-white shadow-2xl my-6 animate-scale-up">
-        {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 bg-gradient-to-r from-emerald-600 to-teal-700 px-6 py-4 text-white">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/20 backdrop-blur-md shadow-sm">
@@ -261,7 +261,7 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
                 Ghi Nhật Ký Canh Tác 1 Chạm (VietGAP / TCVN 12850)
               </h2>
               <p className="text-xs text-emerald-100 font-medium">
-                HTX Nông Nghiệp • Ớt chuông Sweet Palermo Đỏ Đà Lạt
+                {activeCooperative?.legal_name || activeCooperative?.short_name || 'Hợp tác xã Nông nghiệp'}
               </p>
             </div>
           </div>
@@ -275,9 +275,7 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
           </button>
         </div>
 
-        {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5 max-h-[80vh] overflow-y-auto">
-          {/* Validation Alert */}
           {validationError && (
             <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 text-xs flex items-start gap-2.5">
               <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
@@ -288,13 +286,11 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
             </div>
           )}
 
-          {/* 1-Tap 5 Activity Selector */}
           <QuickLogActivitySelector
             activityType={activityType}
-            onSelectActivity={handleSelectActivity}
+            onSelectActivity={setActivityType}
           />
 
-          {/* Season, Plot & Date Selection */}
           <QuickLogSeasonPlotDate
             cropSeasonId={cropSeasonId}
             setCropSeasonId={setCropSeasonId}
@@ -306,10 +302,14 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
             setActivityDate={setActivityDate}
           />
 
-          {/* Quick Material Selection & PHI Lookup */}
           <QuickLogMaterialsForm
-            materialKey={materialKey}
-            onMaterialChange={handleMaterialChange}
+            materials={materials}
+            materialId={materialId}
+            onSelectMaterial={handleSelectMaterial}
+            isExternalPurchase={isExternalPurchase}
+            onChangeExternalPurchase={setIsExternalPurchase}
+            materialName={materialName}
+            setMaterialName={setMaterialName}
             materialSku={materialSku}
             setMaterialSku={setMaterialSku}
             materialBatchNumber={materialBatchNumber}
@@ -323,7 +323,6 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
             safeHarvestDate={safeHarvestDate}
           />
 
-          {/* GPS Geolocation & Camera Upload */}
           <QuickLogGpsAndCamera
             activityType={activityType}
             gpsLatitude={gpsLatitude}
@@ -338,7 +337,6 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
             handleRemovePhoto={handleRemovePhoto}
           />
 
-          {/* Performer & Notes */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -366,7 +364,6 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
             </div>
           </div>
 
-          {/* Footer Submit Buttons */}
           <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-3">
             <button
               type="button"

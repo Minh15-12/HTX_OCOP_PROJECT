@@ -1,20 +1,13 @@
 import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   X,
   ShieldAlert,
-  Bug,
-  Search,
-  AlertTriangle,
   Clock,
-  Sparkles,
-  CheckCircle2,
-  Calendar,
-  Layers,
-  Save,
-  ShieldCheck
 } from 'lucide-react';
 import type { FarmPlot, FarmingLogPayload, ActivityType } from '@/types/agriculture';
 import type { CropSeason } from '@/services/cropSeasonApi';
+import { inventoryApi } from '@/services/inventoryApi';
 import { getVietnamDateString } from '@/utils/formatters';
 
 interface IpmPestEntryModalProps {
@@ -48,6 +41,8 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
   const [biocontrolReleaseRate, setBiocontrolReleaseRate] = useState<string>('');
 
   // Chemical Spraying State
+  const [materialId, setMaterialId] = useState<string>('');
+  const [isExternalPurchase, setIsExternalPurchase] = useState<boolean>(false);
   const [materialName, setMaterialName] = useState<string>('');
   const [activeIngredient, setActiveIngredient] = useState<string>('');
   const [resistanceGroup, setResistanceGroup] = useState<string>('');
@@ -60,6 +55,25 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
   const [description, setDescription] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
+  const { data: materials = [] } = useQuery({
+    queryKey: ['materials', 'for-log-modals'],
+    queryFn: () => inventoryApi.getMaterials(),
+    enabled: isOpen,
+  });
+
+  const selectedMaterial = React.useMemo(
+    () => materials.find((m) => m.id === materialId),
+    [materials, materialId]
+  );
+
+  const unitOptions = React.useMemo(() => {
+    const base = ['ml', 'Lít', 'g', 'kg', 'gói', 'chai'];
+    if (selectedMaterial) {
+      return Array.from(new Set([selectedMaterial.usageUnit || selectedMaterial.unit, selectedMaterial.unit, ...base].filter(Boolean)));
+    }
+    return base;
+  }, [selectedMaterial]);
+
   React.useEffect(() => {
     if (isOpen) {
       setPlotId(selectedPlotId || plots[0]?.id || '');
@@ -70,6 +84,8 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
       setPestDensity('KHÔNG_PHÁT_HIỆN');
       setBiocontrolAgentName('');
       setBiocontrolReleaseRate('');
+      setMaterialId('');
+      setIsExternalPurchase(false);
       setMaterialName('');
       setActiveIngredient('');
       setResistanceGroup('');
@@ -84,6 +100,19 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
   }, [isOpen, selectedPlotId, plots]);
 
   if (!isOpen) return null;
+
+  const handleSelectMaterial = (nextId: string) => {
+    setMaterialId(nextId);
+    const mat = materials.find((m) => m.id === nextId);
+    if (mat) {
+      setMaterialName(mat.name);
+      setActiveIngredient(mat.activeIngredient || '');
+      setPhiDays(mat.phiDays ?? 0);
+      setUnit(mat.usageUnit || mat.unit || 'ml');
+    } else {
+      setMaterialName('');
+    }
+  };
 
   const handleCleanPestToggle = (clean: boolean) => {
     setIsCleanPest(clean);
@@ -109,13 +138,15 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
         pest_density: activityType === 'IPM_SCOUTING' ? (isCleanPest ? 'KHÔNG_PHÁT_HIỆN' : pestDensity) : undefined,
         biocontrol_agent_name: activityType === 'BIOCONTROL' ? biocontrolAgentName : undefined,
         biocontrol_release_rate: activityType === 'BIOCONTROL' ? biocontrolReleaseRate : undefined,
-        material_name: activityType === 'SPRAYING' ? materialName : (activityType === 'BIOCONTROL' ? biocontrolAgentName : undefined),
+        material_id: activityType === 'SPRAYING' ? (materialId || undefined) : undefined,
+        material_name: activityType === 'SPRAYING' ? (materialName || selectedMaterial?.name) : (activityType === 'BIOCONTROL' ? biocontrolAgentName : undefined),
+        is_external_purchase: activityType === 'SPRAYING' ? isExternalPurchase : false,
         active_ingredient: activityType === 'SPRAYING' ? activeIngredient : undefined,
         resistance_group: activityType === 'SPRAYING' ? resistanceGroup : undefined,
         phi_days: activityType === 'SPRAYING' ? phiDays : undefined,
         material_lot_number: activityType === 'SPRAYING' ? materialLotNumber : undefined,
         material_export_slip_code: activityType === 'SPRAYING' ? materialExportSlipCode : undefined,
-        quantity_applied: activityType === 'SPRAYING' ? parseFloat(quantityApplied) : undefined,
+        quantity_applied: activityType === 'SPRAYING' && quantityApplied ? parseFloat(quantityApplied) : undefined,
         unit: unit,
         water_volume_liters: waterVolumeLiters ? parseFloat(waterVolumeLiters) : undefined,
         description: description,
@@ -302,6 +333,34 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
           {/* Trường riêng cho Thuốc BVTV (Chemical Spraying) */}
           {activityType === 'SPRAYING' && (
             <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Chọn thuốc BVTV từ Danh mục Kho HTX *
+                </label>
+                <select
+                  value={materialId}
+                  onChange={(e) => handleSelectMaterial(e.target.value)}
+                  required={!isExternalPurchase}
+                  className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white focus:ring-2 focus:ring-rose-500"
+                >
+                  <option value="">-- Chọn thuốc trong kho HTX để liên kết đối soát --</option>
+                  {materials.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      [{m.code}] {m.name} — ĐVT kho: {m.unit} (Tồn: {m.stockQty})
+                    </option>
+                  ))}
+                </select>
+                <label className="flex items-center gap-2 mt-1.5 text-xs text-slate-600 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isExternalPurchase}
+                    onChange={(e) => setIsExternalPurchase(e.target.checked)}
+                    className="w-3.5 h-3.5 accent-amber-600 rounded"
+                  />
+                  <span>Vật tư hộ tự mua ngoài (không đối trừ vào tồn kho HTX)</span>
+                </label>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Tên thuốc thương phẩm *</label>
@@ -377,9 +436,12 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
 
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Lượng thuốc</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Lượng thuốc *</label>
                   <input
                     type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
                     value={quantityApplied}
                     onChange={(e) => setQuantityApplied(e.target.value)}
                     className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg text-xs font-semibold"
@@ -390,12 +452,13 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
                   <select
                     value={unit}
                     onChange={(e) => setUnit(e.target.value)}
-                    className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-slate-50"
+                    className="w-full px-2 py-1.5 border border-slate-200 rounded-lg text-xs bg-slate-50 font-semibold"
                   >
-                    <option value="ml">ml</option>
-                    <option value="gam">gam</option>
-                    <option value="lít">lít</option>
-                    <option value="gói">gói</option>
+                    {unitOptions.map((u) => (
+                      <option key={u} value={u}>
+                        {u}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -408,6 +471,14 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
                   />
                 </div>
               </div>
+              {selectedMaterial && (
+                <p className="text-[10.5px] text-slate-400">
+                  ĐVT chuẩn kho: <strong>{selectedMaterial.unit}</strong>
+                  {selectedMaterial.usageUnit && selectedMaterial.usageUnit !== selectedMaterial.unit
+                    ? ` (1 ${selectedMaterial.unit} = ${selectedMaterial.conversionFactor || 1} ${selectedMaterial.usageUnit})`
+                    : ''}
+                </p>
+              )}
             </div>
           )}
 

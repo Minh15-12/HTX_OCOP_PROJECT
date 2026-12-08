@@ -105,6 +105,15 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
 
       {form.activityType === 'FERTILIZATION' && (
         <FieldFertigationSection
+          warehouseMaterials={form.warehouseMaterials}
+          fertMaterialId={form.fertMaterialId}
+          onSelectFertMaterial={form.handleSelectFertMaterial}
+          fertQuantityApplied={form.fertQuantityApplied}
+          onChangeFertQuantityApplied={form.setFertQuantityApplied}
+          fertUnit={form.fertUnit}
+          onChangeFertUnit={form.setFertUnit}
+          fertIsExternalPurchase={form.fertIsExternalPurchase}
+          onChangeFertIsExternalPurchase={form.setFertIsExternalPurchase}
           ecSolution={form.ecSolution}
           onChangeEcSolution={form.setEcSolution}
           ecDrain={form.ecDrain}
