@@ -57,13 +57,51 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
   const debtOffset = settlement.debt_offset ?? 0;
   const serviceFee = settlement.service_fee ?? 0;
   const grossAmount = settlement.gross_amount ?? (netPayout + debtOffset + serviceFee);
+  const effectiveFeeRatePct =
+    settlement.service_fee_rate !== undefined
+      ? (settlement.service_fee_rate * 100).toFixed(1)
+      : grossAmount > 0
+      ? ((serviceFee / grossAmount) * 100).toFixed(1)
+      : '2.5';
 
   const bankName = settlement.bank_name || null;
   const bankAccount = settlement.bank_account || null;
+  const resolveVietQrBankSlug = (name: string | null): string | null => {
+    if (!name) return null;
+    const normalized = name.toLowerCase();
+    const map: Record<string, string> = {
+      agribank: 'agribank',
+      'nông nghiệp': 'agribank',
+      vietcombank: 'vietcombank',
+      vcb: 'vietcombank',
+      bidv: 'bidv',
+      vietinbank: 'vietinbank',
+      icb: 'vietinbank',
+      mb: 'mbbank',
+      mbbank: 'mbbank',
+      techcombank: 'techcombank',
+      tcb: 'techcombank',
+      acb: 'acb',
+      vpbank: 'vpbank',
+      sacombank: 'sacombank',
+      hdbank: 'hdbank',
+      tpbank: 'tpbank',
+      vib: 'vib',
+      shb: 'shb',
+      ocb: 'ocb',
+      msb: 'msb',
+      seabank: 'seabank',
+      lpbank: 'lpbank',
+    };
+    const match = Object.keys(map).find((k) => normalized.includes(k));
+    return match ? map[match] : null;
+  };
+  const bankSlug = resolveVietQrBankSlug(bankName);
   const qrTransferMemo = `QT ${settlement.voucher_number || settlement.id} ${settlement.member_name}`;
-  const vietQrUrl = bankAccount
-    ? `https://img.vietqr.io/image/agribank-${bankAccount}-compact2.png?amount=${netPayout}&addInfo=${encodeURIComponent(qrTransferMemo)}&accountName=${encodeURIComponent(settlement.member_name)}`
-    : null;
+  const vietQrUrl =
+    bankAccount && bankSlug
+      ? `https://img.vietqr.io/image/${bankSlug}-${bankAccount}-compact2.png?amount=${netPayout}&addInfo=${encodeURIComponent(qrTransferMemo)}&accountName=${encodeURIComponent(settlement.member_name)}`
+      : null;
 
   const handlePrint = () => {
     window.print();
@@ -86,25 +124,25 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
   const handleExportExcel = () => {
     const wb = XLSX.utils.book_new();
     const data = [
-      ['HỢP TÁC XÃ', activeCooperative?.legal_name || 'HỢP TÁC XÃ NÔNG NGHIỆP CÔNG NGHỆ CAO'],
-      ['MÃ SỐ THUẾ', activeCooperative?.tax_code || '5801452291'],
-      ['ĐỊA CHỈ', activeCooperative?.address || 'Hệ thống Quản trị HTX & Nông sản OCOP'],
+      ['HỢP TÁC XÃ', activeCooperative?.legal_name || 'Hợp tác xã'],
+      ['MÃ SỐ THUẾ', activeCooperative?.tax_code || ''],
+      ['ĐỊA CHỈ', activeCooperative?.address || ''],
       [],
       ['PHIẾU CHI THANH TOÁN QUYẾT TOÁN NÔNG SẢN', `Số: ${settlement.voucher_number || 'PC-QT-001'}`],
-      ['Căn cứ pháp lý', 'Biên bản bù trừ công nợ cung ứng vật tư theo Điều 74 Luật HTX 2023 & Thông tư 24/2017/TT-BTC / TT 71/2024/TT-BTC'],
+      ['Căn cứ pháp lý', 'Biên bản bù trừ công nợ cung ứng vật tư theo Điều 74 Luật HTX 2023 & Thông tư 71/2024/TT-BTC'],
       ['Mã quyết toán', settlement.id],
       ['Ngày quyết toán', settlement.settlement_date],
       [],
       ['Xã viên thụ hưởng', settlement.member_name],
       ['Hợp đồng liên kết / Mã nợ', settlement.debt_code || 'Không có'],
-      ['Phương thức chi trả', settlement.payment_method === 'HARVEST_OFFSET' ? 'Bù trừ công nợ vật tư tự động' : settlement.payment_method],
-      ['Tài khoản thụ hưởng', `${bankAccount} (${bankName})`],
+      ['Kênh thanh toán / Hạch toán', settlement.fund_channel === 'BANK_112' ? 'Chuyển khoản ngân hàng (TK 112)' : settlement.fund_channel === 'PAYABLE_336' ? 'Ghi nhận phải trả xã viên (TK 336)' : 'Tiền mặt tại quỹ HTX (TK 111)'],
+      ['Tài khoản thụ hưởng', bankAccount ? `${bankAccount} (${bankName || 'Chưa rõ NH'})` : 'Chi tiền mặt / Chưa khai báo STK'],
       ['Nội dung chuyển tiền', qrTransferMemo],
-      ['Trạng thái kế toán', settlement.status || 'Đã ghi sổ quỹ'],
+      ['Trạng thái kế toán', settlement.status || 'POSTED'],
       [],
       ['Khoản mục nội dung', 'Giá trị hạch toán (VNĐ)'],
       ['1. Tổng giá trị nông sản thô quy đổi', grossAmount],
-      ['2. Phí dịch vụ hỗ trợ kỹ thuật HTX (2.5%)', -serviceFee],
+      [`2. Phí dịch vụ hỗ trợ kỹ thuật HTX (${effectiveFeeRatePct}%)`, -serviceFee],
       ['3. Bù trừ nợ cung ứng giống/vật tư đầu vụ (Điều 74 Luật HTX)', -debtOffset],
       ['4. Tổng số tiền thanh toán thực nhận cho xã viên', netPayout],
       ['5. Số tiền viết bằng chữ', numberToVietnameseWords(netPayout)],
@@ -277,7 +315,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
                 </tr>
                 <tr>
                   <td className="py-2 px-3 text-slate-600 font-medium">
-                    2. Phí dịch vụ hỗ trợ kỹ thuật HTX (2.5% theo quy chế nội bộ)
+                    2. Phí dịch vụ hỗ trợ kỹ thuật HTX ({effectiveFeeRatePct}% theo quy chế nội bộ)
                   </td>
                   <td className="py-2 px-3 text-right font-mono font-bold text-slate-600">
                     -{money(serviceFee)}

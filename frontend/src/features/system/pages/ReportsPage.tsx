@@ -25,6 +25,20 @@ export const ReportsPage: React.FC = () => {
   const [isExportingDebts, setIsExportingDebts] = useState(false);
   const [isExportingFarmingLogs, setIsExportingFarmingLogs] = useState(false);
 
+  const [cashReportFilters, setCashReportFilters] = useState<{
+    year?: number | '';
+    quarter?: number | '';
+    month?: number | '';
+    date_from?: string;
+    date_to?: string;
+  }>({
+    year: '',
+    quarter: '',
+    month: '',
+    date_from: '',
+    date_to: '',
+  });
+
   // Queries
   const { data: metrics, isLoading: loadingMetrics, refetch: refetchMetrics } = useQuery({
     queryKey: ['reportMetrics'],
@@ -36,10 +50,12 @@ export const ReportsPage: React.FC = () => {
     queryFn: () => getMembersFromApi(),
   });
 
-  const { data: cashList = [], isLoading: loadingCash, refetch: refetchCash } = useQuery({
-    queryKey: ['cashTransactions'],
-    queryFn: () => financeApi.getCashTransactions().catch(() => []),
+  const { data: cashResult, isLoading: loadingCash, refetch: refetchCash } = useQuery({
+    queryKey: ['reportCashTransactions', cashReportFilters],
+    queryFn: () => financeApi.getCashTransactionsWithMeta({ per_page: 200, ...cashReportFilters }),
   });
+  const cashList = cashResult?.items || [];
+  const cashPeriodSummary = cashResult?.periodSummary || null;
 
   const { data: seasons = [], isLoading: loadingSeasons, refetch: refetchSeasons } = useQuery({
     queryKey: ['cropSeasons'],
@@ -69,7 +85,7 @@ export const ReportsPage: React.FC = () => {
   const handleExportCashBook = async () => {
     try {
       setIsExportingCashBook(true);
-      await reportApi.exportCashBookExcel();
+      await reportApi.exportCashBookExcel(cashReportFilters);
       showToast('Xuất sổ quỹ tiền mặt Excel thành công!', 'success');
     } catch (err: any) {
       showToast(err?.message || 'Không thể xuất sổ quỹ tiền mặt. Vui lòng thử lại.', 'error');
@@ -227,6 +243,9 @@ export const ReportsPage: React.FC = () => {
         <FinanceCashbookReportTab
           metrics={metrics}
           cashTransactions={cashList}
+          periodSummary={cashPeriodSummary}
+          filters={cashReportFilters}
+          onFiltersChange={setCashReportFilters}
           isLoading={loadingMetrics || loadingCash}
           onExportExcel={handleExportCashBook}
           isExportingExcel={isExportingCashBook}

@@ -162,8 +162,17 @@ export const reportApi = {
     window.URL.revokeObjectURL(url);
   },
 
-  async exportCashBookExcel(): Promise<void> {
+  async exportCashBookExcel(params?: Record<string, string | number | undefined>): Promise<void> {
+    const cleanParams: Record<string, string | number> = {};
+    if (params) {
+      Object.entries(params).forEach(([k, v]) => {
+        if (v !== undefined && v !== null && v !== '') {
+          cleanParams[k] = v;
+        }
+      });
+    }
     const response = await apiClient.get('/reports/export/cash-book', {
+      params: cleanParams,
       responseType: 'blob',
     });
     const blob = new Blob([response as any], {

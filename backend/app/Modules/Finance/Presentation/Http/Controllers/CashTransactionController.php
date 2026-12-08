@@ -22,12 +22,25 @@ class CashTransactionController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem sổ quỹ tiền mặt', status: 403);
         }
 
-        $filters = $request->only(['transaction_type', 'status', 'category', 'fund_channel', 'search']);
+        $filters = $request->only([
+            'transaction_type',
+            'status',
+            'category',
+            'fund_channel',
+            'search',
+            'date_from',
+            'date_to',
+            'year',
+            'quarter',
+            'month',
+            'accounting_period_id',
+        ]);
         $perPage = (int) $request->input('per_page', 15);
         $sort = (string) $request->input('sort', '-transaction_date');
 
         $paginator = $this->cashService->listTransactions($filters, $perPage, $sort);
         $breakdown = $this->cashService->calculateCashBalanceBreakdown();
+        $periodSummary = $this->cashService->calculatePeriodSummary($filters);
 
         return ApiResponse::success(
             data: CashTransactionResource::collection($paginator->items()),
@@ -39,6 +52,7 @@ class CashTransactionController extends BaseController
                 'last_page' => $paginator->lastPage(),
                 'current_cash_balance' => $breakdown['total'],
                 'cash_breakdown' => $breakdown,
+                'period_summary' => $periodSummary,
             ]
         );
     }

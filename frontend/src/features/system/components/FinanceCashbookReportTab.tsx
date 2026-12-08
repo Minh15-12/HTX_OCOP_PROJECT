@@ -1,24 +1,46 @@
-import React, { useState } from 'react';
-import { TrendingUp, TrendingDown, Wallet, DollarSign, FileSpreadsheet, Printer, ArrowDownRight, ArrowUpRight } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { Printer, Download, Loader2, DollarSign, Receipt, Calendar, RotateCcw } from 'lucide-react';
 import { DashboardMetrics } from '@/services/reportApi';
-import { CashTransaction } from '@/services/financeApi';
-import { openInteractivePrintWindow } from '@/utils/pdfExportUtils';
+import { CashTransaction, PeriodSummary } from '@/services/financeApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
-import { Skeleton } from '@/components/ui/Skeleton';
+import { exportPdfFromElement } from '@/utils/pdfExportUtils';
+
+const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
+
+const STATUS_LABELS: Record<string, string> = {
+  POSTED: 'Đã ghi sổ',
+  APPROVED: 'Đã duyệt',
+  DRAFT: 'Nháp (Chờ duyệt)',
+  REVERSED: 'Đã đảo bút toán',
+};
+
+interface CashReportFilters {
+  year?: number | '';
+  quarter?: number | '';
+  month?: number | '';
+  date_from?: string;
+  date_to?: string;
+}
 
 interface FinanceCashbookReportTabProps {
-  metrics: DashboardMetrics | undefined;
+  metrics?: DashboardMetrics;
   cashTransactions: CashTransaction[];
+  periodSummary?: PeriodSummary | null;
+  filters?: CashReportFilters;
+  onFiltersChange?: (next: CashReportFilters) => void;
   isLoading: boolean;
   onExportExcel: () => void;
   isExportingExcel: boolean;
-  onExportDebts?: () => void;
-  isExportingDebts?: boolean;
+  onExportDebts: () => void;
+  isExportingDebts: boolean;
 }
 
 export const FinanceCashbookReportTab: React.FC<FinanceCashbookReportTabProps> = ({
   metrics,
   cashTransactions,
+  periodSummary,
+  filters,
+  onFiltersChange,
   isLoading,
   onExportExcel,
   isExportingExcel,
@@ -26,276 +48,323 @@ export const FinanceCashbookReportTab: React.FC<FinanceCashbookReportTabProps> =
   isExportingDebts,
 }) => {
   const { activeCooperative } = useTenantContextStore();
-  const coopName = activeCooperative?.legal_name || 'Hợp tác xã Nông nghiệp';
+  const reportRef = useRef<HTMLDivElement>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
 
-  const totalIncome = metrics?.finance?.total_income ?? cashTransactions
-    .filter((tx) => tx.transactionType === 'INCOME')
-    .reduce((sum, tx) => sum + (tx.amount || 0), 0);
+  const postedTransactions = cashTransactions.filter(
+    (c) => c.status === 'POSTED' && !c.reversalOfId
+  );
 
-  const totalExpense = metrics?.finance?.total_expense ?? cashTransactions
-    .filter((tx) => tx.transactionType === 'EXPENSE')
-    .reduce((sum, tx) => sum + (tx.amount || 0), 0);
+  const totalIncome =
+    periodSummary?.period_income ??
+    postedTransactions
+      .filter((c) => c.transactionType === 'INCOME')
+      .reduce((s, c) => s + Number(c.amount || 0), 0);
 
-  const netBalance = metrics?.finance?.net_balance ?? (totalIncome - totalExpense);
-  const totalReceivables = metrics?.finance?.total_receivables ?? 0;
+  const totalExpense =
+    periodSummary?.period_expense ??
+    postedTransactions
+      .filter((c) => c.transactionType === 'EXPENSE')
+      .reduce((s, c) => s + Number(c.amount || 0), 0);
+
+  const totalReceivables = Number(metrics?.finance?.total_receivables ?? metrics?.totalReceivables ?? 0);
+  const netBalance = periodSummary?.closing_balance ?? totalIncome - totalExpense;
 
   const handlePrint = () => {
-    const tableRows = cashTransactions.map((tx, idx) => `
-      <tr>
-        <td style="text-align:center;">${idx + 1}</td>
-        <td style="font-family:monospace; font-weight:bold;">${tx.voucherNumber || tx.id.slice(0, 8)}</td>
-        <td>${tx.transactionDate}</td>
-        <td><strong style="color: ${tx.transactionType === 'INCOME' ? '#0f766e' : '#b91c1c'};">${tx.transactionType === 'INCOME' ? 'Thu tiền' : 'Chi tiền'}</strong></td>
-        <td>${tx.category}</td>
-        <td>${tx.description || '—'}</td>
-        <td style="text-align:right; font-family:monospace; font-weight:bold; color: ${tx.transactionType === 'INCOME' ? '#0f766e' : '#b91c1c'};">
-          ${tx.transactionType === 'INCOME' ? '+' : '-'}${(tx.amount || 0).toLocaleString('vi-VN')} ₫
-        </td>
-        <td style="text-align:center;">${tx.status === 'APPROVED' ? 'Đã duyệt' : 'Chờ duyệt'}</td>
-      </tr>
-    `).join('');
-
-    const html = `
-      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 20px; color: #1e293b;">
-        <div style="border-bottom: 2px solid #0f766e; padding-bottom: 12px; margin-bottom: 20px;">
-          <h2 style="margin: 0; color: #0f766e; font-size: 20px; text-transform: uppercase;">${coopName}</h2>
-          <h1 style="margin: 6px 0 0 0; color: #0f172a; font-size: 16px;">SỔ QUỸ TIỀN MẶT & BÁO CÁO DÒNG TIỀN THU - CHI</h1>
-          <div style="font-size: 12px; color: #64748b; margin-top: 4px;">Căn cứ Chế độ Kế toán HTX (Thông tư 71/2024/TT-BTC & TT 24/2017/TT-BTC) • Ngày trích xuất: ${new Date().toLocaleDateString('vi-VN')}</div>
-        </div>
-
-        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px;">
-          <div style="padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc;">
-            <div style="font-size: 11px; color: #64748b;">Tổng thu quỹ</div>
-            <div style="font-size: 18px; font-weight: bold; color: #0f766e;">+${totalIncome.toLocaleString('vi-VN')} ₫</div>
-          </div>
-          <div style="padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc;">
-            <div style="font-size: 11px; color: #64748b;">Tổng chi quỹ</div>
-            <div style="font-size: 18px; font-weight: bold; color: #b91c1c;">-${totalExpense.toLocaleString('vi-VN')} ₫</div>
-          </div>
-          <div style="padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc;">
-            <div style="font-size: 11px; color: #64748b;">Tồn quỹ khả dụng</div>
-            <div style="font-size: 18px; font-weight: bold; color: #0f172a;">${netBalance.toLocaleString('vi-VN')} ₫</div>
-          </div>
-          <div style="padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc;">
-            <div style="font-size: 11px; color: #64748b;">Công nợ phải thu</div>
-            <div style="font-size: 18px; font-weight: bold; color: #d97706;">${totalReceivables.toLocaleString('vi-VN')} ₫</div>
-          </div>
-        </div>
-
-        <table style="width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 15px;">
-          <thead>
-            <tr style="background: #f1f5f9; border-bottom: 2px solid #cbd5e1;">
-              <th style="padding: 8px; border: 1px solid #cbd5e1;">STT</th>
-              <th style="padding: 8px; border: 1px solid #cbd5e1;">Mã chứng từ</th>
-              <th style="padding: 8px; border: 1px solid #cbd5e1;">Ngày lập</th>
-              <th style="padding: 8px; border: 1px solid #cbd5e1;">Loại</th>
-              <th style="padding: 8px; border: 1px solid #cbd5e1;">Khoản mục</th>
-              <th style="padding: 8px; border: 1px solid #cbd5e1;">Diễn giải</th>
-              <th style="padding: 8px; border: 1px solid #cbd5e1; text-align:right;">Số tiền</th>
-              <th style="padding: 8px; border: 1px solid #cbd5e1; text-align:center;">Trạng thái</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${tableRows}
-          </tbody>
-        </table>
-
-        <div style="display: flex; justify-content: space-between; margin-top: 40px; font-size: 12px;">
-          <div style="text-align: center;">
-            <strong>THỦ QUỸ</strong><br/><br/><br/>
-            (Ký và ghi rõ họ tên)
-          </div>
-          <div style="text-align: center;">
-            <strong>KẾ TOÁN TRƯỞNG</strong><br/><br/><br/>
-            (Ký và ghi rõ họ tên)
-          </div>
-          <div style="text-align: center;">
-            <strong>GIÁM ĐỐC HTX</strong><br/><br/><br/>
-            (Ký tên và đóng dấu)
-          </div>
-        </div>
-      </div>
-    `;
-
-    openInteractivePrintWindow({
-      title: `Sổ Quỹ Tiền Mặt - ${coopName}`,
-      filename: `so_quy_tien_mat_${new Date().toISOString().slice(0, 10)}.html`,
-      contentHtml: html,
-      orientation: 'landscape',
-    });
+    window.print();
   };
 
-  return (
-    <div className="space-y-5 animate-fade-in">
-      {/* 4 Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Tổng thu tiền vào quỹ</span>
-            <TrendingUp className="w-4 h-4 text-emerald-600" />
-          </div>
-          {isLoading ? (
-            <Skeleton className="h-8 w-28 mt-2" />
-          ) : (
-            <div className="text-xl font-black text-emerald-700 mt-1 truncate">
-              {totalIncome.toLocaleString('vi-VN')} ₫
-            </div>
-          )}
-          <div className="text-[11px] text-slate-400 mt-1 font-medium">
-            Bán nông sản, hoàn ứng & vốn góp
-          </div>
-        </div>
+  const handleExportPdf = async () => {
+    if (!reportRef.current) return;
+    try {
+      setIsExportingPdf(true);
+      await exportPdfFromElement(
+        reportRef.current,
+        `bao_cao_so_quy_${new Date().toISOString().slice(0, 10)}`,
+        { orientation: 'landscape' }
+      );
+    } catch (err) {
+      console.error('Lỗi xuất PDF:', err);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
 
-        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Tổng chi tiền ra quỹ</span>
-            <TrendingDown className="w-4 h-4 text-rose-600" />
-          </div>
-          {isLoading ? (
-            <Skeleton className="h-8 w-28 mt-2" />
-          ) : (
-            <div className="text-xl font-black text-rose-700 mt-1 truncate">
-              {totalExpense.toLocaleString('vi-VN')} ₫
-            </div>
-          )}
-          <div className="text-[11px] text-slate-400 mt-1 font-medium">
-            Thu mua nông sản & mua vật tư
-          </div>
-        </div>
-
-        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Tồn quỹ khả dụng</span>
-            <Wallet className="w-4 h-4 text-blue-600" />
-          </div>
-          {isLoading ? (
-            <Skeleton className="h-8 w-28 mt-2" />
-          ) : (
-            <div className={`text-xl font-black mt-1 truncate ${netBalance >= 0 ? 'text-slate-900' : 'text-rose-700'}`}>
-              {netBalance.toLocaleString('vi-VN')} ₫
-            </div>
-          )}
-          <div className="text-[11px] text-slate-400 mt-1 font-medium">
-            Tiền mặt tại quỹ & ngân hàng
-          </div>
-        </div>
-
-        <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Công nợ phải thu xã viên</span>
-            <DollarSign className="w-4 h-4 text-amber-600" />
-          </div>
-          {isLoading ? (
-            <Skeleton className="h-8 w-28 mt-2" />
-          ) : (
-            <div className="text-xl font-black text-amber-700 mt-1 truncate">
-              {totalReceivables.toLocaleString('vi-VN')} ₫
-            </div>
-          )}
-          <div className="text-[11px] text-slate-400 mt-1 font-medium">
-            Tạm ứng phân bón, thuốc BVTV & giống
-          </div>
-        </div>
+  if (isLoading) {
+    return (
+      <div className="bg-white p-12 rounded-b-2xl border border-slate-200 flex items-center justify-center gap-2 text-xs text-slate-500">
+        <Loader2 className="w-5 h-5 text-emerald-600 animate-spin" />
+        <span>Đang tổng hợp sổ quỹ &amp; dòng tiền...</span>
       </div>
+    );
+  }
 
-      {/* Action Toolbar & Cashbook Table */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <div>
-            <h3 className="text-sm font-extrabold text-slate-900">
-              Nhật ký Sổ Quỹ Thu - Chi gần nhất
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Toàn bộ bút toán thu chi gắn liền với kiểm soát chứng từ và phân tách trách nhiệm kế toán.
-            </p>
+  return (
+    <div className="space-y-4">
+      {/* Export Toolbar & Period Filters */}
+      <div className="bg-white p-3.5 rounded-b-2xl border border-slate-200 shadow-2xs space-y-3 print:hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
+            <DollarSign className="w-4 h-4 text-emerald-600" />
+            <span>Báo cáo Sổ quỹ Tiền mặt &amp; Dòng tiền (TT 71/2024/TT-BTC)</span>
           </div>
-          <div className="flex items-center gap-2">
+
+          <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
+              onClick={onExportDebts}
+              disabled={isExportingDebts}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs rounded-xl cursor-pointer disabled:opacity-50"
+            >
+              {isExportingDebts ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Receipt className="w-3.5 h-3.5" />}
+              Xuất Sổ Công Nợ (.xlsx)
+            </button>
+            <button
+              type="button"
               onClick={onExportExcel}
               disabled={isExportingExcel}
-              className="px-3.5 py-1.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 font-bold text-xs inline-flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold text-xs rounded-xl cursor-pointer disabled:opacity-50"
             >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-              {isExportingExcel ? 'Đang xuất...' : 'Xuất Sổ Quỹ Excel'}
+              {isExportingExcel ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5 text-emerald-600" />}
+              Xuất Sổ Quỹ (.xlsx)
             </button>
-            {onExportDebts && (
-              <button
-                onClick={onExportDebts}
-                disabled={isExportingDebts}
-                className="px-3.5 py-1.5 rounded-xl border border-amber-300 bg-white hover:bg-amber-50 text-amber-800 font-bold text-xs inline-flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer disabled:opacity-50"
-              >
-                <FileSpreadsheet className="w-4 h-4 text-amber-600" />
-                {isExportingDebts ? 'Đang xuất...' : 'Xuất Sổ Công Nợ Excel'}
-              </button>
-            )}
             <button
-              onClick={handlePrint}
-              className="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+              type="button"
+              onClick={handleExportPdf}
+              disabled={isExportingPdf}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold text-xs rounded-xl cursor-pointer disabled:opacity-50"
             >
-              <Printer className="w-4 h-4" /> In / Lưu PDF
+              {isExportingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+              Tải PDF (.pdf)
+            </button>
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl cursor-pointer"
+            >
+              <Printer className="w-4 h-4" /> In trực tiếp
             </button>
           </div>
         </div>
 
-        {/* Table */}
-        <div className="overflow-x-auto">
+        {onFiltersChange && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
+            <Calendar className="w-3.5 h-3.5 text-slate-400" />
+            <span className="font-bold text-[11px] uppercase text-slate-400">Kỳ báo cáo:</span>
+            <select
+              value={filters?.year || ''}
+              onChange={(e) =>
+                onFiltersChange({
+                  ...filters,
+                  year: e.target.value ? Number(e.target.value) : '',
+                  date_from: '',
+                  date_to: '',
+                })
+              }
+              className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              <option value="">Tất cả năm</option>
+              <option value={2026}>Năm 2026</option>
+              <option value={2025}>Năm 2025</option>
+              <option value={2024}>Năm 2024</option>
+              <option value={2023}>Năm 2023</option>
+            </select>
+            <select
+              value={filters?.quarter || ''}
+              disabled={!filters?.year}
+              onChange={(e) =>
+                onFiltersChange({
+                  ...filters,
+                  quarter: e.target.value ? Number(e.target.value) : '',
+                  month: '',
+                  date_from: '',
+                  date_to: '',
+                })
+              }
+              className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-700 cursor-pointer disabled:opacity-40"
+            >
+              <option value="">Cả năm</option>
+              <option value={1}>Quý 1</option>
+              <option value={2}>Quý 2</option>
+              <option value={3}>Quý 3</option>
+              <option value={4}>Quý 4</option>
+            </select>
+            <input
+              type="date"
+              value={filters?.date_from || ''}
+              onChange={(e) =>
+                onFiltersChange({ ...filters, year: '', quarter: '', date_from: e.target.value })
+              }
+              className="px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs text-slate-700"
+            />
+            <span>–</span>
+            <input
+              type="date"
+              value={filters?.date_to || ''}
+              onChange={(e) =>
+                onFiltersChange({ ...filters, year: '', quarter: '', date_to: e.target.value })
+              }
+              className="px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs text-slate-700"
+            />
+            {(filters?.year || filters?.date_from || filters?.date_to) && (
+              <button
+                type="button"
+                onClick={() =>
+                  onFiltersChange({ year: '', quarter: '', month: '', date_from: '', date_to: '' })
+                }
+                className="text-[11px] font-bold text-rose-600 hover:underline ml-1 cursor-pointer"
+              >
+                Xóa lọc
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Printable Report Body */}
+      <div
+        ref={reportRef}
+        className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-5 break-words whitespace-normal print:border-none print:p-0"
+      >
+        <div className="flex flex-wrap justify-between items-start gap-4 border-b border-slate-200 pb-4">
+          <div className="space-y-1">
+            <h2 className="text-sm font-black uppercase text-slate-900">
+              {activeCooperative?.legal_name || activeCooperative?.short_name || 'HỢP TÁC XÃ'}
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              MST: {activeCooperative?.tax_code || '—'} • ĐC: {activeCooperative?.address || '—'}
+            </p>
+          </div>
+          <div className="text-right text-xs">
+            <span className="font-bold text-slate-800">Mẫu S07-HTX / TT 71/2024/TT-BTC</span>
+            <p className="text-[11px] text-slate-500">
+              Ngày in: {new Date().toLocaleDateString('vi-VN')}
+            </p>
+          </div>
+        </div>
+
+        <div className="text-center space-y-1">
+          <h3 className="text-base font-black text-slate-900 uppercase">
+            BÁO CÁO TỔNG HỢP SỔ QUỸ TIỀN MẶT &amp; NGÂN HÀNG
+          </h3>
+          <p className="text-xs text-slate-500">
+            {periodSummary?.date_from || periodSummary?.date_to
+              ? `Kỳ báo cáo: ${periodSummary?.date_from || '...'} đến ${periodSummary?.date_to || '...'}`
+              : 'Toàn bộ niên độ dữ liệu hiện có'}
+          </p>
+        </div>
+
+        {/* Summary Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+          <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
+            <span className="text-[10.5px] font-bold uppercase text-slate-500">Tồn đầu kỳ</span>
+            <p className="font-mono font-black text-slate-900 text-sm mt-0.5">
+              {money(periodSummary?.opening_balance ?? 0)}
+            </p>
+          </div>
+          <div className="p-3 bg-emerald-50/70 rounded-xl border border-emerald-200">
+            <span className="text-[10.5px] font-bold uppercase text-emerald-700">Tổng Thu trong kỳ</span>
+            <p className="font-mono font-black text-emerald-700 text-sm mt-0.5">
+              +{money(totalIncome)}
+            </p>
+          </div>
+          <div className="p-3 bg-rose-50/70 rounded-xl border border-rose-200">
+            <span className="text-[10.5px] font-bold uppercase text-rose-700">Tổng Chi trong kỳ</span>
+            <p className="font-mono font-black text-rose-700 text-sm mt-0.5">
+              -{money(totalExpense)}
+            </p>
+          </div>
+          <div className="p-3 bg-blue-50/70 rounded-xl border border-blue-200">
+            <span className="text-[10.5px] font-bold uppercase text-blue-700">Tồn cuối kỳ</span>
+            <p className="font-mono font-black text-blue-800 text-sm mt-0.5">{money(netBalance)}</p>
+          </div>
+          <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200">
+            <span className="text-[10.5px] font-bold uppercase text-amber-800">Nợ phải thu hiện hành</span>
+            <p className="font-mono font-black text-amber-800 text-sm mt-0.5">
+              {money(totalReceivables)}
+            </p>
+          </div>
+        </div>
+
+        {/* Full Transaction Table (NO silent 15-row truncation) */}
+        <div className="overflow-x-auto border border-slate-200 rounded-xl">
           <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                <th className="py-2.5 px-3">Mã phiếu</th>
-                <th className="py-2.5 px-3">Ngày lập</th>
-                <th className="py-2.5 px-3">Loại phiếu</th>
-                <th className="py-2.5 px-3">Khoản mục</th>
-                <th className="py-2.5 px-3">Diễn giải</th>
-                <th className="py-2.5 px-3 text-right">Số tiền</th>
+            <thead className="bg-slate-100 text-slate-800 font-bold border-b border-slate-200">
+              <tr>
+                <th className="py-2.5 px-3">Ngày</th>
+                <th className="py-2.5 px-3">Số phiếu</th>
+                <th className="py-2.5 px-3">Kênh quỹ</th>
+                <th className="py-2.5 px-3">Loại</th>
+                <th className="py-2.5 px-3">Hạng mục &amp; Diễn giải</th>
+                <th className="py-2.5 px-3 text-right">Số tiền (VNĐ)</th>
                 <th className="py-2.5 px-3 text-center">Trạng thái</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-              {isLoading ? (
+            <tbody className="divide-y divide-slate-100">
+              {cashTransactions.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-6 text-center text-slate-400">Đang tải nhật ký sổ quỹ...</td>
-                </tr>
-              ) : cashTransactions.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-6 text-center text-slate-400">Chưa có giao dịch sổ quỹ nào.</td>
+                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                    Không có chứng từ thu/chi nào trong kỳ đã chọn.
+                  </td>
                 </tr>
               ) : (
-                cashTransactions.slice(0, 15).map((tx) => (
-                  <tr key={tx.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="py-2.5 px-3 font-mono font-bold text-slate-800">
-                      {tx.voucherNumber || tx.id.slice(0, 8)}
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-600">{tx.transactionDate}</td>
-                    <td className="py-2.5 px-3">
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-bold ${
-                        tx.transactionType === 'INCOME'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-rose-100 text-rose-800'
-                      }`}>
-                        {tx.transactionType === 'INCOME' ? (
-                          <>
-                            <ArrowDownRight className="w-3 h-3 text-emerald-700" /> Thu quỹ
-                          </>
-                        ) : (
-                          <>
-                            <ArrowUpRight className="w-3 h-3 text-rose-700" /> Chi quỹ
-                          </>
-                        )}
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-700 font-medium">{tx.category}</td>
-                    <td className="py-2.5 px-3 text-slate-500 break-words">{tx.description || '—'}</td>
-                    <td className={`py-2.5 px-3 text-right font-mono font-bold ${
-                      tx.transactionType === 'INCOME' ? 'text-emerald-700' : 'text-rose-700'
-                    }`}>
-                      {tx.transactionType === 'INCOME' ? '+' : '-'}{(tx.amount || 0).toLocaleString('vi-VN')} ₫
-                    </td>
-                    <td className="py-2.5 px-3 text-center">
-                      <span className="pill-badge pill-green text-[10px]">Đã ghi sổ</span>
-                    </td>
-                  </tr>
-                ))
+                cashTransactions.map((tx) => {
+                  const isIncome = tx.transactionType === 'INCOME';
+                  const isReversed = tx.status === 'REVERSED' || Boolean(tx.reversalOfId);
+                  return (
+                    <tr
+                      key={tx.id}
+                      className={`break-inside-avoid ${isReversed ? 'opacity-65 bg-slate-50/80' : ''}`}
+                    >
+                      <td className="py-2 px-3 font-mono whitespace-nowrap">{tx.transactionDate}</td>
+                      <td className="py-2 px-3 font-mono font-bold whitespace-nowrap">
+                        {tx.voucherNumber}
+                      </td>
+                      <td className="py-2 px-3 whitespace-nowrap">
+                        {tx.fundChannel === 'BANK_112' ? 'TK 112 (NH)' : 'TK 111 (TM)'}
+                      </td>
+                      <td className="py-2 px-3 font-bold whitespace-nowrap">
+                        <span className={isIncome ? 'text-emerald-700' : 'text-rose-700'}>
+                          {isIncome ? 'Phiếu Thu' : 'Phiếu Chi'}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 break-words whitespace-normal min-w-[200px]">
+                        <div className="font-bold text-slate-800">{tx.category}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {tx.personName} {tx.description ? `— ${tx.description}` : ''}
+                        </div>
+                      </td>
+                      <td
+                        className={`py-2 px-3 text-right font-mono font-bold whitespace-nowrap ${
+                          tx.status === 'REVERSED'
+                            ? 'line-through text-slate-400'
+                            : isIncome
+                            ? 'text-emerald-700'
+                            : 'text-rose-700'
+                        }`}
+                      >
+                        {isIncome ? '+' : '-'}
+                        {money(tx.amount)}
+                      </td>
+                      <td className="py-2 px-3 text-center whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10.5px] font-bold ${
+                            tx.status === 'POSTED'
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                              : tx.status === 'REVERSED'
+                              ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                              : tx.status === 'APPROVED'
+                              ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          {tx.status === 'REVERSED' && <RotateCcw className="w-3 h-3" />}
+                          {STATUS_LABELS[tx.status] || tx.status}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

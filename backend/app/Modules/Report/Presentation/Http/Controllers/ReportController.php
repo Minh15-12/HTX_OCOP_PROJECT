@@ -137,25 +137,55 @@ class ReportController extends BaseController
             return $this->error('FORBIDDEN', 'Bạn không có quyền kết xuất sổ quỹ tiền mặt', status: 403);
         }
 
+        $filters = $request->only([
+            'date_from',
+            'date_to',
+            'year',
+            'quarter',
+            'month',
+            'accounting_period_id',
+            'transaction_type',
+            'status',
+            'fund_channel',
+            'category',
+            'search',
+        ]);
+
+        $coopId = $this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null;
+        $window = app(\Modules\Finance\Application\Services\CashTransactionService::class)->resolveDateWindow($filters, $coopId);
+
         $query = CashTransactionModel::query();
-        if ($this->tenantContext->hasTenant()) {
-            $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
+        if ($coopId) {
+            $query->where('cooperative_id', $coopId);
         }
 
-        if ($request->filled('date_from')) {
-            $query->where('transaction_date', '>=', $request->input('date_from'));
+        if (!empty($window['date_from'])) {
+            $query->where('transaction_date', '>=', $window['date_from']);
         }
-        if ($request->filled('date_to')) {
-            $query->where('transaction_date', '<=', $request->input('date_to'));
+        if (!empty($window['date_to'])) {
+            $query->where('transaction_date', '<=', $window['date_to']);
+        }
+        if (!empty($filters['transaction_type'])) {
+            $query->where('transaction_type', $filters['transaction_type']);
+        }
+        if (!empty($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+        if (!empty($filters['fund_channel'])) {
+            $query->where('fund_channel', $filters['fund_channel']);
+        }
+        if (!empty($filters['category'])) {
+            $query->where('category', $filters['category']);
         }
 
-        $transactions = $query->orderBy('transaction_date', 'desc')->get();
+        $transactions = $query->orderBy('transaction_date', 'desc')->orderBy('created_at', 'desc')->get();
 
         $headers = [
             'STT',
             'Mã phiếu',
             'Ngày giao dịch',
             'Loại giao dịch',
+            'Kênh quỹ',
             'Khoản mục',
             'Số tiền (VNĐ)',
             'Phương thức',
@@ -167,17 +197,26 @@ class ReportController extends BaseController
         $stt = 1;
         foreach ($transactions as $tx) {
             $evidenceRef = is_array($tx->evidence_reference) ? $tx->evidence_reference : [];
-            $paymentMethod = $evidenceRef['payment_method'] ?? 'CASH';
+            $paymentMethod = $evidenceRef['payment_method'] ?? (($tx->fund_channel ?? 'CASH_111') === 'BANK_112' ? 'BANK_TRANSFER' : 'CASH');
+            $methodLabel = $paymentMethod === 'BANK_TRANSFER' ? 'Chuyển khoản' : 'Tiền mặt';
+            $channelLabel = ($tx->fund_channel ?? 'CASH_111') === 'BANK_112' ? 'Ngân hàng (TK 112)' : 'Tiền mặt (TK 111)';
+            $statusLabel = match ($tx->status) {
+                'POSTED' => 'Đã ghi sổ',
+                'APPROVED' => 'Đã duyệt',
+                'REVERSED' => 'Đã đảo bút toán',
+                default => 'Nháp (Chờ duyệt)',
+            };
             $rows[] = [
                 $stt++,
                 $tx->voucher_number,
                 $tx->transaction_date ? $tx->transaction_date->format('Y-m-d') : '',
                 in_array($tx->transaction_type, ['INCOME', 'RECEIPT'], true) ? 'Thu' : 'Chi',
+                $channelLabel,
                 $tx->category,
                 (float) $tx->amount,
-                $paymentMethod,
+                $methodLabel,
                 $tx->description,
-                $tx->status,
+                $statusLabel,
             ];
         }
 

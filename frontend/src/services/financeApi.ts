@@ -10,9 +10,55 @@ export interface CashTransaction {
   transactionDate: string;
   personName: string;
   description: string;
-  status: 'DRAFT' | 'APPROVED' | 'POSTED';
+  status: 'DRAFT' | 'APPROVED' | 'POSTED' | 'REVERSED';
   paymentMethod: 'CASH' | 'BANK_TRANSFER';
+  fundChannel?: 'CASH_111' | 'BANK_112';
+  counterpartyScope?: string;
+  reversalOfId?: string | null;
   cooperativeId?: string;
+  cooperativeName?: string;
+}
+
+export interface PeriodSummary {
+  date_from: string | null;
+  date_to: string | null;
+  period_code: string | null;
+  opening_balance: number;
+  period_income: number;
+  period_expense: number;
+  net_change: number;
+  closing_balance: number;
+  cash_111_closing: number;
+  bank_112_closing: number;
+}
+
+export interface CashTransactionsQuery {
+  page?: number;
+  per_page?: number;
+  transaction_type?: 'INCOME' | 'EXPENSE' | '';
+  status?: 'DRAFT' | 'APPROVED' | 'POSTED' | 'REVERSED' | '';
+  category?: string;
+  fund_channel?: 'CASH_111' | 'BANK_112' | '';
+  search?: string;
+  date_from?: string;
+  date_to?: string;
+  year?: number | '';
+  quarter?: number | '';
+  month?: number | '';
+  accounting_period_id?: string;
+  sort?: string;
+}
+
+export interface CashTransactionsPagedResult {
+  items: CashTransaction[];
+  cashBreakdown: { cash_111: number; bank_112: number; total: number } | null;
+  periodSummary: PeriodSummary | null;
+  meta: {
+    page: number;
+    per_page: number;
+    total: number;
+    last_page: number;
+  };
 }
 
 export interface ReceivablePayable {
@@ -30,6 +76,18 @@ export interface ReceivablePayable {
   counterparty_id?: string | null;
 }
 
+export interface ReceivablePayablesQuery {
+  crop_season_id?: string;
+  member_id?: string;
+  debt_type?: 'RECEIVABLE' | 'PAYABLE' | '';
+  status?: string;
+  date_from?: string;
+  date_to?: string;
+  year?: number | '';
+  search?: string;
+  per_page?: number;
+}
+
 export interface SurplusPlan {
   id: string;
   fiscalYear: number;
@@ -42,15 +100,20 @@ export interface SurplusPlan {
 
 export interface HarvestSettlementRecord {
   id: string;
+  settlement_batch_id?: string | null;
   settlement_date: string;
   amount: number;
   gross_amount?: number;
   debt_offset?: number;
   service_fee?: number;
+  service_fee_rate?: number;
   net_payout?: number;
+  fund_channel?: 'CASH_111' | 'BANK_112' | 'PAYABLE_336';
   payment_method: string;
   note?: string;
   debt_code: string;
+  crop_season_id?: string | null;
+  season_name?: string | null;
   member_id?: string;
   member_name: string;
   bank_name?: string | null;
@@ -59,12 +122,23 @@ export interface HarvestSettlementRecord {
   status: string;
 }
 
+export interface HarvestSettlementsQuery {
+  crop_season_id?: string;
+  member_id?: string;
+  date_from?: string;
+  date_to?: string;
+  year?: number | '';
+  status?: string;
+  search?: string;
+}
+
 export interface SettleSeasonPayload {
   season_id: string;
   member_id: string;
   grade_a_price?: number;
   grade_b_price?: number;
   service_fee_rate?: number;
+  fund_channel?: 'CASH_111' | 'BANK_112' | 'PAYABLE_336';
 }
 
 export interface SettleSeasonResult {
@@ -84,6 +158,47 @@ export interface SettleSeasonResult {
   remaining_member_debt: number;
 }
 
+export interface AccountingPeriodRecord {
+  id: string;
+  cooperative_id: string;
+  period_code: string;
+  start_date: string;
+  end_date: string;
+  status: 'OPEN' | 'CLOSED';
+  closed_by?: string | null;
+  closed_at?: string | null;
+}
+
+export interface JournalEntryLine {
+  account_code: string;
+  debit_amount: number;
+  credit_amount: number;
+  member_id?: string | null;
+  partner_scope?: string | null;
+}
+
+export interface JournalEntryRecord {
+  id: string;
+  entry_number: string;
+  posting_date: string;
+  source_type: string;
+  source_id?: string | null;
+  description: string;
+  status: string;
+  lines: JournalEntryLine[];
+}
+
+export interface JournalQueryParams {
+  page?: number;
+  per_page?: number;
+  source_type?: string;
+  year?: number | '';
+  date_from?: string;
+  date_to?: string;
+  account_code?: string;
+  search?: string;
+}
+
 export const mapApiCashTransactionToFrontend = (item: any): CashTransaction => {
   const rawType = String(item.transaction_type || item.type || '').toUpperCase();
   const normalizedType: 'INCOME' | 'EXPENSE' =
@@ -95,28 +210,61 @@ export const mapApiCashTransactionToFrontend = (item: any): CashTransaction => {
       ? 'EXPENSE'
       : 'INCOME';
 
+  const paymentMethod: 'CASH' | 'BANK_TRANSFER' =
+    item.payment_method === 'BANK_TRANSFER' ||
+    item.evidence_reference?.payment_method === 'BANK_TRANSFER' ||
+    item.fund_channel === 'BANK_112'
+      ? 'BANK_TRANSFER'
+      : 'CASH';
+
   return {
     id: item.id,
     voucherNumber: item.voucher_number || item.voucherNumber || item.code || item.id,
     transactionType: normalizedType,
     category: item.category || 'Thu chi nghiệp vụ',
     amount: Math.abs(Number(item.amount || 0)),
-    transactionDate: item.transaction_date || item.created_at ? String(item.transaction_date || item.created_at).slice(0, 10) : getVietnamDateString(),
-    personName: item.payer_payee || item.member_name || item.person_name || item.personName || item.creator_name || 'Kế toán HTX',
+    transactionDate:
+      item.transaction_date || item.created_at
+        ? String(item.transaction_date || item.created_at).slice(0, 10)
+        : getVietnamDateString(),
+    personName:
+      item.payer_payee ||
+      item.member_name ||
+      item.person_name ||
+      item.personName ||
+      item.creator_name ||
+      'Kế toán HTX',
     description: item.description || item.note || '',
-    status: item.status || 'POSTED',
-    paymentMethod: item.payment_method || item.evidence_reference?.payment_method || 'CASH',
+    status: (item.status || 'POSTED') as CashTransaction['status'],
+    paymentMethod,
+    fundChannel: (item.fund_channel || (paymentMethod === 'BANK_TRANSFER' ? 'BANK_112' : 'CASH_111')) as
+      | 'CASH_111'
+      | 'BANK_112',
+    counterpartyScope: item.counterparty_scope,
+    reversalOfId: item.reversal_of_id || null,
     cooperativeId: item.cooperative_id,
+    cooperativeName: item.cooperative_name,
   };
 };
 
+function compactParams(params?: Record<string, any>): Record<string, any> {
+  if (!params) return {};
+  const cleaned: Record<string, any> = {};
+  Object.entries(params).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '') {
+      cleaned[k] = v;
+    }
+  });
+  return cleaned;
+}
+
 export const financeApi = {
   // Cash Transactions
-  async getCashTransactions(params?: { per_page?: number }): Promise<CashTransaction[]> {
+  async getCashTransactions(params?: CashTransactionsQuery): Promise<CashTransaction[]> {
     const res = await apiClient.get<any>('/cash-transactions', {
-      params: { per_page: params?.per_page ?? 100 },
+      params: { per_page: params?.per_page ?? 100, ...compactParams(params) },
     });
-    const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+    const data = Array.isArray(res.data) ? res.data : res.data?.data || [];
     return data.map(mapApiCashTransactionToFrontend);
   },
 
@@ -129,6 +277,7 @@ export const financeApi = {
     payer_payee?: string;
     person_name?: string;
     payment_method?: 'CASH' | 'BANK_TRANSFER';
+    fund_channel?: 'CASH_111' | 'BANK_112';
     member_id?: string;
   }): Promise<CashTransaction> {
     const backendPayload = {
@@ -139,6 +288,8 @@ export const financeApi = {
       description: payload.description,
       payer_payee: payload.payer_payee || payload.person_name,
       payment_method: payload.payment_method || 'CASH',
+      fund_channel:
+        payload.fund_channel || (payload.payment_method === 'BANK_TRANSFER' ? 'BANK_112' : 'CASH_111'),
       member_id: payload.member_id || undefined,
     };
     const res = await apiClient.post<any>('/cash-transactions', backendPayload);
@@ -160,23 +311,31 @@ export const financeApi = {
     return mapApiCashTransactionToFrontend(res.data?.data || res.data || res);
   },
 
-  async getCashTransactionsWithMeta(params?: { per_page?: number }): Promise<{
-    items: CashTransaction[];
-    cashBreakdown: { cash_111: number; bank_112: number; total: number } | null;
-  }> {
+  async getCashTransactionsWithMeta(params?: CashTransactionsQuery): Promise<CashTransactionsPagedResult> {
     const res = await apiClient.get<any>('/cash-transactions', {
-      params: { per_page: params?.per_page ?? 100 },
+      params: { per_page: params?.per_page ?? 25, ...compactParams(params) },
     });
     const payload = res.data || res;
-    const rawList = Array.isArray(payload) ? payload : (payload.data || []);
+    const rawList = Array.isArray(payload) ? payload : payload.data || [];
     const meta = payload.meta || res.data?.meta || {};
     return {
       items: rawList.map(mapApiCashTransactionToFrontend),
-      cashBreakdown: meta.cash_breakdown || (meta.current_cash_balance !== undefined ? {
-        cash_111: Number(meta.current_cash_balance || 0),
-        bank_112: 0,
-        total: Number(meta.current_cash_balance || 0),
-      } : null),
+      cashBreakdown:
+        meta.cash_breakdown ||
+        (meta.current_cash_balance !== undefined
+          ? {
+              cash_111: Number(meta.current_cash_balance || 0),
+              bank_112: 0,
+              total: Number(meta.current_cash_balance || 0),
+            }
+          : null),
+      periodSummary: meta.period_summary || null,
+      meta: {
+        page: Number(meta.page || params?.page || 1),
+        per_page: Number(meta.per_page || params?.per_page || 25),
+        total: Number(meta.total ?? rawList.length),
+        last_page: Number(meta.last_page || 1),
+      },
     };
   },
 
@@ -193,9 +352,11 @@ export const financeApi = {
   },
 
   // Receivables & Payables
-  async getReceivablePayables(): Promise<ReceivablePayable[]> {
-    const res = await apiClient.get<any>('/receivable-payables', { params: { per_page: 200 } });
-    const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+  async getReceivablePayables(params?: ReceivablePayablesQuery): Promise<ReceivablePayable[]> {
+    const res = await apiClient.get<any>('/receivable-payables', {
+      params: { per_page: params?.per_page ?? 200, ...compactParams(params) },
+    });
+    const data = Array.isArray(res.data) ? res.data : res.data?.data || [];
     return data.map((item: any) => ({
       id: item.id,
       debtCode: item.debt_code || item.code || item.id,
@@ -214,7 +375,7 @@ export const financeApi = {
 
   async getDebtSettlements(debtId: string): Promise<any[]> {
     const res = await apiClient.get<any>(`/receivable-payables/${debtId}/settlements`);
-    return Array.isArray(res.data) ? res.data : (res.data?.data || []);
+    return Array.isArray(res.data) ? res.data : res.data?.data || [];
   },
 
   async createReceivablePayable(payload: {
@@ -236,7 +397,7 @@ export const financeApi = {
       debtorName: item.counterparty_name || payload.counterparty_name,
       totalAmount: Number(item.original_amount ?? payload.original_amount),
       remainingAmount: Number(item.outstanding_amount ?? payload.original_amount),
-      dueDate: item.due_date ? String(item.due_date).slice(0, 10) : (payload.due_date || ''),
+      dueDate: item.due_date ? String(item.due_date).slice(0, 10) : payload.due_date || '',
       status: item.status || 'PENDING',
       description: item.description || payload.description || '',
     };
@@ -245,7 +406,7 @@ export const financeApi = {
   // Surplus Distribution Plans
   async getSurplusPlans(): Promise<SurplusPlan[]> {
     const res = await apiClient.get<any>('/surplus-distribution-plans');
-    const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+    const data = Array.isArray(res.data) ? res.data : res.data?.data || [];
     return data.map((item: any) => ({
       id: item.id,
       fiscalYear: Number(item.fiscal_year || 2025),
@@ -257,21 +418,28 @@ export const financeApi = {
     }));
   },
 
-  // Harvest Settlements & Debt Offsets (Phase 0 & 2)
-  async getHarvestSettlements(): Promise<HarvestSettlementRecord[]> {
-    const res = await apiClient.get<any>('/harvests/settlements');
-    const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+  // Harvest Settlements & Debt Offsets
+  async getHarvestSettlements(params?: HarvestSettlementsQuery): Promise<HarvestSettlementRecord[]> {
+    const res = await apiClient.get<any>('/harvests/settlements', {
+      params: compactParams(params),
+    });
+    const data = Array.isArray(res.data) ? res.data : res.data?.data || [];
     return data.map((item: any) => ({
       id: item.id,
+      settlement_batch_id: item.settlement_batch_id ?? null,
       settlement_date: item.settlement_date || getVietnamDateString(),
       amount: Number(item.amount || 0),
       gross_amount: item.gross_amount !== undefined ? Number(item.gross_amount) : undefined,
       debt_offset: item.debt_offset !== undefined ? Number(item.debt_offset) : undefined,
       service_fee: item.service_fee !== undefined ? Number(item.service_fee) : undefined,
+      service_fee_rate: item.service_fee_rate !== undefined ? Number(item.service_fee_rate) : undefined,
       net_payout: item.net_payout !== undefined ? Number(item.net_payout) : undefined,
+      fund_channel: item.fund_channel || 'CASH_111',
       payment_method: item.payment_method || 'HARVEST_OFFSET',
       note: item.note || '',
       debt_code: item.debt_code || 'CN-001',
+      crop_season_id: item.crop_season_id ?? null,
+      season_name: item.season_name ?? null,
       member_id: item.member_id,
       member_name: item.member_name || 'Xã viên HTX',
       bank_name: item.bank_name ?? null,
@@ -306,7 +474,7 @@ export const financeApi = {
     return res.data?.data || res.data || res;
   },
 
-  async getDebtAgingSummary(): Promise<{
+  async getDebtAgingSummary(params?: ReceivablePayablesQuery): Promise<{
     total_receivable: number;
     overdue_receivable: number;
     total_payable: number;
@@ -321,8 +489,51 @@ export const financeApi = {
       overdue_90_plus: number;
     };
   }> {
-    const res: any = await apiClient.get('/receivable-payables/summary');
+    const res: any = await apiClient.get('/receivable-payables/summary', {
+      params: compactParams(params),
+    });
     return res.data?.data || res.data || res;
   },
-};
 
+  // Accounting Periods & General Journal (TT 71/2024/TT-BTC)
+  async getAccountingPeriods(): Promise<AccountingPeriodRecord[]> {
+    const res = await apiClient.get<any>('/accounting-periods');
+    const data = Array.isArray(res.data) ? res.data : res.data?.data || [];
+    return data;
+  },
+
+  async createAccountingPeriod(payload: {
+    period_code: string;
+    start_date: string;
+    end_date: string;
+  }): Promise<AccountingPeriodRecord> {
+    const res = await apiClient.post<any>('/accounting-periods', payload);
+    return res.data?.data || res.data || res;
+  },
+
+  async closeAccountingPeriod(id: string): Promise<AccountingPeriodRecord> {
+    const res = await apiClient.post<any>(`/accounting-periods/${id}/close`);
+    return res.data?.data || res.data || res;
+  },
+
+  async getJournalEntries(params?: JournalQueryParams): Promise<{
+    items: JournalEntryRecord[];
+    meta: { page: number; per_page: number; total: number; last_page: number };
+  }> {
+    const res = await apiClient.get<any>('/journal-entries', {
+      params: { per_page: params?.per_page ?? 20, ...compactParams(params) },
+    });
+    const payload = res.data || res;
+    const items = Array.isArray(payload) ? payload : payload.data || [];
+    const meta = payload.meta || res.data?.meta || {};
+    return {
+      items,
+      meta: {
+        page: Number(meta.page || params?.page || 1),
+        per_page: Number(meta.per_page || params?.per_page || 20),
+        total: Number(meta.total ?? items.length),
+        last_page: Number(meta.last_page || 1),
+      },
+    };
+  },
+};

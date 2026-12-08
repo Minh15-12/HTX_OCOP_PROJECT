@@ -188,6 +188,7 @@ class HarvestController extends BaseController
             'grade_a_price' => ['nullable', 'numeric', 'min:0'],
             'grade_b_price' => ['nullable', 'numeric', 'min:0'],
             'service_fee_rate' => ['nullable', 'numeric', 'between:0,1'],
+            'fund_channel' => ['nullable', 'string', 'in:CASH_111,BANK_112,PAYABLE_336'],
         ]);
 
         $result = $settlementService->settleSeasonHarvests(
@@ -195,7 +196,8 @@ class HarvestController extends BaseController
             memberId: $request->input('member_id'),
             gradeAPrice: $request->filled('grade_a_price') ? (float) $request->input('grade_a_price') : 35000,
             gradeBPrice: $request->filled('grade_b_price') ? (float) $request->input('grade_b_price') : 25000,
-            serviceFeeRate: $request->filled('service_fee_rate') ? (float) $request->input('service_fee_rate') : 0.025
+            serviceFeeRate: $request->filled('service_fee_rate') ? (float) $request->input('service_fee_rate') : 0.025,
+            fundChannel: $request->input('fund_channel', 'CASH_111')
         );
 
         return ApiResponse::success(
@@ -210,7 +212,8 @@ class HarvestController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem lịch sử quyết toán mùa vụ', status: 403);
         }
 
-        $settlements = $settlementService->listSeasonSettlements($request->all());
+        $filters = $request->only(['crop_season_id', 'member_id', 'date_from', 'date_to', 'year', 'status', 'search']);
+        $settlements = $settlementService->listSeasonSettlements($filters);
 
         return ApiResponse::success(
             data: $settlements,

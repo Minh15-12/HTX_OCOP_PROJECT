@@ -110,8 +110,28 @@ class AccountingController extends BaseController
         if ($request->filled('source_type')) {
             $query->where('source_type', $request->input('source_type'));
         }
-        if ($request->filled('year')) {
-            $query->whereYear('posting_date', (int) $request->input('year'));
+        if ($request->filled('year') && !$request->filled('date_from') && !$request->filled('date_to')) {
+            $year = (int) $request->input('year');
+            $query->where('posting_date', '>=', sprintf('%04d-01-01', $year))
+                ->where('posting_date', '<=', sprintf('%04d-12-31', $year));
+        }
+        if ($request->filled('date_from')) {
+            $query->where('posting_date', '>=', $request->input('date_from'));
+        }
+        if ($request->filled('date_to')) {
+            $query->where('posting_date', '<=', $request->input('date_to'));
+        }
+        if ($request->filled('account_code')) {
+            $accountCode = trim((string) $request->input('account_code'));
+            $query->whereHas('lines', fn ($q) => $q->where('account_code', 'like', $accountCode.'%'));
+        }
+        if ($request->filled('search')) {
+            $search = '%'.trim((string) $request->input('search')).'%';
+            $likeOp = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
+            $query->where(function ($q) use ($search, $likeOp) {
+                $q->where('entry_number', $likeOp, $search)
+                    ->orWhere('description', $likeOp, $search);
+            });
         }
 
         $paginator = $query->orderBy('posting_date', 'desc')

@@ -53,6 +53,22 @@ class ReceivablePayableService
             $query->where('member_id', $filters['member_id']);
         }
 
+        if (!empty($filters['year']) && empty($filters['date_from']) && empty($filters['date_to'])) {
+            $year = (int) $filters['year'];
+            if ($year >= 2000 && $year <= 2100) {
+                $filters['date_from'] = sprintf('%04d-01-01', $year);
+                $filters['date_to'] = sprintf('%04d-12-31', $year);
+            }
+        }
+
+        if (!empty($filters['date_from'])) {
+            $query->where('created_at', '>=', $filters['date_from'].' 00:00:00');
+        }
+
+        if (!empty($filters['date_to'])) {
+            $query->where('created_at', '<=', $filters['date_to'].' 23:59:59');
+        }
+
         if (!empty($filters['search'])) {
             $search = '%'.trim($filters['search']).'%';
             $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
@@ -353,9 +369,11 @@ class ReceivablePayableService
                 'crop_season_id' => $cropSeasonId,
                 'season_name' => $seasonName,
                 'gross_produce_value' => round($harvestProduceValue, 2),
+                'service_fee_rate' => $serviceFeeRate,
                 'service_fee' => $serviceFee,
                 'debt_offset' => round($debtOffset, 2),
                 'net_payout' => $netPayout,
+                'fund_channel' => $requestedChannel,
             ];
 
             $payoutCashTxId = null;
@@ -511,6 +529,29 @@ class ReceivablePayableService
 
         if ($this->tenantContext->hasTenant()) {
             $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
+        }
+
+        if (!empty($filters['crop_season_id'])) {
+            $query->where('crop_season_id', $filters['crop_season_id']);
+        }
+        if (!empty($filters['member_id'])) {
+            $query->where('member_id', $filters['member_id']);
+        }
+        if (!empty($filters['debt_type'])) {
+            $query->where('debt_type', $filters['debt_type']);
+        }
+        if (!empty($filters['year']) && empty($filters['date_from']) && empty($filters['date_to'])) {
+            $year = (int) $filters['year'];
+            if ($year >= 2000 && $year <= 2100) {
+                $filters['date_from'] = sprintf('%04d-01-01', $year);
+                $filters['date_to'] = sprintf('%04d-12-31', $year);
+            }
+        }
+        if (!empty($filters['date_from'])) {
+            $query->where('created_at', '>=', $filters['date_from'].' 00:00:00');
+        }
+        if (!empty($filters['date_to'])) {
+            $query->where('created_at', '<=', $filters['date_to'].' 23:59:59');
         }
 
         $allDebts = $query->whereNotIn('status', ['PAID', 'SETTLED', 'CANCELLED', 'WRITTEN_OFF'])

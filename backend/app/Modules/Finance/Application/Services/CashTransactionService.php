@@ -3,6 +3,7 @@
 namespace Modules\Finance\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -10,6 +11,7 @@ use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Finance\Application\DTOs\CreateCashTransactionDTO;
 use Modules\Finance\Domain\Entities\CashTransaction;
+use Modules\Finance\Infrastructure\Persistence\Models\AccountingPeriodModel;
 use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 
 class CashTransactionService
@@ -21,12 +23,83 @@ class CashTransactionService
         private readonly JournalPostingService $journalPostingService
     ) {}
 
+    public function resolveDateWindow(array $filters, ?string $coopId = null): array
+    {
+        if (!empty($filters['accounting_period_id'])) {
+            $periodQuery = AccountingPeriodModel::query()->where('id', $filters['accounting_period_id']);
+            if ($coopId) {
+                $periodQuery->where('cooperative_id', $coopId);
+            }
+            $period = $periodQuery->first();
+            if (!$period) {
+                throw new DomainException('Kỳ kế toán không tồn tại hoặc không thuộc Hợp tác xã hiện tại', 'ACCOUNTING_PERIOD_NOT_FOUND', null, 404);
+            }
+
+            return [
+                'date_from' => $period->start_date?->format('Y-m-d'),
+                'date_to' => $period->end_date?->format('Y-m-d'),
+                'period_code' => $period->period_code,
+            ];
+        }
+
+        if (!empty($filters['date_from']) || !empty($filters['date_to'])) {
+            return [
+                'date_from' => !empty($filters['date_from']) ? (string) $filters['date_from'] : null,
+                'date_to' => !empty($filters['date_to']) ? (string) $filters['date_to'] : null,
+                'period_code' => null,
+            ];
+        }
+
+        if (!empty($filters['year'])) {
+            $year = (int) $filters['year'];
+            if ($year >= 2000 && $year <= 2100) {
+                if (!empty($filters['month'])) {
+                    $month = max(1, min(12, (int) $filters['month']));
+                    $start = Carbon::create($year, $month, 1);
+
+                    return [
+                        'date_from' => $start->toDateString(),
+                        'date_to' => $start->copy()->endOfMonth()->toDateString(),
+                        'period_code' => sprintf('%04d-M%02d', $year, $month),
+                    ];
+                }
+
+                if (!empty($filters['quarter'])) {
+                    $quarter = max(1, min(4, (int) $filters['quarter']));
+                    $startMonth = (($quarter - 1) * 3) + 1;
+                    $start = Carbon::create($year, $startMonth, 1);
+
+                    return [
+                        'date_from' => $start->toDateString(),
+                        'date_to' => $start->copy()->addMonths(2)->endOfMonth()->toDateString(),
+                        'period_code' => sprintf('%04d-Q%d', $year, $quarter),
+                    ];
+                }
+
+                return [
+                    'date_from' => sprintf('%04d-01-01', $year),
+                    'date_to' => sprintf('%04d-12-31', $year),
+                    'period_code' => (string) $year,
+                ];
+            }
+        }
+
+        return [
+            'date_from' => null,
+            'date_to' => null,
+            'period_code' => null,
+        ];
+    }
+
     public function listTransactions(array $filters = [], int $perPage = 15, string $sort = '-transaction_date'): LengthAwarePaginator
     {
+        $coopId = $this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null;
+        $window = $this->resolveDateWindow($filters, $coopId);
+
         $query = CashTransactionModel::with(['cooperative', 'member', 'creator', 'approver']);
 
-        if ($this->tenantContext->hasTenant()) {
-            $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
+        if ($coopId) {
+            $query->where('cooperative_id', $coopId);
         }
 
         if (!empty($filters['transaction_type'])) {
@@ -45,10 +118,22 @@ class CashTransactionService
             $query->where('fund_channel', $filters['fund_channel']);
         }
 
+        if (!empty($window['date_from'])) {
+            $query->where('transaction_date', '>=', $window['date_from']);
+        }
+
+        if (!empty($window['date_to'])) {
+            $query->where('transaction_date', '<=', $window['date_to']);
+        }
+
         if (!empty($filters['search'])) {
-            $search = '%'.trim($filters['search']).'%';
+            $search = '%'.trim((string) $filters['search']).'%';
             $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
-            $query->where('voucher_number', $likeOp, $search);
+            $query->where(function ($q) use ($search, $likeOp) {
+                $q->where('voucher_number', $likeOp, $search)
+                    ->orWhere('payer_payee', $likeOp, $search)
+                    ->orWhere('description', $likeOp, $search);
+            });
         }
 
         $sortDirection = str_starts_with($sort, '-') ? 'desc' : 'asc';
@@ -56,9 +141,9 @@ class CashTransactionService
         $allowedSorts = ['transaction_date', 'created_at', 'voucher_number', 'amount', 'status'];
 
         if (in_array($sortField, $allowedSorts, true)) {
-            $query->orderBy($sortField, $sortDirection);
+            $query->orderBy($sortField, $sortDirection)->orderBy('created_at', $sortDirection);
         } else {
-            $query->orderBy('transaction_date', 'desc');
+            $query->orderBy('transaction_date', 'desc')->orderBy('created_at', 'desc');
         }
 
         return $query->paginate(min(max($perPage, 1), 100));
@@ -302,6 +387,80 @@ class CashTransactionService
             'cash_111' => $cash111,
             'bank_112' => $bank112,
             'total' => round($cash111 + $bank112, 2),
+        ];
+    }
+
+    public function calculatePeriodSummary(array $filters = [], ?string $cooperativeId = null): array
+    {
+        $coopId = $cooperativeId ?: ($this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null);
+        $window = $this->resolveDateWindow($filters, $coopId);
+        $dateFrom = $window['date_from'];
+        $dateTo = $window['date_to'];
+
+        $sumPostedNet = function ($baseQuery): float {
+            $inc = (float) (clone $baseQuery)->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
+            $exp = (float) (clone $baseQuery)->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
+
+            return round($inc - $exp, 2);
+        };
+
+        $makeBase = function () use ($coopId, $filters) {
+            $q = CashTransactionModel::query()
+                ->where('status', 'POSTED')
+                ->whereNull('reversal_of_id');
+            if ($coopId) {
+                $q->where('cooperative_id', $coopId);
+            }
+            if (!empty($filters['fund_channel'])) {
+                $q->where('fund_channel', $filters['fund_channel']);
+            }
+
+            return $q;
+        };
+
+        $openingBalance = 0.0;
+        if (!empty($dateFrom)) {
+            $openingBalance = $sumPostedNet((clone $makeBase())->where('transaction_date', '<', $dateFrom));
+        }
+
+        $periodQuery = $makeBase();
+        if (!empty($dateFrom)) {
+            $periodQuery->where('transaction_date', '>=', $dateFrom);
+        }
+        if (!empty($dateTo)) {
+            $periodQuery->where('transaction_date', '<=', $dateTo);
+        }
+
+        $periodIncome = round((float) (clone $periodQuery)->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount'), 2);
+        $periodExpense = round((float) (clone $periodQuery)->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount'), 2);
+        $closingBalance = round($openingBalance + $periodIncome - $periodExpense, 2);
+
+        $upToQuery = CashTransactionModel::query()
+            ->where('status', 'POSTED')
+            ->whereNull('reversal_of_id');
+        if ($coopId) {
+            $upToQuery->where('cooperative_id', $coopId);
+        }
+        if (!empty($dateTo)) {
+            $upToQuery->where('transaction_date', '<=', $dateTo);
+        }
+
+        $cash111Closing = $sumPostedNet((clone $upToQuery)->where(function ($q) {
+            $q->where('fund_channel', 'CASH_111')->orWhereNull('fund_channel');
+        }));
+        $bank112Closing = $sumPostedNet((clone $upToQuery)->where('fund_channel', 'BANK_112'));
+
+        return [
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'period_code' => $window['period_code'],
+            'opening_balance' => $openingBalance,
+            'period_income' => $periodIncome,
+            'period_expense' => $periodExpense,
+            'net_change' => round($periodIncome - $periodExpense, 2),
+            'closing_balance' => $closingBalance,
+            'cash_111_closing' => $cash111Closing,
+            'bank_112_closing' => $bank112Closing,
         ];
     }
 

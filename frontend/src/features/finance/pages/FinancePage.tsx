@@ -1,404 +1,387 @@
-import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import React, { useState } from 'react';
 import {
-  Wallet, Receipt, Wheat, TrendingUp, TrendingDown, DollarSign,
+  ChevronRight,
+  Wallet,
+  Receipt,
+  Plus,
+  Sprout,
+  BookOpen,
+  CalendarCheck,
+  AlertCircle,
 } from 'lucide-react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  financeApi,
   CashTransaction,
   ReceivablePayable,
-  SettleSeasonPayload,
+  HarvestSettlementRecord,
 } from '@/services/financeApi';
-import { fetchCropSeasons } from '@/services/cropSeasonApi';
-import { getMembersFromApi } from '@/services/memberService';
-import { useTenantContextStore } from '@/stores/tenantContextStore';
-
 import { CashbookTab } from '../components/CashbookTab';
 import { DebtsTab } from '../components/DebtsTab';
 import { HarvestSettlementsTab } from '../components/HarvestSettlementsTab';
-import { CashTransactionModal } from '../components/CashTransactionModal';
-import { DebtSettlementModal } from '../components/DebtSettlementModal';
-import { SeasonSettlementModal } from '../components/SeasonSettlementModal';
-import { VoucherPrintModal } from '../components/VoucherPrintModal';
-import { CashTransactionDrawer } from '../components/drawer/CashTransactionDrawer';
-
-const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
-
-type FinanceTab = 'cashbook' | 'debts' | 'settlements';
+import { GeneralJournalTab } from '../components/GeneralJournalTab';
+import { AccountingPeriodsTab } from '../components/AccountingPeriodsTab';
+import { FinanceKpiCards } from '../components/FinanceKpiCards';
+import { FinanceModals } from '../components/FinanceModals';
+import { useFinanceData } from '../hooks/useFinanceData';
 
 export const FinancePage: React.FC = () => {
-  const queryClient = useQueryClient();
-  const { activeCooperative } = useTenantContextStore();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const paramTab = searchParams.get('tab');
+  const {
+    activeTab,
+    setActiveTab,
+    canManageFinance,
+    canApproveFinance,
+    canClosePeriod,
+    cashFilters,
+    setCashFilters,
+    debtFilters,
+    setDebtFilters,
+    settlementFilters,
+    setSettlementFilters,
+    journalFilters,
+    setJournalFilters,
+    cashbookQuery,
+    debtsQuery,
+    agingSummaryQuery,
+    settlementsQuery,
+    periodsQuery,
+    journalQuery,
+    membersQuery,
+    seasonsQuery,
+    kpisQuery,
+    createCashMutation,
+    approveCashMutation,
+    postCashMutation,
+    reverseCashMutation,
+    createDebtMutation,
+    settleDebtMutation,
+    settleSeasonMutation,
+    openPeriodMutation,
+    closePeriodMutation,
+    jumpToPeriodInCashbook,
+  } = useFinanceData();
 
-  const [activeTab, setActiveTab] = useState<FinanceTab>(() => {
-    if (paramTab === 'harvest-settlements' || paramTab === 'settlements') return 'settlements';
-    if (paramTab === 'debts') return 'debts';
-    return 'cashbook';
-  });
-
-  useEffect(() => {
-    if (paramTab === 'harvest-settlements' || paramTab === 'settlements') {
-      setActiveTab('settlements');
-    } else if (paramTab === 'debts') {
-      setActiveTab('debts');
-    } else if (paramTab === 'cashbook') {
-      setActiveTab('cashbook');
-    }
-  }, [paramTab]);
-
-  const handleSelectTab = (tab: FinanceTab) => {
-    setActiveTab(tab);
-    setSearchParams({ tab });
-  };
-  const [toast, setToast] = useState<{ message: string; type: 'success' | 'danger' } | null>(null);
-
-  // Modals & Drawer state
-  const [cashModalOpen, setCashModalOpen] = useState(false);
-  const [settlementModalOpen, setSettlementModalOpen] = useState(false);
+  const [isCashModalOpen, setIsCashModalOpen] = useState(false);
+  const [isDebtModalOpen, setIsDebtModalOpen] = useState(false);
+  const [isSeasonSettlementModalOpen, setIsSeasonSettlementModalOpen] = useState(false);
   const [settleDebtTarget, setSettleDebtTarget] = useState<ReceivablePayable | null>(null);
-  const [selectedVoucherForPrint, setSelectedVoucherForPrint] = useState<CashTransaction | null>(null);
-  const [selectedTransaction, setSelectedTransaction] = useState<CashTransaction | null>(null);
+  const [selectedSettlementVoucher, setSelectedSettlementVoucher] =
+    useState<HarvestSettlementRecord | null>(null);
+  const [printVoucherTarget, setPrintVoucherTarget] = useState<CashTransaction | null>(null);
+  const [selectedCashItem, setSelectedCashItem] = useState<CashTransaction | null>(null);
+  const [processingCashId, setProcessingCashId] = useState<string | null>(null);
 
-  const showToast = (message: string, type: 'success' | 'danger' = 'success') => {
-    setToast({ message, type });
-    setTimeout(() => setToast(null), 3500);
-  };
+  const cashList = cashbookQuery.data?.items || [];
+  const cashMeta = cashbookQuery.data?.meta || { page: 1, per_page: 20, total: 0, last_page: 1 };
+  const cashBreakdown = cashbookQuery.data?.cashBreakdown || null;
+  const periodSummary = cashbookQuery.data?.periodSummary || null;
+  const debts = debtsQuery.data || [];
+  const agingSummary = agingSummaryQuery.data;
+  const settlements = settlementsQuery.data || [];
+  const periods = periodsQuery.data || [];
+  const journalEntries = journalQuery.data?.items || [];
+  const journalMeta = journalQuery.data?.meta || { page: 1, per_page: 20, total: 0, last_page: 1 };
+  const members = membersQuery.data || [];
+  const seasons = seasonsQuery.data || [];
+  const apiKpis = kpisQuery.data || null;
 
-  // Queries
-  const { data: cashList = [], isLoading: loadingCash } = useQuery({
-    queryKey: ['cashTransactions'],
-    queryFn: () => financeApi.getCashTransactions(),
-  });
+  const cashBalance = cashBreakdown
+    ? cashBreakdown.total
+    : periodSummary
+    ? periodSummary.closing_balance
+    : Number(apiKpis?.net_balance ?? 0);
 
-  const { data: debtsList = [], isLoading: loadingDebts } = useQuery({
-    queryKey: ['receivablePayables'],
-    queryFn: () => financeApi.getReceivablePayables(),
-  });
+  const pendingReceivables =
+    agingSummary?.total_receivable ??
+    debts
+      .filter((d) => d.debtType === 'RECEIVABLE' && d.status !== 'SETTLED')
+      .reduce((s, d) => s + (d.remainingAmount || 0), 0);
 
-  const { data: settlements = [], isLoading: loadingSettlements } = useQuery({
-    queryKey: ['harvestSettlements'],
-    queryFn: () => financeApi.getHarvestSettlements(),
-  });
-
-  const { data: financeKpis } = useQuery({
-    queryKey: ['financeKpis'],
-    queryFn: () => financeApi.getFinanceKpis(),
-  });
-
-  const { data: seasons = [] } = useQuery({
-    queryKey: ['cropSeasons'],
-    queryFn: () => fetchCropSeasons().catch(() => []),
-  });
-
-  const { data: members = [] } = useQuery({
-    queryKey: ['members'],
-    queryFn: () => getMembersFromApi().catch(() => []),
-  });
-
-  // Mutations
-  const createCashMutation = useMutation({
-    mutationFn: (payload: any) => financeApi.createCashTransaction(payload),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
-      queryClient.invalidateQueries({ queryKey: ['financeKpis'] });
-      setCashModalOpen(false);
-      showToast('Đã lưu phiếu Thu / Chi ở trạng thái Nháp (chờ duyệt)!');
-    },
-    onError: (err: any) => {
-      showToast(err?.message || 'Có lỗi khi tạo phiếu thu/chi', 'danger');
-    },
-  });
-
-  const approveCashMutation = useMutation({
-    mutationFn: (id: string) => financeApi.approveCashTransaction(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
-      queryClient.invalidateQueries({ queryKey: ['financeKpis'] });
-      showToast('Đã duyệt phiếu Thu / Chi thành công! Bước tiếp theo: Bấm "Ghi sổ quỹ" để cập nhật số dư.');
-    },
-    onError: (err: any) => {
-      showToast(err?.message || err?.response?.data?.message || 'Có lỗi khi duyệt phiếu', 'danger');
-    },
-  });
-
-  const postCashMutation = useMutation({
-    mutationFn: (id: string) => financeApi.postCashTransaction(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
-      queryClient.invalidateQueries({ queryKey: ['financeKpis'] });
-      showToast('Đã ghi sổ quỹ (POSTED) và cập nhật số dư thực tế thành công!');
-    },
-    onError: (err: any) => {
-      showToast(err?.message || err?.response?.data?.message || 'Không thể ghi sổ phiếu thu/chi', 'danger');
-    },
-  });
-
-  const reverseCashMutation = useMutation({
-    mutationFn: ({ id, reason }: { id: string; reason: string }) => financeApi.reverseCashTransaction(id, reason),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
-      queryClient.invalidateQueries({ queryKey: ['financeKpis'] });
-      showToast('Đã lập bút toán đảo phiếu thu/chi thành công!');
-    },
-    onError: (err: any) => {
-      showToast(err?.message || err?.response?.data?.message || 'Không thể lập bút toán đảo', 'danger');
-    },
-  });
-
-  const settleDebtMutation = useMutation({
-    mutationFn: (payload: {
-      debtId: string;
-      amount: number;
-      settlement_date: string;
-      payment_method: 'CASH' | 'BANK_TRANSFER';
-      note?: string;
-    }) => {
-      const { debtId, ...rest } = payload;
-      return financeApi.createDebtSettlement(debtId, rest);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
-      queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
-      queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
-      queryClient.invalidateQueries({ queryKey: ['financeKpis'] });
-      setSettleDebtTarget(null);
-      showToast('Đã thu hồi / cấn trừ công nợ thành công!');
-    },
-    onError: (err: any) => {
-      showToast(err?.message || err?.response?.data?.message || 'Có lỗi khi thu hồi công nợ', 'danger');
-    },
-  });
-
-  const settleSeasonMutation = useMutation({
-    mutationFn: (payload: SettleSeasonPayload) => financeApi.settleSeason(payload),
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ['harvestSettlements'] });
-      queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
-      queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
-      queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
-      queryClient.invalidateQueries({ queryKey: ['financeKpis'] });
-      setSettlementModalOpen(false);
-      showToast(`Chốt quyết toán thành công! Thực nhận: ${money(res?.net_payout || 0)}`);
-    },
-    onError: (err: any) => {
-      showToast(err?.message || err?.response?.data?.message || 'Có lỗi khi chốt quyết toán mùa vụ', 'danger');
-    },
-  });
-
-  // KPI Calculations (Server-authoritative from Cashbook + Receivables, excluding REVERSED pairs)
-  const pendingCashCount = cashList.filter((c) => !['POSTED', 'REVERSED'].includes(c.status)).length;
-  const postedCashList = cashList.filter((c) => c.status === 'POSTED');
-
-  const totalIncome = financeKpis
-    ? Number(financeKpis.total_income ?? 0)
-    : postedCashList.filter((c) => c.transactionType === 'INCOME').reduce((sum, c) => sum + (c.amount || 0), 0);
-
-  const totalExpense = financeKpis
-    ? Number(financeKpis.total_expense ?? 0)
-    : postedCashList.filter((c) => c.transactionType === 'EXPENSE').reduce((sum, c) => sum + (c.amount || 0), 0);
-
-  const netBalance = financeKpis
-    ? Number(financeKpis.net_balance ?? totalIncome - totalExpense)
-    : totalIncome - totalExpense;
-
-  const totalReceivables = financeKpis
-    ? Number(financeKpis.total_receivables ?? 0)
-    : debtsList.filter((d) => d.debtType === 'RECEIVABLE' && d.status !== 'SETTLED').reduce((sum, d) => sum + (d.remainingAmount || 0), 0);
+  const pendingPayables =
+    agingSummary?.total_payable ??
+    debts
+      .filter((d) => d.debtType === 'PAYABLE' && d.status !== 'SETTLED')
+      .reduce((s, d) => s + (d.remainingAmount || 0), 0);
 
   return (
-    <div className="space-y-5 pb-16 animate-fade-in text-slate-800">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4.5 rounded-2xl border border-slate-200 shadow-xs">
+    <div className="space-y-5 pb-12 animate-fade-in font-sans text-[13px] text-slate-700">
+      {/* Header */}
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11.5px] font-mono font-bold text-slate-400">
-              {activeCooperative?.legal_name || 'Hợp tác xã'} / Kế toán & Tài chính
-            </span>
-            <span className="pill-badge pill-blue">Luật HTX 2023</span>
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
+            <span>Tài chính &amp; Kế toán</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+            <span className="text-slate-800">Sổ quỹ, Công nợ, Quyết toán &amp; Kế toán kép TT 71/2024</span>
           </div>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5">
-            Quản trị Dòng tiền, Công nợ & Quyết toán Mùa vụ
+          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight mt-1">
+            Quản lý Tài chính, Quỹ &amp; Sổ cái Kế toán HTX
           </h1>
-        </div>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border bg-emerald-50 border-emerald-200 text-emerald-700">
-            <TrendingUp className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11.8px] text-slate-500 font-medium">Tổng thu tiền vào quỹ</div>
-            <div className="text-xl font-black text-emerald-700 mt-0.5 truncate">{money(totalIncome)}</div>
-            <div className="text-[10.8px] text-slate-400 mt-0.5">Bán hàng & vốn góp</div>
-          </div>
+          <p className="text-xs text-slate-500">
+            Theo dõi dòng tiền lịch sử theo kỳ, công nợ đối tác, quyết toán mùa vụ, sổ nhật ký chung và khóa sổ kỳ kế toán.
+          </p>
         </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border bg-rose-50 border-rose-200 text-rose-700">
-            <TrendingDown className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11.8px] text-slate-500 font-medium">Tổng chi tiền ra quỹ</div>
-            <div className="text-xl font-black text-rose-700 mt-0.5 truncate">{money(totalExpense)}</div>
-            <div className="text-[10.8px] text-slate-400 mt-0.5">Thu mua & mua vật tư</div>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border bg-blue-50 border-blue-200 text-blue-700">
-            <Wallet className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11.8px] text-slate-500 font-medium">Tồn quỹ khả dụng</div>
-            <div className={`text-xl font-black mt-0.5 truncate ${netBalance >= 0 ? 'text-slate-900' : 'text-rose-700'}`}>
-              {money(netBalance)}
-            </div>
-            <div className="text-[10.8px] text-slate-400 mt-0.5">Tiền mặt & tài khoản NH</div>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border bg-amber-50 border-amber-200 text-amber-700">
-            <DollarSign className="w-5 h-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[11.8px] text-slate-500 font-medium">Nợ phải thu xã viên</div>
-            <div className="text-xl font-black text-amber-800 mt-0.5 truncate">{money(totalReceivables)}</div>
-            <div className="text-[10.8px] text-slate-400 mt-0.5">Tạm ứng phân bón & giống</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Navigation Tabs */}
-      <div className="flex border-b border-slate-200 bg-white rounded-t-2xl px-4 pt-2 overflow-x-auto scrollbar-none">
-        <button
-          type="button"
-          onClick={() => handleSelectTab('cashbook')}
-          className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'cashbook'
-              ? 'border-emerald-700 text-emerald-800'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Receipt className="w-4 h-4 text-emerald-600" />
-          Sổ quỹ Thu - Chi ({cashList.length})
-          {pendingCashCount > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
-              {pendingCashCount} chờ ghi sổ
-            </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {canManageFinance && (
+            <>
+              <button
+                type="button"
+                onClick={() => setIsDebtModalOpen(true)}
+                className="px-3.5 py-2 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-bold text-xs rounded-xl shadow-2xs inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Receipt className="w-3.5 h-3.5 text-amber-600" /> Ghi nhận công nợ
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCashModalOpen(true)}
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs inline-flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> Lập phiếu Thu / Chi
+              </button>
+            </>
           )}
-        </button>
-        <button
-          type="button"
-          onClick={() => handleSelectTab('debts')}
-          className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'debts'
-              ? 'border-emerald-700 text-emerald-800'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <DollarSign className="w-4 h-4 text-amber-600" />
-          Công nợ Phải thu / Phải trả ({debtsList.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => handleSelectTab('settlements')}
-          className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'settlements'
-              ? 'border-emerald-700 text-emerald-800'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Wheat className="w-4 h-4 text-blue-600" />
-          Quyết toán &amp; Cấn trừ Thu mua ({settlements.length})
-        </button>
+        </div>
       </div>
 
-      {/* Tab Contents */}
-      {activeTab === 'cashbook' && (
-        <CashbookTab
-          cashList={cashList}
-          onOpenModal={() => setCashModalOpen(true)}
-          onPrintVoucher={(voucher) => setSelectedVoucherForPrint(voucher)}
-          onSelectRow={(item) => setSelectedTransaction(item)}
-          selectedId={selectedTransaction?.id}
-          onApprove={(id) => approveCashMutation.mutate(id)}
-          onPost={(id) => postCashMutation.mutate(id)}
-          onReverse={(id, reason) => reverseCashMutation.mutate({ id, reason })}
-          isBusy={approveCashMutation.isPending || postCashMutation.isPending || reverseCashMutation.isPending}
-        />
-      )}
-
-      {activeTab === 'debts' && (
-        <DebtsTab
-          debtsList={debtsList}
-          onSettleDebt={(debt) => setSettleDebtTarget(debt)}
-        />
-      )}
-
-      {activeTab === 'settlements' && (
-        <HarvestSettlementsTab
-          settlements={settlements}
-          onOpenModal={() => setSettlementModalOpen(true)}
-        />
-      )}
-
-      {/* Modals */}
-      <CashTransactionModal
-        isOpen={cashModalOpen}
-        members={members}
-        onClose={() => setCashModalOpen(false)}
-        onSubmit={(form) => createCashMutation.mutate(form)}
-        isSubmitting={createCashMutation.isPending}
-      />
-
-      <DebtSettlementModal
-        debt={settleDebtTarget}
-        onClose={() => setSettleDebtTarget(null)}
-        onSubmit={(payload) => settleDebtMutation.mutate(payload)}
-        isSubmitting={settleDebtMutation.isPending}
-      />
-
-      <SeasonSettlementModal
-        isOpen={settlementModalOpen}
-        seasons={seasons}
-        members={members}
-        debts={debtsList}
-        onClose={() => setSettlementModalOpen(false)}
-        onSubmit={(payload) => settleSeasonMutation.mutate(payload)}
-        isSubmitting={settleSeasonMutation.isPending}
-      />
-
-      <VoucherPrintModal
-        voucher={selectedVoucherForPrint}
-        onClose={() => setSelectedVoucherForPrint(null)}
-      />
-
-      <CashTransactionDrawer
-        transaction={selectedTransaction}
-        isOpen={!!selectedTransaction}
-        onClose={() => setSelectedTransaction(null)}
-        onPrint={(tx) => {
-          setSelectedTransaction(null);
-          setSelectedVoucherForPrint(tx);
-        }}
-      />
-
-      {/* Toast Alert */}
-      {toast && (
-        <div
-          className={`fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl text-white text-xs font-bold shadow-2xl animate-fade-in ${
-            toast.type === 'danger' ? 'bg-rose-900' : 'bg-slate-900'
-          }`}
-        >
-          {toast.message}
+      {Boolean(kpisQuery.error) && (
+        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between text-xs text-rose-800">
+          <div className="flex items-center gap-2 font-bold">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>Không thể tải số liệu tổng hợp KPI tài chính từ máy chủ.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => kpisQuery.refetch()}
+            className="px-3 py-1 bg-white border border-rose-300 rounded-lg font-bold text-rose-700 cursor-pointer"
+          >
+            Thử lại
+          </button>
         </div>
       )}
+
+      <FinanceKpiCards
+        cashBalance={cashBalance}
+        cashBreakdown={cashBreakdown}
+        periodSummary={periodSummary}
+        apiKpis={apiKpis}
+        pendingReceivables={pendingReceivables}
+        pendingPayables={pendingPayables}
+        overdueReceivable={agingSummary?.overdue_receivable ?? 0}
+        openPeriodsCount={periods.filter((p) => p.status === 'OPEN').length}
+        isLoadingCash={cashbookQuery.isLoading}
+      />
+
+      {/* 5-Tab Bar */}
+      <div>
+        <div className="flex border-b border-slate-200 bg-white rounded-t-2xl px-4 pt-2 overflow-x-auto scrollbar-none">
+          <button
+            type="button"
+            onClick={() => setActiveTab('cashbook')}
+            className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'cashbook'
+                ? 'border-emerald-700 text-emerald-800'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Wallet className="w-4 h-4" />
+            <span>Sổ Quỹ Thu - Chi</span>
+            <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
+              {cashMeta.total}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('debts')}
+            className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'debts'
+                ? 'border-emerald-700 text-emerald-800'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Receipt className="w-4 h-4" />
+            <span>Theo dõi Công nợ</span>
+            <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
+              {debts.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('settlements')}
+            className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'settlements'
+                ? 'border-emerald-700 text-emerald-800'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Sprout className="w-4 h-4" />
+            <span>Quyết toán Mùa vụ</span>
+            <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
+              {settlements.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('journal')}
+            className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'journal'
+                ? 'border-emerald-700 text-emerald-800'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <BookOpen className="w-4 h-4" />
+            <span>Sổ Nhật Ký Chung (TT 71/2024)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('periods')}
+            className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'periods'
+                ? 'border-emerald-700 text-emerald-800'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <CalendarCheck className="w-4 h-4" />
+            <span>Kỳ Kế Toán &amp; Khóa Sổ</span>
+            <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
+              {periods.length}
+            </span>
+          </button>
+        </div>
+
+        {activeTab === 'cashbook' && (
+          <CashbookTab
+            cashList={cashList}
+            meta={cashMeta}
+            periodSummary={periodSummary}
+            periods={periods}
+            filters={cashFilters}
+            onFiltersChange={setCashFilters}
+            isLoading={cashbookQuery.isLoading}
+            error={cashbookQuery.error}
+            onRetry={() => cashbookQuery.refetch()}
+            onOpenModal={() => setIsCashModalOpen(true)}
+            onPrintVoucher={(item) => setPrintVoucherTarget(item)}
+            selectedId={selectedCashItem?.id}
+            onSelectRow={(item) => setSelectedCashItem(item)}
+            canManageFinance={canManageFinance}
+            canApproveFinance={canApproveFinance}
+            isProcessingId={processingCashId}
+            onApprove={async (id) => {
+              setProcessingCashId(id);
+              try {
+                await approveCashMutation.mutateAsync(id);
+              } finally {
+                setProcessingCashId(null);
+              }
+            }}
+            onPost={async (id) => {
+              setProcessingCashId(id);
+              try {
+                await postCashMutation.mutateAsync(id);
+              } finally {
+                setProcessingCashId(null);
+              }
+            }}
+            onReverse={async (id, reason) => {
+              setProcessingCashId(id);
+              try {
+                await reverseCashMutation.mutateAsync({ id, reason });
+              } finally {
+                setProcessingCashId(null);
+              }
+            }}
+          />
+        )}
+
+        {activeTab === 'debts' && (
+          <DebtsTab
+            debts={debts}
+            seasons={seasons}
+            agingSummary={agingSummary}
+            loadingAging={agingSummaryQuery.isLoading}
+            isLoading={debtsQuery.isLoading}
+            error={debtsQuery.error}
+            onRetry={() => debtsQuery.refetch()}
+            debtFilters={debtFilters}
+            onDebtFiltersChange={setDebtFilters}
+            canManageFinance={canManageFinance}
+            onSettleDebt={(debt) => setSettleDebtTarget(debt)}
+          />
+        )}
+
+        {activeTab === 'settlements' && (
+          <HarvestSettlementsTab
+            settlements={settlements}
+            seasons={seasons}
+            filters={settlementFilters}
+            onFiltersChange={setSettlementFilters}
+            isLoading={settlementsQuery.isLoading}
+            error={settlementsQuery.error}
+            onRetry={() => settlementsQuery.refetch()}
+            canManageFinance={canManageFinance}
+            onViewVoucher={(s) => setSelectedSettlementVoucher(s)}
+            onOpenNewSettlement={() => setIsSeasonSettlementModalOpen(true)}
+          />
+        )}
+
+        {activeTab === 'journal' && (
+          <GeneralJournalTab
+            entries={journalEntries}
+            meta={journalMeta}
+            filters={journalFilters}
+            onFiltersChange={setJournalFilters}
+            isLoading={journalQuery.isLoading}
+            error={journalQuery.error}
+            onRetry={() => journalQuery.refetch()}
+          />
+        )}
+
+        {activeTab === 'periods' && (
+          <AccountingPeriodsTab
+            periods={periods}
+            isLoading={periodsQuery.isLoading}
+            error={periodsQuery.error}
+            canClosePeriod={canClosePeriod}
+            isSubmitting={openPeriodMutation.isPending || closePeriodMutation.isPending}
+            onRetry={() => periodsQuery.refetch()}
+            onOpenPeriod={(payload) => openPeriodMutation.mutate(payload)}
+            onClosePeriod={(id) => closePeriodMutation.mutate(id)}
+            onViewCashbookPeriod={jumpToPeriodInCashbook}
+          />
+        )}
+      </div>
+
+      <FinanceModals
+        members={members}
+        seasons={seasons}
+        debts={debts}
+        isCashModalOpen={isCashModalOpen}
+        onCloseCashModal={() => setIsCashModalOpen(false)}
+        onCreateCash={(formData) => createCashMutation.mutateAsync(formData)}
+        isCreatingCash={createCashMutation.isPending}
+        isDebtModalOpen={isDebtModalOpen}
+        onCloseDebtModal={() => setIsDebtModalOpen(false)}
+        onCreateDebt={(formData) => createDebtMutation.mutateAsync(formData)}
+        isCreatingDebt={createDebtMutation.isPending}
+        settleDebtTarget={settleDebtTarget}
+        onCloseSettleDebt={() => setSettleDebtTarget(null)}
+        onSettleDebt={(payload) => settleDebtMutation.mutateAsync({ debtId: payload.debtId, payload })}
+        isSettlingDebt={settleDebtMutation.isPending}
+        isSeasonSettlementModalOpen={isSeasonSettlementModalOpen}
+        onCloseSeasonSettlement={() => setIsSeasonSettlementModalOpen(false)}
+        onSettleSeason={(payload) => settleSeasonMutation.mutateAsync(payload)}
+        isSettlingSeason={settleSeasonMutation.isPending}
+        selectedSettlementVoucher={selectedSettlementVoucher}
+        onCloseSettlementVoucher={() => setSelectedSettlementVoucher(null)}
+        onSelectSettlementVoucher={(s) => setSelectedSettlementVoucher(s)}
+        printVoucherTarget={printVoucherTarget}
+        onClosePrintVoucher={() => setPrintVoucherTarget(null)}
+        onOpenPrintVoucher={(tx) => setPrintVoucherTarget(tx)}
+        selectedCashItem={selectedCashItem}
+        onCloseCashDrawer={() => setSelectedCashItem(null)}
+      />
     </div>
   );
 };

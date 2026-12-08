@@ -1,0 +1,323 @@
+import { useState, useEffect, useCallback } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
+import {
+  financeApi,
+  CashTransaction,
+  CashTransactionsQuery,
+  ReceivablePayable,
+  ReceivablePayablesQuery,
+  HarvestSettlementsQuery,
+  JournalQueryParams,
+  SettleSeasonPayload,
+} from '@/services/financeApi';
+import { getMembersFromApi } from '@/services/memberService';
+import { fetchCropSeasons } from '@/services/cropSeasonApi';
+import { useAuthStore } from '@/stores/authStore';
+import { useToast } from '@/components/ui/ToastNotification';
+
+export type FinanceTab = 'cashbook' | 'debts' | 'settlements' | 'journal' | 'periods';
+
+const VALID_TABS: FinanceTab[] = ['cashbook', 'debts', 'settlements', 'journal', 'periods'];
+
+export const useFinanceData = () => {
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { user, hasRole } = useAuthStore();
+
+  const urlTab = searchParams.get('tab') as FinanceTab | null;
+  const initialTab: FinanceTab = urlTab && VALID_TABS.includes(urlTab) ? urlTab : 'cashbook';
+  const [activeTab, setActiveTabState] = useState<FinanceTab>(initialTab);
+
+  useEffect(() => {
+    const nextUrlTab = searchParams.get('tab') as FinanceTab | null;
+    if (nextUrlTab && VALID_TABS.includes(nextUrlTab) && nextUrlTab !== activeTab) {
+      setActiveTabState(nextUrlTab);
+    }
+  }, [searchParams, activeTab]);
+
+  const setActiveTab = useCallback(
+    (tab: FinanceTab) => {
+      setActiveTabState(tab);
+      const next = new URLSearchParams(searchParams);
+      next.set('tab', tab);
+      setSearchParams(next, { replace: true });
+    },
+    [searchParams, setSearchParams]
+  );
+
+  // RBAC permissions aligned with backend Gate rules
+  const permissions = user?.permissions || [];
+  const canManageFinance =
+    hasRole(['HTX_OWNER', 'ACCOUNTANT', 'HTX_ACCOUNTANT', 'SYSTEM_ADMIN']) ||
+    permissions.includes('FINANCE.CREATE') ||
+    permissions.includes('FINANCE.UPDATE');
+  const canApproveFinance =
+    hasRole(['HTX_OWNER', 'BOARD_OF_CONTROL', 'SYSTEM_ADMIN']) ||
+    permissions.includes('FINANCE.TRANSACTION.APPROVE');
+  const canClosePeriod =
+    hasRole(['HTX_OWNER', 'ACCOUNTANT', 'HTX_ACCOUNTANT', 'SYSTEM_ADMIN']) ||
+    permissions.includes('FINANCE.UPDATE') ||
+    permissions.includes('FINANCE.TRANSACTION.APPROVE');
+
+  // Filter states per tab
+  const [cashFilters, setCashFilters] = useState<CashTransactionsQuery>({
+    page: 1,
+    per_page: 20,
+    transaction_type: '',
+    status: '',
+    fund_channel: '',
+    year: '',
+    quarter: '',
+    month: '',
+    date_from: '',
+    date_to: '',
+    accounting_period_id: '',
+    search: '',
+  });
+
+  const [debtFilters, setDebtFilters] = useState<ReceivablePayablesQuery>({
+    crop_season_id: '',
+    year: '',
+    date_from: '',
+    date_to: '',
+  });
+
+  const [settlementFilters, setSettlementFilters] = useState<HarvestSettlementsQuery>({
+    crop_season_id: '',
+    year: '',
+    date_from: '',
+    date_to: '',
+    search: '',
+  });
+
+  const [journalFilters, setJournalFilters] = useState<JournalQueryParams>({
+    page: 1,
+    per_page: 20,
+    year: '',
+    date_from: '',
+    date_to: '',
+    source_type: '',
+    account_code: '',
+    search: '',
+  });
+
+  // Queries (truthful errors, no silent mock fallback)
+  const cashbookQuery = useQuery({
+    queryKey: ['cashTransactions', cashFilters],
+    queryFn: () => financeApi.getCashTransactionsWithMeta(cashFilters),
+  });
+
+  const debtsQuery = useQuery({
+    queryKey: ['receivablePayables', debtFilters],
+    queryFn: () => financeApi.getReceivablePayables(debtFilters),
+  });
+
+  const agingSummaryQuery = useQuery({
+    queryKey: ['debtAgingSummary', debtFilters],
+    queryFn: () => financeApi.getDebtAgingSummary(debtFilters),
+  });
+
+  const settlementsQuery = useQuery({
+    queryKey: ['harvestSettlements', settlementFilters],
+    queryFn: () => financeApi.getHarvestSettlements(settlementFilters),
+  });
+
+  const periodsQuery = useQuery({
+    queryKey: ['accountingPeriods'],
+    queryFn: () => financeApi.getAccountingPeriods(),
+  });
+
+  const journalQuery = useQuery({
+    queryKey: ['journalEntries', journalFilters],
+    queryFn: () => financeApi.getJournalEntries(journalFilters),
+    enabled: activeTab === 'journal',
+  });
+
+  const membersQuery = useQuery({
+    queryKey: ['members'],
+    queryFn: () => getMembersFromApi(),
+  });
+
+  const seasonsQuery = useQuery({
+    queryKey: ['cropSeasons'],
+    queryFn: () => fetchCropSeasons(),
+  });
+
+  const kpisQuery = useQuery({
+    queryKey: ['financeKpis'],
+    queryFn: () => financeApi.getFinanceKpis(),
+  });
+
+  const invalidateFinance = () => {
+    queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+    queryClient.invalidateQueries({ queryKey: ['financeKpis'] });
+    queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
+    queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
+    queryClient.invalidateQueries({ queryKey: ['harvestSettlements'] });
+    queryClient.invalidateQueries({ queryKey: ['journalEntries'] });
+    queryClient.invalidateQueries({ queryKey: ['accountingPeriods'] });
+  };
+
+  // Mutations
+  const createCashMutation = useMutation({
+    mutationFn: (payload: Parameters<typeof financeApi.createCashTransaction>[0]) =>
+      financeApi.createCashTransaction(payload),
+    onSuccess: (created: CashTransaction) => {
+      invalidateFinance();
+      showToast(`Đã lập phiếu ${created.voucherNumber} thành công!`, 'success');
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể lập phiếu thu/chi', 'error');
+    },
+  });
+
+  const approveCashMutation = useMutation({
+    mutationFn: (id: string) => financeApi.approveCashTransaction(id),
+    onSuccess: (updated: CashTransaction) => {
+      invalidateFinance();
+      showToast(`Đã phê duyệt phiếu ${updated.voucherNumber}`, 'success');
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Lỗi phê duyệt phiếu', 'error');
+    },
+  });
+
+  const postCashMutation = useMutation({
+    mutationFn: (id: string) => financeApi.postCashTransaction(id),
+    onSuccess: (updated: CashTransaction) => {
+      invalidateFinance();
+      showToast(`Đã ghi sổ quỹ & hạch toán kép phiếu ${updated.voucherNumber}`, 'success');
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Lỗi ghi sổ quỹ', 'error');
+    },
+  });
+
+  const reverseCashMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      financeApi.reverseCashTransaction(id, reason),
+    onSuccess: (reversed: CashTransaction) => {
+      invalidateFinance();
+      showToast(`Đã lập bút toán đảo ${reversed.voucherNumber}`, 'success');
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Lỗi lập bút toán đảo', 'error');
+    },
+  });
+
+  const createDebtMutation = useMutation({
+    mutationFn: (payload: Parameters<typeof financeApi.createReceivablePayable>[0]) =>
+      financeApi.createReceivablePayable(payload),
+    onSuccess: () => {
+      invalidateFinance();
+      showToast('Đã ghi nhận khoản công nợ mới!', 'success');
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể tạo công nợ', 'error');
+    },
+  });
+
+  const settleDebtMutation = useMutation({
+    mutationFn: ({ debtId, payload }: { debtId: string; payload: any }) =>
+      financeApi.createDebtSettlement(debtId, payload),
+    onSuccess: () => {
+      invalidateFinance();
+      showToast('Đã ghi nhận thanh toán / cấn trừ công nợ & hạch toán sổ quỹ!', 'success');
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Lỗi thanh toán công nợ', 'error');
+    },
+  });
+
+  const settleSeasonMutation = useMutation({
+    mutationFn: (payload: SettleSeasonPayload) => financeApi.settleSeason(payload),
+    onSuccess: (res) => {
+      invalidateFinance();
+      showToast(
+        `Đã quyết toán ${res.harvest_count} đợt thu hoạch! Thực nhận: ${Number(res.net_payout || 0).toLocaleString('vi-VN')} đ`,
+        'success'
+      );
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Lỗi quyết toán mùa vụ', 'error');
+    },
+  });
+
+  const openPeriodMutation = useMutation({
+    mutationFn: (payload: { period_code: string; start_date: string; end_date: string }) =>
+      financeApi.createAccountingPeriod(payload),
+    onSuccess: (period) => {
+      invalidateFinance();
+      showToast(`Đã mở kỳ kế toán [${period.period_code}]`, 'success');
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể mở kỳ kế toán', 'error');
+    },
+  });
+
+  const closePeriodMutation = useMutation({
+    mutationFn: (id: string) => financeApi.closeAccountingPeriod(id),
+    onSuccess: (period) => {
+      invalidateFinance();
+      showToast(`Đã khóa sổ kỳ kế toán [${period.period_code}]`, 'success');
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể khóa kỳ kế toán', 'error');
+    },
+  });
+
+  const jumpToPeriodInCashbook = useCallback(
+    (periodId: string) => {
+      setCashFilters((prev) => ({
+        ...prev,
+        page: 1,
+        accounting_period_id: periodId,
+        year: '',
+        quarter: '',
+        month: '',
+        date_from: '',
+        date_to: '',
+      }));
+      setActiveTab('cashbook');
+    },
+    [setActiveTab]
+  );
+
+  return {
+    activeTab,
+    setActiveTab,
+    canManageFinance,
+    canApproveFinance,
+    canClosePeriod,
+    cashFilters,
+    setCashFilters,
+    debtFilters,
+    setDebtFilters,
+    settlementFilters,
+    setSettlementFilters,
+    journalFilters,
+    setJournalFilters,
+    cashbookQuery,
+    debtsQuery,
+    agingSummaryQuery,
+    settlementsQuery,
+    periodsQuery,
+    journalQuery,
+    membersQuery,
+    seasonsQuery,
+    kpisQuery,
+    createCashMutation,
+    approveCashMutation,
+    postCashMutation,
+    reverseCashMutation,
+    createDebtMutation,
+    settleDebtMutation,
+    settleSeasonMutation,
+    openPeriodMutation,
+    closePeriodMutation,
+    jumpToPeriodInCashbook,
+    invalidateFinance,
+  };
+};

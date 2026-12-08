@@ -27,9 +27,20 @@ import { CreateSurplusPlanModal } from '../components/profit/CreateSurplusPlanMo
 import { SurplusReconciliationCard } from '../components/profit/SurplusReconciliationCard';
 import { SurplusVoucherPrintModal } from '../components/profit/SurplusVoucherPrintModal';
 import { ExecuteSurplusModal } from '../components/profit/ExecuteSurplusModal';
+import { useAuthStore } from '@/stores/authStore';
 
 export const ProfitPage: React.FC = () => {
   const queryClient = useQueryClient();
+  const { user, hasRole } = useAuthStore();
+  const permissions = user?.permissions || [];
+  const canManageSurplus =
+    hasRole(['HTX_OWNER', 'ACCOUNTANT', 'HTX_ACCOUNTANT', 'SYSTEM_ADMIN']) ||
+    permissions.includes('FINANCE.CREATE') ||
+    permissions.includes('FINANCE.UPDATE');
+  const canApproveSurplus =
+    hasRole(['HTX_OWNER', 'BOARD_OF_CONTROL', 'SYSTEM_ADMIN']) ||
+    permissions.includes('FINANCE.TRANSACTION.APPROVE');
+
   const [selectedPlanId, setSelectedPlanId] = useState<string>('');
   const [search, setSearch] = useState('');
   const [profitStatusFilter, setProfitStatusFilter] = useState<string>('ALL');
@@ -171,12 +182,14 @@ export const ProfitPage: React.FC = () => {
             </h1>
           </div>
 
-          <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" /> Lập phương án mới
-          </button>
+          {canManageSurplus && (
+            <button
+              onClick={() => setIsCreateModalOpen(true)}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Lập phương án mới
+            </button>
+          )}
         </div>
 
         {/* Empty State Box */}
@@ -193,13 +206,15 @@ export const ProfitPage: React.FC = () => {
               Hệ thống sẽ tự động quét danh sách xã viên hoạt động và doanh số dịch vụ để tính toán phân bổ công bằng theo Luật HTX 2023.
             </p>
           </div>
-          <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs inline-flex items-center gap-2 transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Khởi tạo phương án phân chia thặng dư đầu tiên</span>
-          </button>
+          {canManageSurplus && (
+            <button
+              onClick={() => setIsCreateModalOpen(true)}
+              className="px-5 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs inline-flex items-center gap-2 transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Khởi tạo phương án phân chia thặng dư đầu tiên</span>
+            </button>
+          )}
         </div>
 
         {/* Create Modal */}
@@ -341,7 +356,7 @@ export const ProfitPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {planData.status === 'DRAFT' && (
+          {planData.status === 'DRAFT' && canManageSurplus && (
             <button
               onClick={() => submitPlanMutation.mutate(planData.id)}
               disabled={submitPlanMutation.isPending}
@@ -351,7 +366,7 @@ export const ProfitPage: React.FC = () => {
             </button>
           )}
 
-          {planData.status === 'SUBMITTED' && (
+          {planData.status === 'SUBMITTED' && canApproveSurplus && (
             <button
               onClick={() => approvePlanMutation.mutate(planData.id)}
               disabled={approvePlanMutation.isPending}
@@ -361,14 +376,14 @@ export const ProfitPage: React.FC = () => {
             </button>
           )}
 
-          {planData.status === 'APPROVED' && (
+          {planData.status === 'APPROVED' && canManageSurplus && (
             <button
               onClick={() => setIsExecuteModalOpen(true)}
               disabled={executePlanMutation.isPending}
               className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
               title="Mở bảng xác nhận hình thức chi trả tiền mặt hoặc tái đầu tư vốn góp cho từng xã viên"
             >
-              <CheckCircle2 className="w-4 h-4" /> Thực thi Chi trả & Tái đầu tư...
+              <CheckCircle2 className="w-4 h-4" /> Thực thi Chi trả &amp; Tái đầu tư...
             </button>
           )}
 
@@ -378,12 +393,14 @@ export const ProfitPage: React.FC = () => {
             </span>
           )}
 
-          <button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" /> Tạo đợt phân chia mới
-          </button>
+          {canManageSurplus && (
+            <button
+              onClick={() => setIsCreateModalOpen(true)}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Tạo đợt phân chia mới
+            </button>
+          )}
         </div>
       </div>
 

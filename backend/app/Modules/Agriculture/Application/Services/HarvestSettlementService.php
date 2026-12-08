@@ -32,7 +32,8 @@ class HarvestSettlementService
         string $memberId,
         float $gradeAPrice = 35000,
         float $gradeBPrice = 25000,
-        float $serviceFeeRate = 0.025
+        float $serviceFeeRate = 0.025,
+        string $fundChannel = 'CASH_111'
     ): array {
         $season = CropSeasonModel::with('productionUnit')->find($seasonId);
         if (!$season) {
@@ -59,7 +60,8 @@ class HarvestSettlementService
             $assignedPlotIds,
             $gradeAPrice,
             $gradeBPrice,
-            $serviceFeeRate
+            $serviceFeeRate,
+            $fundChannel
         ) {
             // Lock matching harvests inside transaction to eliminate concurrency double-settlement
             $harvests = HarvestModel::where('crop_season_id', $seasonId)
@@ -161,6 +163,7 @@ class HarvestSettlementService
                 serviceFeeRate: $serviceFeeRate,
                 cooperativeId: $coopId,
                 settlementBatchId: $batchId,
+                fundChannel: $fundChannel,
                 cropSeasonId: $seasonId,
                 seasonName: $season->name
             );
@@ -331,14 +334,38 @@ class HarvestSettlementService
     {
         $coopId = $this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null;
 
+        $dateFrom = !empty($filters['date_from']) ? (string) $filters['date_from'] : null;
+        $dateTo = !empty($filters['date_to']) ? (string) $filters['date_to'] : null;
+        if (!empty($filters['year']) && !$dateFrom && !$dateTo) {
+            $year = (int) $filters['year'];
+            if ($year >= 2000 && $year <= 2100) {
+                $dateFrom = sprintf('%04d-01-01', $year);
+                $dateTo = sprintf('%04d-12-31', $year);
+            }
+        }
+
         $cashQuery = CashTransactionModel::with('member')
             ->where('category', 'QUYET_TOAN_MUA_VU')
             ->where('transaction_type', 'EXPENSE')
-            ->where('status', 'POSTED')
             ->whereNull('reversal_of_id');
+
+        if (!empty($filters['status'])) {
+            $cashQuery->where('status', $filters['status']);
+        } else {
+            $cashQuery->where('status', 'POSTED');
+        }
 
         if ($coopId) {
             $cashQuery->where('cooperative_id', $coopId);
+        }
+        if (!empty($filters['member_id'])) {
+            $cashQuery->where('member_id', $filters['member_id']);
+        }
+        if ($dateFrom) {
+            $cashQuery->where('transaction_date', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $cashQuery->where('transaction_date', '<=', $dateTo);
         }
 
         $cashTxs = $cashQuery->orderBy('transaction_date', 'desc')->get();
@@ -371,10 +398,10 @@ class HarvestSettlementService
                 ? (float) $evRef['debt_offset']
                 : (float) $linkedDebts->sum('amount');
             $netPayout = (float) $tx->amount;
-            $feeRate = 0.025;
+            $feeRate = isset($evRef['service_fee_rate']) ? (float) $evRef['service_fee_rate'] : 0.025;
             $fee = isset($evRef['service_fee'])
                 ? (float) $evRef['service_fee']
-                : round(($netPayout + $debtOffset) * ($feeRate / (1 - $feeRate)), 2);
+                : ($feeRate < 1 ? round(($netPayout + $debtOffset) * ($feeRate / max(0.0001, 1 - $feeRate)), 2) : 0.0);
             $gross = isset($evRef['gross_produce_value'])
                 ? (float) $evRef['gross_produce_value']
                 : round($netPayout + $debtOffset + $fee, 2);
@@ -388,10 +415,14 @@ class HarvestSettlementService
                 'gross_amount' => $gross,
                 'debt_offset' => $debtOffset,
                 'service_fee' => $fee,
+                'service_fee_rate' => $feeRate,
                 'net_payout' => $netPayout,
+                'fund_channel' => $tx->fund_channel ?? ($evRef['fund_channel'] ?? 'CASH_111'),
                 'payment_method' => 'HARVEST_OFFSET',
                 'note' => $tx->description,
                 'debt_code' => $firstDebt?->debt?->debt_code ?? 'KHONG-NO',
+                'crop_season_id' => $evRef['crop_season_id'] ?? ($firstDebt?->debt?->crop_season_id ?? null),
+                'season_name' => $evRef['season_name'] ?? null,
                 'member_id' => $tx->member_id,
                 'member_name' => $tx->member?->full_name ?? ($memberInfo['full_name'] ?? 'Xã viên HTX'),
                 'bank_name' => $memberInfo['bank_name'] ?? null,
@@ -402,11 +433,20 @@ class HarvestSettlementService
         }
 
         // Also include 100%-debt-offset harvest settlements where net_payout = 0 (cash_transaction_id is NULL)
-        $offsetOnlySettlements = DebtSettlementModel::with('debt')
+        $offsetOnlyQuery = DebtSettlementModel::with('debt')
             ->when($coopId, fn ($q) => $q->where('cooperative_id', $coopId))
             ->where('settlement_type', 'HARVEST_OFFSET')
             ->whereNull('cash_transaction_id')
-            ->where('status', 'POSTED')
+            ->where('status', !empty($filters['status']) ? $filters['status'] : 'POSTED');
+
+        if ($dateFrom) {
+            $offsetOnlyQuery->where('settlement_date', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $offsetOnlyQuery->where('settlement_date', '<=', $dateTo);
+        }
+
+        $offsetOnlySettlements = $offsetOnlyQuery
             ->orderBy('settlement_date', 'desc')
             ->get()
             ->groupBy(fn ($ds) => $ds->settlement_batch_id ?: $ds->id);
@@ -418,10 +458,14 @@ class HarvestSettlementService
             $first = $group->first();
             $ref = is_array($first->reference) ? $first->reference : [];
             $debtOffset = isset($ref['debt_offset']) ? (float) $ref['debt_offset'] : (float) $group->sum('amount');
-            $fee = isset($ref['service_fee']) ? (float) $ref['service_fee'] : round($debtOffset * (0.025 / 0.975), 2);
+            $feeRate = isset($ref['service_fee_rate']) ? (float) $ref['service_fee_rate'] : 0.025;
+            $fee = isset($ref['service_fee']) ? (float) $ref['service_fee'] : round($debtOffset * ($feeRate / max(0.0001, 1 - $feeRate)), 2);
             $gross = isset($ref['gross_produce_value']) ? (float) $ref['gross_produce_value'] : round($debtOffset + $fee, 2);
 
             $memberId = $first->debt?->counterparty_type === 'MEMBER' ? $first->debt->counterparty_id : null;
+            if (!empty($filters['member_id']) && $memberId !== $filters['member_id']) {
+                continue;
+            }
             $member = $memberId ? MemberModel::find($memberId) : null;
             $memberInfo = is_array($member?->identity_information) ? $member->identity_information : [];
 
@@ -433,10 +477,14 @@ class HarvestSettlementService
                 'gross_amount' => $gross,
                 'debt_offset' => $debtOffset,
                 'service_fee' => $fee,
+                'service_fee_rate' => $feeRate,
                 'net_payout' => 0.0,
+                'fund_channel' => $ref['fund_channel'] ?? 'CASH_111',
                 'payment_method' => 'HARVEST_OFFSET',
                 'note' => $first->note ?: 'Cấn trừ toàn bộ sang công nợ vật tư (Thực nhận 0 đ)',
                 'debt_code' => $first->debt?->debt_code ?? 'CAN-TRU-NO',
+                'crop_season_id' => $ref['crop_season_id'] ?? ($first->debt?->crop_season_id ?? null),
+                'season_name' => $ref['season_name'] ?? null,
                 'member_id' => $memberId,
                 'member_name' => $member?->full_name ?? ($memberInfo['full_name'] ?? $first->debt?->counterparty_name ?? 'Xã viên HTX'),
                 'bank_name' => $memberInfo['bank_name'] ?? null,
@@ -444,6 +492,21 @@ class HarvestSettlementService
                 'voucher_number' => 'CT-QT-'.strtoupper(substr(str_replace('-', '', (string) $groupKey), 0, 6)),
                 'status' => $first->status ?? 'POSTED',
             ]);
+        }
+
+        if (!empty($filters['crop_season_id'])) {
+            $seasonFilter = (string) $filters['crop_season_id'];
+            $results = $results->filter(fn ($row) => ($row['crop_season_id'] ?? null) === $seasonFilter);
+        }
+
+        if (!empty($filters['search'])) {
+            $needle = mb_strtolower(trim((string) $filters['search']));
+            $results = $results->filter(function ($row) use ($needle) {
+                return str_contains(mb_strtolower((string) ($row['member_name'] ?? '')), $needle)
+                    || str_contains(mb_strtolower((string) ($row['voucher_number'] ?? '')), $needle)
+                    || str_contains(mb_strtolower((string) ($row['debt_code'] ?? '')), $needle)
+                    || str_contains(mb_strtolower((string) ($row['season_name'] ?? '')), $needle);
+            });
         }
 
         return $results->sortByDesc('settlement_date')->values()->toArray();

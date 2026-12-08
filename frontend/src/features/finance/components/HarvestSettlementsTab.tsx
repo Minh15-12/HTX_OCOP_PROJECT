@@ -1,265 +1,384 @@
 import React, { useState, useMemo } from 'react';
-import { Search, Download, Wheat, Plus, CheckCircle2, Printer, Check, Clock } from 'lucide-react';
-import { HarvestSettlementRecord } from '@/services/financeApi';
-import { Pagination } from '@/components/ui/Pagination';
-import { SettlementVoucherModal } from './SettlementVoucherModal';
-import { useToast } from '@/components/ui/ToastNotification';
+import * as XLSX from 'xlsx';
+import {
+  Printer,
+  Sprout,
+  CheckCircle2,
+  Plus,
+  Search,
+  FileSpreadsheet,
+  Calendar,
+  AlertCircle,
+  Loader2,
+} from 'lucide-react';
+import { HarvestSettlementRecord, HarvestSettlementsQuery } from '@/services/financeApi';
+import { CropSeason } from '@/services/cropSeasonApi';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
 interface HarvestSettlementsTabProps {
   settlements: HarvestSettlementRecord[];
-  onOpenModal: () => void;
-  onApproveSettlement?: (id: string) => void;
+  seasons?: CropSeason[];
+  filters: HarvestSettlementsQuery;
+  onFiltersChange: (next: HarvestSettlementsQuery) => void;
+  isLoading?: boolean;
+  error?: unknown;
+  onRetry?: () => void;
+  canManageFinance?: boolean;
+  onViewVoucher: (s: HarvestSettlementRecord) => void;
+  onOpenNewSettlement: () => void;
 }
 
 export const HarvestSettlementsTab: React.FC<HarvestSettlementsTabProps> = ({
   settlements,
-  onOpenModal,
-  onApproveSettlement,
+  seasons = [],
+  filters,
+  onFiltersChange,
+  isLoading = false,
+  error,
+  onRetry,
+  canManageFinance = true,
+  onViewVoucher,
+  onOpenNewSettlement,
 }) => {
-  const { showToast } = useToast();
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [selectedVoucher, setSelectedVoucher] = useState<HarvestSettlementRecord | null>(null);
-  const pageSize = 10;
+  const [searchLocal, setSearchLocal] = useState(filters.search || '');
 
-  const filtered = useMemo(() => {
-    return settlements.filter((s) => {
-      const q = search.toLowerCase().trim();
-      const matchQuery =
-        !q ||
-        s.id.toLowerCase().includes(q) ||
-        (s.voucher_number && s.voucher_number.toLowerCase().includes(q)) ||
-        (s.debt_code && s.debt_code.toLowerCase().includes(q)) ||
-        (s.member_name && s.member_name.toLowerCase().includes(q));
-
-      const matchStatus =
-        statusFilter === 'ALL' ||
-        (statusFilter === 'POSTED' && (s.status === 'POSTED' || s.status === 'Đã ghi sổ' || !s.status)) ||
-        s.status === statusFilter;
-
-      return matchQuery && matchStatus;
+  const summary = useMemo(() => {
+    let gross = 0;
+    let offset = 0;
+    let payout = 0;
+    let fee = 0;
+    settlements.forEach((s) => {
+      const g = s.gross_amount ?? ((s.net_payout ?? s.amount) + (s.debt_offset ?? 0) + (s.service_fee ?? 0));
+      gross += g;
+      offset += s.debt_offset ?? 0;
+      payout += s.net_payout ?? s.amount;
+      fee += s.service_fee ?? 0;
     });
-  }, [settlements, search, statusFilter]);
+    return { gross, offset, payout, fee, count: settlements.length };
+  }, [settlements]);
 
-  const totalPages = Math.ceil(filtered.length / pageSize) || 1;
-  const pagedSettlements = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filtered.slice(start, start + pageSize);
-  }, [filtered, currentPage, pageSize]);
-
-  const handleApprove = (s: HarvestSettlementRecord) => {
-    if (onApproveSettlement) {
-      onApproveSettlement(s.id);
-    } else {
-      showToast(`Đã duyệt quyết toán cho xã viên ${s.member_name} thành công!`, 'success');
-    }
-  };
-
-  const exportCSV = () => {
-    const headers = [
-      'Mã quyết toán',
-      'Số phiếu',
-      'Mã nợ cấn trừ',
-      'Xã viên',
-      'Hình thức thanh toán',
-      'Số tiền quyết toán',
-      'Ngày quyết toán',
-      'Trạng thái',
-      'Ghi chú',
+  const handleExportExcel = () => {
+    const wb = XLSX.utils.book_new();
+    const rows = [
+      [
+        'Số chứng từ',
+        'Ngày quyết toán',
+        'Xã viên',
+        'Mùa vụ',
+        'Kênh thanh toán',
+        'Giá trị nông sản thô (VNĐ)',
+        'Phí dịch vụ HTX (VNĐ)',
+        'Cấn trừ nợ vật tư (VNĐ)',
+        'Thực nhận chi trả (VNĐ)',
+        'Mã công nợ liên kết',
+        'Ghi chú',
+      ],
+      ...settlements.map((s) => {
+        const net = s.net_payout ?? s.amount;
+        const offset = s.debt_offset ?? 0;
+        const fee = s.service_fee ?? 0;
+        const gross = s.gross_amount ?? net + offset + fee;
+        const channel =
+          s.fund_channel === 'BANK_112'
+            ? 'Ngân hàng (TK 112)'
+            : s.fund_channel === 'PAYABLE_336'
+            ? 'Phải trả xã viên (TK 336)'
+            : 'Tiền mặt (TK 111)';
+        return [
+          s.voucher_number,
+          s.settlement_date,
+          s.member_name,
+          s.season_name || '—',
+          channel,
+          gross,
+          fee,
+          offset,
+          net,
+          s.debt_code || '—',
+          s.note || '',
+        ];
+      }),
     ];
-    const rows = filtered.map((s) => [
-      s.id,
-      s.voucher_number || '',
-      s.debt_code || '',
-      `"${(s.member_name || '').replace(/"/g, '""')}"`,
-      s.payment_method || '',
-      s.amount,
-      s.settlement_date,
-      s.status,
-      `"${(s.note || '').replace(/"/g, '""')}"`,
-    ]);
-
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Bang_ke_quyet_toan_mua_vu_${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 18 },
+      { wch: 14 },
+      { wch: 24 },
+      { wch: 22 },
+      { wch: 22 },
+      { wch: 20 },
+      { wch: 18 },
+      { wch: 20 },
+      { wch: 20 },
+      { wch: 16 },
+      { wch: 30 },
+    ];
+    XLSX.utils.book_append_sheet(wb, ws, 'Quyet_Toan_Mua_Vu');
+    XLSX.writeFile(wb, `quyet_toan_mua_vu_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-b-2xl shadow-xs overflow-hidden space-y-0 text-xs">
-      {/* Controls Bar */}
-      <div className="p-3.5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2 flex-1 min-w-[280px]">
-          <div className="relative flex-1">
+    <div className="bg-white border border-slate-200 rounded-b-2xl shadow-xs overflow-hidden space-y-0">
+      {/* Header Banner */}
+      <div className="p-4 border-b border-slate-200 bg-slate-50/70 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+              <Sprout className="w-4 h-4 text-emerald-600" />
+              Nhật ký Quyết toán Sản lượng &amp; Cấn trừ Công nợ (Điều 74 Luật HTX 2023)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Tra cứu lịch sử quyết toán theo mùa vụ, năm cũ, xã viên và in lại phiếu quyết toán kèm VietQR.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              disabled={settlements.length === 0}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold text-xs rounded-xl cursor-pointer disabled:opacity-50"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+              Xuất Quyết toán (.xlsx)
+            </button>
+            {canManageFinance && (
+              <button
+                type="button"
+                onClick={onOpenNewSettlement}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> Lập Quyết Toán Mới
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Summary KPI Strip */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 text-xs">
+          <div className="bg-white px-3 py-2 rounded-xl border border-slate-200">
+            <span className="text-[10.5px] font-bold uppercase text-slate-400">Tổng giá trị thu mua</span>
+            <p className="font-mono font-black text-slate-900 mt-0.5">{money(summary.gross)}</p>
+          </div>
+          <div className="bg-white px-3 py-2 rounded-xl border border-slate-200">
+            <span className="text-[10.5px] font-bold uppercase text-slate-400">Phí dịch vụ HTX</span>
+            <p className="font-mono font-bold text-slate-700 mt-0.5">-{money(summary.fee)}</p>
+          </div>
+          <div className="bg-white px-3 py-2 rounded-xl border border-amber-200">
+            <span className="text-[10.5px] font-bold uppercase text-amber-700">Tổng đã cấn trừ nợ</span>
+            <p className="font-mono font-black text-amber-700 mt-0.5">-{money(summary.offset)}</p>
+          </div>
+          <div className="bg-white px-3 py-2 rounded-xl border border-emerald-200">
+            <span className="text-[10.5px] font-bold uppercase text-emerald-700">Thực chi trả xã viên</span>
+            <p className="font-mono font-black text-emerald-700 mt-0.5">{money(summary.payout)}</p>
+          </div>
+        </div>
+
+        {/* Server Historical Filter Controls */}
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/60">
+          <div className="relative flex-1 min-w-[200px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              value={search}
+              value={searchLocal}
               onChange={(e) => {
-                setSearch(e.target.value);
-                setCurrentPage(1);
+                setSearchLocal(e.target.value);
+                onFiltersChange({ ...filters, search: e.target.value });
               }}
-              placeholder="Tìm theo mã quyết toán, mùa vụ, tên xã viên..."
-              className="w-full pl-9 pr-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              placeholder="Tìm theo tên xã viên, số phiếu PC-QT, mã nợ..."
+              className="w-full pl-9 pr-3 py-1.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
 
           <select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-xl text-xs text-slate-700 font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+            value={filters.crop_season_id || ''}
+            onChange={(e) => onFiltersChange({ ...filters, crop_season_id: e.target.value })}
+            className="bg-white border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
           >
-            <option value="ALL">Tất cả trạng thái</option>
-            <option value="POSTED">Đã ghi sổ quỹ</option>
-            <option value="APPROVED">Đã phê duyệt</option>
-            <option value="DRAFT">Dự thảo</option>
+            <option value="">Tất cả mùa vụ</option>
+            {seasons.map((s: any) => (
+              <option key={s.id} value={s.id}>
+                {s.season_name || s.name}
+              </option>
+            ))}
           </select>
-        </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={exportCSV}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 rounded-xl text-slate-700 font-bold text-xs transition-colors cursor-pointer"
+          <select
+            value={filters.year || ''}
+            onChange={(e) =>
+              onFiltersChange({
+                ...filters,
+                year: e.target.value ? Number(e.target.value) : '',
+                date_from: '',
+                date_to: '',
+              })
+            }
+            className="bg-white border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" />
-            Xuất CSV
-          </button>
+            <option value="">Tất cả các năm</option>
+            <option value={2026}>Năm 2026</option>
+            <option value={2025}>Năm 2025</option>
+            <option value={2024}>Năm 2024</option>
+            <option value={2023}>Năm 2023</option>
+          </select>
 
-          <button
-            type="button"
-            onClick={onOpenModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs transition-all active:scale-98 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            Chốt quyết toán mùa vụ
-          </button>
-        </div>
-      </div>
-
-      {/* Table */}
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs border-collapse">
-          <thead>
-            <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 uppercase text-[11px] tracking-wider">
-              <th className="py-3 px-4">Mã quyết toán</th>
-              <th className="py-3 px-4">Số chứng từ / Phiếu</th>
-              <th className="py-3 px-4">Mã nợ cấn trừ</th>
-              <th className="py-3 px-4">Xã viên thụ hưởng</th>
-              <th className="py-3 px-4">Hình thức chi trả</th>
-              <th className="py-3 px-4 text-right">Số tiền quyết toán</th>
-              <th className="py-3 px-4">Ngày quyết toán</th>
-              <th className="py-3 px-4 text-center">Trạng thái</th>
-              <th className="py-3 px-4 text-center">Hành động</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-            {pagedSettlements.length === 0 ? (
-              <tr>
-                <td colSpan={9} className="py-12 text-center text-slate-400">
-                  <div className="flex flex-col items-center justify-center gap-2">
-                    <Wheat className="w-8 h-8 text-slate-300" />
-                    <p className="font-bold text-slate-600">Chưa có bảng kê quyết toán mùa vụ</p>
-                    <p className="text-[11.5px] text-slate-400">
-                      Bấm "Chốt quyết toán mùa vụ" để cấn trừ nợ tự động và lập phiếu chi thanh toán cho xã viên.
-                    </p>
-                  </div>
-                </td>
-              </tr>
-            ) : (
-              pagedSettlements.map((s) => (
-                <tr key={s.id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="py-3 px-4 font-mono font-bold text-slate-800">{s.id}</td>
-                  <td className="py-3 px-4 font-mono font-semibold text-blue-700">
-                    {s.voucher_number || '—'}
-                  </td>
-                  <td className="py-3 px-4 font-mono font-bold text-amber-700">
-                    {s.debt_code || '—'}
-                  </td>
-                  <td className="py-3 px-4 font-medium text-slate-800">👤 {s.member_name}</td>
-                  <td className="py-3 px-4">
-                    <span className="pill-badge pill-blue text-[11px]">
-                      {s.payment_method === 'HARVEST_OFFSET' ? 'Cấn trừ nợ thu hoạch' : s.payment_method}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 text-right font-mono font-black text-emerald-700 text-xs">
-                    {money(s.amount)}
-                  </td>
-                  <td className="py-3 px-4 font-mono text-slate-600">{s.settlement_date}</td>
-                  <td className="py-3 px-4 text-center">
-                    {s.status === 'DRAFT' ? (
-                      <span className="inline-flex items-center gap-1 text-slate-600 font-bold text-[11px] bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200">
-                        <Clock className="w-3.5 h-3.5 text-slate-500" /> Bản nháp
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-emerald-700 font-bold text-[11px] bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> {s.status || 'Đã ghi sổ'}
-                      </span>
-                    )}
-                  </td>
-                  <td className="py-3 px-4 text-center">
-                    <div className="flex items-center justify-center gap-1.5">
-                      {s.status === 'DRAFT' && (
-                        <button
-                          type="button"
-                          onClick={() => handleApprove(s)}
-                          title="Phê duyệt quyết toán"
-                          className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-lg border border-emerald-200 cursor-pointer transition-colors"
-                        >
-                          <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setSelectedVoucher(s)}
-                        title="In phiếu chi quyết toán"
-                        className="inline-flex items-center gap-1 px-2 py-1 text-slate-700 hover:bg-slate-100 rounded-lg border border-slate-300 font-semibold cursor-pointer transition-colors text-[11px]"
-                      >
-                        <Printer className="w-3.5 h-3.5 text-slate-500" />
-                        In phiếu
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Pagination Footer */}
-      {filtered.length > pageSize && (
-        <div className="p-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
-          <div className="text-xs text-slate-500 font-medium">
-            Hiển thị <strong>{(currentPage - 1) * pageSize + 1}</strong>–
-            <strong>{Math.min(currentPage * pageSize, filtered.length)}</strong> trên tổng số{' '}
-            <strong>{filtered.length}</strong> bảng kê
+          <div className="flex items-center gap-1.5 text-xs text-slate-500">
+            <Calendar className="w-3.5 h-3.5 text-slate-400" />
+            <input
+              type="date"
+              value={filters.date_from || ''}
+              onChange={(e) =>
+                onFiltersChange({ ...filters, year: '', date_from: e.target.value })
+              }
+              className="px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs text-slate-700 outline-none"
+            />
+            <span>–</span>
+            <input
+              type="date"
+              value={filters.date_to || ''}
+              onChange={(e) =>
+                onFiltersChange({ ...filters, year: '', date_to: e.target.value })
+              }
+              className="px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs text-slate-700 outline-none"
+            />
           </div>
-          <Pagination
-            currentPage={currentPage}
-            totalItems={filtered.length}
-            pageSize={pageSize}
-            onPageChange={setCurrentPage}
-          />
+        </div>
+      </div>
+
+      {Boolean(error) && (
+        <div className="p-4 m-4 bg-rose-50 border border-rose-200 rounded-xl flex items-center justify-between text-xs text-rose-800">
+          <div className="flex items-center gap-2 font-bold">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>Không thể tải lịch sử quyết toán mùa vụ.</span>
+          </div>
+          {onRetry && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="px-3 py-1 bg-white border border-rose-300 rounded-lg font-bold text-rose-700 cursor-pointer"
+            >
+              Thử lại
+            </button>
+          )}
         </div>
       )}
 
-      {/* Printable Voucher Modal */}
-      <SettlementVoucherModal
-        isOpen={!!selectedVoucher}
-        onClose={() => setSelectedVoucher(null)}
-        settlement={selectedVoucher}
-      />
+      {/* Table */}
+      <div className="overflow-x-auto">
+        {isLoading ? (
+          <div className="py-12 flex items-center justify-center gap-2 text-xs text-slate-500">
+            <Loader2 className="w-5 h-5 text-emerald-600 animate-spin" />
+            <span>Đang tải lịch sử quyết toán mùa vụ...</span>
+          </div>
+        ) : (
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="bg-slate-50 text-slate-700 font-bold border-b border-slate-200 uppercase text-[11px] tracking-wider">
+                <th className="py-3 px-4">Số Phiếu Chi</th>
+                <th className="py-3 px-4">Ngày Quyết toán</th>
+                <th className="py-3 px-4">Xã viên / Mùa vụ</th>
+                <th className="py-3 px-4">Kênh chi / Mã nợ</th>
+                <th className="py-3 px-4 text-right">Giá trị thô</th>
+                <th className="py-3 px-4 text-right">Cấn trừ nợ</th>
+                <th className="py-3 px-4 text-right font-black text-emerald-800">Thực nhận</th>
+                <th className="py-3 px-4 text-center">Trạng thái</th>
+                <th className="py-3 px-4 text-center">In &amp; VietQR</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+              {settlements.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-slate-400">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <Sprout className="w-8 h-8 text-slate-300" />
+                      <p className="font-bold text-slate-600">Chưa có đợt quyết toán nào khớp bộ lọc</p>
+                      <p className="text-[11.5px] text-slate-400">
+                        Bấm "Lập Quyết Toán Mới" để tổng hợp sản lượng KCS và cấn trừ công nợ tự động.
+                      </p>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                settlements.map((s) => {
+                  const netPayout = s.net_payout ?? s.amount;
+                  const debtOffset = s.debt_offset ?? 0;
+                  const serviceFee = s.service_fee ?? 0;
+                  const grossAmount = s.gross_amount ?? netPayout + debtOffset + serviceFee;
+
+                  return (
+                    <tr
+                      key={s.id}
+                      onClick={() => onViewVoucher(s)}
+                      className="hover:bg-emerald-50/40 cursor-pointer transition-colors"
+                    >
+                      <td className="py-3 px-4 font-mono font-bold text-blue-700 whitespace-nowrap">
+                        {s.voucher_number || 'PC-QT-001'}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-slate-600 whitespace-nowrap">
+                        {s.settlement_date}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-bold text-slate-900">{s.member_name}</div>
+                        {s.season_name && (
+                          <div className="text-[10.5px] text-emerald-700 font-semibold mt-0.5">
+                            {s.season_name}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 space-y-0.5">
+                        <div>
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded text-[10.5px] font-bold ${
+                              s.fund_channel === 'BANK_112'
+                                ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                : s.fund_channel === 'PAYABLE_336'
+                                ? 'bg-purple-50 text-purple-700 border border-purple-200'
+                                : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {s.fund_channel === 'BANK_112'
+                              ? 'TK 112 (NH)'
+                              : s.fund_channel === 'PAYABLE_336'
+                              ? 'TK 336 (Phải trả)'
+                              : 'TK 111 (Tiền mặt)'}
+                          </span>
+                        </div>
+                        <div className="font-mono text-[10.5px] text-amber-800">{s.debt_code || '—'}</div>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                        {money(grossAmount)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-bold text-amber-700 whitespace-nowrap">
+                        -{money(debtOffset)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono font-black text-emerald-700 text-xs whitespace-nowrap">
+                        {money(netPayout)}
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+                          <CheckCircle2 className="w-3 h-3" /> {s.status === 'POSTED' ? 'Đã ghi sổ' : s.status}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-center">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onViewVoucher(s);
+                          }}
+                          className="px-2.5 py-1 bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors shadow-2xs whitespace-nowrap"
+                        >
+                          <Printer className="w-3.5 h-3.5" /> Phiếu chi &amp; QR
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        )}
+      </div>
     </div>
   );
 };

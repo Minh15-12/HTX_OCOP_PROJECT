@@ -33,6 +33,7 @@ export const SeasonSettlementModal: React.FC<SeasonSettlementModalProps> = ({
     grade_a_price: 35000,
     grade_b_price: 25000,
     service_fee_rate: 0.025,
+    fund_channel: 'CASH_111',
   });
 
   React.useEffect(() => {
@@ -43,6 +44,7 @@ export const SeasonSettlementModal: React.FC<SeasonSettlementModalProps> = ({
         grade_a_price: 35000,
         grade_b_price: 25000,
         service_fee_rate: 0.025,
+        fund_channel: 'CASH_111',
       });
     }
   }, [isOpen, seasons, members]);
@@ -235,6 +237,26 @@ export const SeasonSettlementModal: React.FC<SeasonSettlementModalProps> = ({
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold text-slate-700 bg-slate-50 focus:bg-white text-xs outline-none"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">
+              Kênh thanh toán / hạch toán (TT 71/2024/TT-BTC)
+            </label>
+            <select
+              value={formData.fund_channel || 'CASH_111'}
+              onChange={(e) =>
+                setFormData({
+                  ...formData,
+                  fund_channel: e.target.value as 'CASH_111' | 'BANK_112' | 'PAYABLE_336',
+                })
+              }
+              className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold text-slate-800 bg-slate-50 focus:bg-white text-xs outline-none"
+            >
+              <option value="CASH_111">Chi tiền mặt tại quỹ HTX (TK 111)</option>
+              <option value="BANK_112">Chuyển khoản ngân hàng (TK 112)</option>
+              <option value="PAYABLE_336">Ghi nhận phải trả xã viên / Tạm chưa chi tiền (TK 336)</option>
+            </select>
           </div>
 
           {harvestCount === 0 && (
