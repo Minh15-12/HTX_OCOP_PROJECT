@@ -317,6 +317,7 @@ export function useFarmPlotMapState({
     }
 
     const calculatedArea = calculatePolygonAreaM2(drawnPoints);
+    const areaHa = Math.max(0.01, parseFloat((calculatedArea / 10000).toFixed(4)));
     const ring = drawnPoints.map((pt) => [pt[1], pt[0]]);
     if (ring[0][0] !== ring[ring.length - 1][0] || ring[0][1] !== ring[ring.length - 1][1]) {
       ring.push(ring[0]);
@@ -325,13 +326,13 @@ export function useFarmPlotMapState({
     try {
       await updatePlot(activePlot.production_unit_id, activePlot.id, {
         geometry_geojson: { type: 'Polygon', coordinates: [ring] },
-        area: calculatedArea,
+        area: areaHa,
       });
       setIsDrawingMode(false);
       setDrawnPoints([]);
       onPlotUpdated?.();
       alert(
-        `Đã lưu ranh giới cho thửa [${activePlot.plot_code}]. Diện tích thực địa: ${calculatedArea.toLocaleString('vi-VN')} m²`
+        `Đã lưu ranh giới cho thửa [${activePlot.plot_code}]. Diện tích thực địa: ${calculatedArea.toLocaleString('vi-VN')} m² (${areaHa.toLocaleString('vi-VN')} ha)`
       );
     } catch (err) {
       console.error('Lỗi cập nhật ranh giới thửa đất:', err);
@@ -348,6 +349,7 @@ export function useFarmPlotMapState({
       alert('Vui lòng chọn một thửa đất để áp dụng tọa độ Sổ đỏ!');
       return;
     }
+    const areaHa = Math.max(0.01, parseFloat((data.calculatedAreaM2 / 10000).toFixed(4)));
     const ring = data.wgs84Coordinates.map((pt) => [pt[1], pt[0]]);
     if (ring[0][0] !== ring[ring.length - 1][0] || ring[0][1] !== ring[ring.length - 1][1]) {
       ring.push(ring[0]);
@@ -357,7 +359,7 @@ export function useFarmPlotMapState({
       await updatePlot(activePlot.production_unit_id, activePlot.id, {
         geometry_geojson: { type: 'Polygon', coordinates: [ring] },
         vn2000_coordinates: data.vn2000Points,
-        area: data.calculatedAreaM2,
+        area: areaHa,
       });
       onPlotUpdated?.();
       if (mapRef.current && data.wgs84Coordinates.length > 0) {

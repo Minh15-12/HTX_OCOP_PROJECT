@@ -149,15 +149,25 @@ export function saveAllPlotsToStorage(plots: FarmPlot[]): void {
   }
 }
 
+function normalizeProductionUnit(u: any): ProductionUnit {
+  if (!u || typeof u !== 'object') return u;
+  return {
+    ...u,
+    puc_code: u.puc_code ?? u.registration_information?.puc_code ?? null,
+    puc_status: u.puc_status ?? u.registration_information?.puc_status ?? 'ACTIVE',
+  };
+}
+
 // Production Units APIs
 export async function fetchProductionUnits(params: { search?: string; status?: string; crop?: string; per_page?: number } = {}) {
   const res: any = await apiClient.get('/production-units', { params });
-  return res.data?.data || res.data || [];
+  const list = res.data?.data || res.data || [];
+  return Array.isArray(list) ? list.map(normalizeProductionUnit) : [];
 }
 
 export async function createProductionUnit(payload: ProductionUnitPayload) {
   const res: any = await apiClient.post('/production-units', payload);
-  return res.data?.data || res.data;
+  return normalizeProductionUnit(res.data?.data || res.data);
 }
 
 export async function updateProductionUnit(
@@ -165,7 +175,7 @@ export async function updateProductionUnit(
   payload: Partial<ProductionUnitPayload>
 ) {
   const res: any = await apiClient.patch(`/production-units/${id}`, payload);
-  return res.data?.data || res.data;
+  return normalizeProductionUnit(res.data?.data || res.data);
 }
 
 // Farm Plots APIs
@@ -230,7 +240,7 @@ export async function assignMemberToPlot(plotId: string, payload: { member_id: s
 
 // Flat All Farm Plots API
 export async function fetchAllPlots(params: { status?: string; crop?: string; per_page?: number; member_id?: string } = {}): Promise<FarmPlot[]> {
-  const res: any = await apiClient.get('/farm-plots', { params });
+  const res: any = await apiClient.get('/farm-plots', { params: { per_page: 100, ...params } });
   const list = res.data?.data || res.data || [];
   return Array.isArray(list) ? list : [];
 }

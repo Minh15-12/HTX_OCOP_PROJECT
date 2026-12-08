@@ -103,7 +103,7 @@ export const FarmPlotActiveCard: React.FC<FarmPlotActiveCardProps> = ({
           <span className="font-bold text-white">
             {activePlot.assignments && activePlot.assignments.length > 0
               ? activePlot.assignments[0].member_name
-              : 'Nguyễn Văn Tiến (XV-001)'}
+              : 'Chưa phân công'}
           </span>
         </div>
 

@@ -79,7 +79,7 @@ export const ProductionUnitModal: React.FC<ProductionUnitModalProps> = ({
       setArea(Number(unitToEdit.area) || '');
       setStatus(unitToEdit.status || 'ACTIVE');
       setPucCode(unitToEdit.puc_code || unitToEdit.registration_information?.puc_code || '');
-      setPucStatus(unitToEdit.puc_status || 'ACTIVE');
+      setPucStatus(unitToEdit.puc_status || unitToEdit.registration_information?.puc_status || 'ACTIVE');
       setStandard(unitToEdit.registration_information?.standard || 'VietGAP');
 
       // Vị trí
@@ -173,6 +173,7 @@ export const ProductionUnitModal: React.FC<ProductionUnitModalProps> = ({
       },
       registration_information: {
         puc_code: pucCode.trim() || undefined,
+        puc_status: pucStatus,
         standard,
         technician_name: technicianName.trim() || undefined,
         technician_phone: technicianPhone.trim() || undefined,
