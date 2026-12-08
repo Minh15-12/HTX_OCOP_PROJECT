@@ -354,7 +354,7 @@ test.describe.serial(
       await expect(card).toContainText('0 lô thu hoạch đang lưu hành');
 
       // Open Drawer -> Edit Product
-      await card.click();
+      await card.locator('h3').click();
       await expect(page.getByRole('button', { name: /Chỉnh sửa/i })).toBeVisible();
       await page.getByRole('button', { name: /Chỉnh sửa/i }).click();
       const editModal = page.locator('div.fixed.inset-0').last();
@@ -443,7 +443,7 @@ test.describe.serial(
       expect(delLockedRes.status()).toBe(409);
 
       // 4. Open ProductDrawer -> Lots tab -> verify QR trace -> Detach lot inline -> Delete product via modal
-      await card.click();
+      await card.locator('h3').click();
       await page.getByRole('button', { name: /Lô GS1 \(1\)/i }).click();
       await expect(page.getByText(lotValidCode)).toBeVisible();
       await page.getByRole('button', { name: 'Gỡ lô' }).click();
