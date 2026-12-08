@@ -37,6 +37,7 @@ class CreateFarmingLogRequest extends FormRequest
             'performed_by' => ['nullable', 'uuid', 'exists:users,id'],
             'attachment_reference' => ['nullable', 'array'],
             'material_id' => ['nullable', 'uuid', 'exists:materials,id'],
+            'material_name' => ['nullable', 'string', 'max:255'],
             'material_batch_number' => ['nullable', 'string', 'max:100'],
             'quantity_applied' => ['nullable', 'numeric', 'min:0'],
             'unit' => ['nullable', 'string', 'max:30'],

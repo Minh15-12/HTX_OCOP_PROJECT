@@ -226,6 +226,34 @@ class SystemNotificationGeneratorService
             Log::warning('Lỗi quét thông báo phiếu kho chờ duyệt: '.$e->getMessage());
         }
 
+        // 8. PHÂN HỆ NÔNG NGHIỆP: Tác vụ ngoài đồng mới (SUBMITTED) đang chờ hậu kiểm ICS
+        try {
+            $pendingLogsQuery = \Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel::with(['plot', 'performer', 'items'])
+                ->where('status', 'SUBMITTED');
+            if ($cooperativeId) {
+                $pendingLogsQuery->whereHas('cropSeason.productionUnit', function ($q) use ($cooperativeId) {
+                    $q->withoutTenantScope()->where('cooperative_id', $cooperativeId);
+                });
+            }
+
+            foreach ($pendingLogsQuery->orderByDesc('created_at')->limit(15)->get() as $pendingLog) {
+                $notif = new \Modules\Notification\Domain\Notifications\FieldLogPendingNotification(
+                    log: $pendingLog,
+                    plotCode: $pendingLog->plot?->plot_code,
+                    performerName: $pendingLog->performer?->full_name,
+                    tankMixCount: $pendingLog->items ? $pendingLog->items->count() : 0
+                );
+                foreach ($targetUsers as $user) {
+                    if (!$this->hasRecentNotification($user, 'FIELD_LOG_PENDING', 'log_id', $pendingLog->id)) {
+                        $user->notify(clone $notif);
+                        $generatedCount++;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Lỗi quét thông báo nhật ký ngoài đồng chờ hậu kiểm: '.$e->getMessage());
+        }
+
         return [
             'total_generated' => $generatedCount,
             'stats' => $stats,

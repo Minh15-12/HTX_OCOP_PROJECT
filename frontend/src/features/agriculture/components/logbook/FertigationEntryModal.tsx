@@ -41,6 +41,7 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
   const [quantityApplied, setQuantityApplied] = useState<string>('');
   const [unit, setUnit] = useState<string>('kg');
   const [description, setDescription] = useState<string>('');
+  const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   const { data: materials = [] } = useQuery({
@@ -83,6 +84,7 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
       setQuantityApplied('');
       setUnit('kg');
       setDescription('');
+      setFormError(null);
     }
   }, [isOpen, selectedPlotId, plots]);
 
@@ -101,7 +103,42 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!plotId || !season?.id) return;
+    setFormError(null);
+    if (!plotId || !season?.id) {
+      setFormError('Vui lòng chọn Thửa đất và Mùa vụ hợp lệ!');
+      return;
+    }
+    if (!activityDate) {
+      setFormError('Vui lòng chọn ngày tưới / châm phân!');
+      return;
+    }
+    const ecVal = ecSolution ? parseFloat(ecSolution) : null;
+    const ecDrainVal = ecDrain ? parseFloat(ecDrain) : null;
+    const phVal = phSolution ? parseFloat(phSolution) : null;
+    if (ecVal !== null && (isNaN(ecVal) || ecVal < 0 || ecVal > 10)) {
+      setFormError('EC Tưới phải nằm trong khoảng 0 đến 10 mS/cm!');
+      return;
+    }
+    if (ecDrainVal !== null && (isNaN(ecDrainVal) || ecDrainVal < 0 || ecDrainVal > 10)) {
+      setFormError('EC Thoát/Rễ phải nằm trong khoảng 0 đến 10 mS/cm!');
+      return;
+    }
+    if (phVal !== null && (isNaN(phVal) || phVal < 0 || phVal > 14)) {
+      setFormError('Độ pH dung dịch phải nằm trong khoảng 0 đến 14!');
+      return;
+    }
+    if (!isExternalPurchase && !materialId) {
+      setFormError('Vui lòng chọn phân bón từ Kho HTX hoặc tích chọn "Vật tư tự mua ngoài"!');
+      return;
+    }
+    if (isExternalPurchase && !materialId && !materialName.trim()) {
+      setFormError('Vui lòng nhập tên phân bón tự mua ngoài!');
+      return;
+    }
+    if (!quantityApplied || parseFloat(quantityApplied) <= 0 || isNaN(parseFloat(quantityApplied))) {
+      setFormError('Số lượng sử dụng phải lớn hơn 0!');
+      return;
+    }
 
     try {
       setIsSubmitting(true);
@@ -111,19 +148,21 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
         activity_type: 'FERTILIZATION',
         activity_date: activityDate,
         fertigation_method: fertigationMethod,
-        ec_solution: ecSolution ? parseFloat(ecSolution) : undefined,
-        ec_drain: ecDrain ? parseFloat(ecDrain) : undefined,
-        ph_solution: phSolution ? parseFloat(phSolution) : undefined,
+        ec_solution: ecVal ?? undefined,
+        ec_drain: ecDrainVal ?? undefined,
+        ph_solution: phVal ?? undefined,
         material_id: materialId || undefined,
         material_name: materialName || selectedMaterial?.name,
         is_external_purchase: isExternalPurchase,
         material_lot_number: materialLotNumber || undefined,
         material_export_slip_code: materialExportSlipCode || undefined,
-        quantity_applied: quantityApplied ? parseFloat(quantityApplied) : undefined,
+        quantity_applied: parseFloat(quantityApplied),
         unit: unit,
         description: description,
       });
       onClose();
+    } catch (err: any) {
+      setFormError(err?.message || 'Không thể lưu lượt dinh dưỡng. Vui lòng kiểm tra lại!');
     } finally {
       setIsSubmitting(false);
     }
@@ -153,7 +192,12 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto flex-1 text-sm">
+        <form onSubmit={handleSubmit} noValidate className="p-6 space-y-4 overflow-y-auto flex-1 text-sm">
+          {formError && (
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">
+              {formError}
+            </div>
+          )}
           {/* Chọn Thửa & Ngày */}
           <div className="grid grid-cols-2 gap-3">
             <div>

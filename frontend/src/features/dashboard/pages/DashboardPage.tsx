@@ -93,6 +93,19 @@ export const DashboardPage: React.FC = () => {
     staleTime: 30000,
   });
 
+  const { data: pendingFarmingLogs = [] } = useQuery({
+    queryKey: ['pendingFarmingLogsDashboard'],
+    queryFn: async () => {
+      try {
+        const res: any = await apiClient.get('/farming-logs', { params: { status: 'SUBMITTED', per_page: 25 } });
+        return Array.isArray(res?.data?.data) ? res.data.data : res?.data || [];
+      } catch {
+        return [];
+      }
+    },
+    staleTime: 30000,
+  });
+
   // 4. OCOP Applications Query
   const { data: ocopApplications = [] } = useQuery({
     queryKey: ['ocopApplicationsDashboard'],
@@ -228,6 +241,7 @@ export const DashboardPage: React.FC = () => {
       pendingOcopApplications: draftOcopApps,
       pendingStockIssues,
       pendingStockReceipts,
+      pendingFarmingLogs,
       plots,
       products,
       receivables,
@@ -235,7 +249,7 @@ export const DashboardPage: React.FC = () => {
       meetings,
     });
     syncLiveTasks(liveTasks);
-  }, [members, materials, ocopApplications, pendingStockIssues, pendingStockReceipts, plots, products, receivables, harvests, meetings]);
+  }, [members, materials, ocopApplications, pendingStockIssues, pendingStockReceipts, pendingFarmingLogs, plots, products, receivables, harvests, meetings]);
 
   const [taskFilter, setTaskFilter] = useState<'PENDING' | 'CRITICAL' | 'COMPLETED' | 'ALL'>('PENDING');
   const [activeTask, setActiveTask] = useState<TaskItem | null>(null);

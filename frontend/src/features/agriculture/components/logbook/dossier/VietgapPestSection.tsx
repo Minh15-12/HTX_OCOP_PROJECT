@@ -112,8 +112,16 @@ export const VietgapPestSection: React.FC<VietgapPestSectionProps> = ({
                       l.quantity_applied ? `${l.quantity_applied} ${l.unit || 'L'}` : '-'
                     )}
                   </td>
-                  <td className="p-1 border border-slate-300 font-mono text-[8px] text-center whitespace-nowrap tracking-tight">
-                    {l.material_lot_number || l.material_batch_number || 'LOT-2026-X'}
+                  <td className="p-1 border border-slate-300 font-mono text-[8px] text-center whitespace-normal break-words tracking-tight">
+                    {l.items && l.items.length > 0 ? (
+                      <div className="space-y-1">
+                        {l.items.map((it, i) => (
+                          <div key={i}>{it.material_lot_number || '—'}</div>
+                        ))}
+                      </div>
+                    ) : (
+                      l.material_lot_number || l.material_batch_number || '—'
+                    )}
                   </td>
                   <td className="p-1.5 border border-slate-300 text-center leading-tight">
                     <div className="font-black text-rose-800 text-[10px] whitespace-nowrap">

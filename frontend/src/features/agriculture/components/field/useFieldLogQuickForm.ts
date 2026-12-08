@@ -53,7 +53,7 @@ export function useFieldLogQuickForm({
   const [phSolution, setPhSolution] = useState<string>('');
   const [tankCompositionA, setTankCompositionA] = useState<string>('');
   const [tankCompositionB, setTankCompositionB] = useState<string>('');
-  const [waterVolumeLiters] = useState<string>('');
+  const [waterVolumeLiters, setWaterVolumeLiters] = useState<string>('');
 
   const [tankMixItems, setTankMixItems] = useState<FarmingLogItem[]>([
     {
@@ -315,21 +315,75 @@ export function useFieldLogQuickForm({
       setValidationError('Vui lòng chọn thửa đất trước khi ghi nhật ký!');
       return;
     }
+    if (!activityDate) {
+      setValidationError('Vui lòng chọn ngày tác nghiệp tại ruộng!');
+      return;
+    }
     if (bannedViolation) {
       setValidationError(bannedViolation);
       return;
     }
-    if (activityType === 'SPRAYING' && (!gpsLatitude || !gpsLongitude)) {
-      setValidationError(
-        'Hoạt động phun thuốc BVTV bắt buộc phải có tọa độ GPS tại ruộng theo chuẩn TCVN 12850:2019 và VietGAP (BR-FARM-003)!'
-      );
-      return;
+    if (activityType === 'FERTILIZATION') {
+      const ecVal = ecSolution ? parseFloat(ecSolution) : null;
+      const ecDrainVal = ecDrain ? parseFloat(ecDrain) : null;
+      const phVal = phSolution ? parseFloat(phSolution) : null;
+      if (ecVal !== null && (isNaN(ecVal) || ecVal < 0 || ecVal > 10)) {
+        setValidationError('Giá trị EC dung dịch tưới phải nằm trong khoảng từ 0 đến 10 mS/cm!');
+        return;
+      }
+      if (ecDrainVal !== null && (isNaN(ecDrainVal) || ecDrainVal < 0 || ecDrainVal > 10)) {
+        setValidationError('Giá trị EC nước thoát Drain phải nằm trong khoảng từ 0 đến 10 mS/cm!');
+        return;
+      }
+      if (phVal !== null && (isNaN(phVal) || phVal < 0 || phVal > 14)) {
+        setValidationError('Giá trị pH dung dịch phải nằm trong khoảng chuẩn hóa học từ 0 đến 14!');
+        return;
+      }
+      if (fertMaterialId && (!fertQuantityApplied || parseFloat(fertQuantityApplied) <= 0)) {
+        setValidationError('Khi đã chọn phân bón từ kho HTX, số lượng sử dụng phải lớn hơn 0!');
+        return;
+      }
     }
-    if (activityType === 'SPRAYING' && photos.length === 0) {
-      setValidationError(
-        'Hoạt động phun thuốc BVTV bắt buộc phải chụp ít nhất 1 ảnh hiện trường (vỏ thuốc/bình phun/thửa đất) theo quy định BR-FARM-003!'
-      );
-      return;
+    if (activityType === 'SPRAYING') {
+      if (tankMixItems.length === 0) {
+        setValidationError('Bình phun thuốc BVTV bắt buộc phải có ít nhất 1 thành phần!');
+        return;
+      }
+      const seenMaterialIds = new Set<string>();
+      for (let i = 0; i < tankMixItems.length; i++) {
+        const it = tankMixItems[i];
+        if (!it.material_name || !it.material_name.trim()) {
+          setValidationError(`Thành phần phối trộn #${i + 1} chưa có tên thuốc / hoạt chất!`);
+          return;
+        }
+        if (it.material_id) {
+          if (seenMaterialIds.has(it.material_id)) {
+            setValidationError(`Thành phần #${i + 1} (${it.material_name}) đang bị chọn trùng vật tư trong cùng bình phun!`);
+            return;
+          }
+          seenMaterialIds.add(it.material_id);
+        }
+        if (Number(it.quantity_applied) <= 0 || isNaN(Number(it.quantity_applied))) {
+          setValidationError(`Số lượng của thành phần #${i + 1} (${it.material_name}) phải lớn hơn 0!`);
+          return;
+        }
+        if (Number(it.phi_days ?? 0) < 0) {
+          setValidationError(`Số ngày cách ly PHI của thành phần #${i + 1} không được âm!`);
+          return;
+        }
+      }
+      if (!gpsLatitude || !gpsLongitude) {
+        setValidationError(
+          'Hoạt động phun thuốc BVTV bắt buộc phải có tọa độ GPS tại ruộng theo chuẩn TCVN 12850:2019 và VietGAP (BR-FARM-003)!'
+        );
+        return;
+      }
+      if (photos.length === 0) {
+        setValidationError(
+          'Hoạt động phun thuốc BVTV bắt buộc phải chụp ít nhất 1 ảnh hiện trường (vỏ thuốc/bình phun/thửa đất) theo quy định BR-FARM-003!'
+        );
+        return;
+      }
     }
 
     const selectedFertMat = warehouseMaterials.find((m) => m.id === fertMaterialId);
@@ -417,6 +471,8 @@ export function useFieldLogQuickForm({
     setTankCompositionA,
     tankCompositionB,
     setTankCompositionB,
+    waterVolumeLiters,
+    setWaterVolumeLiters,
     tankMixItems,
     warehouseMaterials,
     gpsLatitude,

@@ -18,6 +18,13 @@ class UpdateFarmingLogDTO extends BaseDTO
         public readonly ?string $unit = null,
         public readonly ?int $phiDays = null,
         public readonly ?float $gpsLatitude = null,
-        public readonly ?float $gpsLongitude = null
+        public readonly ?float $gpsLongitude = null,
+        public readonly ?array $items = null,
+        public readonly ?string $activeIngredient = null,
+        public readonly ?string $resistanceGroup = null,
+        public readonly ?string $materialLotNumber = null,
+        public readonly ?string $materialExportSlipCode = null,
+        public readonly ?float $waterVolumeLiters = null,
+        public readonly ?bool $isExternalPurchase = null
     ) {}
 }

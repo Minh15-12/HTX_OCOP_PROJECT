@@ -56,7 +56,13 @@ export const IpmPestControlTab: React.FC<IpmPestControlTabProps> = ({
       const matchActive = log.active_ingredient?.toLowerCase().includes(term);
       const matchMat = log.material_name?.toLowerCase().includes(term);
       const matchPlot = log.plot_code?.toLowerCase().includes(term);
-      return matchPest || matchActive || matchMat || matchPlot;
+      const matchItems = log.items?.some(
+        (it) =>
+          it.material_name?.toLowerCase().includes(term) ||
+          it.item_name?.toLowerCase().includes(term) ||
+          it.active_ingredient?.toLowerCase().includes(term)
+      );
+      return Boolean(matchPest || matchActive || matchMat || matchPlot || matchItems);
     }
 
     return true;
@@ -146,7 +152,7 @@ export const IpmPestControlTab: React.FC<IpmPestControlTabProps> = ({
         {!isReadOnly && (
           <button
             onClick={onAddLog}
-            className="flex items-center justify-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-sm font-medium transition shadow-sm"
+            className="flex items-center justify-center gap-2 px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-sm font-medium transition shadow-sm cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             Ghi Nhật Ký IPM / BVTV
@@ -164,7 +170,7 @@ export const IpmPestControlTab: React.FC<IpmPestControlTabProps> = ({
                 <th className="py-3 px-4">Thửa</th>
                 <th className="py-3 px-4">Phân loại</th>
                 <th className="py-3 px-4">Đối tượng hại / Mật độ</th>
-                <th className="py-3 px-4">Vật tư & Tên Hoạt chất</th>
+                <th className="py-3 px-4">Vật tư & Tên Hoạt chất (Tank-Mix)</th>
                 <th className="py-3 px-4">Nhóm IRAC/FRAC</th>
                 <th className="py-3 px-4">Số Lô & Phiếu Kho</th>
                 <th className="py-3 px-4">Thời gian cách ly PHI</th>
@@ -183,7 +189,17 @@ export const IpmPestControlTab: React.FC<IpmPestControlTabProps> = ({
                 ipmLogs.map((log) => {
                   const isScouting = log.activity_type === 'IPM_SCOUTING';
                   const isBiocontrol = log.activity_type === 'BIOCONTROL';
-                  const isSpraying = log.activity_type === 'SPRAYING';
+                  const hasItems = Boolean(log.items && log.items.length > 0);
+                  const tankMixGroups = hasItems
+                    ? Array.from(new Set(log.items!.map((it) => it.resistance_group).filter(Boolean)))
+                    : log.resistance_group
+                    ? [log.resistance_group]
+                    : [];
+                  const tankMixLots = hasItems
+                    ? Array.from(new Set(log.items!.map((it) => it.material_lot_number).filter(Boolean)))
+                    : log.material_lot_number
+                    ? [log.material_lot_number]
+                    : [];
 
                   return (
                     <tr
@@ -215,38 +231,80 @@ export const IpmPestControlTab: React.FC<IpmPestControlTabProps> = ({
                       <td className="py-3.5 px-4">
                         <div className="text-xs space-y-0.5">
                           <p className="font-semibold text-slate-800">
-                            {log.pest_target || (isScouting ? 'Kiểm tra bọ trĩ & nhện đỏ' : 'Phòng trừ tổng hợp')}
+                            {log.pest_target || (isScouting ? 'Kiểm tra sinh vật hại' : isBiocontrol ? 'Phòng trừ sinh học' : 'Phun bảo vệ thực vật')}
                           </p>
-                          <p className={`font-mono text-[11px] ${
-                            log.pest_density === 'KHÔNG_PHÁT_HIỆN' || !log.pest_density
-                              ? 'text-emerald-600 font-semibold'
-                              : 'text-amber-700'
-                          }`}>
-                            {log.pest_density || 'Không phát hiện (Sạch sâu bệnh)'}
+                          <p
+                            className={`font-mono text-[11px] ${
+                              log.pest_density === 'KHÔNG_PHÁT_HIỆN' || !log.pest_density
+                                ? 'text-emerald-600 font-semibold'
+                                : 'text-amber-700'
+                            }`}
+                          >
+                            {log.pest_density || (isScouting ? 'Không phát hiện (Sạch sâu bệnh)' : '—')}
                           </p>
                         </div>
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="text-xs space-y-0.5 max-w-[240px]">
-                          <p className="font-semibold text-slate-800 truncate">
-                            {log.material_name || log.biocontrol_agent_name || 'Radiant 60SC (Dow Agro)'}
-                          </p>
-                          <p className="text-slate-500 text-[11px]">
-                            Hoạt chất: <span className="font-semibold text-slate-700">{log.active_ingredient || 'Spinetoram 60g/L'}</span>
-                          </p>
+                        <div className="text-xs space-y-1 min-w-[200px] break-words whitespace-normal">
+                          {hasItems ? (
+                            <>
+                              {log.items!.length > 1 && (
+                                <span className="inline-block px-2 py-0.5 rounded text-[10px] font-black bg-purple-100 text-purple-800 border border-purple-200">
+                                  Tank-Mix ({log.items!.length} thuốc)
+                                </span>
+                              )}
+                              {log.items!.map((it, idx) => (
+                                <div key={idx} className="leading-snug">
+                                  <span className="font-bold text-slate-900">• {it.item_name || it.material_name}</span>
+                                  <span className="text-slate-600 ml-1">
+                                    ({it.quantity_applied} {it.unit})
+                                  </span>
+                                  {it.active_ingredient && (
+                                    <span className="block text-[11px] text-slate-500 pl-2.5">
+                                      HC: {it.active_ingredient}
+                                      {it.phi_days ? ` • PHI ${it.phi_days}n` : ''}
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </>
+                          ) : (
+                            <>
+                              <p className="font-semibold text-slate-800 break-words">
+                                {log.material_name || log.biocontrol_agent_name || (isScouting ? 'Khảo sát không dùng thuốc' : 'Chưa ghi tên vật tư')}
+                              </p>
+                              <p className="text-slate-500 text-[11px]">
+                                Hoạt chất:{' '}
+                                <span className="font-semibold text-slate-700">
+                                  {log.active_ingredient || (isBiocontrol ? 'Thiên địch sinh học' : '—')}
+                                </span>
+                              </p>
+                            </>
+                          )}
                         </div>
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
-                        <span className="font-mono text-xs font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
-                          {log.resistance_group || 'IRAC 5 (Spinosyns)'}
-                        </span>
+                        {tankMixGroups.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {tankMixGroups.map((g, idx) => (
+                              <span
+                                key={idx}
+                                className="font-mono text-[11px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200"
+                              >
+                                {g}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap text-xs">
                         <p className="font-mono text-slate-700 font-medium">
-                          Lot: {log.material_lot_number || 'LOT-BVTV-2601'}
+                          {tankMixLots.length > 0 ? `Lot: ${tankMixLots.join(', ')}` : 'Lot: —'}
                         </p>
                         <p className="text-slate-400 text-[11px]">
-                          {log.material_export_slip_code || 'PXK-HTX-0058'}
+                          {log.material_export_slip_code || '—'}
                         </p>
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
@@ -255,18 +313,18 @@ export const IpmPestControlTab: React.FC<IpmPestControlTabProps> = ({
                             <Clock className="w-3.5 h-3.5 text-teal-600" />
                             Ngưng hóa chất 21 ngày
                           </span>
-                        ) : log.phi_days ? (
+                        ) : log.phi_days && log.phi_days > 0 ? (
                           <div className="text-xs space-y-0.5">
                             <span className="inline-flex items-center gap-1 font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
                               <ShieldAlert className="w-3 h-3 text-rose-600" />
                               PHI: {log.phi_days} ngày
                             </span>
                             <p className="text-[11px] text-slate-500">
-                              An toàn: <span className="font-medium text-emerald-700">{log.safe_harvest_date || 'Sau 3 ngày'}</span>
+                              An toàn: <span className="font-medium text-emerald-700">{log.safe_harvest_date || '—'}</span>
                             </p>
                           </div>
                         ) : (
-                          <span className="text-xs text-slate-400 italic">Không áp dụng</span>
+                          <span className="text-xs text-slate-400 italic">0 ngày (An toàn)</span>
                         )}
                       </td>
                     </tr>

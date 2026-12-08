@@ -17,7 +17,8 @@ export type TaskActionType =
   | 'RENEW_OCOP'
   | 'COLLECT_DEBT'
   | 'VIEW_MEETING'
-  | 'SUBMIT_OCOP';
+  | 'SUBMIT_OCOP'
+  | 'REVIEW_FARMING_LOG';
 
 export interface TaskItem {
   id: string;
@@ -80,6 +81,7 @@ export interface TaskDerivationContext {
   pendingOcopApplications?: any[];
   pendingStockIssues?: any[];
   pendingStockReceipts?: any[];
+  pendingFarmingLogs?: any[];
   plots?: any[];
   products?: any[];
   receivables?: any[];
@@ -113,6 +115,7 @@ export function deriveActionableTasks(
     pendingOcopApplications = [],
     pendingStockIssues = [],
     pendingStockReceipts = [],
+    pendingFarmingLogs = [],
     plots = [],
     products = [],
     receivables = [],
@@ -123,6 +126,32 @@ export function deriveActionableTasks(
   const generated: TaskItem[] = [];
   const now = new Date();
   const todayStr = now.toISOString().slice(0, 10);
+
+  // 0. Phân hệ NÔNG NGHIỆP: Tác vụ ngoài đồng mới chờ hậu kiểm ICS
+  if (pendingFarmingLogs.length > 0) {
+    const anomalyCount = pendingFarmingLogs.filter((l) => l.is_backdated || l.is_gps_verified === false).length;
+    const latest = pendingFarmingLogs[0];
+    generated.push({
+      id: `task-field-logs-pending-${pendingFarmingLogs.length}-${anomalyCount}`,
+      title: `Hậu kiểm ${pendingFarmingLogs.length} nhật ký tác vụ ngoài đồng mới`,
+      description: `${anomalyCount > 0 ? `Có ${anomalyCount} bản ghi bất thường (ghi lùi >48h hoặc GPS lệch ranh giới). ` : ''}Mới nhất: thửa ${latest?.plot_code || 'N/A'} ngày ${latest?.activity_date || ''}. Cần Ban Kỹ thuật ICS thẩm định VietGAP.`,
+      category: 'AGRICULTURE',
+      categoryLabel: 'Hậu kiểm Nhật ký & PHI',
+      priority: anomalyCount > 0 ? 'CRITICAL' : 'HIGH',
+      priorityLabel: anomalyCount > 0 ? 'Bất thường ICS' : 'Chờ hậu kiểm',
+      status: 'PENDING',
+      dueLabel: 'Cần thẩm định ICS',
+      isOverdue: anomalyCount > 0,
+      timeAgo: 'Từ thực địa',
+      link: '/agriculture/logs?tab=all_logs&ics=SUBMITTED',
+      actionType: 'REVIEW_FARMING_LOG',
+      actionLabel: 'Mở bàn hậu kiểm',
+      quickAction: false,
+      meta: {
+        plotCode: latest?.plot_code,
+      },
+    });
+  }
 
   // 1. Phân hệ NÔNG NGHIỆP: Cảnh báo thửa đất đang cách ly thuốc BVTV (VietGAP PHI)
   plots.forEach((plot) => {

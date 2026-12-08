@@ -49,8 +49,9 @@ export const FertigationLogTab: React.FC<FertigationLogTabProps> = ({
       const term = searchTerm.toLowerCase();
       const matchPlot = log.plot_code?.toLowerCase().includes(term);
       const matchMat = log.material_name?.toLowerCase().includes(term);
+      const matchItems = log.items?.some((it) => it.material_name?.toLowerCase().includes(term));
       const matchLot = log.material_lot_number?.toLowerCase().includes(term);
-      return matchPlot || matchMat || matchLot;
+      return matchPlot || matchMat || matchItems || matchLot;
     }
 
     return true;
@@ -177,11 +178,23 @@ export const FertigationLogTab: React.FC<FertigationLogTabProps> = ({
                       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">
                         Tưới gốc
                       </span>
-                    ) : (
+                    ) : log.fertigation_method === 'DRIP_EMITTER' ? (
                       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
                         Nhỏ giọt que ghim
                       </span>
+                    ) : (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                        Bón thủ công
+                      </span>
                     );
+
+                  const displayMaterialName =
+                    log.material_name ||
+                    (log.items && log.items.length > 0 ? log.items.map((it) => it.material_name).join(' + ') : null) ||
+                    (log.tank_composition && (log.tank_composition.tank_a || log.tank_composition.tank_b)
+                      ? [log.tank_composition.tank_a, log.tank_composition.tank_b].filter(Boolean).join(' + ')
+                      : null) ||
+                    '—';
 
                   return (
                     <tr
@@ -193,42 +206,47 @@ export const FertigationLogTab: React.FC<FertigationLogTabProps> = ({
                         {log.activity_date}
                       </td>
                       <td className="py-3.5 px-4 font-semibold text-slate-800 whitespace-nowrap">
-                        Thửa {log.plot_code}
+                        Thửa {log.plot_code || '—'}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">{methodBadge}</td>
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <span className="font-mono font-bold text-blue-600">{log.ec_solution ?? '2.0'}</span>
+                        <span className="font-mono font-bold text-blue-600">{log.ec_solution ?? '—'}</span>
                         <span className="text-slate-400 mx-1">/</span>
-                        <span className="font-mono text-purple-600">{log.ec_drain ?? '2.4'}</span>
+                        <span className="font-mono text-purple-600">{log.ec_drain ?? '—'}</span>
                         <span className="text-[10px] text-slate-400 ml-1">mS/cm</span>
                       </td>
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
                         <span className="font-mono font-bold text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
-                          {log.ph_solution ?? '5.9'}
+                          {log.ph_solution ?? '—'}
                         </span>
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className="text-xs space-y-0.5 max-w-[260px]">
-                          <p className="font-semibold text-slate-800 truncate">
-                            {log.material_name || 'Công thức NPK Ca-B + Vi lượng EDTA'}
+                        <div className="text-xs space-y-0.5 min-w-[180px] max-w-[280px]">
+                          <p className="font-semibold text-slate-800 whitespace-normal break-words">
+                            {displayMaterialName}
                           </p>
                           <p className="text-slate-500 text-[11px]">
-                            Lượng dùng: <span className="font-semibold text-slate-700">{log.quantity_applied ?? '15'} {log.unit ?? 'kg'}</span>
+                            Lượng dùng:{' '}
+                            <span className="font-semibold text-slate-700">
+                              {log.quantity_applied !== null && log.quantity_applied !== undefined
+                                ? `${log.quantity_applied} ${log.unit || ''}`.trim()
+                                : '—'}
+                            </span>
                           </p>
                         </div>
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <div className="text-xs space-y-0.5">
                           <p className="font-mono text-slate-700 font-medium">
-                            Lot: {log.material_lot_number || 'LOT-PB-2601'}
+                            {log.material_lot_number ? `Lot: ${log.material_lot_number}` : 'Chưa gắn lô'}
                           </p>
                           <p className="text-slate-400 text-[11px]">
-                            {log.material_export_slip_code || 'PXK-HTX-0042'}
+                            {log.material_export_slip_code || (log.is_external_purchase ? 'Tự mua ngoài' : '—')}
                           </p>
                         </div>
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap text-slate-600 text-xs">
-                        {log.performer_name || 'Hộ xã viên A'}
+                        {log.performer_name || '—'}
                       </td>
                     </tr>
                   );

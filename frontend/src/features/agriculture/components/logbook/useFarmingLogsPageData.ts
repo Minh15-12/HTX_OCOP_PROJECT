@@ -38,18 +38,41 @@ export function useFarmingLogsPageData() {
   const { showToast } = useToast();
   const [searchParams] = useSearchParams();
   const paramSeasonId = searchParams.get('season_id') || searchParams.get('seasonId');
+  const paramTab = searchParams.get('tab') as LogbookTabKey | null;
+  const paramIcs = searchParams.get('ics') as IcsStatusFilter | null;
+  const paramAnomaly = searchParams.get('anomaly') as AnomalyFilter | null;
+
+  const validTabs: LogbookTabKey[] = ['cover', 'fertigation', 'ipm', 'harvests', 'reconciliation', 'phi', 'all_logs'];
 
   // Tab State & Advanced Filters
-  const [activeTab, setActiveTab] = useState<LogbookTabKey>('cover');
+  const [activeTab, setActiveTab] = useState<LogbookTabKey>(
+    paramTab && validTabs.includes(paramTab) ? paramTab : 'cover'
+  );
   const [search, setSearch] = useState('');
   const [selectedActivity, setSelectedActivity] = useState<string>('ALL');
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>(paramSeasonId || 'ALL');
   const [selectedPlotId, setSelectedPlotId] = useState<string>('');
-  const [icsStatusFilter, setIcsStatusFilter] = useState<IcsStatusFilter>('ALL');
-  const [anomalyFilter, setAnomalyFilter] = useState<AnomalyFilter>('ALL');
+  const [icsStatusFilter, setIcsStatusFilter] = useState<IcsStatusFilter>(
+    paramIcs && ['ALL', 'SUBMITTED', 'VERIFIED', 'REJECTED'].includes(paramIcs) ? paramIcs : 'ALL'
+  );
+  const [anomalyFilter, setAnomalyFilter] = useState<AnomalyFilter>(
+    paramAnomaly && ['ALL', 'ALL_FLAGS', 'BACKDATED', 'GPS_UNVERIFIED'].includes(paramAnomaly) ? paramAnomaly : 'ALL'
+  );
   const [tablePlotFilter, setTablePlotFilter] = useState<string>('ALL');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
+
+  useEffect(() => {
+    if (paramTab && validTabs.includes(paramTab)) {
+      setActiveTab(paramTab);
+    }
+    if (paramIcs && ['ALL', 'SUBMITTED', 'VERIFIED', 'REJECTED'].includes(paramIcs)) {
+      setIcsStatusFilter(paramIcs);
+    }
+    if (paramAnomaly && ['ALL', 'ALL_FLAGS', 'BACKDATED', 'GPS_UNVERIFIED'].includes(paramAnomaly)) {
+      setAnomalyFilter(paramAnomaly);
+    }
+  }, [paramTab, paramIcs, paramAnomaly]);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [isSavingReconciliation, setIsSavingReconciliation] = useState<boolean>(false);
   const [isFreezingLogbook, setIsFreezingLogbook] = useState<boolean>(false);
@@ -187,15 +210,23 @@ export function useFarmingLogsPageData() {
     return { total, sprayCount, quarantineCount, complianceRate };
   }, [logsList]);
 
+  const invalidateLogQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+    queryClient.invalidateQueries({ queryKey: ['season-reconciliations'] });
+    queryClient.invalidateQueries({ queryKey: ['farmingLogsPendingSummary'] });
+    queryClient.invalidateQueries({ queryKey: ['pendingFarmingLogsDashboard'] });
+    queryClient.invalidateQueries({ queryKey: ['notifications'] });
+  };
+
   // Handlers
   const handleCreateFastLog = async (payload: FarmingLogPayload) => {
     try {
       await createFarmingLog(payload);
-      queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
-      queryClient.invalidateQueries({ queryKey: ['season-reconciliations'] });
+      invalidateLogQueries();
       showToast('Đã lưu bản ghi nhật ký VietGAP thành công!', 'success');
     } catch (err: any) {
       showToast(err?.message || 'Không thể lưu nhật ký. Vui lòng kiểm tra lại!', 'error');
+      throw err;
     }
   };
 
@@ -297,7 +328,7 @@ export function useFarmingLogsPageData() {
       await deleteFarmingLog(logToDelete.id);
       showToast('Đã xóa nhật ký canh tác thành công!', 'success');
       setLogToDelete(null);
-      queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+      invalidateLogQueries();
     } catch (err: any) {
       showToast(err?.message || 'Không thể xóa nhật ký canh tác. Vui lòng thử lại!', 'error');
     } finally {
@@ -312,7 +343,7 @@ export function useFarmingLogsPageData() {
         notes: 'Thẩm định hợp chuẩn VietGAP TCVN 11892-1:2017',
       });
       showToast(`Đã thẩm định hợp chuẩn nhật ký ${log.log_code || log.id} thành công!`, 'success');
-      queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+      invalidateLogQueries();
     } catch (err: any) {
       showToast(err?.message || 'Lỗi khi thẩm định nhật ký!', 'error');
     }
@@ -338,7 +369,7 @@ export function useFarmingLogsPageData() {
       );
       setUnverifyModalLog(null);
       setUnverifyReason('');
-      queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+      invalidateLogQueries();
     } catch (err: any) {
       showToast(err?.message || 'Lỗi khi thu hồi thẩm định!', 'error');
     } finally {
@@ -366,7 +397,7 @@ export function useFarmingLogsPageData() {
       );
       setRejectionModalLog(null);
       setRejectionReason('');
-      queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+      invalidateLogQueries();
     } catch (err: any) {
       showToast(err?.message || 'Lỗi khi từ chối nhật ký!', 'error');
     } finally {

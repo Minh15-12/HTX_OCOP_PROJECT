@@ -413,4 +413,158 @@ class CropSeasonAndFarmingLogTest extends TestCase
         $response->assertStatus(404);
         $response->assertJsonPath('error.code', 'CROP_SEASON_NOT_FOUND');
     }
+
+    public function test_tank_mix_multi_pesticide_create_update_and_banned_validation(): void
+    {
+        $coop = $this->createCooperative('HTX_TMIX');
+        $user = $this->createUserWithPermissions($coop, ['AGRICULTURE.CREATE', 'AGRICULTURE.UPDATE', 'AGRICULTURE.READ']);
+        $unit = $this->createProductionUnit($coop);
+        $plot = $this->createFarmPlot($unit);
+
+        $season = CropSeasonModel::create([
+            'id' => (string) Str::uuid(),
+            'production_unit_id' => $unit->id,
+            'name' => 'Mùa Vụ Tank-Mix 2026',
+            'crop' => 'Ớt Chuông',
+            'start_date' => '2026-01-01',
+            'expected_end_date' => '2026-12-01',
+            'status' => 'ACTIVE',
+        ]);
+
+        // 1. Tạo nhật ký phối trộn 2 loại thuốc (PHI 3 ngày & 7 ngày => MAX = 7 ngày)
+        $resCreate = $this->actingAs($user, 'sanctum')->postJson('/api/v1/farming-logs', [
+            'crop_season_id' => $season->id,
+            'plot_id' => $plot->id,
+            'activity_type' => 'SPRAYING',
+            'activity_date' => '2026-12-01',
+            'gps_latitude' => 11.9404,
+            'gps_longitude' => 108.4583,
+            'water_volume_liters' => 200,
+            'items' => [
+                [
+                    'material_name' => 'Radiant 60SC',
+                    'item_type' => 'PESTICIDE',
+                    'active_ingredient' => 'Spinetoram',
+                    'resistance_group' => 'IRAC 5',
+                    'quantity_applied' => 120,
+                    'unit' => 'ml',
+                    'phi_days' => 3,
+                    'material_lot_number' => 'LOT-TM-01',
+                ],
+                [
+                    'material_name' => 'Amistar Top 325SC',
+                    'item_type' => 'PESTICIDE',
+                    'active_ingredient' => 'Azoxystrobin',
+                    'resistance_group' => 'FRAC 11',
+                    'quantity_applied' => 100,
+                    'unit' => 'ml',
+                    'phi_days' => 7,
+                    'material_lot_number' => 'LOT-TM-02',
+                ],
+            ],
+        ]);
+
+        $resCreate->assertStatus(201);
+        $resCreate->assertJsonPath('data.phi_days', 7);
+        $resCreate->assertJsonPath('data.safe_harvest_date', '2026-12-08');
+        $resCreate->assertJsonCount(2, 'data.items');
+
+        $logId = $resCreate->json('data.id');
+
+        // 2. Sửa lại Tank-Mix nâng PHI món thứ 2 lên 12 ngày -> PHI tổng tự động cập nhật thành 12 ngày (2026-12-13)
+        $resUpdate = $this->actingAs($user, 'sanctum')->patchJson("/api/v1/farming-logs/{$logId}", [
+            'items' => [
+                [
+                    'material_name' => 'Radiant 60SC',
+                    'item_type' => 'PESTICIDE',
+                    'active_ingredient' => 'Spinetoram',
+                    'resistance_group' => 'IRAC 5',
+                    'quantity_applied' => 150,
+                    'unit' => 'ml',
+                    'phi_days' => 3,
+                    'material_lot_number' => 'LOT-TM-01',
+                ],
+                [
+                    'material_name' => 'Ridomil Gold 68WG',
+                    'item_type' => 'PESTICIDE',
+                    'active_ingredient' => 'Metalaxyl-M',
+                    'resistance_group' => 'FRAC 4',
+                    'quantity_applied' => 250,
+                    'unit' => 'g',
+                    'phi_days' => 12,
+                    'material_lot_number' => 'LOT-TM-03',
+                ],
+            ],
+        ]);
+
+        $resUpdate->assertStatus(200);
+        $resUpdate->assertJsonPath('data.phi_days', 12);
+        $resUpdate->assertJsonPath('data.safe_harvest_date', '2026-12-13');
+        $resUpdate->assertJsonCount(2, 'data.items');
+        $this->assertDatabaseHas('farming_log_items', [
+            'farming_log_id' => $logId,
+            'material_name' => 'Ridomil Gold 68WG',
+            'phi_days' => 12,
+        ]);
+
+        // 3. Chặn hoạt chất cấm trong món Tank-Mix (VD: Chlorpyrifos)
+        $resBanned = $this->actingAs($user, 'sanctum')->postJson('/api/v1/farming-logs', [
+            'crop_season_id' => $season->id,
+            'plot_id' => $plot->id,
+            'activity_type' => 'SPRAYING',
+            'activity_date' => '2026-12-01',
+            'gps_latitude' => 11.9404,
+            'gps_longitude' => 108.4583,
+            'items' => [
+                [
+                    'material_name' => 'Thuốc Cấm Test',
+                    'item_type' => 'PESTICIDE',
+                    'active_ingredient' => 'Chlorpyrifos',
+                    'quantity_applied' => 100,
+                    'unit' => 'ml',
+                    'phi_days' => 14,
+                ],
+            ],
+        ]);
+
+        $resBanned->assertStatus(422);
+        $resBanned->assertJsonPath('error.code', 'ERR_BANNED_PESTICIDE_VIOLATION');
+    }
+
+    public function test_pending_summary_counts_submitted_logs_and_isolates_tenant(): void
+    {
+        $coopA = $this->createCooperative('HTX_PEND_A');
+        $coopB = $this->createCooperative('HTX_PEND_B');
+        $userA = $this->createUserWithPermissions($coopA, ['AGRICULTURE.CREATE', 'AGRICULTURE.READ']);
+        $userB = $this->createUserWithPermissions($coopB, ['AGRICULTURE.READ']);
+
+        $unitA = $this->createProductionUnit($coopA);
+        $plotA = $this->createFarmPlot($unitA);
+        $seasonA = CropSeasonModel::create([
+            'id' => (string) Str::uuid(),
+            'production_unit_id' => $unitA->id,
+            'name' => 'Mùa Vụ Alert A',
+            'crop' => 'Ớt Chuông',
+            'start_date' => '2026-01-01',
+            'expected_end_date' => '2026-12-01',
+            'status' => 'ACTIVE',
+        ]);
+
+        $this->actingAs($userA, 'sanctum')->postJson('/api/v1/farming-logs', [
+            'crop_season_id' => $seasonA->id,
+            'plot_id' => $plotA->id,
+            'activity_type' => 'CARE',
+            'activity_date' => now()->subDays(5)->format('Y-m-d'),
+            'description' => 'Tác vụ ngoài đồng ghi trễ test cảnh báo',
+        ])->assertStatus(201);
+
+        $resA = $this->actingAs($userA, 'sanctum')->getJson('/api/v1/farming-logs/pending-summary');
+        $resA->assertStatus(200);
+        $resA->assertJsonPath('data.pending_count', 1);
+        $resA->assertJsonPath('data.anomaly_count', 1);
+
+        $resB = $this->actingAs($userB, 'sanctum')->getJson('/api/v1/farming-logs/pending-summary');
+        $resB->assertStatus(200);
+        $resB->assertJsonPath('data.pending_count', 0);
+    }
 }

@@ -118,6 +118,11 @@ export const FieldLogEntryPage: React.FC = () => {
     queryFn: () => fetchFarmingLogs(),
   });
 
+  const pendingFieldLogsCount = useMemo(
+    () => allLogs.filter((l) => (l.status || 'SUBMITTED') === 'SUBMITTED').length,
+    [allLogs]
+  );
+
   // Extract unique assigned members for manager dropdown filter
   const assignedMembersList = useMemo(() => {
     const map = new Map<string, { id: string; code: string; name: string }>();
@@ -281,8 +286,11 @@ export const FieldLogEntryPage: React.FC = () => {
     setIsSubmitting(true);
     try {
       await createFarmingLog(payload);
-      showToast('Ghi nhận nhật ký canh tác thực địa thành công!', 'success');
+      showToast('Ghi nhận nhật ký canh tác thực địa thành công! Đã gửi lên hàng đợi Hậu kiểm ICS.', 'success');
       queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+      queryClient.invalidateQueries({ queryKey: ['farmingLogsPendingSummary'] });
+      queryClient.invalidateQueries({ queryKey: ['pendingFarmingLogsDashboard'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications'] });
       refetchLogs();
     } catch (err: any) {
       showToast(err?.message || 'Lỗi khi lưu nhật ký!', 'error');
@@ -313,11 +321,16 @@ export const FieldLogEntryPage: React.FC = () => {
         {isManagerOrOfficer ? (
           <button
             type="button"
-            onClick={() => navigate('/agriculture/logs')}
+            onClick={() => navigate('/agriculture/logs?tab=all_logs&ics=SUBMITTED')}
             className="inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-300 bg-slate-50 hover:bg-slate-100 hover:border-slate-400 px-4 py-2.5 text-xs font-bold text-slate-700 shadow-2xs transition cursor-pointer active:scale-95 shrink-0"
           >
             <Layers className="w-4 h-4 text-slate-500" />
             <span>Sang Bàn Hậu Kiểm HTX</span>
+            {pendingFieldLogsCount > 0 && (
+              <span className="px-2 py-0.5 rounded-full text-[10.5px] font-black bg-amber-100 text-amber-900 border border-amber-300">
+                {pendingFieldLogsCount} chờ duyệt
+              </span>
+            )}
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         ) : (
@@ -573,9 +586,19 @@ export const FieldLogEntryPage: React.FC = () => {
                             ⏳ Chờ thẩm định
                           </span>
                         )}
+                        {log.items && log.items.length > 1 && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-800 border border-purple-200">
+                            Tank-Mix ({log.items.length} thuốc)
+                          </span>
+                        )}
                       </div>
+                      {log.items && log.items.length > 0 && (
+                        <p className="text-[11px] font-semibold text-rose-900 mt-1 break-words">
+                          Phối trộn: {log.items.map((it) => `${it.material_name || it.item_name} (${it.quantity_applied} ${it.unit})`).join(' + ')}
+                        </p>
+                      )}
                       <p className="text-xs text-slate-600 font-medium mt-1 line-clamp-1">
-                        {log.description || log.material_name || 'Không có ghi chú thêm'}
+                        {log.description || log.material_name || (log.items?.length ? 'Phun phối trộn theo quy trình VietGAP' : 'Không có ghi chú thêm')}
                       </p>
                       {log.status === 'REJECTED' && log.rejection_reason && (
                         <p className="text-[11px] font-bold text-rose-700 mt-0.5">

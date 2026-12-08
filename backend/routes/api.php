@@ -209,6 +209,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
 
     // Farming Log APIs (Section 16 of 12_API_SPECIFICATION.md & Improvements)
     Route::get('/farming-logs', [FarmingLogController::class, 'index'])->name('api.farming-logs.index');
+    Route::get('/farming-logs/pending-summary', [FarmingLogController::class, 'pendingSummary'])->name('api.farming-logs.pending-summary');
     Route::post('/farming-logs', [FarmingLogController::class, 'store'])->name('api.farming-logs.store');
     Route::get('/farming-logs/banned-pesticides', [FarmingLogController::class, 'bannedPesticides'])->name('api.farming-logs.banned-pesticides');
     Route::post('/farming-logs/batch-sync', [FarmingLogController::class, 'batchSync'])->name('api.farming-logs.batch-sync');

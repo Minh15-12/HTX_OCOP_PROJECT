@@ -18,6 +18,8 @@ function buildFarmingLogBackendPayload(payload: Partial<FarmingLogPayload>): Rec
     ...(payload.activity_date !== undefined && { activity_date: payload.activity_date }),
     ...(cleanDescription !== undefined && { description: cleanDescription }),
     ...(isValidUuid(payload.material_id) && { material_id: payload.material_id }),
+    ...(payload.material_name !== undefined && payload.material_name !== '' && { material_name: payload.material_name }),
+    ...(payload.is_external_purchase !== undefined && { is_external_purchase: Boolean(payload.is_external_purchase) }),
     ...(payload.material_batch_number !== undefined && { material_batch_number: payload.material_batch_number || undefined }),
     ...(payload.quantity_applied !== undefined && {
       quantity_applied: payload.quantity_applied !== null ? Number(payload.quantity_applied) : undefined,
@@ -195,6 +197,20 @@ export async function fetchBannedPesticides(): Promise<string[]> {
 export async function batchSyncFarmingLogs(logs: FarmingLogPayload[]): Promise<any[]> {
   const response = await apiClient.post<{ data: any[] }>('/farming-logs/batch-sync', { logs });
   return (response as any).data || response;
+}
+
+export interface FarmingLogsPendingSummary {
+  pending_count: number;
+  rejected_count: number;
+  anomaly_count: number;
+  latest_pending_id?: string | null;
+  latest_plot_code?: string | null;
+  latest_pending_at?: string | null;
+}
+
+export async function fetchFarmingLogsPendingSummary(): Promise<FarmingLogsPendingSummary> {
+  const res: any = await apiClient.get('/farming-logs/pending-summary');
+  return res?.data?.data || res?.data || { pending_count: 0, rejected_count: 0, anomaly_count: 0 };
 }
 
 

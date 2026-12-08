@@ -86,6 +86,12 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
       badge = 'Hạn OCOP';
       badgeClass = 'bg-purple-100 text-purple-800';
       link = '/ocop/dossiers';
+    } else if (typeStr.includes('field_log')) {
+      icon = <Sprout className="w-4 h-4 text-amber-600" />;
+      iconBg = 'bg-amber-50';
+      badge = 'Hậu kiểm nhật ký';
+      badgeClass = 'bg-amber-100 text-amber-800';
+      link = sn.action_url || '/agriculture/logs?tab=all_logs&ics=SUBMITTED';
     } else if (typeStr.includes('quarantine') || typeStr.includes('phi') || typeStr.includes('vietgap')) {
       icon = <ShieldAlert className="w-4 h-4 text-rose-600" />;
       iconBg = 'bg-rose-50';

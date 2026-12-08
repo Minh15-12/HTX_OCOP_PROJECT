@@ -58,6 +58,18 @@ class FarmingLogController extends BaseController
         );
     }
 
+    public function pendingSummary(): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem tổng hợp nhật ký chờ hậu kiểm', status: 403);
+        }
+
+        return ApiResponse::success(
+            data: $this->logService->getPendingSummary(),
+            message: 'Lấy thống kê nhật ký ngoài đồng chờ hậu kiểm thành công'
+        );
+    }
+
     public function store(CreateFarmingLogRequest $request): JsonResponse
     {
         if (!Gate::allows('AGRICULTURE.CREATE')) {
@@ -98,7 +110,8 @@ class FarmingLogController extends BaseController
             items: $request->input('items'),
             voiceRawText: $request->input('voice_raw_text'),
             status: $request->input('status'),
-            isExternalPurchase: $request->boolean('is_external_purchase', false)
+            isExternalPurchase: $request->boolean('is_external_purchase', false),
+            materialName: $request->input('material_name')
         );
 
         $log = $this->logService->createLog($dto);
@@ -128,7 +141,14 @@ class FarmingLogController extends BaseController
             unit: $request->input('unit'),
             phiDays: $request->filled('phi_days') ? (int) $request->input('phi_days') : null,
             gpsLatitude: $request->filled('gps_latitude') ? (float) $request->input('gps_latitude') : null,
-            gpsLongitude: $request->filled('gps_longitude') ? (float) $request->input('gps_longitude') : null
+            gpsLongitude: $request->filled('gps_longitude') ? (float) $request->input('gps_longitude') : null,
+            items: $request->has('items') ? $request->input('items') : null,
+            activeIngredient: $request->input('active_ingredient'),
+            resistanceGroup: $request->input('resistance_group'),
+            materialLotNumber: $request->input('material_lot_number'),
+            materialExportSlipCode: $request->input('material_export_slip_code'),
+            waterVolumeLiters: $request->filled('water_volume_liters') ? (float) $request->input('water_volume_liters') : null,
+            isExternalPurchase: $request->has('is_external_purchase') ? $request->boolean('is_external_purchase') : null
         );
 
         $log = $this->logService->updateLog($id, $dto);

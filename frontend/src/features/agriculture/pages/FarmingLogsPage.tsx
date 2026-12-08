@@ -182,6 +182,9 @@ export const FarmingLogsPage: React.FC = () => {
         onCloseLogModal={() => data.setIsLogModalOpen(false)}
         onLogCreated={() => {
           data.queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+          data.queryClient.invalidateQueries({ queryKey: ['farmingLogsPendingSummary'] });
+          data.queryClient.invalidateQueries({ queryKey: ['pendingFarmingLogsDashboard'] });
+          data.queryClient.invalidateQueries({ queryKey: ['notifications'] });
           data.showToast('Đã lưu nhật ký canh tác thành công!', 'success');
         }}
         selectedSeasonId={data.selectedSeasonId !== 'ALL' ? data.selectedSeasonId : undefined}
@@ -201,6 +204,9 @@ export const FarmingLogsPage: React.FC = () => {
         onCloseEditModal={() => data.setSelectedLogForEdit(null)}
         onLogUpdated={() => {
           data.queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+          data.queryClient.invalidateQueries({ queryKey: ['farmingLogsPendingSummary'] });
+          data.queryClient.invalidateQueries({ queryKey: ['pendingFarmingLogsDashboard'] });
+          data.queryClient.invalidateQueries({ queryKey: ['notifications'] });
           data.showToast('Đã cập nhật nhật ký canh tác thành công!', 'success');
         }}
         logToDelete={data.logToDelete}

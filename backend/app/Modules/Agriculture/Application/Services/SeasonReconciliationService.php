@@ -166,7 +166,7 @@ class SeasonReconciliationService
 
     public function freezeLogbook(string $seasonId, ?string $frozenBy = null): CropSeasonModel
     {
-        $season = CropSeasonModel::with(['productionUnit', 'farmingLogs', 'harvests', 'reconciliations'])->findOrFail($seasonId);
+        $season = CropSeasonModel::with(['productionUnit', 'farmingLogs.items', 'harvests', 'reconciliations'])->findOrFail($seasonId);
         $this->validateTenant($season->productionUnit->cooperative_id);
 
         if ($season->logbook_status === 'FROZEN_ARCHIVED') {
@@ -182,9 +182,13 @@ class SeasonReconciliationService
             );
         }
 
-        // Tính toán chuỗi băm Merkle Root SHA-256 từ toàn bộ nhật ký canh tác và thu hoạch
+        // Tính toán chuỗi băm Merkle Root SHA-256 từ toàn bộ nhật ký canh tác (bao gồm hỗn hợp Tank-Mix) và thu hoạch
         $logHashes = $season->farmingLogs->map(function ($log) {
-            return hash('sha256', $log->id.$log->activity_date.$log->activity_type.($log->quantity_applied ?? '0').($log->active_ingredient ?? ''));
+            $itemsSig = $log->items && $log->items->isNotEmpty()
+                ? json_encode($log->items->map(fn ($it) => [$it->material_id, $it->material_name, $it->quantity_applied, $it->phi_days])->values()->all())
+                : '';
+
+            return hash('sha256', $log->id.$log->activity_date.$log->activity_type.($log->quantity_applied ?? '0').($log->active_ingredient ?? '').$itemsSig);
         })->values()->all();
 
         $harvestHashes = $season->harvests->map(function ($h) {

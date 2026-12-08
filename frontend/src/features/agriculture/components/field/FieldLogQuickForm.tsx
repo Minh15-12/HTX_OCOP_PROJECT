@@ -43,9 +43,9 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
   });
 
   return (
-    <form onSubmit={form.handleSubmitForm} className="space-y-5 animate-fade-in text-slate-800">
+    <form onSubmit={form.handleSubmitForm} noValidate className="space-y-5 animate-fade-in text-slate-800">
       {form.validationError && (
-        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5 shadow-xs animate-shake">
+        <div role="alert" className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5 shadow-xs animate-shake">
           <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
           <div className="font-semibold leading-relaxed">{form.validationError}</div>
         </div>
@@ -133,6 +133,8 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
           warehouseMaterials={form.warehouseMaterials}
           maxPhiDays={form.maxPhiDays}
           safeHarvestDate={form.safeHarvestDate}
+          waterVolumeLiters={form.waterVolumeLiters}
+          onChangeWaterVolumeLiters={form.setWaterVolumeLiters}
           onAddItem={form.handleAddTankMixItem}
           onRemoveItem={form.handleRemoveTankMixItem}
           onUpdateItem={form.handleUpdateTankMixItem}

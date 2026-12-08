@@ -228,6 +228,7 @@ export interface FarmingLog {
   material_name?: string;
   material_sku?: string;
   material_batch_number?: string;
+  is_external_purchase?: boolean;
   quantity_applied?: number;
   materials_used?: Array<{
     material_name?: string;

@@ -194,6 +194,11 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                           >
                             {actMeta.label}
                           </span>
+                          {log.description && (
+                            <p className="text-[11px] text-slate-500 mt-1 whitespace-normal break-words max-w-[220px]">
+                              {log.description}
+                            </p>
+                          )}
                         </td>
                         <td className="py-3 px-4">
                           <div className="break-words text-slate-800 font-medium space-y-0.5">
@@ -320,7 +325,7 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                           </div>
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap text-slate-700">
-                          {log.performer_name || 'Mai Văn Tân'}
+                          {log.performer_name || '—'}
                         </td>
                         <td
                           className="py-3 px-4 text-right space-x-1 whitespace-nowrap"

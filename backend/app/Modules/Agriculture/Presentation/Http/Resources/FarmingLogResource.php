@@ -50,11 +50,12 @@ class FarmingLogResource extends JsonResource
             'prev_hash' => $this->prev_hash,
             'attachment_reference' => $this->attachment_reference,
             'material_id' => $this->material_id,
-            'material_name' => $this->material?->name,
+            'material_name' => $this->material?->name ?? ($this->relationLoaded('items') ? $this->items->first()?->material_name : null),
             'material_batch_number' => $this->material_batch_number,
             'quantity_applied' => $this->quantity_applied ? (float) $this->quantity_applied : null,
             'unit' => $this->unit,
             'phi_days' => $this->phi_days,
+            'safe_harvest_date' => $this->resolveSafeHarvestDate(),
             'is_external_purchase' => (bool) $this->is_external_purchase,
             'gps_latitude' => $this->gps_latitude ? (float) $this->gps_latitude : null,
             'gps_longitude' => $this->gps_longitude ? (float) $this->gps_longitude : null,
@@ -64,5 +65,24 @@ class FarmingLogResource extends JsonResource
             'material_usages_count' => $this->materialUsages ? $this->materialUsages->count() : 0,
             'created_at' => $this->created_at?->toIso8601String(),
         ];
+    }
+
+    private function resolveSafeHarvestDate(): ?string
+    {
+        if ($this->relationLoaded('phiCalculations')) {
+            $activePhi = $this->phiCalculations->firstWhere('status', 'ACTIVE')
+                ?: $this->phiCalculations->sortByDesc('safety_date')->first();
+            if ($activePhi && $activePhi->safety_date) {
+                return $activePhi->safety_date instanceof \DateTimeInterface
+                    ? $activePhi->safety_date->format('Y-m-d')
+                    : (string) $activePhi->safety_date;
+            }
+        }
+
+        if (($this->phi_days ?? 0) > 0 && $this->activity_date) {
+            return $this->activity_date->copy()->addDays((int) $this->phi_days)->format('Y-m-d');
+        }
+
+        return null;
     }
 }

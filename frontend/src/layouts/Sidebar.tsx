@@ -118,6 +118,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
       ['STOREKEEPER', 'ROLE_STOREKEEPER', 'ACCOUNTANT', 'ROLE_ACCOUNTANT', 'HTX_STAFF', 'ROLE_HTX_STAFF'].includes(r)
     );
 
+  const canViewAgricultureBadge =
+    isAdmin ||
+    userRoleNames.some((r) =>
+      ['AGRICULTURE_OFFICER', 'ROLE_AGRICULTURE_OFFICER', 'HTX_STAFF', 'ROLE_HTX_STAFF'].includes(r)
+    );
+
   const { data: pendingSummary } = useQuery({
     queryKey: ['inventoryPendingSummary'],
     queryFn: async () => {
@@ -133,7 +139,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
     refetchInterval: 60000,
   });
 
+  const { data: farmingLogsSummary } = useQuery({
+    queryKey: ['farmingLogsPendingSummary'],
+    queryFn: async () => {
+      try {
+        const res: any = await apiClient.get('/farming-logs/pending-summary');
+        return res?.data?.data || res?.data || { pending_count: 0, anomaly_count: 0 };
+      } catch {
+        return { pending_count: 0, anomaly_count: 0 };
+      }
+    },
+    enabled: Boolean(user) && canViewAgricultureBadge,
+    staleTime: 30000,
+    refetchInterval: 45000,
+  });
+
   const pendingInventoryCount = Number(pendingSummary?.total_pending_actions || 0);
+  const pendingFarmingLogsCount = Number(farmingLogsSummary?.pending_count || 0);
+  const anomalyFarmingLogsCount = Number(farmingLogsSummary?.anomaly_count || 0);
 
   const visibleGroups = navigationConfig
     .map((group) => ({
@@ -145,6 +168,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
             badge: {
               text: String(pendingInventoryCount),
               color: 'amber' as const,
+            },
+          };
+        }
+        if (item.path === '/agriculture/logs' && pendingFarmingLogsCount > 0) {
+          return {
+            ...item,
+            badge: {
+              text: String(pendingFarmingLogsCount),
+              color: anomalyFarmingLogsCount > 0 ? ('red' as const) : ('amber' as const),
             },
           };
         }

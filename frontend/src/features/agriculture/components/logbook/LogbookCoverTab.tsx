@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { CropSeason } from '@/services/cropSeasonApi';
 import type { FarmPlot } from '@/types/agriculture';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
 
 interface LogbookCoverTabProps {
   season?: CropSeason;
@@ -33,8 +34,12 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
   onSelectPlot,
   onPrintCover,
 }) => {
+  const { activeCooperative } = useTenantContextStore();
   const currentPlot = plots.find((p) => p.id === selectedPlotId) || plots[0];
   const isFrozen = season?.logbook_status === 'FROZEN_ARCHIVED';
+  const coopName = activeCooperative?.legal_name || activeCooperative?.display_name || activeCooperative?.short_name || 'Chưa cập nhật hồ sơ HTX';
+  const pucCode = (season as any)?.unit_code || currentPlot?.unit_code || 'Chưa cấp mã PUC';
+  const firstAssignment = currentPlot?.assignments?.[0];
 
   return (
     <div className="space-y-6">
@@ -62,7 +67,7 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
               </span>
             </div>
             <p className="text-sm opacity-90 mt-0.5">
-              Căn cứ pháp lý: VietGAP TCVN 11892-1:2017, TCVN 12850:2019, Thông tư 17/2021/TT-BNNPTNT & Luật Đất đai 2024.
+              Căn cứ pháp lý: VietGAP TCVN 11892-1:2017, TCVN 12850:2019, Thông tư 17/2021/TT-BNNPTNT &amp; Luật Đất đai 2024.
             </p>
           </div>
         </div>
@@ -70,7 +75,7 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
         <div className="flex items-center gap-3 w-full md:w-auto justify-end">
           <button
             onClick={onPrintCover}
-            className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-medium rounded-xl shadow-sm transition hover:bg-slate-50 text-sm"
+            className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-medium rounded-xl shadow-sm transition hover:bg-slate-50 text-sm cursor-pointer"
           >
             <Printer className="w-4 h-4 text-slate-600" />
             In Bìa Sổ VietGAP (PDF)
@@ -89,7 +94,7 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
             <button
               key={plot.id}
               onClick={() => onSelectPlot(plot.id)}
-              className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition ${
+              className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition cursor-pointer ${
                 currentPlot?.id === plot.id
                   ? 'bg-emerald-600 text-white shadow-sm'
                   : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
@@ -110,36 +115,39 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
               <Building className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="font-bold text-slate-800">1. Đơn Vị Sản Xuất & Mã Vùng Trồng</h4>
+              <h4 className="font-bold text-slate-800">1. Đơn Vị Sản Xuất &amp; Mã Vùng Trồng</h4>
               <p className="text-xs text-slate-500">Chủ thể pháp lý chịu trách nhiệm an toàn thực phẩm</p>
             </div>
           </div>
 
           <div className="mt-4 space-y-3 text-sm">
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Hợp tác xã quản lý:</span>
-              <span className="font-semibold text-slate-800">HTX Nông Nghiệp Công Nghệ Cao Tân Tiến</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Hợp tác xã quản lý:</span>
+              <span className="font-semibold text-slate-800 text-right">{coopName}</span>
             </div>
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Mã Vùng Trồng (Mã PUC):</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Mã Vùng Trồng (Mã PUC):</span>
               <div className="flex items-center gap-2">
                 <span className="font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-xs border border-emerald-200">
-                  VN-LDO-PUC-0128
+                  {pucCode}
                 </span>
-                <span className="text-xs text-slate-400">(Chính thức)</span>
               </div>
             </div>
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Hộ thành viên / Xã viên:</span>
-              <span className="font-semibold text-slate-800">Hộ Nguyễn Văn A (Mã: TV-024)</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Hộ thành viên / Xã viên:</span>
+              <span className="font-semibold text-slate-800 text-right">
+                {firstAssignment?.member_name
+                  ? `${firstAssignment.member_name}${firstAssignment.member_code ? ` (${firstAssignment.member_code})` : ''}`
+                  : 'Chưa phân công thửa'}
+              </span>
             </div>
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Số CCCD chủ hộ:</span>
-              <span className="font-mono text-slate-700">068095001234 (12 số)</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Mã định danh HTX:</span>
+              <span className="font-mono text-slate-700">{activeCooperative?.tax_code || (activeCooperative as any)?.cooperative_code || '—'}</span>
             </div>
-            <div className="flex justify-between py-1">
-              <span className="text-slate-500">Số điện thoại liên hệ:</span>
-              <span className="font-mono text-slate-700">0913.882.194</span>
+            <div className="flex justify-between gap-2 py-1">
+              <span className="text-slate-500 shrink-0">Địa chỉ vùng trồng:</span>
+              <span className="text-slate-700 text-right">{activeCooperative?.address || currentPlot?.unit_name || '—'}</span>
             </div>
           </div>
         </div>
