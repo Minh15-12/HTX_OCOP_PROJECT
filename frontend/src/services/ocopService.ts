@@ -34,6 +34,15 @@ export interface OcopDossierItem {
   selfScore?: number;
   criteriaVersion?: string;
   mandatoryPassed?: boolean;
+  rawMaterialInfo?: {
+    location_text?: string | null;
+    area_ha?: string | null;
+    annual_yield?: string | null;
+    plot_ids?: string[];
+    production_unit_ids?: string[];
+    puc_codes?: string[];
+  } | null;
+  productSnapshot?: any;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -148,6 +157,8 @@ export const mapApiOcopDossierToFrontend = (item: any, index: number = 0): OcopD
     selfScore: Number(item.total_self_assessment_score || item.self_score || item.selfScore || 0),
     criteriaVersion: item.criteria_version?.name || item.criteria_version_name || item.criteriaVersion || 'QĐ 148/QĐ-TTg',
     mandatoryPassed: item.mandatory_passed ?? true,
+    rawMaterialInfo: item.raw_material_info ?? item.product_snapshot?.raw_material_info ?? null,
+    productSnapshot: item.product_snapshot ?? null,
     createdAt: item.created_at,
     updatedAt: item.updated_at,
   };
@@ -181,7 +192,19 @@ export const ocopServiceFull = {
     throw new Error('Dossier not found');
   },
 
-  async createDossier(payload: { product_id: string; criteria_version_id: string; target_star: number }): Promise<OcopDossierItem> {
+  async createDossier(payload: {
+    product_id: string;
+    criteria_version_id: string;
+    target_star: number;
+    raw_material_info?: {
+      location_text?: string;
+      area_ha?: string;
+      annual_yield?: string;
+      plot_ids?: string[];
+      sync_to_product?: boolean;
+    };
+    [key: string]: any;
+  }): Promise<OcopDossierItem> {
     const res = await apiClient.post<any>('/ocop/applications', payload);
     return mapApiOcopDossierToFrontend(res.data?.data || res.data, 0);
   },

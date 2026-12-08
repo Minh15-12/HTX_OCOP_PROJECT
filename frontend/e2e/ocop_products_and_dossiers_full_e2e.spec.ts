@@ -330,11 +330,12 @@ test.describe.serial(
       await modal.getByRole('button', { name: /Lưu sản phẩm OCOP/i }).click();
       await expect(modal.getByRole('alert')).toContainText(/sai chữ số kiểm tra Modulo 10/i);
 
-      // Fill valid fields & click "Tự sinh GS1", pin plotMainId
+      // Fill valid fields & click "Tự sinh GS1", select ProductionUnit + pin plotMainId via multi-plot checkbox
       const codeInput = modal.locator('input').first();
       await codeInput.fill(prodMainCode);
       await modal.getByRole('button', { name: /Tự sinh GS1/i }).click();
-      await modal.locator('select').nth(2).selectOption(plotMainId);
+      await modal.locator('select').nth(2).selectOption(unitId);
+      await modal.locator('label').filter({ hasText: `PLT-OCOP1-${UID}` }).click();
       await modal.locator('input[placeholder*="VietGAP"]').fill('VietGAP TCVN 11892-1:2017');
       await modal.locator('input[placeholder*="Túi hút"]').fill('Hộp 500g');
       await modal.locator('input[type="number"]').fill('95000');
@@ -498,9 +499,15 @@ test.describe.serial(
       await expect(page).toHaveURL(/\/ocop\/dossiers\/new/);
       await page.getByRole('button', { name: /Tiếp tục Bước 2/i }).click(); // Step 1 -> Step 2
 
-      // Step 2: Select our created product
+      // Step 2: Select our created product -> verify auto-resolved plot, then expand to 2 plots & sync back to Product
       await page.getByRole('button', { name: /Chọn Nhanh Từ Danh Mục HTX/i }).click();
       await page.locator('div.p-3\\.5.rounded-2xl').filter({ hasText: prodWizardName }).getByRole('button', { name: /Chọn sản phẩm này vào hồ sơ OCOP/i }).click();
+      await expect(page.getByText(/Đã liên kết 1 thửa đất/i)).toBeVisible();
+      await page.getByRole('button', { name: /Chỉnh sửa danh sách thửa/i }).click();
+      await page.locator('div.fixed.inset-0').last().getByText(`PLT-OCOP2-${UID}`).click();
+      await page.getByRole('button', { name: /Áp dụng vào hồ sơ OCOP \(2 thửa\)/i }).click();
+      await expect(page.getByText(/Đã liên kết 2 thửa đất/i)).toBeVisible();
+
       await page.getByRole('button', { name: /Tiếp tục Bước 3/i }).click(); // Step 2 -> Step 3
       await page.getByRole('button', { name: /Tiếp tục Bước 4/i }).click(); // Step 3 -> Step 4
       await page.getByRole('button', { name: /Tiếp tục Bước 5/i }).click(); // Step 4 -> Step 5
@@ -509,7 +516,16 @@ test.describe.serial(
       await page.getByRole('button', { name: /Lưu bản nháp \(Làm tiếp sau\)/i }).click();
       const appPostRes = await appPostWait;
       expect(appPostRes.status()).toBe(201);
-      dossierId = (await appPostRes.json()).data.id;
+      const appPostBody = (await appPostRes.json()).data;
+      dossierId = appPostBody.id;
+      expect(appPostBody.raw_material_info?.plot_ids).toHaveLength(2);
+
+      // Verify synced back to base Product so Product now allows both plots!
+      const syncedProdRes = await request.get(`${E2E_API_BASE}/products/${prodWizardId}`, { headers });
+      expect(syncedProdRes.status()).toBe(200);
+      const syncedProd = (await syncedProdRes.json()).data;
+      expect(syncedProd.farm_plot_ids).toEqual(expect.arrayContaining([plotMainId, plotOtherId]));
+
       await expect(page.getByText(/Hồ sơ OCOP đã được nộp thành công/i)).toBeVisible();
 
       // 5. Navigate back to /ocop/dossiers and verify Edit button goes to /ocop/dossiers/:id

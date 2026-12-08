@@ -69,6 +69,7 @@ export interface WizardFormData {
   // Step 2: Vùng trồng & Thửa đất liên kết
   selectedPlotIds?: string[];
   selectedPlots?: any[];
+  syncPlotsToProduct?: boolean;
 
   // Optional extraction scope settings
   extractCropSeasonId?: string;

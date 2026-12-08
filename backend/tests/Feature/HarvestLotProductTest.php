@@ -622,4 +622,78 @@ class HarvestLotProductTest extends TestCase
             'ocop_status' => 'CERTIFIED',
         ])->assertStatus(422)->assertJsonPath('error.code', 'CERTIFIED_REQUIRES_DECISION');
     }
+
+    public function test_multi_plot_and_production_unit_origin_attachment_for_products(): void
+    {
+        $coop = $this->createCooperative('HTX_MULTI_ORIGIN');
+        $user = $this->createUserWithPermissions($coop, ['PRODUCT.CREATE', 'PRODUCT.READ', 'PRODUCT.UPDATE']);
+        $ctx = $this->createAgricultureContext($coop);
+
+        $plot2 = FarmPlotModel::create([
+            'id' => (string) Str::uuid(),
+            'production_unit_id' => $ctx['unit']->id,
+            'plot_code' => 'PLOT_M2',
+            'area' => 2.2,
+            'status' => 'ACTIVE',
+        ]);
+        $plot3 = FarmPlotModel::create([
+            'id' => (string) Str::uuid(),
+            'production_unit_id' => $ctx['unit']->id,
+            'plot_code' => 'PLOT_M3',
+            'area' => 1.8,
+            'status' => 'ACTIVE',
+        ]);
+
+        // Product pins 2 plots (plot 1 & plot 2), leaves plot 3 unpinned
+        $prodRes = $this->actingAs($user, 'sanctum')->postJson('/api/v1/products', [
+            'product_code' => 'PRD_MULTI_PLOTS',
+            'product_name' => 'Ớt Chuông Đa Thửa',
+            'category' => 'Rau củ quả tươi cao cấp',
+            'production_unit_id' => $ctx['unit']->id,
+            'farm_plot_ids' => [$ctx['plot']->id, $plot2->id],
+        ]);
+        $prodRes->assertStatus(201);
+        $prodId = $prodRes->json('data.id');
+        $this->assertCount(2, $prodRes->json('data.farm_plot_ids'));
+        $this->assertEquals($ctx['unit']->id, $prodRes->json('data.production_unit_id'));
+
+        $makeLot = function (FarmPlotModel $plot, string $code) use ($ctx) {
+            $harvest = HarvestModel::create([
+                'id' => (string) Str::uuid(),
+                'crop_season_id' => $ctx['season']->id,
+                'plot_id' => $plot->id,
+                'harvest_date' => '2026-09-10',
+                'quantity' => 100,
+                'unit' => 'KG',
+                'grade' => 'GRADE_A',
+                'kcs_status' => 'APPROVED',
+            ]);
+
+            return LotModel::create([
+                'id' => (string) Str::uuid(),
+                'lot_code' => $code,
+                'harvest_id' => $harvest->id,
+                'quantity' => 100,
+                'unit' => 'KG',
+                'status' => 'CREATED',
+            ]);
+        };
+
+        $lot1 = $makeLot($ctx['plot'], 'LOT_P1');
+        $lot2 = $makeLot($plot2, 'LOT_P2');
+        $lot3 = $makeLot($plot3, 'LOT_P3');
+
+        // Lots from Plot 1 & Plot 2 BOTH succeed (201), Plot 3 fails with LOT_ORIGIN_MISMATCH (422)
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/products/{$prodId}/lots", ['lot_id' => $lot1->id, 'quantity' => 50])->assertStatus(201);
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/products/{$prodId}/lots", ['lot_id' => $lot2->id, 'quantity' => 50])->assertStatus(201);
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/products/{$prodId}/lots", ['lot_id' => $lot3->id, 'quantity' => 50])->assertStatus(422)->assertJsonPath('error.code', 'LOT_ORIGIN_MISMATCH');
+
+        // Clearing farm_plot_ids while keeping production_unit_id unlocks ALL plots inside that production unit (including Plot 3!)
+        $this->actingAs($user, 'sanctum')->patchJson("/api/v1/products/{$prodId}", [
+            'production_unit_id' => $ctx['unit']->id,
+            'farm_plot_ids' => [],
+        ])->assertStatus(200)->assertJsonPath('data.farm_plot_ids', []);
+
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/products/{$prodId}/lots", ['lot_id' => $lot3->id, 'quantity' => 50])->assertStatus(201);
+    }
 }

@@ -177,14 +177,28 @@ export const ProductTabCommercial: React.FC<ProductTabCommercialProps> = ({ prod
             }
           />
           <DataFieldRow
-            label="Mã số vùng trồng (PUC)"
+            label="Vùng trồng & Thửa đất (PUC)"
             value={
-              product.puc_code || product.farm_plot_name ? (
-                <span className="font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                  {product.puc_code || product.farm_plot_name}
-                </span>
+              product.puc_code || product.production_unit_name || (product.farm_plot_names && product.farm_plot_names.length > 0) || product.farm_plot_name ? (
+                <div className="space-y-1 text-right">
+                  {(product.puc_code || product.production_unit_name) && (
+                    <div className="font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 inline-block">
+                      {product.puc_code || product.production_unit_name}
+                    </div>
+                  )}
+                  {product.farm_plots_summary && product.farm_plots_summary.length > 0 ? (
+                    <div className="text-[11px] text-slate-600 font-medium break-words whitespace-normal">
+                      {product.farm_plots_summary.length} thửa liên kết:{' '}
+                      <span className="font-mono font-bold text-slate-800">
+                        {product.farm_plots_summary.map((pl) => pl.plot_code).join(', ')}
+                      </span>
+                    </div>
+                  ) : product.farm_plot_name ? (
+                    <div className="text-[11px] text-slate-600 font-medium">{product.farm_plot_name}</div>
+                  ) : null}
+                </div>
               ) : (
-                <span className="text-slate-400 italic">Chưa gán mã vùng trồng</span>
+                <span className="text-slate-400 italic">Chưa gán vùng trồng / thửa đất</span>
               )
             }
           />

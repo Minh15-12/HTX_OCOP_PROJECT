@@ -13,6 +13,8 @@ use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriterionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
 use Modules\Ocop\Dossier\Application\Services\OcopReadinessService;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 use Tests\TestCase;
@@ -394,5 +396,58 @@ class OcopApplicationTest extends TestCase
 
         $response->assertStatus(403);
         $response->assertJsonPath('error.code', 'UNAUTHORIZED_TENANT_ACCESS');
+    }
+
+    public function test_create_application_persists_raw_material_info_and_syncs_plots_to_product(): void
+    {
+        $auth = $this->createAuthUser();
+        $coop = $auth['cooperative'];
+        $product = $this->createProduct($coop->id);
+        $version = $this->createPublishedCriteriaVersion();
+
+        $unit = ProductionUnitModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop->id,
+            'unit_code' => 'PUC-SYNC-01',
+            'name' => 'Vùng Đồng Bộ OCOP',
+            'crop' => 'Ớt chuông',
+            'area' => 5.0,
+            'status' => 'ACTIVE',
+        ]);
+        $plotA = FarmPlotModel::create([
+            'id' => (string) Str::uuid(),
+            'production_unit_id' => $unit->id,
+            'plot_code' => 'PLT-S1',
+            'area' => 2.5,
+            'status' => 'ACTIVE',
+        ]);
+        $plotB = FarmPlotModel::create([
+            'id' => (string) Str::uuid(),
+            'production_unit_id' => $unit->id,
+            'plot_code' => 'PLT-S2',
+            'area' => 2.5,
+            'status' => 'ACTIVE',
+        ]);
+
+        $resp = $this->withHeaders($auth['headers'])->postJson('/api/v1/ocop/applications', [
+            'product_id' => $product->id,
+            'criteria_version_id' => $version->id,
+            'raw_material_info' => [
+                'location_text' => 'Vùng Đồng Bộ OCOP (PUC-SYNC-01)',
+                'area_ha' => '5 ha',
+                'annual_yield' => '80 tấn/năm',
+                'plot_ids' => [$plotA->id, $plotB->id],
+                'sync_to_product' => true,
+            ],
+        ]);
+
+        $resp->assertStatus(201)
+            ->assertJsonPath('data.raw_material_info.area_ha', '5 ha')
+            ->assertJsonCount(2, 'data.raw_material_info.plot_ids');
+
+        $product->refresh();
+        $this->assertEquals([$plotA->id, $plotB->id], $product->farm_plot_ids);
+        $this->assertEquals($unit->id, $product->production_unit_id);
+        $this->assertEquals('PUC-SYNC-01', $product->puc_code);
     }
 }

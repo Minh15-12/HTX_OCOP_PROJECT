@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Award,
   ChevronRight,
@@ -17,6 +17,7 @@ import {
   Sparkles,
   CheckCircle2,
 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { WizardFormData } from './wizardTypes';
 import {
   OCOP_6_NHOM_NGANH_HANG,
@@ -24,7 +25,37 @@ import {
 } from '../../data/ocopProductGroupsData';
 import { FarmPlotMultiSelectModal } from './FarmPlotMultiSelectModal';
 import { ProductQuickPickerModal } from './ProductQuickPickerModal';
-import { ProductItem } from '@/services/productApi';
+import { ProductItem, productApi } from '@/services/productApi';
+import { fetchAllPlots, FarmPlot } from '@/services/farmPlotApi';
+
+function summarizeSelectedPlots(matchedPlots: FarmPlot[]) {
+  if (matchedPlots.length === 0) return null;
+  let totalArea = 0;
+  let totalYield = 0;
+  const unitNames = new Set<string>();
+  const pucCodes = new Set<string>();
+
+  matchedPlots.forEach((p) => {
+    const area = Number(p.area || 0);
+    totalArea += area;
+    const quota = p.max_harvest_quota_kg ? Number(p.max_harvest_quota_kg) / 1000 : area * 16;
+    totalYield += quota;
+    if (p.unit_name) unitNames.add(p.unit_name);
+    if (p.unit_code) pucCodes.add(p.unit_code);
+  });
+
+  const unitStr = Array.from(unitNames).join(' & ') || 'Vùng trồng HTX';
+  const pucStr = Array.from(pucCodes).join(', ');
+  const locationText = pucStr
+    ? `${unitStr} (Mã số vùng trồng: ${pucStr}) • ${matchedPlots.length} thửa đất liên kết`
+    : `${unitStr} • ${matchedPlots.length} thửa đất liên kết`;
+
+  return {
+    totalAreaHa: Number(totalArea.toFixed(2)),
+    totalYieldTons: Math.round(totalYield),
+    locationText,
+  };
+}
 
 interface WizardProductStepProps {
   formData: WizardFormData;
@@ -39,6 +70,18 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
   onNext,
   onBack,
 }) => {
+  const { data: allPlots = [] } = useQuery<FarmPlot[]>({
+    queryKey: ['farmPlots', 'multi-select'],
+    queryFn: () => fetchAllPlots(),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: allProducts = [] } = useQuery<ProductItem[]>({
+    queryKey: ['products'],
+    queryFn: () => productApi.getProducts(),
+    staleTime: 5 * 60 * 1000,
+  });
+
   // Tìm nhóm ngành và bộ sản phẩm tương ứng trong 26 bộ
   const { group: selectedGroup, set: selectedSet, availableSets } = useMemo(() => {
     return findOcopCategoryMeta(formData.category, formData.subCategory);
@@ -65,6 +108,63 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
   const [isProductPickerOpen, setIsProductPickerOpen] = useState(false);
   const [quickPickNotice, setQuickPickNotice] = useState<string | null>(null);
 
+  const resolvePlotsForProduct = useCallback(
+    (product: ProductItem): FarmPlot[] => {
+      if (!allPlots.length) return [];
+      const explicitPlotIds = product.farm_plot_ids?.length
+        ? product.farm_plot_ids
+        : product.farm_plot_id
+        ? [product.farm_plot_id]
+        : [];
+      if (explicitPlotIds.length > 0) {
+        return allPlots.filter((p) => explicitPlotIds.includes(p.id));
+      }
+      if (product.production_unit_id) {
+        return allPlots.filter((p) => p.production_unit_id === product.production_unit_id);
+      }
+      if (product.puc_code) {
+        const pucs = product.puc_code
+          .split(',')
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean);
+        if (pucs.length > 0) {
+          return allPlots.filter((p) =>
+            pucs.includes(String((p as any).puc_code || p.unit_code || '').trim().toUpperCase())
+          );
+        }
+      }
+      return [];
+    },
+    [allPlots]
+  );
+
+  // Sync plots automatically when arriving via incomingProduct route state
+  useEffect(() => {
+    if (
+      formData.selectedProductId &&
+      (!formData.selectedPlots || formData.selectedPlots.length === 0) &&
+      allPlots.length > 0 &&
+      allProducts.length > 0
+    ) {
+      const prod = allProducts.find((p) => p.id === formData.selectedProductId);
+      if (prod) {
+        const matched = resolvePlotsForProduct(prod);
+        const sum = summarizeSelectedPlots(matched);
+        if (sum && matched.length > 0) {
+          setFormData((prev) => ({
+            ...prev,
+            rawLocation: sum.locationText,
+            area: `${sum.totalAreaHa} ha`,
+            yield: `${sum.totalYieldTons.toLocaleString('vi-VN')} tấn/năm`,
+            selectedPlotIds: matched.map((p) => p.id),
+            selectedPlots: matched,
+            syncPlotsToProduct: prev.syncPlotsToProduct ?? true,
+          }));
+        }
+      }
+    }
+  }, [formData.selectedProductId, formData.selectedPlots, allPlots, allProducts, resolvePlotsForProduct, setFormData]);
+
   const handleProductSelected = (product: ProductItem) => {
     const meta = findOcopCategoryMeta(product.category);
     const firstSet = meta.availableSets[0]?.name || '';
@@ -88,6 +188,9 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
         ? String(Math.min(5, product.star_rating + 1))
         : '4';
 
+    const matchedPlots = resolvePlotsForProduct(product);
+    const plotSummary = summarizeSelectedPlots(matchedPlots);
+
     setFormData((prev) => ({
       ...prev,
       selectedProductId: product.id,
@@ -95,7 +198,18 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
       productCode: product.product_code,
       category: product.category,
       subCategory: firstSet,
-      rawLocation: product.puc_code || product.farm_plot_name || prev.rawLocation,
+      rawLocation:
+        plotSummary?.locationText ||
+        product.puc_code ||
+        product.farm_plot_name ||
+        prev.rawLocation,
+      area: plotSummary ? `${plotSummary.totalAreaHa} ha` : prev.area,
+      yield: plotSummary
+        ? `${plotSummary.totalYieldTons.toLocaleString('vi-VN')} tấn/năm`
+        : prev.yield,
+      selectedPlotIds: matchedPlots.map((p) => p.id),
+      selectedPlots: matchedPlots,
+      syncPlotsToProduct: true,
       packagingSpec: packaging || prev.packagingSpec,
       qualityStandard:
         product.standard_applied ||
@@ -109,7 +223,9 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
     }));
 
     setQuickPickNotice(
-      `Đã nạp đầy đủ thông tin từ sản phẩm "${product.product_name}" (Mã: ${product.product_code})!`
+      matchedPlots.length > 0
+        ? `Đã nạp đầy đủ thông tin và ${matchedPlots.length} thửa đất từ sản phẩm "${product.product_name}"!`
+        : `Đã nạp đầy đủ thông tin từ sản phẩm "${product.product_name}" (Mã: ${product.product_code})!`
     );
     setTimeout(() => setQuickPickNotice(null), 5000);
   };
@@ -125,6 +241,7 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
       yield: `${summary.totalYieldTons.toLocaleString('vi-VN')} tấn/năm`,
       selectedPlotIds: selectedPlots.map((p) => p.id),
       selectedPlots: selectedPlots,
+      syncPlotsToProduct: prev.syncPlotsToProduct ?? true,
     }));
   };
 
@@ -397,20 +514,37 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
           </div>
 
           {formData.selectedPlots && formData.selectedPlots.length > 0 && (
-            <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-xl text-xs text-blue-900 flex items-center justify-between animate-fade-in">
-              <div className="flex items-center gap-2">
-                <CheckCircle className="w-4 h-4 text-blue-600 shrink-0" />
-                <span>
-                  Đã liên kết <strong>{formData.selectedPlots.length} thửa đất</strong> thuộc vùng trồng HTX (Tổng diện tích: <strong className="text-blue-950">{formData.area}</strong> &bull; Sản lượng: <strong className="text-blue-950">{formData.yield}</strong>).
-                </span>
+            <div className="p-3 bg-blue-50/80 border border-blue-200 rounded-xl text-xs text-blue-900 space-y-2 animate-fade-in">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 text-blue-600 shrink-0" />
+                  <span>
+                    Đã liên kết <strong>{formData.selectedPlots.length} thửa đất</strong> thuộc vùng trồng HTX (Tổng diện tích: <strong className="text-blue-950">{formData.area}</strong> &bull; Sản lượng: <strong className="text-blue-950">{formData.yield}</strong>).
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsPlotModalOpen(true)}
+                  className="text-blue-700 hover:text-blue-900 font-bold text-[11px] underline cursor-pointer shrink-0 ml-2"
+                >
+                  Chỉnh sửa danh sách thửa
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsPlotModalOpen(true)}
-                className="text-blue-700 hover:text-blue-900 font-bold text-[11px] underline cursor-pointer shrink-0 ml-2"
-              >
-                Chỉnh sửa danh sách thửa
-              </button>
+              {formData.selectedProductId && (
+                <label className="flex items-center gap-2 text-[11px] font-semibold text-blue-800 cursor-pointer pt-1 border-t border-blue-200/70">
+                  <input
+                    type="checkbox"
+                    checked={formData.syncPlotsToProduct ?? true}
+                    onChange={(e) =>
+                      setFormData((prev) => ({ ...prev, syncPlotsToProduct: e.target.checked }))
+                    }
+                    className="rounded border-blue-400 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>
+                    Đồng bộ danh sách {formData.selectedPlots.length} thửa đất &amp; mã PUC này về Sản phẩm OCOP gốc (cho phép gắn lô GS1 từ tất cả các thửa đã chọn)
+                  </span>
+                </label>
+              )}
             </div>
           )}
 

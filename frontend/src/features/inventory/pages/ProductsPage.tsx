@@ -23,7 +23,7 @@ import {
   OCOP_STANDARDS_CATEGORIES,
 } from '@/services/productApi';
 import { fetchHarvests } from '@/services/harvestApi';
-import { fetchAllPlots, FarmPlot } from '@/services/farmPlotApi';
+import { fetchAllPlots, fetchProductionUnits, FarmPlot, ProductionUnit } from '@/services/farmPlotApi';
 import type { HarvestItem } from '@/types/agriculture';
 import { exportToExcel } from '@/utils/exportUtils';
 import { Pagination } from '@/components/ui/Pagination';
@@ -73,6 +73,11 @@ export const ProductsPage: React.FC = () => {
     queryFn: () => fetchAllPlots(),
   });
 
+  const { data: productionUnits = [] } = useQuery<ProductionUnit[]>({
+    queryKey: ['production-units'],
+    queryFn: () => fetchProductionUnits(),
+  });
+
   // Modals state
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [createForm, setCreateForm] = useState<CreateProductPayload>({
@@ -81,6 +86,8 @@ export const ProductsPage: React.FC = () => {
     category: 'Rau củ quả tươi cao cấp',
     specification: '',
     brand: activeCooperative?.legal_name || '',
+    production_unit_id: '',
+    farm_plot_ids: [],
     star_rating: 3,
     price: 0,
     unit: 'kg',
@@ -199,12 +206,40 @@ export const ProductsPage: React.FC = () => {
     if (targetProdId) setSelectedProductId(targetProdId);
     const targetProd = products.find((p) => p.id === targetProdId);
     const blockedStatuses = ['RECALLED', 'EXPIRED', 'REJECTED', 'TRANSFORMED', 'DISPOSED', 'CANCELLED'];
+    const allowedPlotIds = targetProd?.farm_plot_ids?.length
+      ? targetProd.farm_plot_ids
+      : targetProd?.farm_plot_id
+      ? [targetProd.farm_plot_id]
+      : [];
+    const targetPucs = (targetProd?.puc_code || '')
+      .split(',')
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+
     const validLotHarvest = harvests.find((h) => {
       if (!h.lot_id) return false;
       const st = String((h as any).lot_status || 'CREATED').toUpperCase();
       if (blockedStatuses.includes(st)) return false;
-      if (h.quality_grade === 'REJECT' || h.kcs_status === 'REJECTED' || h.kcs_quick_lab?.test_result === 'LAB_REJECTED' || h.is_phi_cleared === false) return false;
-      if (targetProd?.farm_plot_id && h.plot_id && targetProd.farm_plot_id !== h.plot_id) return false;
+      if (
+        h.quality_grade === 'REJECT' ||
+        h.kcs_status === 'REJECTED' ||
+        h.kcs_quick_lab?.test_result === 'LAB_REJECTED' ||
+        h.is_phi_cleared === false
+      ) {
+        return false;
+      }
+      if (allowedPlotIds.length > 0 && h.plot_id && !allowedPlotIds.includes(h.plot_id)) return false;
+      const harvestPlot = plots.find((pl) => pl.id === h.plot_id);
+      if (
+        allowedPlotIds.length === 0 &&
+        targetProd?.production_unit_id &&
+        harvestPlot?.production_unit_id &&
+        harvestPlot.production_unit_id !== targetProd.production_unit_id
+      ) {
+        return false;
+      }
+      const hPuc = String((h as any).puc_code || harvestPlot?.unit_code || '').trim().toUpperCase();
+      if (targetPucs.length > 0 && hPuc && !targetPucs.includes(hPuc)) return false;
       return true;
     });
     setSelectedLotId(validLotHarvest?.lot_id || '');
@@ -214,6 +249,11 @@ export const ProductsPage: React.FC = () => {
 
   const handleOpenEditProduct = (prod: ProductItem) => {
     setEditingProductId(prod.id);
+    const resolvedPlotIds = prod.farm_plot_ids?.length
+      ? prod.farm_plot_ids
+      : prod.farm_plot_id
+      ? [prod.farm_plot_id]
+      : [];
     setCreateForm({
       product_code: prod.product_code,
       product_name: prod.product_name,
@@ -221,7 +261,9 @@ export const ProductsPage: React.FC = () => {
       specification: prod.specification || '',
       brand: prod.brand || activeCooperative?.legal_name || '',
       puc_code: prod.puc_code || '',
-      farm_plot_id: prod.farm_plot_id || '',
+      production_unit_id: prod.production_unit_id || '',
+      farm_plot_id: prod.farm_plot_id || resolvedPlotIds[0] || '',
+      farm_plot_ids: resolvedPlotIds,
       gtin_barcode: prod.gtin_barcode || '',
       standard_applied: prod.standard_applied || '',
       product_story: prod.product_story || '',
@@ -326,6 +368,8 @@ export const ProductsPage: React.FC = () => {
                 category: 'Rau củ quả tươi cao cấp',
                 specification: '',
                 brand: activeCooperative?.legal_name || '',
+                production_unit_id: '',
+                farm_plot_ids: [],
                 star_rating: 3,
                 price: 0,
                 unit: 'kg',
@@ -509,6 +553,7 @@ export const ProductsPage: React.FC = () => {
         form={createForm}
         setForm={setCreateForm}
         plots={plots}
+        productionUnits={productionUnits}
         onSubmit={(e) => {
           e.preventDefault();
           if (editingProductId) {
@@ -525,6 +570,7 @@ export const ProductsPage: React.FC = () => {
         onClose={() => setAttachModalOpen(false)}
         products={products}
         harvests={harvests}
+        plots={plots}
         selectedProductId={selectedProductId}
         setSelectedProductId={setSelectedProductId}
         selectedLotId={selectedLotId}

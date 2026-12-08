@@ -4,12 +4,50 @@ namespace Modules\Product\Presentation\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Presentation\Http\Resources\LotResource;
 
 class ProductResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $rawPlotIds = is_array($this->farm_plot_ids) ? $this->farm_plot_ids : [];
+        $resolvedPlotIds = array_values(array_unique(array_filter(array_merge(
+            $rawPlotIds,
+            $this->farm_plot_id ? [$this->farm_plot_id] : []
+        ))));
+
+        $plotsSummary = [];
+        $plotNames = [];
+        if (!empty($resolvedPlotIds)) {
+            $plots = FarmPlotModel::withoutGlobalScope('tenant')
+                ->with('productionUnit')
+                ->whereIn('id', $resolvedPlotIds)
+                ->get();
+            foreach ($plots as $p) {
+                $plotNames[] = $p->plot_code;
+                $plotsSummary[] = [
+                    'id' => $p->id,
+                    'plot_code' => $p->plot_code,
+                    'area' => (float) ($p->area ?? 0),
+                    'unit_id' => $p->production_unit_id,
+                    'unit_code' => $p->productionUnit?->unit_code,
+                    'unit_name' => $p->productionUnit?->name,
+                ];
+            }
+        }
+
+        $plotSummaryLabel = null;
+        if (count($plotNames) > 1) {
+            $head = implode(', ', array_slice($plotNames, 0, 2));
+            $extra = count($plotNames) > 2 ? ' (+'.(count($plotNames) - 2).' thửa)' : '';
+            $plotSummaryLabel = $head.$extra;
+        } elseif ($this->plot?->plot_code) {
+            $plotSummaryLabel = 'Nhà màng '.$this->plot->plot_code;
+        } elseif (!empty($plotNames)) {
+            $plotSummaryLabel = 'Nhà màng '.$plotNames[0];
+        }
+
         return [
             'id' => $this->id,
             'cooperative_id' => $this->cooperative_id,
@@ -20,8 +58,14 @@ class ProductResource extends JsonResource
             'specification' => $this->specification,
             'brand' => $this->brand,
             'puc_code' => $this->puc_code,
+            'production_unit_id' => $this->production_unit_id,
+            'production_unit_name' => $this->productionUnit?->name,
+            'production_unit_code' => $this->productionUnit?->unit_code,
             'farm_plot_id' => $this->farm_plot_id,
-            'farm_plot_name' => $this->plot?->plot_code ? 'Nhà màng '.$this->plot->plot_code : null,
+            'farm_plot_ids' => $resolvedPlotIds,
+            'farm_plot_name' => $plotSummaryLabel,
+            'farm_plot_names' => $plotNames,
+            'farm_plots_summary' => $plotsSummary,
             'gtin_barcode' => $this->gtin_barcode,
             'standard_applied' => $this->standard_applied,
             'product_story' => $this->product_story,

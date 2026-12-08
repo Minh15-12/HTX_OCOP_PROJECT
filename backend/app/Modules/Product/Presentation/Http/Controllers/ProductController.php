@@ -77,7 +77,9 @@ class ProductController extends BaseController
             specification: $spec,
             brand: $request->input('brand'),
             pucCode: $request->input('puc_code'),
+            productionUnitId: $request->input('production_unit_id'),
             farmPlotId: $request->input('farm_plot_id'),
+            farmPlotIds: $request->has('farm_plot_ids') ? ($request->input('farm_plot_ids') ?? []) : null,
             gtinBarcode: $request->input('gtin_barcode'),
             standardApplied: $request->input('standard_applied'),
             productStory: $request->input('product_story'),
@@ -116,7 +118,9 @@ class ProductController extends BaseController
             specification: $spec,
             brand: $request->input('brand'),
             pucCode: $request->input('puc_code'),
+            productionUnitId: $request->input('production_unit_id'),
             farmPlotId: $request->input('farm_plot_id'),
+            farmPlotIds: $request->has('farm_plot_ids') ? ($request->input('farm_plot_ids') ?? []) : null,
             gtinBarcode: $request->input('gtin_barcode'),
             standardApplied: $request->input('standard_applied'),
             productStory: $request->input('product_story'),
@@ -126,7 +130,10 @@ class ProductController extends BaseController
             expiryDate: $request->input('expiry_date'),
             dossierId: $request->input('dossier_id'),
             qualityInformation: $request->input('quality_information'),
-            status: $request->input('status')
+            status: $request->input('status'),
+            hasProductionUnitId: $request->exists('production_unit_id'),
+            hasFarmPlotId: $request->exists('farm_plot_id'),
+            hasFarmPlotIds: $request->exists('farm_plot_ids')
         );
 
         $product = $this->productService->updateProduct($id, $dto);

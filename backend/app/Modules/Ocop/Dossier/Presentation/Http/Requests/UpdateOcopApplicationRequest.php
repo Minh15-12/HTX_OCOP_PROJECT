@@ -22,6 +22,13 @@ class UpdateOcopApplicationRequest extends FormRequest
             'submission_deadline' => ['nullable', 'date'],
             'commune_confirmation_status' => ['nullable', 'string', 'in:NOT_REQUESTED,PENDING,CONFIRMED,REJECTED'],
             'commune_evidence_id' => ['nullable', 'uuid'],
+            'raw_material_info' => ['nullable', 'array'],
+            'raw_material_info.location_text' => ['nullable', 'string', 'max:1000'],
+            'raw_material_info.area_ha' => ['nullable', 'string', 'max:100'],
+            'raw_material_info.annual_yield' => ['nullable', 'string', 'max:100'],
+            'raw_material_info.plot_ids' => ['nullable', 'array'],
+            'raw_material_info.plot_ids.*' => ['uuid'],
+            'raw_material_info.sync_to_product' => ['nullable', 'boolean'],
         ];
     }
 }

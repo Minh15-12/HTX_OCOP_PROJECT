@@ -7,6 +7,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
@@ -145,6 +146,8 @@ class OcopApplicationService
             'captured_at' => now()->toIso8601String(),
         ] : null;
 
+        $rawMaterialNormalized = $this->resolveAndNormalizeRawMaterialInfo($tenantId, $dto->rawMaterialInfo, $product);
+
         $productSnapshot = [
             'product_code' => $product->product_code,
             'product_name' => $product->product_name,
@@ -152,10 +155,11 @@ class OcopApplicationService
             'puc_code' => $product->puc_code,
             'gtin_barcode' => $product->gtin_barcode,
             'standard_applied' => $product->standard_applied,
+            'raw_material_info' => $rawMaterialNormalized,
             'captured_at' => now()->toIso8601String(),
         ];
 
-        $app = DB::transaction(function () use ($domainEntity, $dto, $product, $subjectSnapshot, $productSnapshot, $tenantId) {
+        $app = DB::transaction(function () use ($domainEntity, $dto, $product, $subjectSnapshot, $productSnapshot, $rawMaterialNormalized, $tenantId) {
             $created = OcopApplicationModel::create([
                 'id' => $domainEntity->id,
                 'cooperative_id' => $domainEntity->cooperativeId,
@@ -172,15 +176,33 @@ class OcopApplicationService
                 'commune_confirmation_status' => 'NOT_REQUESTED',
                 'subject_snapshot' => $subjectSnapshot,
                 'product_snapshot' => $productSnapshot,
+                'raw_material_info' => $rawMaterialNormalized,
                 'checklist_state' => OcopReadinessService::defaultChecklistState(),
             ]);
 
-            $product->update([
+            $productUpdates = [
                 'dossier_id' => $created->id,
                 'ocop_status' => $product->ocop_status === 'CANDIDATE' || empty($product->ocop_status)
                     ? 'IN_EVALUATION'
                     : $product->ocop_status,
-            ]);
+            ];
+
+            if (!empty($dto->rawMaterialInfo['sync_to_product']) && !empty($rawMaterialNormalized['plot_ids'])) {
+                $plotIds = $rawMaterialNormalized['plot_ids'];
+                $unitIds = $rawMaterialNormalized['production_unit_ids'] ?? [];
+                $pucCodes = $rawMaterialNormalized['puc_codes'] ?? [];
+
+                $productUpdates['farm_plot_ids'] = $plotIds;
+                $productUpdates['farm_plot_id'] = $plotIds[0];
+                if (count($unitIds) === 1) {
+                    $productUpdates['production_unit_id'] = $unitIds[0];
+                }
+                if (!empty($pucCodes)) {
+                    $productUpdates['puc_code'] = implode(', ', $pucCodes);
+                }
+            }
+
+            $product->update($productUpdates);
 
             $this->auditService->log(
                 action: 'OCOP_APPLICATION_CREATED',
@@ -240,6 +262,27 @@ class OcopApplicationService
         if ($dto->communeEvidenceId !== null) {
             $updates['commune_evidence_id'] = $dto->communeEvidenceId;
         }
+        if ($dto->rawMaterialInfo !== null) {
+            $rawNormalized = $this->resolveAndNormalizeRawMaterialInfo($app->cooperative_id, $dto->rawMaterialInfo, $app->product);
+            $updates['raw_material_info'] = $rawNormalized;
+
+            if (!empty($dto->rawMaterialInfo['sync_to_product']) && !empty($rawNormalized['plot_ids']) && $app->product) {
+                $plotIds = $rawNormalized['plot_ids'];
+                $unitIds = $rawNormalized['production_unit_ids'] ?? [];
+                $pucCodes = $rawNormalized['puc_codes'] ?? [];
+                $prodUpdates = [
+                    'farm_plot_ids' => $plotIds,
+                    'farm_plot_id' => $plotIds[0],
+                ];
+                if (count($unitIds) === 1) {
+                    $prodUpdates['production_unit_id'] = $unitIds[0];
+                }
+                if (!empty($pucCodes)) {
+                    $prodUpdates['puc_code'] = implode(', ', $pucCodes);
+                }
+                $app->product->update($prodUpdates);
+            }
+        }
 
         if (!empty($updates)) {
             $app->update($updates);
@@ -255,6 +298,103 @@ class OcopApplicationService
         }
 
         return $app->fresh(['cooperative', 'product', 'criteriaVersion']);
+    }
+
+    private function resolveAndNormalizeRawMaterialInfo(string $tenantId, ?array $input, ?ProductModel $product = null): ?array
+    {
+        if ($input === null) {
+            if (!$product) {
+                return null;
+            }
+            $plotIds = array_values(array_unique(array_filter(array_merge(
+                is_array($product->farm_plot_ids) ? $product->farm_plot_ids : [],
+                $product->farm_plot_id ? [$product->farm_plot_id] : []
+            ))));
+            if (empty($plotIds) && empty($product->puc_code)) {
+                return null;
+            }
+            $input = ['plot_ids' => $plotIds];
+        }
+
+        $plotIds = array_values(array_unique(array_filter(array_map('strval', $input['plot_ids'] ?? []))));
+        $unitIds = [];
+        $pucCodes = [];
+        $totalAreaHa = 0.0;
+        $totalYieldTons = 0.0;
+        $unitNames = [];
+
+        if (!empty($plotIds)) {
+            $plots = FarmPlotModel::withoutGlobalScope('tenant')
+                ->with('productionUnit')
+                ->whereIn('id', $plotIds)
+                ->get();
+
+            if ($plots->count() !== count($plotIds)) {
+                throw new DomainException(
+                    'Có thửa đất vùng nguyên liệu không tồn tại trong hệ thống.',
+                    'FARM_PLOT_TENANT_MISMATCH',
+                    null,
+                    422
+                );
+            }
+
+            foreach ($plots as $plot) {
+                if (!$plot->productionUnit || $plot->productionUnit->cooperative_id !== $tenantId) {
+                    throw new DomainException(
+                        'Thửa đất vùng nguyên liệu không thuộc Hợp tác xã hiện tại.',
+                        'FARM_PLOT_TENANT_MISMATCH',
+                        null,
+                        422
+                    );
+                }
+                $unitIds[] = $plot->production_unit_id;
+                $area = (float) ($plot->area ?? 0);
+                $totalAreaHa += $area;
+                $quotaTons = $plot->max_harvest_quota_kg ? ((float) $plot->max_harvest_quota_kg / 1000.0) : 0.0;
+                $totalYieldTons += $quotaTons;
+                if (!empty($plot->productionUnit->name)) {
+                    $unitNames[] = $plot->productionUnit->name;
+                }
+                $reg = is_array($plot->productionUnit->registration_information) ? $plot->productionUnit->registration_information : [];
+                $puc = trim((string) ($reg['puc_code'] ?? $plot->productionUnit->unit_code ?? ''));
+                if ($puc !== '') {
+                    $pucCodes[] = $puc;
+                }
+            }
+        } elseif (!empty($product?->puc_code)) {
+            $pucCodes = array_values(array_unique(array_filter(array_map('trim', explode(',', (string) $product->puc_code)))));
+        }
+
+        $uniqueUnits = array_values(array_unique(array_filter($unitIds)));
+        $uniquePucs = array_values(array_unique(array_filter($pucCodes)));
+        $uniqueNames = array_values(array_unique(array_filter($unitNames)));
+
+        $locationText = trim((string) ($input['location_text'] ?? ''));
+        if ($locationText === '' && (!empty($uniqueNames) || !empty($uniquePucs))) {
+            $prefix = !empty($uniqueNames) ? implode(' & ', $uniqueNames) : 'Vùng trồng HTX';
+            $locationText = !empty($uniquePucs)
+                ? "{$prefix} (Mã số vùng trồng: ".implode(', ', $uniquePucs).')'.(!empty($plotIds) ? ' • '.count($plotIds).' thửa đất liên kết' : '')
+                : $prefix;
+        }
+
+        $areaHa = trim((string) ($input['area_ha'] ?? ''));
+        if ($areaHa === '' && $totalAreaHa > 0) {
+            $areaHa = round($totalAreaHa, 2).' ha';
+        }
+
+        $annualYield = trim((string) ($input['annual_yield'] ?? ''));
+        if ($annualYield === '' && $totalYieldTons > 0) {
+            $annualYield = round($totalYieldTons, 1).' tấn/năm';
+        }
+
+        return [
+            'location_text' => $locationText !== '' ? $locationText : null,
+            'area_ha' => $areaHa !== '' ? $areaHa : null,
+            'annual_yield' => $annualYield !== '' ? $annualYield : null,
+            'plot_ids' => $plotIds,
+            'production_unit_ids' => $uniqueUnits,
+            'puc_codes' => $uniquePucs,
+        ];
     }
 
     public function markReadyForSubmission(string $id): OcopApplicationModel
@@ -349,6 +489,9 @@ class OcopApplicationService
         $legal = is_array($coop?->legal_information) ? $coop->legal_information : [];
         $contact = is_array($coop?->contact_information) ? $coop->contact_information : [];
 
+        $refreshedRawMaterial = $app->raw_material_info
+            ?: $this->resolveAndNormalizeRawMaterialInfo($app->cooperative_id, null, $product);
+
         $app->update([
             'subject_snapshot' => $coop ? [
                 'legal_name' => $coop->legal_name,
@@ -367,8 +510,10 @@ class OcopApplicationService
                 'puc_code' => $product->puc_code,
                 'gtin_barcode' => $product->gtin_barcode,
                 'standard_applied' => $product->standard_applied,
+                'raw_material_info' => $refreshedRawMaterial,
                 'captured_at' => now()->toIso8601String(),
             ] : $app->product_snapshot,
+            'raw_material_info' => $refreshedRawMaterial,
         ]);
 
         $this->auditService->log(

@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { Package, Award, ShieldCheck, Calendar, FileText, QrCode, Sparkles, Image as ImageIcon, X, MapPin, AlertTriangle } from 'lucide-react';
+import { Package, Award, QrCode, Sparkles, Image as ImageIcon, X, MapPin, AlertTriangle, CheckSquare, Square } from 'lucide-react';
 import { CreateProductPayload, OCOP_STANDARDS_CATEGORIES } from '@/services/productApi';
-import { FarmPlot } from '@/services/farmPlotApi';
+import { FarmPlot, ProductionUnit } from '@/services/farmPlotApi';
 
 /**
  * Thuật toán tính chữ số kiểm tra (check digit) GTIN-13 theo chuẩn GS1 Modulo 10
@@ -46,6 +46,7 @@ interface CreateProductModalProps {
   onSubmit: (e: React.FormEvent) => void;
   isPending: boolean;
   plots?: FarmPlot[];
+  productionUnits?: ProductionUnit[];
   mode?: 'create' | 'edit';
 }
 
@@ -57,6 +58,7 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
   onSubmit,
   isPending,
   plots = [],
+  productionUnits = [],
   mode = 'create',
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -264,55 +266,200 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
             </div>
           )}
 
-          {/* Nhóm 3: Dữ liệu nguồn gốc OCOP (Thửa đất, PUC, GTIN, Tiêu chuẩn) */}
+          {/* Nhóm 3: Dữ liệu nguồn gốc OCOP (Vùng trồng PUC, Nhiều thửa đất, GTIN, Tiêu chuẩn) */}
           <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-800 flex items-center gap-1.5 text-xs">
-                <MapPin className="w-4 h-4 text-emerald-600" />
-                Nguồn Gốc Xuất Xứ &amp; Chuẩn Hóa GS1 (VietGAP / Mã PUC)
-              </span>
-              {plots && plots.length > 0 && (
-                <span className="text-[10.5px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                  {plots.length} thửa đất HTX khả dụng
-                </span>
-              )}
-            </div>
+          {(() => {
+            const selectedPlotIds = form.farm_plot_ids?.length
+              ? form.farm_plot_ids
+              : form.farm_plot_id
+              ? [form.farm_plot_id]
+              : [];
+            const selectedUnitId = form.production_unit_id || '';
+            const visiblePlots = selectedUnitId
+              ? plots.filter((p) => p.production_unit_id === selectedUnitId)
+              : plots;
+            const selectedPlotObjects = plots.filter((p) => selectedPlotIds.includes(p.id));
+            const totalSelectedArea = selectedPlotObjects.reduce((s, p) => s + Number(p.area || 0), 0);
 
-            {/* Chọn Thửa đất canh tác từ CSDL HTX */}
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">
-                Thửa đất vùng trồng liên kết (CSDL Bản đồ HTX)
-              </label>
-              <select
-                value={form.farm_plot_id || ''}
-                onChange={(e) => {
-                  const plotId = e.target.value;
-                  const selected = plots.find((p) => p.id === plotId);
-                  if (selected) {
-                    setForm({
-                      ...form,
-                      farm_plot_id: selected.id,
-                      farm_plot_name: selected.plot_code,
-                      puc_code: (selected as any).puc_code || (selected as any).unit_code || form.puc_code || '',
-                    });
-                  } else {
-                    setForm({
-                      ...form,
-                      farm_plot_id: undefined,
-                      farm_plot_name: undefined,
-                    });
-                  }
-                }}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium bg-white text-slate-900"
-              >
-                <option value="">-- Nhập thủ công hoặc chọn thửa đất từ bản đồ HTX --</option>
-                {plots.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    Thửa {p.plot_code} - {p.area} m² {p.unit_name ? `(${p.unit_name})` : ''} {p.quarantine_until ? '• Đang cách ly' : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
+            const applyPlotIdsUpdate = (nextIds: string[], unitIdOverride?: string) => {
+              const matched = plots.filter((p) => nextIds.includes(p.id));
+              const unitIds = Array.from(new Set(matched.map((p) => p.production_unit_id).filter(Boolean)));
+              const pucCodes = Array.from(
+                new Set(
+                  matched
+                    .map((p) => (p as any).puc_code || p.unit_code || '')
+                    .map((s) => String(s).trim())
+                    .filter(Boolean)
+                )
+              );
+              const nextUnitId =
+                unitIdOverride !== undefined
+                  ? unitIdOverride
+                  : unitIds.length === 1
+                  ? unitIds[0]
+                  : selectedUnitId;
+              const unitObj = productionUnits.find((u) => u.id === nextUnitId);
+              const unitPuc =
+                unitObj?.registration_information?.puc_code || unitObj?.puc_code || unitObj?.unit_code || '';
+
+              setForm({
+                ...form,
+                production_unit_id: nextUnitId || '',
+                farm_plot_ids: nextIds,
+                farm_plot_id: nextIds[0] || undefined,
+                farm_plot_name: matched.map((p) => p.plot_code).join(', ') || undefined,
+                puc_code: pucCodes.length > 0 ? pucCodes.join(', ') : unitPuc || form.puc_code || '',
+              });
+            };
+
+            return (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-slate-800 flex items-center gap-1.5 text-xs">
+                    <MapPin className="w-4 h-4 text-emerald-600" />
+                    Nguồn Gốc Xuất Xứ &amp; Chuẩn Hóa GS1 (Vùng trồng PUC / Nhiều thửa đất)
+                  </span>
+                  {plots.length > 0 && (
+                    <span className="text-[10.5px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                      {plots.length} thửa đất HTX khả dụng
+                    </span>
+                  )}
+                </div>
+
+                {/* Cấp 1: Chọn Vùng trồng (Production Unit / PUC) */}
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    1. Vùng trồng liên kết (Mã số vùng trồng PUC)
+                  </label>
+                  <select
+                    value={selectedUnitId}
+                    onChange={(e) => {
+                      const nextUnitId = e.target.value;
+                      const unitObj = productionUnits.find((u) => u.id === nextUnitId);
+                      const unitPuc =
+                        unitObj?.registration_information?.puc_code ||
+                        unitObj?.puc_code ||
+                        unitObj?.unit_code ||
+                        '';
+                      const filteredExistingIds = nextUnitId
+                        ? selectedPlotIds.filter(
+                            (pid) => plots.find((p) => p.id === pid)?.production_unit_id === nextUnitId
+                          )
+                        : selectedPlotIds;
+                      setForm({
+                        ...form,
+                        production_unit_id: nextUnitId,
+                        farm_plot_ids: filteredExistingIds,
+                        farm_plot_id: filteredExistingIds[0] || undefined,
+                        puc_code: unitPuc || '',
+                      });
+                    }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium bg-white text-slate-900"
+                  >
+                    <option value="">-- Tất cả vùng trồng HTX (hoặc chọn 1 vùng cụ thể) --</option>
+                    {productionUnits.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.registration_information?.puc_code || u.unit_code}) — {u.area} ha
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Cấp 2: Chọn 1 hoặc nhiều thửa đất (Multi-select) */}
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="font-bold text-slate-700">
+                      2. Thửa đất liên kết (Chọn 1 hoặc nhiều thửa • Đã chọn {selectedPlotIds.length} thửa
+                      {totalSelectedArea > 0 ? ` — ${totalSelectedArea.toFixed(2)} ha` : ''})
+                    </label>
+                    <div className="flex items-center gap-2 text-[11px]">
+                      {visiblePlots.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const visibleIds = visiblePlots.map((p) => p.id);
+                            const merged = Array.from(new Set([...selectedPlotIds, ...visibleIds]));
+                            applyPlotIdsUpdate(merged);
+                          }}
+                          className="text-emerald-700 hover:underline font-bold cursor-pointer"
+                        >
+                          Chọn tất cả ({visiblePlots.length})
+                        </button>
+                      )}
+                      {selectedPlotIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => applyPlotIdsUpdate([], selectedUnitId)}
+                          className="text-rose-600 hover:underline font-bold cursor-pointer"
+                        >
+                          Bỏ chọn
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="max-h-36 overflow-y-auto bg-white border border-slate-300 rounded-xl divide-y divide-slate-100">
+                    {visiblePlots.length === 0 ? (
+                      <div className="p-3 text-center text-slate-400 italic">
+                        Không có thửa đất nào trong vùng trồng đang lọc.
+                      </div>
+                    ) : (
+                      visiblePlots.map((p) => {
+                        const checked = selectedPlotIds.includes(p.id);
+                        return (
+                          <label
+                            key={p.id}
+                            className={`flex items-center justify-between gap-2 px-3 py-1.5 cursor-pointer transition-colors ${
+                              checked ? 'bg-emerald-50/70' : 'hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {
+                                  const nextIds = checked
+                                    ? selectedPlotIds.filter((id) => id !== p.id)
+                                    : [...selectedPlotIds, p.id];
+                                  applyPlotIdsUpdate(nextIds);
+                                }}
+                                className="sr-only"
+                              />
+                              {checked ? (
+                                <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
+                              ) : (
+                                <Square className="w-4 h-4 text-slate-300 shrink-0" />
+                              )}
+                              <span className="font-mono font-bold text-slate-900">{p.plot_code}</span>
+                              {p.unit_name && (
+                                <span className="text-[10.5px] text-slate-500 truncate">
+                                  ({p.unit_name} • {p.unit_code})
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0 text-[10.5px]">
+                              {p.quarantine_until && (
+                                <span className="text-amber-700 font-bold">Cách ly</span>
+                              )}
+                              <span className="font-bold text-slate-700">{Number(p.area || 0).toFixed(2)} ha</span>
+                            </div>
+                          </label>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  <p className="text-[10.5px] text-slate-500">
+                    {selectedPlotIds.length > 0
+                      ? `Đã ghim ${selectedPlotIds.length} thửa đất cụ thể: chỉ cho phép gắn lô GS1 thu hoạch từ các thửa đã chọn.`
+                      : selectedUnitId
+                      ? 'Đang liên kết theo toàn Vùng trồng đã chọn: mọi thửa thuộc mã PUC này đều được phép gắn lô GS1.'
+                      : 'Chưa ghim thửa cụ thể: có thể chọn nhiều thửa hoặc chỉ nhập Mã PUC bên dưới.'}
+                  </p>
+                </div>
+              </>
+            );
+          })()}
 
             <div className="grid grid-cols-3 gap-3">
               <div>

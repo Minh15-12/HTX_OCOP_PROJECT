@@ -127,9 +127,11 @@ export const FarmPlotMultiSelectModal: React.FC<FarmPlotMultiSelectModalProps> =
       if (p.unit_code) pucCodes.add(p.unit_code);
     });
 
-    const unitStr = Array.from(unitNames).join(' & ') || 'Vùng trồng công nghệ cao Đạ Sar - Lạc Dương';
-    const pucStr = Array.from(pucCodes).join(', ') || 'PUC-VN-LĐ-018';
-    const locationText = `${unitStr} (Mã số vùng trồng: ${pucStr}) • ${selectedPlotObjects.length} thửa đất liên kết`;
+    const unitStr = Array.from(unitNames).join(' & ') || 'Vùng trồng HTX';
+    const pucStr = Array.from(pucCodes).join(', ');
+    const locationText = pucStr
+      ? `${unitStr} (Mã số vùng trồng: ${pucStr}) • ${selectedPlotObjects.length} thửa đất liên kết`
+      : `${unitStr} • ${selectedPlotObjects.length} thửa đất liên kết`;
     const plotCodesSummary = selectedPlotObjects.map((p) => p.plot_code).slice(0, 5).join(', ') +
       (selectedPlotObjects.length > 5 ? ` (+${selectedPlotObjects.length - 5} thửa)` : '');
 
@@ -277,10 +279,10 @@ export const FarmPlotMultiSelectModal: React.FC<FarmPlotMultiSelectModalProps> =
                             {plot.plot_code}
                           </span>
                           <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 rounded font-semibold text-[10px]">
-                            {plot.unit_name || 'Phân khu Đạ Sar'}
+                            {plot.unit_name || 'Chưa phân vùng'}
                           </span>
                           <span className="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded font-mono text-[10px]">
-                            Tờ: {plot.land_sheet_number || '14'} / Thửa: {plot.land_parcel_number || '102'}
+                            Tờ: {plot.land_sheet_number || '—'} / Thửa: {plot.land_parcel_number || '—'}
                           </span>
                         </div>
                         <div className="text-[11px] text-slate-500 flex items-center gap-2">
@@ -289,7 +291,7 @@ export const FarmPlotMultiSelectModal: React.FC<FarmPlotMultiSelectModalProps> =
                             {ownerName}
                           </span>
                           <span>&bull;</span>
-                          <span>Quy hoạch: {plot.greenhouse_type || 'Nhà màng công nghệ cao'}</span>
+                          <span>Quy hoạch: {plot.greenhouse_type || 'Chưa cập nhật'}</span>
                         </div>
                       </div>
                     </div>

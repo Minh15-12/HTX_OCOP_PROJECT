@@ -20,8 +20,21 @@ export interface ProductItem {
   specification?: string;
   brand?: string;
   puc_code?: string;
+  production_unit_id?: string;
+  production_unit_name?: string;
+  production_unit_code?: string;
   farm_plot_id?: string;
+  farm_plot_ids?: string[];
   farm_plot_name?: string;
+  farm_plot_names?: string[];
+  farm_plots_summary?: Array<{
+    id: string;
+    plot_code: string;
+    area: number;
+    unit_id?: string;
+    unit_code?: string;
+    unit_name?: string;
+  }>;
   gtin_barcode?: string;
   standard_applied?: string;
   product_story?: string;
@@ -60,7 +73,9 @@ export interface CreateProductPayload {
   specification?: string;
   brand?: string;
   puc_code?: string;
+  production_unit_id?: string;
   farm_plot_id?: string;
+  farm_plot_ids?: string[];
   farm_plot_name?: string;
   gtin_barcode?: string;
   standard_applied?: string;
@@ -119,8 +134,18 @@ const mapApiProductItem = (item: any): ProductItem => ({
         (item.specification ? Object.values(item.specification).join(' • ') : ''),
   brand: item.brand || '',
   puc_code: item.puc_code,
+  production_unit_id: item.production_unit_id || undefined,
+  production_unit_name: item.production_unit_name || undefined,
+  production_unit_code: item.production_unit_code || undefined,
   farm_plot_id: item.farm_plot_id,
+  farm_plot_ids: Array.isArray(item.farm_plot_ids)
+    ? item.farm_plot_ids
+    : item.farm_plot_id
+    ? [item.farm_plot_id]
+    : [],
   farm_plot_name: item.farm_plot_name || item.plot?.plot_code || undefined,
+  farm_plot_names: Array.isArray(item.farm_plot_names) ? item.farm_plot_names : [],
+  farm_plots_summary: Array.isArray(item.farm_plots_summary) ? item.farm_plots_summary : [],
   gtin_barcode: item.gtin_barcode,
   standard_applied: item.standard_applied,
   product_story: item.product_story,
@@ -164,7 +189,9 @@ export const productApi = {
       specification: spec,
       brand: payload.brand || 'HTX',
       puc_code: payload.puc_code,
-      farm_plot_id: payload.farm_plot_id,
+      production_unit_id: payload.production_unit_id || null,
+      farm_plot_id: payload.farm_plot_id || (payload.farm_plot_ids?.[0] ?? null),
+      farm_plot_ids: payload.farm_plot_ids ?? (payload.farm_plot_id ? [payload.farm_plot_id] : []),
       gtin_barcode: payload.gtin_barcode,
       standard_applied: payload.standard_applied,
       product_story: payload.product_story,
@@ -204,7 +231,9 @@ export const productApi = {
       ...(spec !== undefined ? { specification: spec } : {}),
       ...(payload.brand !== undefined ? { brand: payload.brand } : {}),
       ...(payload.puc_code !== undefined ? { puc_code: payload.puc_code } : {}),
-      ...(payload.farm_plot_id !== undefined ? { farm_plot_id: payload.farm_plot_id } : {}),
+      ...(payload.production_unit_id !== undefined ? { production_unit_id: payload.production_unit_id || null } : {}),
+      ...(payload.farm_plot_id !== undefined ? { farm_plot_id: payload.farm_plot_id || null } : {}),
+      ...(payload.farm_plot_ids !== undefined ? { farm_plot_ids: payload.farm_plot_ids } : {}),
       ...(payload.gtin_barcode !== undefined ? { gtin_barcode: payload.gtin_barcode } : {}),
       ...(payload.standard_applied !== undefined ? { standard_applied: payload.standard_applied } : {}),
       ...(payload.product_story !== undefined ? { product_story: payload.product_story } : {}),

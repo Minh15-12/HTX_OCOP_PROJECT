@@ -54,6 +54,8 @@ class ApplicationDetailResource extends JsonResource
             'commune_confirmation_status' => $this->commune_confirmation_status ?? 'NOT_REQUESTED',
             'commune_confirmed_at' => $this->commune_confirmed_at?->toIso8601String(),
             'commune_evidence_id' => $this->commune_evidence_id,
+            'raw_material_info' => $this->raw_material_info,
+            'product_snapshot' => $this->product_snapshot,
             'checklist_state' => $this->checklist_state,
             'total_self_assessment_score' => $totalScore > 0 ? $totalScore : $readiness['self_assessment']['total_score'],
             'progress' => [

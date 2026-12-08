@@ -19,7 +19,10 @@ class UpdateProductRequest extends FormRequest
             'specification' => ['nullable'],
             'brand' => ['nullable', 'string', 'max:255'],
             'puc_code' => ['nullable', 'string', 'max:100'],
+            'production_unit_id' => ['nullable', 'uuid'],
             'farm_plot_id' => ['nullable', 'uuid'],
+            'farm_plot_ids' => ['nullable', 'array'],
+            'farm_plot_ids.*' => ['uuid'],
             'gtin_barcode' => [
                 'nullable',
                 'string',

@@ -10,6 +10,7 @@ use Illuminate\Support\Str;
 use Modules\Agriculture\Application\Services\LotService;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
@@ -30,7 +31,7 @@ class ProductService
 
     public function listProducts(array $filters = [], int $perPage = 15, string $sort = '-created_at'): LengthAwarePaginator
     {
-        $query = ProductModel::with('cooperative');
+        $query = ProductModel::with(['cooperative', 'plot', 'productionUnit', 'lots']);
 
         if ($this->tenantContext->hasTenant()) {
             $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
@@ -75,7 +76,7 @@ class ProductService
 
     public function getProductById(string $id): ProductModel
     {
-        $query = ProductModel::with(['cooperative', 'lots']);
+        $query = ProductModel::with(['cooperative', 'plot', 'productionUnit', 'lots']);
 
         if ($this->tenantContext->hasTenant()) {
             $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
@@ -133,10 +134,13 @@ class ProductService
             $expiryDate = date('Y-m-d', strtotime($decisionDate.' + 3 years'));
         }
 
-        $this->assertProductReferencesBelongToCooperative(
-            $coopId,
-            $dto->farmPlotId,
-            $dto->dossierId
+        $origin = $this->resolveAndValidateOrigin(
+            coopId: $coopId,
+            productionUnitId: $dto->productionUnitId,
+            farmPlotId: $dto->farmPlotId,
+            farmPlotIds: $dto->farmPlotIds,
+            pucCode: $dto->pucCode,
+            dossierId: $dto->dossierId
         );
 
         $product = ProductModel::create([
@@ -147,8 +151,10 @@ class ProductService
             'category' => $domainEntity->category,
             'specification' => $domainEntity->specification,
             'brand' => $domainEntity->brand,
-            'puc_code' => $dto->pucCode,
-            'farm_plot_id' => $dto->farmPlotId,
+            'puc_code' => $origin['puc_code'],
+            'production_unit_id' => $origin['production_unit_id'],
+            'farm_plot_id' => $origin['farm_plot_id'],
+            'farm_plot_ids' => $origin['farm_plot_ids'],
             'gtin_barcode' => $dto->gtinBarcode,
             'standard_applied' => $dto->standardApplied,
             'product_story' => $dto->productStory,
@@ -169,7 +175,7 @@ class ProductService
             cooperativeId: $coopId
         );
 
-        return $product->load(['cooperative', 'plot', 'dossier']);
+        return $product->load(['cooperative', 'plot', 'productionUnit', 'dossier']);
     }
 
     public function updateProduct(string $id, UpdateProductDTO $dto): ProductModel
@@ -192,9 +198,6 @@ class ProductService
         }
         if ($dto->pucCode !== null) {
             $updates['puc_code'] = $dto->pucCode;
-        }
-        if ($dto->farmPlotId !== null) {
-            $updates['farm_plot_id'] = $dto->farmPlotId;
         }
         if ($dto->gtinBarcode !== null) {
             $updates['gtin_barcode'] = $dto->gtinBarcode;
@@ -240,11 +243,42 @@ class ProductService
             );
         }
 
-        $this->assertProductReferencesBelongToCooperative(
-            $product->cooperative_id,
-            $dto->farmPlotId,
-            $dto->dossierId
-        );
+        $originTouched = $dto->hasFarmPlotIds || $dto->hasFarmPlotId || $dto->hasProductionUnitId;
+        if ($originTouched) {
+            $nextPlotIds = $dto->hasFarmPlotIds
+                ? ($dto->farmPlotIds ?? [])
+                : ($dto->hasFarmPlotId
+                    ? ($dto->farmPlotId ? [$dto->farmPlotId] : [])
+                    : ($product->farm_plot_ids ?? ($product->farm_plot_id ? [$product->farm_plot_id] : [])));
+            $nextUnitId = $dto->hasProductionUnitId ? $dto->productionUnitId : $product->production_unit_id;
+            $nextPlotId = $dto->hasFarmPlotId ? $dto->farmPlotId : null;
+            $nextPucCode = $dto->pucCode !== null ? $dto->pucCode : $product->puc_code;
+
+            $origin = $this->resolveAndValidateOrigin(
+                coopId: $product->cooperative_id,
+                productionUnitId: $nextUnitId,
+                farmPlotId: $nextPlotId,
+                farmPlotIds: $nextPlotIds,
+                pucCode: $nextPucCode,
+                dossierId: $dto->dossierId
+            );
+
+            $updates['production_unit_id'] = $origin['production_unit_id'];
+            $updates['farm_plot_ids'] = $origin['farm_plot_ids'];
+            $updates['farm_plot_id'] = $origin['farm_plot_id'];
+            if ($origin['puc_code'] !== null) {
+                $updates['puc_code'] = $origin['puc_code'];
+            }
+        } else {
+            $this->resolveAndValidateOrigin(
+                coopId: $product->cooperative_id,
+                productionUnitId: null,
+                farmPlotId: null,
+                farmPlotIds: null,
+                pucCode: $dto->pucCode ?? $product->puc_code,
+                dossierId: $dto->dossierId
+            );
+        }
 
         if (!empty($updates)) {
             $product->update($updates);
@@ -259,7 +293,7 @@ class ProductService
             );
         }
 
-        return $product->fresh(['cooperative', 'plot', 'dossier', 'lots']);
+        return $product->fresh(['cooperative', 'plot', 'productionUnit', 'dossier', 'lots']);
     }
 
     public function deleteProduct(string $id): void
@@ -378,21 +412,43 @@ class ProductService
                     );
                 }
 
-                // 4. Enforce origin consistency when Product specifies a Plot or PUC code
-                if (!empty($product->farm_plot_id) && $harvest->plot_id !== $product->farm_plot_id) {
+                // 4. Enforce origin consistency when Product specifies Plots, Production Unit, or PUC codes
+                $allowedPlotIds = array_values(array_unique(array_filter(array_merge(
+                    is_array($product->farm_plot_ids) ? $product->farm_plot_ids : [],
+                    $product->farm_plot_id ? [$product->farm_plot_id] : []
+                ))));
+
+                if (!empty($allowedPlotIds) && !in_array($harvest->plot_id, $allowedPlotIds, true)) {
                     throw new DomainException(
-                        "Lô hàng [{$lot->lot_code}] xuất phát từ thửa đất khác với thửa đất đã ghim trên sản phẩm OCOP.",
+                        "Lô hàng [{$lot->lot_code}] xuất phát từ thửa đất khác với danh sách thửa đất đã ghim trên sản phẩm OCOP.",
                         'LOT_ORIGIN_MISMATCH',
                         null,
                         422
                     );
                 }
 
-                $lotPuc = strtoupper(trim((string) ($unit?->unit_code ?? '')));
-                $productPuc = strtoupper(trim((string) ($product->puc_code ?? '')));
-                if ($productPuc !== '' && $lotPuc !== '' && $productPuc !== $lotPuc) {
+                if (empty($allowedPlotIds) && !empty($product->production_unit_id) && $unit?->id !== $product->production_unit_id) {
                     throw new DomainException(
-                        "Lô hàng [{$lot->lot_code}] thuộc mã vùng trồng [{$lotPuc}], không khớp với mã vùng trồng [{$productPuc}] của sản phẩm.",
+                        "Lô hàng [{$lot->lot_code}] thuộc vùng trồng khác với vùng trồng đã ghim trên sản phẩm OCOP.",
+                        'LOT_ORIGIN_MISMATCH',
+                        null,
+                        422
+                    );
+                }
+
+                $regInfo = is_array($unit?->registration_information) ? $unit->registration_information : [];
+                $lotPucCandidates = array_values(array_unique(array_filter([
+                    strtoupper(trim((string) ($unit?->unit_code ?? ''))),
+                    strtoupper(trim((string) ($regInfo['puc_code'] ?? ''))),
+                ])));
+                $productPucs = array_values(array_unique(array_filter(array_map(
+                    fn ($code) => strtoupper(trim($code)),
+                    explode(',', (string) ($product->puc_code ?? ''))
+                ))));
+
+                if (!empty($productPucs) && !empty($lotPucCandidates) && empty(array_intersect($productPucs, $lotPucCandidates))) {
+                    throw new DomainException(
+                        'Lô hàng ['.$lot->lot_code.'] thuộc mã vùng trồng ['.implode(', ', $lotPucCandidates).'], không khớp với mã vùng trồng ['.implode(', ', $productPucs).'] của sản phẩm.',
                         'LOT_PUC_MISMATCH',
                         null,
                         422
@@ -445,19 +501,72 @@ class ProductService
         });
     }
 
-    private function assertProductReferencesBelongToCooperative(string $coopId, ?string $farmPlotId, ?string $dossierId): void
-    {
-        if (!empty($farmPlotId)) {
-            $plotValid = FarmPlotModel::where('id', $farmPlotId)
-                ->whereHas('productionUnit', fn ($q) => $q->where('cooperative_id', $coopId))
-                ->exists();
-            if (!$plotValid) {
+    private function resolveAndValidateOrigin(
+        string $coopId,
+        ?string $productionUnitId,
+        ?string $farmPlotId,
+        ?array $farmPlotIds,
+        ?string $pucCode,
+        ?string $dossierId
+    ): array {
+        $resolvedUnit = null;
+        if (!empty($productionUnitId)) {
+            $resolvedUnit = ProductionUnitModel::withoutGlobalScope('tenant')
+                ->where('id', $productionUnitId)
+                ->where('cooperative_id', $coopId)
+                ->first();
+            if (!$resolvedUnit) {
                 throw new DomainException(
-                    'Thửa đất vùng trồng không tồn tại hoặc không thuộc Hợp tác xã hiện tại.',
+                    'Vùng trồng liên kết không tồn tại hoặc không thuộc Hợp tác xã hiện tại.',
+                    'PRODUCTION_UNIT_TENANT_MISMATCH',
+                    null,
+                    422
+                );
+            }
+        }
+
+        $plotIds = $farmPlotIds !== null
+            ? array_values(array_unique(array_filter(array_map('strval', $farmPlotIds))))
+            : (!empty($farmPlotId) ? [(string) $farmPlotId] : []);
+
+        $derivedPucs = [];
+        $plotUnitIds = [];
+        if (!empty($plotIds)) {
+            $plots = FarmPlotModel::withoutGlobalScope('tenant')
+                ->with('productionUnit')
+                ->whereIn('id', $plotIds)
+                ->get();
+
+            if ($plots->count() !== count($plotIds)) {
+                throw new DomainException(
+                    'Có thửa đất vùng trồng không tồn tại hoặc không thuộc Hợp tác xã hiện tại.',
                     'FARM_PLOT_TENANT_MISMATCH',
                     null,
                     422
                 );
+            }
+
+            foreach ($plots as $plot) {
+                if (!$plot->productionUnit || $plot->productionUnit->cooperative_id !== $coopId) {
+                    throw new DomainException(
+                        'Thửa đất vùng trồng không tồn tại hoặc không thuộc Hợp tác xã hiện tại.',
+                        'FARM_PLOT_TENANT_MISMATCH',
+                        null,
+                        422
+                    );
+                }
+                $plotUnitIds[] = $plot->production_unit_id;
+                $reg = is_array($plot->productionUnit->registration_information) ? $plot->productionUnit->registration_information : [];
+                $code = trim((string) ($reg['puc_code'] ?? $plot->productionUnit->unit_code ?? ''));
+                if ($code !== '') {
+                    $derivedPucs[] = $code;
+                }
+            }
+        } elseif ($resolvedUnit) {
+            $reg = is_array($resolvedUnit->registration_information) ? $resolvedUnit->registration_information : [];
+            $code = trim((string) ($reg['puc_code'] ?? $resolvedUnit->unit_code ?? ''));
+            if ($code !== '') {
+                $derivedPucs[] = $code;
             }
         }
 
@@ -475,6 +584,22 @@ class ProductService
                 );
             }
         }
+
+        $uniquePlotUnitIds = array_values(array_unique(array_filter($plotUnitIds)));
+        $finalUnitId = $productionUnitId ?: (count($uniquePlotUnitIds) === 1 ? $uniquePlotUnitIds[0] : null);
+        $finalPucCode = trim((string) ($pucCode ?? '')) !== ''
+            ? trim((string) $pucCode)
+            : (!empty($derivedPucs) ? implode(', ', array_values(array_unique($derivedPucs))) : null);
+        $primaryPlotId = (!empty($farmPlotId) && in_array($farmPlotId, $plotIds, true))
+            ? $farmPlotId
+            : ($plotIds[0] ?? null);
+
+        return [
+            'production_unit_id' => $finalUnitId,
+            'farm_plot_ids' => $plotIds,
+            'farm_plot_id' => $primaryPlotId,
+            'puc_code' => $finalPucCode,
+        ];
     }
 
     public function detachLot(string $productId, string $lotId): void

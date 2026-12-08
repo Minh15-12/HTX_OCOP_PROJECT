@@ -173,7 +173,7 @@ export const CreateDossierWizardPage: React.FC = () => {
       const targetStarNum = Number((formData as any).targetStar) || (calculation.starRating >= 3 ? calculation.starRating : 4);
       const evalLevelCode = targetStarNum >= 5 ? 'NATIONAL' : 'PROVINCE';
 
-      // 3. Tạo hồ sơ mới trong PostgreSQL
+      // 3. Tạo hồ sơ mới trong PostgreSQL (kèm thông tin Vùng nguyên liệu & tùy chọn đồng bộ về Sản phẩm gốc)
       const newDossier = await ocopServiceFull.createDossier({
         product_id: targetProductId,
         criteria_version_id: targetCriteriaVersionId,
@@ -181,6 +181,13 @@ export const CreateDossierWizardPage: React.FC = () => {
         eval_year: Number(formData.evalYear) || currentYear,
         eval_batch: formData.evalBatch,
         eval_level: evalLevelCode,
+        raw_material_info: {
+          location_text: formData.rawLocation || undefined,
+          area_ha: formData.area || undefined,
+          annual_yield: formData.yield || undefined,
+          plot_ids: formData.selectedPlotIds || [],
+          sync_to_product: Boolean((formData.syncPlotsToProduct ?? true) && (formData.selectedPlotIds?.length || 0) > 0),
+        },
       } as any);
 
       // 4. Trích xuất minh chứng nội bộ HTX nếu người dùng đã chọn ở Bước 3
@@ -251,9 +258,10 @@ export const CreateDossierWizardPage: React.FC = () => {
         setFormData((prev) => ({ ...prev, dossierCode: newDossier.code }));
       }
 
-      // Invalidate cache danh sách hồ sơ
+      // Invalidate cache danh sách hồ sơ và sản phẩm OCOP
       queryClient.invalidateQueries({ queryKey: ['ocop-dossiers-list'] });
       queryClient.invalidateQueries({ queryKey: ['ocop-applications'] });
+      queryClient.invalidateQueries({ queryKey: ['products'] });
 
       // Chuyển sang Bước 6 (Hoàn tất)
       setCurrentStep(6);

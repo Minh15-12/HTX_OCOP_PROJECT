@@ -15,7 +15,8 @@ class CreateOcopApplicationDTO extends BaseDTO
         public readonly ?int $evalYear = null,
         public readonly ?string $evalBatch = null,
         public readonly string $evalLevel = 'PROVINCE',
-        public readonly ?string $submissionDeadline = null
+        public readonly ?string $submissionDeadline = null,
+        public readonly ?array $rawMaterialInfo = null
     ) {}
 
     public static function fromArray(array $data): self
@@ -29,7 +30,8 @@ class CreateOcopApplicationDTO extends BaseDTO
             evalYear: isset($data['eval_year']) ? (int) $data['eval_year'] : (int) date('Y'),
             evalBatch: isset($data['eval_batch']) ? (string) $data['eval_batch'] : null,
             evalLevel: isset($data['eval_level']) ? (string) $data['eval_level'] : 'PROVINCE',
-            submissionDeadline: isset($data['submission_deadline']) ? (string) $data['submission_deadline'] : null
+            submissionDeadline: isset($data['submission_deadline']) ? (string) $data['submission_deadline'] : null,
+            rawMaterialInfo: isset($data['raw_material_info']) && is_array($data['raw_material_info']) ? $data['raw_material_info'] : null
         );
     }
 }

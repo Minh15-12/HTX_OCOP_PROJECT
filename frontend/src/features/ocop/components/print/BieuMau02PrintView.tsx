@@ -339,7 +339,18 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
 
         <div className="space-y-2 pl-2 text-justify leading-relaxed">
           <p>
-            <strong>- Tổ chức vùng nguyên liệu, công nghệ sản xuất, sơ chế, chế biến, đóng gói sản phẩm của chủ thể:</strong> Vùng nguyên liệu tập trung được cấp mã số vùng trồng (PUC), 100% diện tích canh tác tuân thủ quy trình an toàn sinh học và kiểm soát thời gian cách ly thuốc BVTV (PHI) nghiêm ngặt. Hệ thống thu hoạch, sơ chế và đóng gói đáp ứng tiêu chuẩn an toàn thực phẩm.
+            <strong>- Tổ chức vùng nguyên liệu, công nghệ sản xuất, sơ chế, chế biến, đóng gói sản phẩm của chủ thể:</strong>{' '}
+            {dossier.rawMaterialInfo?.location_text ? (
+              <>
+                Vùng nguyên liệu: <strong>{dossier.rawMaterialInfo.location_text}</strong>
+                {dossier.rawMaterialInfo.area_ha ? ` (Quy mô: ${dossier.rawMaterialInfo.area_ha}` : ''}
+                {dossier.rawMaterialInfo.annual_yield ? `${dossier.rawMaterialInfo.area_ha ? ', ' : ' ('}Sản lượng: ${dossier.rawMaterialInfo.annual_yield}` : ''}
+                {(dossier.rawMaterialInfo.area_ha || dossier.rawMaterialInfo.annual_yield) ? '). ' : '. '}
+              </>
+            ) : (
+              'Vùng nguyên liệu tập trung được cấp mã số vùng trồng (PUC), '
+            )}
+            100% diện tích canh tác tuân thủ quy trình an toàn sinh học và kiểm soát thời gian cách ly thuốc BVTV (PHI) nghiêm ngặt. Hệ thống thu hoạch, sơ chế và đóng gói đáp ứng tiêu chuẩn an toàn thực phẩm.
           </p>
           <p>
             <strong>- Sự thay đổi về chất lượng sản phẩm:</strong> Chất lượng đồng đều, tiêu chuẩn cơ sở TCCS, kiểm nghiệm an toàn thực phẩm và dinh dưỡng định kỳ. Bao bì tem nhãn đầy đủ thông tin, dán tem QR Code GS1 truy xuất nguồn gốc minh bạch.

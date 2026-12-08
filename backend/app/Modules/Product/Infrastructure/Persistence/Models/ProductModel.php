@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Cooperative\Application\Traits\BelongsToTenant;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
@@ -26,7 +27,9 @@ class ProductModel extends Model
         'specification',
         'brand',
         'puc_code',
+        'production_unit_id',
         'farm_plot_id',
+        'farm_plot_ids',
         'gtin_barcode',
         'standard_applied',
         'product_story',
@@ -42,6 +45,7 @@ class ProductModel extends Model
     protected $casts = [
         'specification' => 'array',
         'quality_information' => 'array',
+        'farm_plot_ids' => 'array',
         'decision_date' => 'date:Y-m-d',
         'expiry_date' => 'date:Y-m-d',
     ];
@@ -49,6 +53,11 @@ class ProductModel extends Model
     public function cooperative(): BelongsTo
     {
         return $this->belongsTo(CooperativeModel::class, 'cooperative_id');
+    }
+
+    public function productionUnit(): BelongsTo
+    {
+        return $this->belongsTo(ProductionUnitModel::class, 'production_unit_id');
     }
 
     public function plot(): BelongsTo

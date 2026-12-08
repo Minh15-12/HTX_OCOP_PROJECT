@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Link as LinkIcon, ShieldCheck } from 'lucide-react';
 import { ProductItem } from '@/services/productApi';
+import { FarmPlot } from '@/services/farmPlotApi';
 import type { HarvestItem } from '@/types/agriculture';
 
 interface AttachLotModalProps {
@@ -8,6 +9,7 @@ interface AttachLotModalProps {
   onClose: () => void;
   products: ProductItem[];
   harvests: HarvestItem[];
+  plots?: FarmPlot[];
   selectedProductId: string;
   setSelectedProductId: (id: string) => void;
   selectedLotId: string;
@@ -20,7 +22,7 @@ interface AttachLotModalProps {
 
 const BLOCKED_LOT_STATUSES = ['RECALLED', 'EXPIRED', 'REJECTED', 'TRANSFORMED', 'DISPOSED', 'CANCELLED'];
 
-function getLotIneligibilityReason(h: HarvestItem, product?: ProductItem): string | null {
+function getLotIneligibilityReason(h: HarvestItem, product?: ProductItem, plots: FarmPlot[] = []): string | null {
   const lotStatus = String((h as any).lot_status || 'CREATED').toUpperCase();
   if (BLOCKED_LOT_STATUSES.includes(lotStatus)) {
     return `Trạng thái lô ${lotStatus}`;
@@ -41,13 +43,34 @@ function getLotIneligibilityReason(h: HarvestItem, product?: ProductItem): strin
   ) {
     return 'Không đạt KCS / PHI / Lab';
   }
-  if (product?.farm_plot_id && h.plot_id && product.farm_plot_id !== h.plot_id) {
-    return 'Khác thửa đất đã ghim trên sản phẩm';
+
+  const allowedPlotIds = product?.farm_plot_ids?.length
+    ? product.farm_plot_ids
+    : product?.farm_plot_id
+    ? [product.farm_plot_id]
+    : [];
+
+  if (allowedPlotIds.length > 0 && h.plot_id && !allowedPlotIds.includes(h.plot_id)) {
+    return 'Khác danh sách thửa đất đã ghim trên sản phẩm';
   }
-  if (product?.puc_code && (h as any).puc_code) {
-    if (String(product.puc_code).trim().toUpperCase() !== String((h as any).puc_code).trim().toUpperCase()) {
-      return `Khác PUC (${(h as any).puc_code})`;
-    }
+
+  const harvestPlot = plots.find((pl) => pl.id === h.plot_id);
+  if (
+    allowedPlotIds.length === 0 &&
+    product?.production_unit_id &&
+    harvestPlot?.production_unit_id &&
+    harvestPlot.production_unit_id !== product.production_unit_id
+  ) {
+    return 'Thuộc vùng trồng khác với vùng trồng của sản phẩm';
+  }
+
+  const productPucs = (product?.puc_code || '')
+    .split(',')
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean);
+  const harvestPuc = String((h as any).puc_code || harvestPlot?.unit_code || '').trim().toUpperCase();
+  if (productPucs.length > 0 && harvestPuc && !productPucs.includes(harvestPuc)) {
+    return `Khác PUC (${harvestPuc})`;
   }
   return null;
 }
@@ -57,6 +80,7 @@ export const AttachLotModal: React.FC<AttachLotModalProps> = ({
   onClose,
   products,
   harvests,
+  plots = [],
   selectedProductId,
   setSelectedProductId,
   selectedLotId,
@@ -79,9 +103,9 @@ export const AttachLotModal: React.FC<AttachLotModalProps> = ({
         .filter((h) => Boolean(h.lot_id))
         .map((h) => ({
           harvest: h,
-          blockReason: getLotIneligibilityReason(h, selectedProduct),
+          blockReason: getLotIneligibilityReason(h, selectedProduct, plots),
         })),
-    [harvests, selectedProduct]
+    [harvests, selectedProduct, plots]
   );
 
   const selectedHarvestEntry = useMemo(
