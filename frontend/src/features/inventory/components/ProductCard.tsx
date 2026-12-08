@@ -1,12 +1,13 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Star, ShieldCheck, QrCode, Clock, AlertTriangle, FileText, ChevronRight, Award, Package, Eye, RotateCw } from 'lucide-react';
+import { Star, ShieldCheck, QrCode, Clock, AlertTriangle, FileText, ChevronRight, Award, Package, Eye, RotateCw, Pencil } from 'lucide-react';
 import { ProductItem } from '@/services/productApi';
 
 interface ProductCardProps {
   product: ProductItem;
   onOpenAttachLot: (productId: string) => void;
   onSelectProduct?: (product: ProductItem) => void;
+  onEditProduct?: (product: ProductItem) => void;
   onOpenDossierWizard?: (product: ProductItem) => void;
   onViewDossier?: (dossierId?: string) => void;
   isSelected?: boolean;
@@ -18,6 +19,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   product,
   onOpenAttachLot,
   onSelectProduct,
+  onEditProduct,
   onOpenDossierWizard,
   onViewDossier,
   isSelected,
@@ -281,14 +283,30 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         </div>
       </div>
 
-      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[12.8px]">
+      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-[12.8px] gap-2">
         <div>
           <div className="text-[10px] text-slate-400 font-bold">Giá bán tham chiếu:</div>
           <div className="font-black text-emerald-700 text-base">{money(product.price)}</div>
         </div>
-        <span className="text-xs font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
-          {product.unit || 'Kg'}
-        </span>
+        <div className="flex items-center gap-1.5">
+          {onEditProduct && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditProduct(product);
+              }}
+              title="Chỉnh sửa sản phẩm"
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 rounded-lg shadow-2xs transition-colors cursor-pointer"
+            >
+              <Pencil className="w-3 h-3" />
+              Sửa
+            </button>
+          )}
+          <span className="text-xs font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
+            {product.unit || 'Kg'}
+          </span>
+        </div>
       </div>
     </div>
   );

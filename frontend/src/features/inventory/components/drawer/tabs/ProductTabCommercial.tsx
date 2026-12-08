@@ -146,9 +146,9 @@ export const ProductTabCommercial: React.FC<ProductTabCommercialProps> = ({ prod
             <img
               src={product.image_url || (product as any).quality_information?.image_url}
               alt={product.product_name}
-              className="w-18 h-18 object-cover rounded-lg border border-slate-200 shrink-0"
+              className="w-20 h-20 object-cover rounded-lg border border-slate-200 shrink-0"
             />
-            <div className="text-[11.5px] text-slate-600 space-y-0.5">
+            <div className="min-w-0 flex-1 text-[11.5px] text-slate-600 space-y-0.5 break-words whitespace-normal">
               <span className="font-black text-slate-900 block">Bao bì &amp; Nhãn mác thương phẩm</span>
               <p className="text-[11px] text-slate-500 leading-snug">
                 Hình ảnh đăng ký công bố chất lượng, mã vạch GS1 và nhãn mác lưu hành thị trường chuẩn QĐ 148.

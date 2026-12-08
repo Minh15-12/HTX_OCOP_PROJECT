@@ -372,7 +372,7 @@ export const OcopReportsPage: React.FC = () => {
 
           {certLifecycle?.decisions?.[0] ? (
             <div className="flex items-center gap-4 py-2">
-              <div className="w-18 h-18 rounded-full border-4 border-emerald-600 bg-emerald-50 flex flex-col items-center justify-center font-black text-emerald-950 shrink-0">
+              <div className="w-20 h-20 rounded-full border-4 border-emerald-600 bg-emerald-50 flex flex-col items-center justify-center font-black text-emerald-950 shrink-0">
                 <span className="text-lg">{certLifecycle.decisions[0].star_rating || 4}★</span>
                 <span className="text-[9px] text-emerald-700 uppercase">OCOP</span>
               </div>

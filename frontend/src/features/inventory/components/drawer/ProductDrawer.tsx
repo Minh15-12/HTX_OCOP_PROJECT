@@ -68,18 +68,20 @@ export const ProductDrawer: React.FC<ProductDrawerProps> = ({
 
       {/* Drawer slide-over */}
       <div className="fixed inset-y-0 right-0 flex max-w-full pl-10">
-        <div className="w-screen max-w-xl bg-white shadow-2xl flex flex-col border-l border-slate-200 animate-slide-left">
+        <div className="w-screen max-w-xl h-full bg-white shadow-2xl flex flex-col border-l border-slate-200 animate-slide-left">
           {/* Header */}
-          <ProductDrawerHeader
-            product={product}
-            onClose={onClose}
-            onOpenAttachLot={onOpenAttachLot}
-            onEditProduct={onEditProduct}
-            onDeleteProduct={onDeleteProduct}
-          />
+          <div className="shrink-0">
+            <ProductDrawerHeader
+              product={product}
+              onClose={onClose}
+              onOpenAttachLot={onOpenAttachLot}
+              onEditProduct={onEditProduct}
+              onDeleteProduct={onDeleteProduct}
+            />
+          </div>
 
           {/* Tab Navigation */}
-          <div className="flex border-b border-slate-200 bg-slate-50/70 px-4 pt-1">
+          <div className="shrink-0 flex border-b border-slate-200 bg-slate-50/70 px-4 pt-1">
             {tabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -102,7 +104,7 @@ export const ProductDrawer: React.FC<ProductDrawerProps> = ({
           </div>
 
           {/* Drawer Body */}
-          <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
             {activeTab === 'commercial' && (
               <ProductTabCommercial product={product} onClose={onClose} />
             )}

@@ -10,6 +10,7 @@ import {
   Layers,
   Award,
   Trash2,
+  Pencil,
 } from 'lucide-react';
 import { ProductItem } from '@/services/productApi';
 
@@ -97,8 +98,9 @@ export const ProductDrawerHeader: React.FC<ProductDrawerHeaderProps> = ({
             <button
               type="button"
               onClick={() => onEditProduct(product)}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 border border-white/30 text-white font-bold text-xs transition cursor-pointer shadow-2xs"
             >
+              <Pencil className="w-3.5 h-3.5" />
               Chỉnh sửa
             </button>
           )}

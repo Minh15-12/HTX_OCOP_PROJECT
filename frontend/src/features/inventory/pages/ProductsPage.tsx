@@ -268,11 +268,19 @@ export const ProductsPage: React.FC = () => {
       : prod.farm_plot_id
       ? [prod.farm_plot_id]
       : [];
+    const normalizedSpec =
+      typeof prod.specification === 'string'
+        ? prod.specification
+        : prod.specification && typeof prod.specification === 'object'
+        ? (prod.specification as any).package ||
+          (prod.specification as any).packaging ||
+          JSON.stringify(prod.specification)
+        : '';
     setCreateForm({
       product_code: prod.product_code,
       product_name: prod.product_name,
       category: prod.category,
-      specification: prod.specification || '',
+      specification: normalizedSpec,
       brand: prod.brand || activeCooperative?.legal_name || '',
       puc_code: prod.puc_code || '',
       production_unit_id: prod.production_unit_id || '',
@@ -289,7 +297,7 @@ export const ProductsPage: React.FC = () => {
       star_rating: prod.star_rating,
       price: prod.price || 0,
       unit: prod.unit || 'kg',
-      image_url: prod.image_url || '',
+      image_url: prod.image_url || prod.quality_information?.image_url || '',
     });
     setSelectedProduct(null);
     setCreateModalOpen(true);
@@ -528,6 +536,7 @@ export const ProductsPage: React.FC = () => {
                     product={p}
                     onOpenAttachLot={(id) => handleOpenAttachLot(id)}
                     onSelectProduct={(prod) => setSelectedProduct(prod)}
+                    onEditProduct={handleOpenEditProduct}
                     onOpenDossierWizard={(prod) =>
                       navigate('/ocop/dossiers/create', { state: { product: prod } })
                     }
