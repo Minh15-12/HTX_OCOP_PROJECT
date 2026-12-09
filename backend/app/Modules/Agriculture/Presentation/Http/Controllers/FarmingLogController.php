@@ -31,7 +31,20 @@ class FarmingLogController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem nhật ký canh tác', status: 403);
         }
 
-        $filters = $request->only(['crop_season_id', 'plot_id', 'activity_type', 'status', 'is_backdated', 'date_from', 'date_to']);
+        $filters = $request->only([
+            'crop_season_id',
+            'plot_id',
+            'activity_type',
+            'status',
+            'is_backdated',
+            'ics_risk_tier',
+            'compatibility_status',
+            'performed_by',
+            'has_duplicate_photo',
+            'is_external_purchase',
+            'date_from',
+            'date_to',
+        ]);
         $perPage = (int) $request->input('per_page', 15);
         $sort = (string) $request->input('sort', '-activity_date');
 
@@ -116,7 +129,9 @@ class FarmingLogController extends BaseController
             voiceRawText: $request->input('voice_raw_text'),
             status: $request->input('status'),
             isExternalPurchase: $request->boolean('is_external_purchase', false),
-            materialName: $request->input('material_name')
+            materialName: $request->input('material_name'),
+            conflictAcknowledged: $request->boolean('conflict_acknowledged', false),
+            conflictAcknowledgementNote: $request->input('conflict_acknowledgement_note')
         );
 
         $log = $this->logService->createLog($dto);

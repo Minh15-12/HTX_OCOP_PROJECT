@@ -33,7 +33,12 @@ class FarmingLogService
         private readonly TenantContext $tenantContext,
         private readonly CropSeasonService $seasonService,
         private readonly FarmPlotService $plotService,
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly IcsPolicyConfigService $icsPolicyService,
+        private readonly AgrochemicalCatalogService $catalogService,
+        private readonly TankMixCompatibilityService $compatibilityService,
+        private readonly FarmingLogAttachmentService $attachmentService,
+        private readonly FarmingLogPrecheckService $precheckService
     ) {}
 
     public function getPendingSummary(): array
@@ -48,10 +53,16 @@ class FarmingLogService
 
         $pendingCount = (clone $baseQuery)->where('status', 'SUBMITTED')->count();
         $rejectedCount = (clone $baseQuery)->where('status', 'REJECTED')->count();
+        $greenPendingCount = (clone $baseQuery)->where('status', 'SUBMITTED')->where('ics_risk_tier', 'GREEN')->count();
+        $yellowPendingCount = (clone $baseQuery)->where('status', 'SUBMITTED')->where('ics_risk_tier', 'YELLOW')->count();
+        $redPendingCount = (clone $baseQuery)->where('status', 'SUBMITTED')->where('ics_risk_tier', 'RED')->count();
+        $criticalConflictCount = (clone $baseQuery)->where('status', 'SUBMITTED')->where('compatibility_status', 'CRITICAL_CONFLICT')->count();
         $anomalyCount = (clone $baseQuery)
             ->where('status', 'SUBMITTED')
             ->where(function ($q) {
-                $q->where('is_backdated', true)->orWhere('is_gps_verified', false);
+                $q->where('is_backdated', true)
+                    ->orWhere('is_gps_verified', false)
+                    ->orWhere('ics_risk_tier', 'RED');
             })
             ->count();
 
@@ -65,6 +76,10 @@ class FarmingLogService
             'pending_count' => $pendingCount,
             'rejected_count' => $rejectedCount,
             'anomaly_count' => $anomalyCount,
+            'green_pending_count' => $greenPendingCount,
+            'yellow_pending_count' => $yellowPendingCount,
+            'red_pending_count' => $redPendingCount,
+            'critical_conflict_count' => $criticalConflictCount,
             'latest_pending_id' => $latestPending?->id,
             'latest_plot_code' => $latestPending?->plot?->plot_code,
             'latest_pending_at' => $latestPending?->created_at?->toIso8601String(),
@@ -80,6 +95,7 @@ class FarmingLogService
             'verifier',
             'material',
             'items.material',
+            'attachments',
             'materialUsages',
             'phiCalculations',
         ]);
@@ -107,6 +123,26 @@ class FarmingLogService
             $query->where('status', $filters['status']);
         }
 
+        if (!empty($filters['ics_risk_tier']) && $filters['ics_risk_tier'] !== 'ALL') {
+            $query->where('ics_risk_tier', strtoupper((string) $filters['ics_risk_tier']));
+        }
+
+        if (!empty($filters['compatibility_status']) && $filters['compatibility_status'] !== 'ALL') {
+            $query->where('compatibility_status', strtoupper((string) $filters['compatibility_status']));
+        }
+
+        if (!empty($filters['performed_by'])) {
+            $query->where('performed_by', $filters['performed_by']);
+        }
+
+        if (isset($filters['is_external_purchase'])) {
+            $query->where('is_external_purchase', filter_var($filters['is_external_purchase'], FILTER_VALIDATE_BOOLEAN));
+        }
+
+        if (!empty($filters['has_duplicate_photo']) && filter_var($filters['has_duplicate_photo'], FILTER_VALIDATE_BOOLEAN)) {
+            $query->whereHas('attachments', fn ($q) => $q->where('is_duplicate_hash', true));
+        }
+
         if (isset($filters['is_backdated'])) {
             $query->where('is_backdated', filter_var($filters['is_backdated'], FILTER_VALIDATE_BOOLEAN));
         }
@@ -121,7 +157,7 @@ class FarmingLogService
 
         $sortDirection = str_starts_with($sort, '-') ? 'desc' : 'asc';
         $sortField = ltrim($sort, '-');
-        $allowedSorts = ['activity_date', 'created_at', 'activity_type', 'status'];
+        $allowedSorts = ['activity_date', 'created_at', 'activity_type', 'status', 'ics_risk_tier'];
 
         if (in_array($sortField, $allowedSorts, true)) {
             $query->orderBy($sortField, $sortDirection);
@@ -141,6 +177,9 @@ class FarmingLogService
             'verifier',
             'material',
             'items.material',
+            'attachments',
+            'revisions',
+            'amendments',
             'materialUsages',
             'phiCalculations',
         ])->find($id);
@@ -190,41 +229,107 @@ class FarmingLogService
             throw new DomainException('Thửa đất không thuộc Vùng sản xuất của mùa vụ này', 'PLOT_SEASON_MISMATCH', null, 400);
         }
 
-        // 2. Kiểm tra GPS Geofencing (Tầng 1: Đa giác, Tầng 2: Vùng đệm 50m từ mép thửa đất)
-        $geoCheck = $this->calculateGpsDistanceToPlot($plot, $dto->gpsLatitude, $dto->gpsLongitude);
+        $coopId = $season->productionUnit->cooperative_id;
+        $policy = $this->icsPolicyService->getForCooperative($coopId);
+
+        // 2. Kiểm tra GPS Geofencing theo dung sai động của HTX (COOP_POLICY)
+        $geoCheck = $this->calculateGpsDistanceToPlot($plot, $dto->gpsLatitude, $dto->gpsLongitude, $policy->gpsToleranceMeters);
 
         // BR-FARM-003: Phun thuốc bắt buộc phải có tọa độ GPS và ảnh hiện trường
+        $hasAttachments = !empty($dto->attachmentReference) && is_array($dto->attachmentReference) && count($dto->attachmentReference) > 0;
         if (in_array(strtoupper($dto->activityType), ['SPRAYING', 'PHUN_THUOC'], true)) {
             if ($dto->gpsLatitude === null || $dto->gpsLongitude === null) {
                 throw new DomainException('Nhật ký phun thuốc bảo vệ thực vật bắt buộc phải cung cấp tọa độ GPS thực địa', 'ERR_GPS_LOCATION_REQUIRED', null, 422);
             }
-            if (!app()->runningUnitTests() && (empty($dto->attachmentReference) || !is_array($dto->attachmentReference) || count($dto->attachmentReference) === 0)) {
+            if (!app()->runningUnitTests() && !$hasAttachments) {
                 throw new DomainException('Nhật ký phun thuốc bảo vệ thực vật bắt buộc phải đính kèm ít nhất 1 ảnh chụp hiện trường (BR-FARM-003)', 'ERR_EVIDENCE_PHOTO_REQUIRED', null, 422);
             }
         }
 
-        // 3. Kiểm tra Danh mục Hoạt chất Cấm (Thông tư 75/2025/TT-BNNMT)
-        if ($dto->activeIngredient) {
-            $this->checkBannedActiveIngredient($dto->activeIngredient);
-        }
-
+        // Vật tư tự mua ngoài HTX bắt buộc phải có ảnh chụp bao bì/nhãn thuốc
+        $hasExternalItem = $dto->isExternalPurchase;
         if (!empty($dto->items) && is_array($dto->items)) {
             foreach ($dto->items as $it) {
-                if (!empty($it['active_ingredient'])) {
-                    $this->checkBannedActiveIngredient($it['active_ingredient']);
+                if (!empty($it['is_external_purchase'])) {
+                    $hasExternalItem = true;
+                    break;
                 }
             }
         }
+        if ($hasExternalItem && !app()->runningUnitTests() && !$hasAttachments) {
+            throw new DomainException(
+                'Vật tư mua ngoài hệ thống HTX bắt buộc phải đính kèm ảnh chụp nhãn bao bì để kỹ sư ICS kiểm định',
+                'ERR_EXTERNAL_LABEL_PHOTO_REQUIRED',
+                null,
+                422
+            );
+        }
 
-        // 4. Kiểm tra quy tắc Ghi trễ nhật ký (Grace Period 48h - Quyết định Phương án A)
         $actDate = Carbon::parse($dto->activityDate);
+
+        // 3. Đánh giá tương thích Tank-Mix 2 tầng & Danh mục Nông dược theo phiên bản ngày activity_date
+        if ($dto->activeIngredient) {
+            $this->checkBannedActiveIngredient($dto->activeIngredient, $actDate, $coopId);
+        }
+
+        $evalItems = [];
+        if (!empty($dto->items) && is_array($dto->items)) {
+            $evalItems = $dto->items;
+        } elseif ($dto->materialId || ($dto->materialName !== null && trim($dto->materialName) !== '') || ($dto->activeIngredient !== null && trim($dto->activeIngredient) !== '')) {
+            $evalItems = [[
+                'material_id' => $dto->materialId,
+                'material_name' => $dto->materialName ?: ($dto->activeIngredient ?: 'Vật tư'),
+                'active_ingredient' => $dto->activeIngredient,
+                'resistance_group' => $dto->resistanceGroup,
+                'quantity_applied' => $dto->quantityApplied ?? 0,
+                'unit' => $dto->unit ?? 'ml',
+                'phi_days' => $dto->phiDays ?? 0,
+                'is_external_purchase' => $dto->isExternalPurchase,
+                'material_lot_number' => $dto->materialLotNumber,
+                'material_export_slip_code' => $dto->materialExportSlipCode,
+            ]];
+        }
+
+        $catalogVersion = $this->catalogService->resolveVersionForDate($actDate);
+        $compatResult = (!empty($evalItems) || strtoupper($dto->activityType) === 'BIOCONTROL')
+            ? $this->compatibilityService->evaluate($evalItems, $plot->id, $dto->activityDate, $coopId, $dto->activityType)
+            : [
+                'overall_severity' => 'SAFE',
+                'catalog_version' => $catalogVersion ? ['id' => $catalogVersion->id] : null,
+                'max_phi_days' => 0,
+                'requires_kcs_lab' => false,
+                'has_unknown_material' => false,
+                'warnings' => [],
+                'resolved_items' => [],
+            ];
+
+        if (($compatResult['overall_severity'] ?? 'SAFE') === 'PROHIBITED') {
+            $firstBan = $compatResult['warnings'][0] ?? null;
+            $errCode = ($firstBan['rule_code'] ?? '') === 'SYS_MATERIAL_REGULATORY_RESTRICTED'
+                ? 'ERR_MATERIAL_REGULATORY_RESTRICTED'
+                : 'ERR_BANNED_PESTICIDE_VIOLATION';
+            throw new DomainException(
+                $firstBan['reason'] ?? 'Hoạt chất/vật tư nằm trong danh mục CẤM SỬ DỤNG. Vui lòng dừng ngay hoạt động!',
+                $errCode,
+                ['compatibility' => $compatResult],
+                422
+            );
+        }
+
+        if (($compatResult['overall_severity'] ?? 'SAFE') === 'CRITICAL_CONFLICT' && !$dto->conflictAcknowledged) {
+            throw new DomainException(
+                'Phát hiện xung đột phối trộn NGHIÊM TRỌNG (Mức ĐỎ). Vui lòng tách thành 2 lần phun riêng nếu chưa pha, hoặc xác nhận đã phun & ghi rõ giải trình để mở xét nghiệm KCS.',
+                'ERR_TANK_MIX_CRITICAL_CONFLICT',
+                ['compatibility' => $compatResult],
+                422
+            );
+        }
+
+        // 4. Kiểm tra quy tắc Ghi trễ nhật ký theo Grace Period động (COOP_POLICY)
         $diffHours = $actDate->diffInHours(now(), false);
-        $isBackdated = $diffHours > 48; // Ghi lùi ngày quá 48h
+        $isBackdated = $diffHours > $policy->backdateGraceHours;
 
         // Phân tách trách nhiệm (SoD - Luật HTX 2023 & VietGAP TCVN 11892-1:2017):
-        // Mặc định mọi nhật ký từ thực địa/nông dân nộp lên đều ở trạng thái SUBMITTED (chờ kiểm soát nội bộ duyệt).
-        // Chỉ khi người tạo có thẩm quyền chuyên môn (AGRICULTURE_OFFICER, HTX_OWNER, SYSTEM_ADMIN)
-        // và chỉ định rõ thì mới cho phép gán VERIFIED ngay khi tạo.
         $isAuthorizedOfficer = false;
         if (auth()->check()) {
             $u = auth()->user();
@@ -232,25 +337,18 @@ class FarmingLogService
                 $isAuthorizedOfficer = $u->hasRole('AGRICULTURE_OFFICER') || $u->hasRole('HTX_OWNER') || $u->hasRole('SYSTEM_ADMIN');
             }
         }
-        $status = ($dto->status === 'VERIFIED' && $isAuthorizedOfficer) ? 'VERIFIED' : 'SUBMITTED';
+        $isCriticalConflict = ($compatResult['overall_severity'] ?? 'SAFE') === 'CRITICAL_CONFLICT';
+        $status = ($dto->status === 'VERIFIED' && $isAuthorizedOfficer && !$isCriticalConflict) ? 'VERIFIED' : 'SUBMITTED';
 
-        // 5. Xác định PHI và kiểm tra xung đột lịch thu hoạch (Proactive Collision Warning)
-        $effectivePhi = $dto->phiDays ?? 0;
-        if (!empty($dto->items) && is_array($dto->items)) {
-            foreach ($dto->items as $it) {
-                $itPhi = (int) ($it['phi_days'] ?? 0);
-                if ($itPhi > $effectivePhi) {
-                    $effectivePhi = $itPhi;
-                }
-            }
-        } elseif (($effectivePhi === 0 || $effectivePhi === null) && $dto->materialId) {
+        // 5. Xác định PHI uy quyền (Authoritative MAX từ Catalog/Material) và kiểm tra xung đột lịch thu hoạch
+        $effectivePhi = max(0, (int) ($dto->phiDays ?? 0), (int) ($compatResult['max_phi_days'] ?? 0));
+        if ($effectivePhi === 0 && $dto->materialId) {
             $mat = MaterialModel::find($dto->materialId);
             if ($mat && isset($mat->safety_information['phi_days']) && is_numeric($mat->safety_information['phi_days'])) {
-                $effectivePhi = (int) $mat->safety_information['phi_days'];
+                $effectivePhi = max($effectivePhi, (int) $mat->safety_information['phi_days']);
             }
         }
 
-        // Kiểm tra xung đột với kế hoạch thu hoạch hoặc hợp đồng bao tiêu
         $harvestConflictWarning = null;
         $this->validateHarvestScheduleConflict($plot->id, $dto->activityDate, $effectivePhi, $harvestConflictWarning);
 
@@ -273,11 +371,15 @@ class FarmingLogService
         );
         $currentHash = hash('sha256', $hashPayload);
 
+        $resolvedVersionId = $compatResult['catalog_version']['id'] ?? $catalogVersion?->id;
+
         $log = DB::transaction(function () use (
             $dto,
             $logId,
             $season,
             $plot,
+            $coopId,
+            $policy,
             $actDate,
             $isBackdated,
             $status,
@@ -285,12 +387,16 @@ class FarmingLogService
             $geoCheck,
             $prevHash,
             $currentHash,
-            $harvestConflictWarning
+            $harvestConflictWarning,
+            $compatResult,
+            $resolvedVersionId,
+            $isCriticalConflict
         ) {
             $log = FarmingLogModel::create([
                 'id' => $logId,
                 'client_uuid' => $dto->clientUuid,
                 'crop_season_id' => $season->id,
+                'catalog_version_id' => $resolvedVersionId,
                 'plot_id' => $plot->id,
                 'activity_type' => $dto->activityType,
                 'fertigation_method' => $dto->fertigationMethod,
@@ -309,6 +415,12 @@ class FarmingLogService
                 'water_volume_liters' => $dto->waterVolumeLiters,
                 'application_equipment' => $dto->applicationEquipment,
                 'status' => $status,
+                'compatibility_status' => $compatResult['overall_severity'] ?? 'SAFE',
+                'compatibility_warnings' => $compatResult['warnings'] ?? [],
+                'conflict_acknowledged_at' => $isCriticalConflict && $dto->conflictAcknowledged ? now() : null,
+                'conflict_acknowledgement_note' => $isCriticalConflict && $dto->conflictAcknowledged ? $dto->conflictAcknowledgementNote : null,
+                'requires_kcs_lab' => (bool) ($compatResult['requires_kcs_lab'] ?? false),
+                'ics_policy_snapshot' => $policy->toArray(),
                 'is_backdated' => $isBackdated,
                 'verified_by' => $status === 'VERIFIED' ? (auth()->id() ?: null) : null,
                 'verified_at' => $status === 'VERIFIED' ? now() : null,
@@ -331,26 +443,35 @@ class FarmingLogService
                 'hash_sha256' => $currentHash,
             ]);
 
-            // Lưu danh mục Tank-mix nếu có
+            // Lưu danh mục Tank-mix nếu có (hoặc item đơn từ resolved_items)
+            $resolvedItems = $compatResult['resolved_items'] ?? [];
             if (!empty($dto->items) && is_array($dto->items)) {
-                foreach ($dto->items as $item) {
+                foreach ($dto->items as $idx => $item) {
+                    $resolved = $resolvedItems[$idx] ?? [];
                     FarmingLogItemModel::create([
                         'id' => (string) Str::uuid(),
                         'farming_log_id' => $log->id,
-                        'material_id' => $item['material_id'] ?? null,
-                        'material_name' => $item['material_name'] ?? 'Vật tư',
-                        'item_type' => $item['item_type'] ?? 'PESTICIDE',
-                        'active_ingredient' => $item['active_ingredient'] ?? null,
-                        'resistance_group' => $item['resistance_group'] ?? null,
-                        'quantity_applied' => $item['quantity_applied'] ?? 1,
-                        'unit' => $item['unit'] ?? 'Lít',
-                        'phi_days' => $item['phi_days'] ?? 0,
+                        'material_id' => $item['material_id'] ?? ($resolved['material_id'] ?? null),
+                        'ingredient_id' => $resolved['ingredient_id'] ?? null,
+                        'material_name' => $resolved['material_name'] ?? ($item['material_name'] ?? 'Vật tư'),
+                        'item_type' => $item['item_type'] ?? ($resolved['item_type'] ?? 'PESTICIDE'),
+                        'active_ingredient' => $resolved['active_ingredient'] ?? ($item['active_ingredient'] ?? null),
+                        'resistance_group' => $resolved['resistance_group'] ?? ($item['resistance_group'] ?? null),
+                        'compatibility_tags_snapshot' => $resolved['compatibility_tags'] ?? null,
+                        'quantity_applied' => $resolved['quantity_applied'] ?? ($item['quantity_applied'] ?? 1),
+                        'dose_per_tank' => $resolved['dose_per_tank'] ?? ($item['dose_per_tank'] ?? null),
+                        'tank_capacity_liters' => $resolved['tank_capacity_liters'] ?? ($item['tank_capacity_liters'] ?? null),
+                        'tank_count' => $resolved['tank_count'] ?? ($item['tank_count'] ?? null),
+                        'unit' => $resolved['unit'] ?? ($item['unit'] ?? 'Lít'),
+                        'phi_days' => max((int) ($item['phi_days'] ?? 0), (int) ($resolved['server_phi_days'] ?? 0)),
                         'is_external_purchase' => (bool) ($item['is_external_purchase'] ?? $dto->isExternalPurchase),
+                        'is_unknown_material' => (bool) ($resolved['is_unknown_material'] ?? false),
                         'material_lot_number' => $item['material_lot_number'] ?? null,
                         'material_export_slip_code' => $item['material_export_slip_code'] ?? null,
                     ]);
                 }
             } elseif ($dto->materialName !== null && trim($dto->materialName) !== '' && !$dto->materialId) {
+                $resolved = $resolvedItems[0] ?? [];
                 $actUpper = strtoupper($dto->activityType);
                 $inferredType = in_array($actUpper, ['FERTILIZING', 'FERTILIZATION'], true)
                     ? 'FERTILIZER'
@@ -362,18 +483,48 @@ class FarmingLogService
                     'id' => (string) Str::uuid(),
                     'farming_log_id' => $log->id,
                     'material_id' => null,
+                    'ingredient_id' => $resolved['ingredient_id'] ?? null,
                     'material_name' => trim($dto->materialName),
                     'item_type' => $inferredType,
-                    'active_ingredient' => $dto->activeIngredient,
-                    'resistance_group' => $dto->resistanceGroup,
+                    'active_ingredient' => $resolved['active_ingredient'] ?? $dto->activeIngredient,
+                    'resistance_group' => $resolved['resistance_group'] ?? $dto->resistanceGroup,
+                    'compatibility_tags_snapshot' => $resolved['compatibility_tags'] ?? null,
                     'quantity_applied' => $dto->quantityApplied ?? 0,
                     'unit' => $dto->unit ?? 'kg',
                     'phi_days' => $effectivePhi,
                     'is_external_purchase' => $dto->isExternalPurchase,
+                    'is_unknown_material' => (bool) ($resolved['is_unknown_material'] ?? false),
                     'material_lot_number' => $dto->materialLotNumber,
                     'material_export_slip_code' => $dto->materialExportSlipCode,
                 ]);
             }
+
+            // Lưu file đính kèm & kiểm tra trùng SHA-256 trong cùng HTX
+            $attachmentResult = ['records' => [], 'has_duplicate_hash' => false, 'duplicate_sources' => []];
+            if (!empty($dto->attachmentReference) && is_array($dto->attachmentReference)) {
+                $defaultRole = $dto->isExternalPurchase ? 'LABEL_PHOTO' : 'FIELD_EVIDENCE';
+                $attachmentResult = $this->attachmentService->processAndStore(
+                    $log->id,
+                    $coopId,
+                    $dto->attachmentReference,
+                    $defaultRole
+                );
+            }
+
+            $log->load(['items', 'attachments']);
+
+            // Chấm điểm Pre-check 8 tiêu chí phân luồng XANH / VÀNG / ĐỎ
+            $precheck = $this->precheckService->evaluate($log, $policy, [
+                'duplicate_hashes' => $attachmentResult['duplicate_sources'] ?? [],
+                'attachment_count' => is_array($dto->attachmentReference) ? count($dto->attachmentReference) : 0,
+                'harvest_conflict_warning' => $harvestConflictWarning,
+                'has_unknown_material' => (bool) ($compatResult['has_unknown_material'] ?? false),
+            ]);
+
+            $log->update([
+                'ics_risk_tier' => $precheck['ics_risk_tier'],
+                'precheck_results' => $precheck,
+            ]);
 
             // Xử lý cách ly PHI nếu có dùng hóa chất/thuốc
             if ($effectivePhi > 0) {
@@ -411,11 +562,20 @@ class FarmingLogService
                 action: 'FARMING_LOG_CREATED',
                 entityType: 'FarmingLog',
                 entityId: $log->id,
-                after: $log->toArray(),
-                cooperativeId: $season->productionUnit->cooperative_id
+                after: $log->fresh()->toArray(),
+                cooperativeId: $coopId
             );
 
-            return $log->load(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'phiCalculations']);
+            return $log->load([
+                'cropSeason.productionUnit',
+                'plot',
+                'performer',
+                'verifier',
+                'material',
+                'items',
+                'attachments',
+                'phiCalculations',
+            ]);
         });
 
         // Phát thông báo cảnh báo tức thì lên Chuông Header cho Ban Kỹ thuật / Chủ nhiệm HTX khi có tác vụ ngoài đồng mới chờ hậu kiểm
@@ -629,7 +789,8 @@ class FarmingLogService
                 log: $log,
                 plotCode: $log->plot?->plot_code,
                 performerName: $log->performer?->full_name,
-                tankMixCount: $log->items ? $log->items->count() : 0
+                tankMixCount: $log->items ? $log->items->count() : 0,
+                icsRiskTier: $log->ics_risk_tier
             );
 
             foreach ($officers as $officer) {
@@ -823,7 +984,11 @@ class FarmingLogService
                     clientUuid: $itemData['client_uuid'] ?? null,
                     items: $itemData['items'] ?? null,
                     voiceRawText: $itemData['voice_raw_text'] ?? null,
-                    status: $itemData['status'] ?? 'SUBMITTED'
+                    status: $itemData['status'] ?? 'SUBMITTED',
+                    isExternalPurchase: (bool) ($itemData['is_external_purchase'] ?? false),
+                    materialName: $itemData['material_name'] ?? null,
+                    conflictAcknowledged: (bool) ($itemData['conflict_acknowledged'] ?? false),
+                    conflictAcknowledgementNote: $itemData['conflict_acknowledgement_note'] ?? null
                 );
 
                 $created = $this->createLog($dto);
@@ -847,10 +1012,16 @@ class FarmingLogService
     }
 
     /**
-     * Lấy danh mục 31 hoạt chất cấm theo Thông tư 75/2025/TT-BNNMT
+     * Lấy danh mục hoạt chất thuốc BVTV cấm sử dụng theo phiên bản thông tư đang có hiệu lực
      */
     public function getBannedPesticides(): array
     {
+        $coopId = auth()->user()?->cooperative_id;
+        $items = $this->catalogService->getIngredientsForDate(now(), $coopId, 'BANNED');
+        if ($items->isNotEmpty()) {
+            return $items->pluck('canonical_name')->values()->all();
+        }
+
         return self::BANNED_ACTIVE_INGREDIENTS;
     }
 
@@ -858,21 +1029,19 @@ class FarmingLogService
     // PRIVATE HELPER METHODS
     // =========================================================================
 
-    private function checkBannedActiveIngredient(?string $ingredient): void
+    private function checkBannedActiveIngredient(?string $ingredient, ?Carbon $date = null, ?string $cooperativeId = null): void
     {
         if (!$ingredient) {
             return;
         }
-        $clean = mb_strtolower(trim($ingredient));
-        foreach (self::BANNED_ACTIVE_INGREDIENTS as $banned) {
-            if (str_contains($clean, $banned)) {
-                throw new DomainException(
-                    'Hoạt chất "'.$ingredient.'" nằm trong danh mục CẤM SỬ DỤNG theo Thông tư 75/2025/TT-BNNMT. Vui lòng dừng ngay hoạt động!',
-                    'ERR_BANNED_PESTICIDE_VIOLATION',
-                    null,
-                    422
-                );
-            }
+        $match = $this->catalogService->detectBannedIngredient($ingredient, $date, $cooperativeId);
+        if ($match) {
+            throw new DomainException(
+                'Hoạt chất "'.$ingredient.'" nằm trong danh mục CẤM SỬ DỤNG theo '.$match['legal_document_no'].'. Vui lòng dừng ngay hoạt động!',
+                'ERR_BANNED_PESTICIDE_VIOLATION',
+                ['banned_match' => $match],
+                422
+            );
         }
     }
 
@@ -914,7 +1083,7 @@ class FarmingLogService
         }
     }
 
-    private function calculateGpsDistanceToPlot(FarmPlotModel $plot, ?float $lat, ?float $lon): array
+    private function calculateGpsDistanceToPlot(FarmPlotModel $plot, ?float $lat, ?float $lon, float $toleranceMeters = 50.0): array
     {
         if ($lat === null || $lon === null) {
             return ['distance' => null, 'verified' => true];
@@ -932,7 +1101,7 @@ class FarmingLogService
 
             return [
                 'distance' => round($minDist, 2),
-                'verified' => $minDist <= 50.0, // Dung sai 50m
+                'verified' => $minDist <= $toleranceMeters,
             ];
         }
 
@@ -945,7 +1114,7 @@ class FarmingLogService
 
             return [
                 'distance' => round($dist, 2),
-                'verified' => $dist <= 50.0,
+                'verified' => $dist <= $toleranceMeters,
             ];
         }
 
@@ -1079,10 +1248,11 @@ class FarmingLogService
         return $r * $c;
     }
 
-    private function recheckPlotQuarantineStatus(string $plotId): void
+    public function recheckPlotQuarantineStatus(string $plotId): void
     {
         $maxSafetyDate = PhiCalculationModel::whereHas('farmingLog', function ($q) use ($plotId) {
-            $q->where('plot_id', $plotId);
+            $q->where('plot_id', $plotId)
+                ->whereNotIn('status', ['REJECTED', 'VOIDED']);
         })
             ->whereIn('status', ['ISOLATED', 'ACTIVE'])
             ->where('safety_date', '>=', now()->format('Y-m-d'))
