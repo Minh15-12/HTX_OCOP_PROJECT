@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Gate;
 use Modules\Agriculture\Application\DTOs\CreateFarmingLogDTO;
 use Modules\Agriculture\Application\DTOs\UpdateFarmingLogDTO;
 use Modules\Agriculture\Application\Services\FarmingLogService;
+use Modules\Agriculture\Application\Services\TankMixCompatibilityService;
+use Modules\Agriculture\Presentation\Http\Requests\CheckTankMixCompatibilityRequest;
 use Modules\Agriculture\Presentation\Http\Requests\CreateFarmingLogRequest;
 use Modules\Agriculture\Presentation\Http\Requests\RejectFarmingLogRequest;
 use Modules\Agriculture\Presentation\Http\Requests\UpdateFarmingLogRequest;
@@ -18,7 +20,10 @@ use Modules\Agriculture\Presentation\Http\Resources\FarmingLogResource;
 
 class FarmingLogController extends BaseController
 {
-    public function __construct(private readonly FarmingLogService $logService) {}
+    public function __construct(
+        private readonly FarmingLogService $logService,
+        private readonly TankMixCompatibilityService $compatibilityService
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -256,6 +261,29 @@ class FarmingLogController extends BaseController
         return ApiResponse::success(
             data: $list,
             message: 'Danh mục hoạt chất thuốc BVTV cấm sử dụng theo Thông tư 75/2025/TT-BNNMT'
+        );
+    }
+
+    /**
+     * Kiểm tra tương thích phối trộn Tank-Mix 2 tầng + lịch sử thửa đất trước khi phun/ghi sổ
+     */
+    public function checkCompatibility(CheckTankMixCompatibilityRequest $request): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.CREATE') && !Gate::allows('AGRICULTURE.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền kiểm tra tương thích phối trộn thuốc BVTV', status: 403);
+        }
+
+        $result = $this->compatibilityService->evaluate(
+            items: $request->input('items', []),
+            plotId: $request->input('plot_id'),
+            activityDate: $request->input('activity_date'),
+            cooperativeId: auth()->user()?->cooperative_id,
+            activityType: (string) $request->input('activity_type', 'SPRAYING')
+        );
+
+        return ApiResponse::success(
+            data: $result,
+            message: 'Đánh giá tương thích bình phun thành công'
         );
     }
 }
