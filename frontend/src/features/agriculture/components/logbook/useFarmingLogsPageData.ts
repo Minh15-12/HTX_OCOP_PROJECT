@@ -25,22 +25,26 @@ import type {
   HarvestItem,
   SeasonMaterialReconciliation,
   FarmingLogPayload,
+  IcsRiskTier,
 } from '@/types/agriculture';
 import { exportToExcel } from '@/utils/exportUtils';
 import { useToast } from '@/components/ui/ToastNotification';
+import { useAuthStore } from '@/stores/authStore';
 import type { LogbookTabKey } from '../../pages/FarmingLogsPage';
 
-export type IcsStatusFilter = 'ALL' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED';
+export type IcsStatusFilter = 'ALL' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED' | 'VOIDED';
 export type AnomalyFilter = 'ALL' | 'ALL_FLAGS' | 'BACKDATED' | 'GPS_UNVERIFIED';
 
 export function useFarmingLogsPageData() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const { user } = useAuthStore();
   const [searchParams] = useSearchParams();
   const paramSeasonId = searchParams.get('season_id') || searchParams.get('seasonId');
   const paramTab = searchParams.get('tab') as LogbookTabKey | null;
   const paramIcs = searchParams.get('ics') as IcsStatusFilter | null;
   const paramAnomaly = searchParams.get('anomaly') as AnomalyFilter | null;
+  const paramTier = searchParams.get('tier') as IcsRiskTier | null;
 
   const validTabs: LogbookTabKey[] = ['cover', 'fertigation', 'ipm', 'harvests', 'reconciliation', 'phi', 'all_logs'];
 
@@ -53,7 +57,10 @@ export function useFarmingLogsPageData() {
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>(paramSeasonId || 'ALL');
   const [selectedPlotId, setSelectedPlotId] = useState<string>('');
   const [icsStatusFilter, setIcsStatusFilter] = useState<IcsStatusFilter>(
-    paramIcs && ['ALL', 'SUBMITTED', 'VERIFIED', 'REJECTED'].includes(paramIcs) ? paramIcs : 'ALL'
+    paramIcs && ['ALL', 'SUBMITTED', 'VERIFIED', 'REJECTED', 'VOIDED'].includes(paramIcs) ? paramIcs : 'ALL'
+  );
+  const [riskTierFilter, setRiskTierFilter] = useState<'ALL' | IcsRiskTier>(
+    paramTier && ['GREEN', 'YELLOW', 'RED'].includes(paramTier) ? paramTier : 'ALL'
   );
   const [anomalyFilter, setAnomalyFilter] = useState<AnomalyFilter>(
     paramAnomaly && ['ALL', 'ALL_FLAGS', 'BACKDATED', 'GPS_UNVERIFIED'].includes(paramAnomaly) ? paramAnomaly : 'ALL'
@@ -66,18 +73,25 @@ export function useFarmingLogsPageData() {
     if (paramTab && validTabs.includes(paramTab)) {
       setActiveTab(paramTab);
     }
-    if (paramIcs && ['ALL', 'SUBMITTED', 'VERIFIED', 'REJECTED'].includes(paramIcs)) {
+    if (paramIcs && ['ALL', 'SUBMITTED', 'VERIFIED', 'REJECTED', 'VOIDED'].includes(paramIcs)) {
       setIcsStatusFilter(paramIcs);
     }
     if (paramAnomaly && ['ALL', 'ALL_FLAGS', 'BACKDATED', 'GPS_UNVERIFIED'].includes(paramAnomaly)) {
       setAnomalyFilter(paramAnomaly);
     }
-  }, [paramTab, paramIcs, paramAnomaly]);
+    if (paramTier && ['GREEN', 'YELLOW', 'RED'].includes(paramTier)) {
+      setRiskTierFilter(paramTier);
+    }
+  }, [paramTab, paramIcs, paramAnomaly, paramTier]);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [isSavingReconciliation, setIsSavingReconciliation] = useState<boolean>(false);
   const [isFreezingLogbook, setIsFreezingLogbook] = useState<boolean>(false);
 
-  // Modals & Dossier
+  // Modals, Triage Split View & Dossier
+  const [splitViewEnabled, setSplitViewEnabled] = useState<boolean>(false);
+  const [batchVerifyOpen, setBatchVerifyOpen] = useState<boolean>(false);
+  const [amendmentModalLog, setAmendmentModalLog] = useState<FarmingLog | null>(null);
+  const [correctModalLog, setCorrectModalLog] = useState<FarmingLog | null>(null);
   const [isDossierModalOpen, setIsDossierModalOpen] = useState<boolean>(false);
   const [rejectionModalLog, setRejectionModalLog] = useState<FarmingLog | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string>('');
@@ -139,20 +153,47 @@ export function useFarmingLogsPageData() {
     return rawLogsList.filter((l) => l.crop_season_id === selectedSeasonId);
   }, [rawLogsList, selectedSeasonId]);
 
-  // Tổng hợp cảnh báo hậu kiểm ICS
+  // Tổng hợp cảnh báo hậu kiểm ICS & Phân luồng rủi ro
   const icsSummary = useMemo(() => {
-    const pendingCount = logsList.filter((l) => (l.status || 'SUBMITTED') === 'SUBMITTED').length;
-    const backdatedCount = logsList.filter((l) => l.is_backdated).length;
-    const gpsUnverifiedCount = logsList.filter((l) => l.is_gps_verified === false).length;
-    const anomalyCount = logsList.filter((l) => l.is_backdated || l.is_gps_verified === false).length;
-    return { pendingCount, backdatedCount, gpsUnverifiedCount, anomalyCount };
+    const activeLogs = logsList.filter((l) => (l.status || 'SUBMITTED').toUpperCase() !== 'VOIDED');
+    const pendingLogs = activeLogs.filter((l) => (l.status || 'SUBMITTED').toUpperCase() === 'SUBMITTED');
+    const pendingCount = pendingLogs.length;
+    const greenPending = pendingLogs.filter((l) => (l.ics_risk_tier || 'GREEN') === 'GREEN').length;
+    const yellowPending = pendingLogs.filter((l) => l.ics_risk_tier === 'YELLOW').length;
+    const redPending = pendingLogs.filter((l) => l.ics_risk_tier === 'RED').length;
+    const backdatedCount = activeLogs.filter((l) => l.is_backdated).length;
+    const gpsUnverifiedCount = activeLogs.filter((l) => l.is_gps_verified === false).length;
+    const anomalyCount = activeLogs.filter((l) => l.is_backdated || l.is_gps_verified === false).length;
+    return {
+      pendingCount,
+      greenPending,
+      yellowPending,
+      redPending,
+      backdatedCount,
+      gpsUnverifiedCount,
+      anomalyCount,
+    };
   }, [logsList]);
+
+  const greenPendingLogs = useMemo(
+    () =>
+      logsList.filter(
+        (l) =>
+          (l.status || 'SUBMITTED').toUpperCase() === 'SUBMITTED' &&
+          (l.ics_risk_tier || 'GREEN') === 'GREEN'
+      ),
+    [logsList]
+  );
 
   // Danh sách sau khi áp dụng bộ lọc nâng cao
   const filteredAllLogs = useMemo(() => {
     return logsList.filter((l) => {
       const logStatus = (l.status || 'SUBMITTED').toUpperCase();
       if (icsStatusFilter !== 'ALL' && logStatus !== icsStatusFilter) return false;
+      if (riskTierFilter !== 'ALL') {
+        const tier = l.ics_risk_tier || 'GREEN';
+        if (tier !== riskTierFilter) return false;
+      }
       if (tablePlotFilter !== 'ALL' && l.plot_id !== tablePlotFilter) return false;
 
       if (anomalyFilter === 'BACKDATED' && !l.is_backdated) return false;
@@ -165,7 +206,7 @@ export function useFarmingLogsPageData() {
 
       return true;
     });
-  }, [logsList, icsStatusFilter, tablePlotFilter, anomalyFilter, dateFrom, dateTo]);
+  }, [logsList, icsStatusFilter, riskTierFilter, tablePlotFilter, anomalyFilter, dateFrom, dateTo]);
 
   // Query Thu Hoạch
   const { data: rawHarvests = [] } = useQuery<HarvestItem[]>({
@@ -409,6 +450,7 @@ export function useFarmingLogsPageData() {
     setSearch('');
     setSelectedActivity('ALL');
     setIcsStatusFilter('ALL');
+    setRiskTierFilter('ALL');
     setAnomalyFilter('ALL');
     setTablePlotFilter('ALL');
     setDateFrom('');
@@ -417,6 +459,7 @@ export function useFarmingLogsPageData() {
   };
 
   return {
+    currentUserId: user?.id,
     queryClient,
     showToast,
     activeTab,
@@ -431,6 +474,8 @@ export function useFarmingLogsPageData() {
     setSelectedPlotId,
     icsStatusFilter,
     setIcsStatusFilter,
+    riskTierFilter,
+    setRiskTierFilter,
     anomalyFilter,
     setAnomalyFilter,
     tablePlotFilter,
@@ -439,6 +484,16 @@ export function useFarmingLogsPageData() {
     setDateFrom,
     dateTo,
     setDateTo,
+    splitViewEnabled,
+    setSplitViewEnabled,
+    batchVerifyOpen,
+    setBatchVerifyOpen,
+    amendmentModalLog,
+    setAmendmentModalLog,
+    correctModalLog,
+    setCorrectModalLog,
+    greenPendingLogs,
+    invalidateLogQueries,
     isExporting,
     isSavingReconciliation,
     isFreezingLogbook,

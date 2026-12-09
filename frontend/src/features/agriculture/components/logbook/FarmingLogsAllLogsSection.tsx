@@ -1,7 +1,9 @@
 import React from 'react';
 import { Plus, Search, Filter, X } from 'lucide-react';
 import { FarmingLogsTable } from '../FarmingLogsTable';
-import type { FarmingLog, FarmPlot } from '@/types/agriculture';
+import { IcsRiskLaneBar } from './IcsRiskLaneBar';
+import { IcsRapidReviewSplitView } from './IcsRapidReviewSplitView';
+import type { FarmingLog, FarmPlot, IcsRiskTier } from '@/types/agriculture';
 import type { AnomalyFilter, IcsStatusFilter } from './useFarmingLogsPageData';
 
 interface FarmingLogsAllLogsSectionProps {
@@ -11,6 +13,11 @@ interface FarmingLogsAllLogsSectionProps {
   onActivityChange: (val: string) => void;
   icsStatusFilter: IcsStatusFilter;
   onIcsStatusChange: (val: IcsStatusFilter) => void;
+  riskTierFilter: 'ALL' | IcsRiskTier;
+  onRiskTierChange: (tier: 'ALL' | IcsRiskTier) => void;
+  splitViewEnabled: boolean;
+  onToggleSplitView: () => void;
+  onOpenBatchVerify: () => void;
   anomalyFilter: AnomalyFilter;
   onAnomalyChange: (val: AnomalyFilter) => void;
   tablePlotFilter: string;
@@ -26,6 +33,9 @@ interface FarmingLogsAllLogsSectionProps {
   paginatedLogs: FarmingLog[];
   icsSummary: {
     pendingCount: number;
+    greenPending: number;
+    yellowPending: number;
+    redPending: number;
     backdatedCount: number;
     gpsUnverifiedCount: number;
     anomalyCount: number;
@@ -42,9 +52,12 @@ interface FarmingLogsAllLogsSectionProps {
   onOpenEditModal: (log: FarmingLog) => void;
   onOpenDeleteModal: (log: FarmingLog) => void;
   onSelectPhoto: (photo: string) => void;
-  onVerifyLog: (log: FarmingLog) => void;
+  onVerifyLog: (log: FarmingLog) => Promise<void> | void;
   onOpenRejectModal: (log: FarmingLog) => void;
   onUnverifyLog: (log: FarmingLog) => void;
+  onCorrectOrVoidLog: (log: FarmingLog) => void;
+  onOpenAmendmentModal: (log: FarmingLog) => void;
+  onRefresh: () => void;
 }
 
 export const FarmingLogsAllLogsSection: React.FC<FarmingLogsAllLogsSectionProps> = ({
@@ -54,6 +67,11 @@ export const FarmingLogsAllLogsSection: React.FC<FarmingLogsAllLogsSectionProps>
   onActivityChange,
   icsStatusFilter,
   onIcsStatusChange,
+  riskTierFilter,
+  onRiskTierChange,
+  splitViewEnabled,
+  onToggleSplitView,
+  onOpenBatchVerify,
   anomalyFilter,
   onAnomalyChange,
   tablePlotFilter,
@@ -83,9 +101,13 @@ export const FarmingLogsAllLogsSection: React.FC<FarmingLogsAllLogsSectionProps>
   onVerifyLog,
   onOpenRejectModal,
   onUnverifyLog,
+  onCorrectOrVoidLog,
+  onOpenAmendmentModal,
+  onRefresh,
 }) => {
   const hasActiveFilters =
     icsStatusFilter !== 'ALL' ||
+    riskTierFilter !== 'ALL' ||
     anomalyFilter !== 'ALL' ||
     tablePlotFilter !== 'ALL' ||
     Boolean(dateFrom) ||
@@ -145,6 +167,25 @@ export const FarmingLogsAllLogsSection: React.FC<FarmingLogsAllLogsSectionProps>
           </div>
         </div>
 
+        {/* 3-Lane ICS Triage & Batch Verify Control Bar */}
+        <IcsRiskLaneBar
+          riskTierFilter={riskTierFilter}
+          onSelectTier={(tier) => {
+            onRiskTierChange(tier);
+            onPageChange(1);
+          }}
+          counts={{
+            allPending: icsSummary.pendingCount,
+            greenPending: icsSummary.greenPending,
+            yellowPending: icsSummary.yellowPending,
+            redPending: icsSummary.redPending,
+          }}
+          splitViewEnabled={splitViewEnabled}
+          onToggleSplitView={onToggleSplitView}
+          onOpenBatchVerify={onOpenBatchVerify}
+          isSeasonReadOnly={!!isSeasonReadOnly}
+        />
+
         {/* Bộ lọc nâng cao: Trạng thái ICS, Cờ bất thường, Thửa đất, Khoảng ngày */}
         <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2.5 text-xs">
           <select
@@ -160,6 +201,7 @@ export const FarmingLogsAllLogsSection: React.FC<FarmingLogsAllLogsSectionProps>
             <option value="SUBMITTED">⏳ Chờ thẩm định ({icsSummary.pendingCount})</option>
             <option value="VERIFIED">✅ Đã thẩm định hợp chuẩn</option>
             <option value="REJECTED">❌ Đã từ chối / Giải trình</option>
+            <option value="VOIDED">🚫 Đã hủy (VOIDED)</option>
           </select>
 
           <select
@@ -239,31 +281,43 @@ export const FarmingLogsAllLogsSection: React.FC<FarmingLogsAllLogsSectionProps>
         </div>
       </div>
 
-      <FarmingLogsTable
-        logsList={filteredAllLogs}
-        paginatedLogs={paginatedLogs}
-        activeLog={selectedLogForDetailModal}
-        isLoading={isLoading}
-        isSeasonReadOnly={!!isSeasonReadOnly}
-        currentPage={currentPage}
-        pageSize={pageSize}
-        onPageChange={onPageChange}
-        onPageSizeChange={(newSize) => {
-          onPageSizeChange(newSize);
-          onPageChange(1);
-        }}
-        onSelectLog={(id) => {
-          const log = logsList.find((l) => l.id === id);
-          if (log) onSelectLogForDetail(log);
-        }}
-        onOpenDetailModal={onSelectLogForDetail}
-        onOpenEditModal={onOpenEditModal}
-        onOpenDeleteModal={onOpenDeleteModal}
-        onSelectPhoto={onSelectPhoto}
-        onVerifyLog={onVerifyLog}
-        onRejectLog={onOpenRejectModal}
-        onUnverifyLog={onUnverifyLog}
-      />
+      {splitViewEnabled ? (
+        <IcsRapidReviewSplitView
+          logs={filteredAllLogs}
+          isSeasonReadOnly={!!isSeasonReadOnly}
+          onVerifyLog={onVerifyLog}
+          onSelectPhoto={onSelectPhoto}
+          onRefresh={onRefresh}
+        />
+      ) : (
+        <FarmingLogsTable
+          logsList={filteredAllLogs}
+          paginatedLogs={paginatedLogs}
+          activeLog={selectedLogForDetailModal}
+          isLoading={isLoading}
+          isSeasonReadOnly={!!isSeasonReadOnly}
+          currentPage={currentPage}
+          pageSize={pageSize}
+          onPageChange={onPageChange}
+          onPageSizeChange={(newSize) => {
+            onPageSizeChange(newSize);
+            onPageChange(1);
+          }}
+          onSelectLog={(id) => {
+            const log = logsList.find((l) => l.id === id);
+            if (log) onSelectLogForDetail(log);
+          }}
+          onOpenDetailModal={onSelectLogForDetail}
+          onOpenEditModal={onOpenEditModal}
+          onOpenDeleteModal={onOpenDeleteModal}
+          onSelectPhoto={onSelectPhoto}
+          onVerifyLog={onVerifyLog}
+          onRejectLog={onOpenRejectModal}
+          onUnverifyLog={onUnverifyLog}
+          onCorrectOrVoidLog={onCorrectOrVoidLog}
+          onOpenAmendmentModal={onOpenAmendmentModal}
+        />
+      )}
     </div>
   );
 };

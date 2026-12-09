@@ -16,6 +16,9 @@ import {
   Layers,
   Droplets,
   RotateCcw,
+  Ban,
+  FilePlus2,
+  History,
 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Pagination } from '@/components/ui/Pagination';
@@ -40,6 +43,8 @@ interface FarmingLogsTableProps {
   onVerifyLog?: (log: FarmingLog) => void;
   onRejectLog?: (log: FarmingLog) => void;
   onUnverifyLog?: (log: FarmingLog) => void;
+  onCorrectOrVoidLog?: (log: FarmingLog) => void;
+  onOpenAmendmentModal?: (log: FarmingLog) => void;
 }
 
 export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
@@ -60,6 +65,8 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
   onVerifyLog,
   onRejectLog,
   onUnverifyLog,
+  onCorrectOrVoidLog,
+  onOpenAmendmentModal,
 }) => {
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm flex flex-col">
@@ -249,47 +256,103 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                         </td>
                         {/* ICS Audit Column */}
                         <td className="py-3 px-4 whitespace-nowrap">
-                          {log.status === 'VERIFIED' ? (
-                            <div className="space-y-0.5">
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-300">
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Đã thẩm định
-                              </span>
-                              {log.verifier_name && (
-                                <span className="block text-[9.5px] text-slate-500 font-medium">
-                                  bởi {log.verifier_name}
-                                </span>
-                              )}
-                            </div>
-                          ) : log.status === 'REJECTED' ? (
-                            <div className="space-y-0.5">
-                              <span
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-extrabold bg-rose-50 text-rose-800 border border-rose-300"
-                                title={log.rejection_reason || 'Bị từ chối thẩm định'}
-                              >
-                                <AlertTriangle className="w-3 h-3 text-rose-600" /> Từ chối
-                              </span>
-                              {log.rejection_reason && (
-                                <span className="block text-[9.5px] text-rose-700 max-w-[120px] truncate" title={log.rejection_reason}>
-                                  {log.rejection_reason}
-                                </span>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
-                              <Clock className="w-3 h-3 text-amber-600" /> Chờ duyệt ICS
-                            </span>
-                          )}
+                          {(() => {
+                            const statusUpper = (log.status || 'SUBMITTED').toUpperCase();
+                            const riskTier = log.ics_risk_tier || 'GREEN';
+                            const isDupPhoto = Array.isArray(log.attachments) && log.attachments.some((a) => a.is_duplicate_hash);
+                            const revCount = log.revision_count ?? log.revisions?.length ?? 0;
+                            const amendCount = log.amendments?.length ?? 0;
 
-                          {log.is_backdated && (
-                            <span className="inline-block px-1.5 py-0.2 rounded text-[9.5px] font-black bg-amber-100 text-amber-900 border border-amber-300 mt-1">
-                              Lùi &gt;48h
-                            </span>
-                          )}
-                          {log.hash_sha256 && (
-                            <span className="block text-[9px] font-mono text-emerald-800 mt-0.5" title={`SHA-256: ${log.hash_sha256}`}>
-                              🔒 {log.hash_sha256.substring(0, 8)}...
-                            </span>
-                          )}
+                            return (
+                              <>
+                                {statusUpper === 'VOIDED' ? (
+                                  <div className="space-y-0.5">
+                                    <span
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-extrabold bg-slate-200 text-slate-800 border border-slate-300 line-through"
+                                      title={log.void_reason || 'Đã hủy mềm'}
+                                    >
+                                      <Ban className="w-3 h-3 text-slate-600" /> Đã hủy (VOIDED)
+                                    </span>
+                                    {log.void_reason && (
+                                      <span className="block text-[9.5px] text-slate-600 max-w-[140px] truncate" title={log.void_reason}>
+                                        {log.void_reason}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : statusUpper === 'VERIFIED' ? (
+                                  <div className="space-y-0.5">
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-extrabold bg-emerald-50 text-emerald-800 border border-emerald-300">
+                                      <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Đã thẩm định
+                                    </span>
+                                    {log.verifier_name && (
+                                      <span className="block text-[9.5px] text-slate-500 font-medium">
+                                        bởi {log.verifier_name}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : statusUpper === 'REJECTED' ? (
+                                  <div className="space-y-0.5">
+                                    <span
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-extrabold bg-rose-50 text-rose-800 border border-rose-300"
+                                      title={log.rejection_reason || 'Bị từ chối thẩm định'}
+                                    >
+                                      <AlertTriangle className="w-3 h-3 text-rose-600" /> Từ chối
+                                    </span>
+                                    {log.rejection_reason && (
+                                      <span className="block text-[9.5px] text-rose-700 max-w-[120px] truncate" title={log.rejection_reason}>
+                                        {log.rejection_reason}
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-amber-50 text-amber-800 border border-amber-300">
+                                    <Clock className="w-3 h-3 text-amber-600" /> Chờ duyệt ICS
+                                  </span>
+                                )}
+
+                                <div className="flex flex-wrap items-center gap-1 mt-1">
+                                  {statusUpper !== 'VOIDED' && (
+                                    <span
+                                      className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-black border ${
+                                        riskTier === 'RED'
+                                          ? 'bg-rose-100 text-rose-900 border-rose-300'
+                                          : riskTier === 'YELLOW'
+                                          ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                          : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                      }`}
+                                    >
+                                      {riskTier === 'RED' ? '🔴 Đỏ' : riskTier === 'YELLOW' ? '🟡 Vàng' : '🟢 Xanh'}
+                                    </span>
+                                  )}
+                                  {isDupPhoto && (
+                                    <span className="inline-block px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100 text-rose-900 border border-rose-300" title="Phát hiện ảnh trùng mã băm SHA-256">
+                                      Ảnh trùng SHA
+                                    </span>
+                                  )}
+                                  {revCount > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                      <History className="w-2.5 h-2.5" /> v{revCount}
+                                    </span>
+                                  )}
+                                  {amendCount > 0 && (
+                                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-50 text-purple-800 border border-purple-200">
+                                      Đính chính ({amendCount})
+                                    </span>
+                                  )}
+                                  {log.is_backdated && (
+                                    <span className="inline-block px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-100 text-amber-900 border border-amber-300">
+                                      Lùi &gt;48h
+                                    </span>
+                                  )}
+                                </div>
+                                {log.hash_sha256 && (
+                                  <span className="block text-[9px] font-mono text-emerald-800 mt-0.5" title={`SHA-256: ${log.hash_sha256}`}>
+                                    🔒 {log.hash_sha256.substring(0, 8)}...
+                                  </span>
+                                )}
+                              </>
+                            );
+                          })()}
                         </td>
                         <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center gap-1.5">
@@ -332,7 +395,7 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                           onClick={(e) => e.stopPropagation()}
                         >
                           {/* ICS Quick Review Actions */}
-                          {onVerifyLog && log.status !== 'VERIFIED' && !isSeasonReadOnly && (
+                          {onVerifyLog && log.status !== 'VERIFIED' && log.status !== 'VOIDED' && !isSeasonReadOnly && (
                             <button
                               onClick={() => onVerifyLog(log)}
                               className="p-1 text-slate-400 hover:text-emerald-700 transition cursor-pointer"
@@ -341,7 +404,7 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                               <CheckCircle2 className="w-4 h-4 inline text-emerald-600" />
                             </button>
                           )}
-                          {onRejectLog && log.status !== 'REJECTED' && !isSeasonReadOnly && (
+                          {onRejectLog && log.status !== 'REJECTED' && log.status !== 'VOIDED' && !isSeasonReadOnly && (
                             <button
                               onClick={() => onRejectLog(log)}
                               className="p-1 text-slate-400 hover:text-rose-600 transition cursor-pointer"
@@ -359,7 +422,14 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                             <Eye className="w-4 h-4 inline" />
                           </button>
                           {!isSeasonReadOnly ? (
-                            log.status === 'VERIFIED' ? (
+                            log.status === 'VOIDED' ? (
+                              <span
+                                className="p-1 text-slate-400 inline-block cursor-help"
+                                title="Bản ghi đã hủy mềm (VOIDED) — Lưu vết bất biến phục vụ thanh tra"
+                              >
+                                <Ban className="w-3.5 h-3.5 inline text-slate-400" />
+                              </span>
+                            ) : log.status === 'VERIFIED' ? (
                               <>
                                 <span
                                   className="p-1 text-emerald-700 inline-block cursor-help"
@@ -367,6 +437,15 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                                 >
                                   <Lock className="w-3.5 h-3.5 inline text-emerald-700" />
                                 </span>
+                                {onOpenAmendmentModal && (
+                                  <button
+                                    onClick={() => onOpenAmendmentModal(log)}
+                                    className="p-1 text-slate-400 hover:text-indigo-700 transition cursor-pointer"
+                                    title="Lập bút toán đính chính bổ sung bất biến (Amendment)"
+                                  >
+                                    <FilePlus2 className="w-3.5 h-3.5 inline text-indigo-600" />
+                                  </button>
+                                )}
                                 {onUnverifyLog && (
                                   <button
                                     onClick={() => onUnverifyLog(log)}
@@ -379,6 +458,15 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                               </>
                             ) : (
                               <>
+                                {onCorrectOrVoidLog && (log.status === 'REJECTED' || log.status === 'SUBMITTED') && (
+                                  <button
+                                    onClick={() => onCorrectOrVoidLog(log)}
+                                    className="p-1 text-slate-400 hover:text-amber-700 transition cursor-pointer"
+                                    title="Sửa & Giải trình / Đánh dấu Hủy (VOID)"
+                                  >
+                                    <History className="w-3.5 h-3.5 inline text-amber-600" />
+                                  </button>
+                                )}
                                 <button
                                   onClick={() => onOpenEditModal(log)}
                                   className="p-1 text-slate-400 hover:text-blue-700 transition cursor-pointer"
