@@ -61,7 +61,7 @@ services:
     image: htx-ocop-backend
     container_name: htx-ocop-queue
     restart: unless-stopped
-    command: php artisan queue:work redis --sleep=3 --tries=3 --timeout=90
+    command: php artisan queue:work redis --queue=critical,default --sleep=3 --tries=3 --timeout=90
     environment:
       - APP_NAME="HTX OCOP Management System"
       - APP_ENV=production
