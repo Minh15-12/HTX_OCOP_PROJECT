@@ -1,0 +1,47 @@
+<?php
+
+namespace Modules\Agriculture\Infrastructure\Persistence\Models;
+
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
+
+class PesticideCatalogVersionModel extends Model
+{
+    use HasUuids;
+
+    protected $table = 'pesticide_catalog_versions';
+
+    protected $fillable = [
+        'id',
+        'version_code',
+        'legal_document_no',
+        'name',
+        'effective_from',
+        'effective_to',
+        'status',
+        'catalog_hash',
+        'source_metadata',
+        'published_by',
+        'published_at',
+    ];
+
+    protected $casts = [
+        'effective_from' => 'date:Y-m-d',
+        'effective_to' => 'date:Y-m-d',
+        'source_metadata' => 'array',
+        'published_at' => 'datetime',
+    ];
+
+    public function ingredients(): HasMany
+    {
+        return $this->hasMany(PesticideActiveIngredientModel::class, 'catalog_version_id');
+    }
+
+    public function publisher(): BelongsTo
+    {
+        return $this->belongsTo(UserModel::class, 'published_by');
+    }
+}
