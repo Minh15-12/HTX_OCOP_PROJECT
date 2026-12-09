@@ -154,6 +154,15 @@ class StockIssueService
                     throw new DomainException("Vật tư [{$lineDto->materialId}] không tồn tại trong HTX", 'MATERIAL_NOT_FOUND', null, 404);
                 }
 
+                if ($material->regulatory_status === 'REGULATORY_RESTRICTED') {
+                    throw new DomainException(
+                        "Vật tư [{$material->name}] đã bị đình chỉ xuất kho do chứa hoạt chất cấm lưu hành".($material->restricted_reason ? ": {$material->restricted_reason}" : '.'),
+                        'ERR_MATERIAL_REGULATORY_RESTRICTED',
+                        null,
+                        422
+                    );
+                }
+
                 $lineAmount = $lineDto->quantity * $lineDto->unitPrice;
                 $totalAmount += $lineAmount;
 
@@ -330,6 +339,15 @@ class StockIssueService
             // Lock materials & warehouse-scoped FEFO batches to prevent concurrent stock depletion
             foreach ($lockedIssue->lines as $line) {
                 $mat = MaterialModel::where('id', $line->material_id)->lockForUpdate()->first();
+
+                if ($mat && $mat->regulatory_status === 'REGULATORY_RESTRICTED') {
+                    throw new DomainException(
+                        "Vật tư [{$mat->name}] đã bị đình chỉ xuất kho do cập nhật danh mục hoạt chất cấm".($mat->restricted_reason ? ": {$mat->restricted_reason}" : '.'),
+                        'ERR_MATERIAL_REGULATORY_RESTRICTED',
+                        null,
+                        422
+                    );
+                }
 
                 $availableStock = $this->materialService->calculateAvailableStock($line->material_id);
                 if ($availableStock < (float) $line->quantity) {

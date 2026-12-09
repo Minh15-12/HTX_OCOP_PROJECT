@@ -1,0 +1,266 @@
+<?php
+
+namespace Modules\Agriculture\Presentation\Http\Controllers;
+
+use App\Shared\Application\Responses\ApiResponse;
+use App\Shared\Presentation\Http\Controllers\BaseController;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Modules\Agriculture\Application\Services\AgrochemicalCatalogService;
+use Modules\Agriculture\Application\Services\IcsPolicyConfigService;
+use Modules\Agriculture\Presentation\Http\Requests\CreateAgrochemicalVersionRequest;
+use Modules\Agriculture\Presentation\Http\Requests\ImportPreviewAgrochemicalRequest;
+use Modules\Agriculture\Presentation\Http\Requests\PromoteAgrochemicalIngredientRequest;
+use Modules\Agriculture\Presentation\Http\Requests\StoreCompatibilityRuleRequest;
+use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
+
+class AgrochemicalCatalogController extends BaseController
+{
+    public function __construct(
+        private readonly AgrochemicalCatalogService $catalogService,
+        private readonly IcsPolicyConfigService $icsPolicyService,
+        private readonly TenantContext $tenantContext
+    ) {}
+
+    public function bundle(Request $request): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.READ') && !Gate::allows('FARMING_LOG.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền truy cập Kho tri thức nông dược', status: 403);
+        }
+
+        $coopId = $this->resolveCooperativeId();
+        $bundle = $this->catalogService->getClientRulesBundle($coopId, $request->input('date'));
+        $bundle['ics_policy'] = $this->icsPolicyService->getForCooperative($coopId)->toArray();
+
+        return ApiResponse::success(
+            data: $bundle,
+            message: 'Lấy gói dữ liệu tri thức nông dược thành công'
+        );
+    }
+
+    public function versions(): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.READ') && !Gate::allows('OCOP_CRITERIA.READ') && !Gate::allows('INVENTORY.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem phiên bản danh mục nông dược', status: 403);
+        }
+
+        return ApiResponse::success(
+            data: $this->catalogService->listVersions(),
+            message: 'Lấy danh sách phiên bản Thông tư BVTV thành công'
+        );
+    }
+
+    public function ingredients(Request $request): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.READ') && !Gate::allows('INVENTORY.READ') && !Gate::allows('OCOP_CRITERIA.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem danh mục hoạt chất BVTV', status: 403);
+        }
+
+        $coopId = $this->resolveCooperativeId();
+        $date = $request->filled('date') ? Carbon::parse((string) $request->input('date')) : now();
+        $status = $request->input('regulatory_status');
+
+        $list = $this->catalogService->getIngredientsForDate($date, $coopId, $status);
+
+        return ApiResponse::success(
+            data: $list,
+            message: 'Lấy danh mục hoạt chất nông dược thành công'
+        );
+    }
+
+    public function previewImport(ImportPreviewAgrochemicalRequest $request): JsonResponse
+    {
+        if (!$this->isGlobalCatalogAdmin()) {
+            return ApiResponse::error('FORBIDDEN', 'Chỉ Quản trị hệ thống hoặc Quản trị danh mục mới được nhập Thông tư mới', status: 403);
+        }
+
+        $coopId = $this->resolveCooperativeId();
+        $preview = $this->catalogService->previewImport($request->input('ingredients', []), $coopId);
+
+        return ApiResponse::success(
+            data: $preview,
+            message: 'Phân tích tác động danh mục mới thành công'
+        );
+    }
+
+    public function createVersion(CreateAgrochemicalVersionRequest $request): JsonResponse
+    {
+        if (!$this->isGlobalCatalogAdmin()) {
+            return ApiResponse::error('FORBIDDEN', 'Chỉ Quản trị hệ thống hoặc Quản trị danh mục mới được tạo phiên bản Thông tư mới', status: 403);
+        }
+
+        $version = $this->catalogService->createDraftVersionWithIngredients(
+            $request->validated(),
+            $request->input('ingredients', []),
+            auth()->id()
+        );
+
+        return ApiResponse::success(
+            data: $version,
+            message: 'Khởi tạo phiên bản danh mục nông dược thành công',
+            status: 201
+        );
+    }
+
+    public function publishVersion(string $id): JsonResponse
+    {
+        if (!$this->isGlobalCatalogAdmin()) {
+            return ApiResponse::error('FORBIDDEN', 'Chỉ Quản trị hệ thống hoặc Quản trị danh mục mới được phát hành phiên bản Thông tư mới', status: 403);
+        }
+
+        $published = $this->catalogService->publishVersion($id, auth()->id());
+
+        return ApiResponse::success(
+            data: $published,
+            message: 'Phát hành phiên bản danh mục nông dược và kích hoạt quét kho vật tư thành công'
+        );
+    }
+
+    public function promoteIngredient(PromoteAgrochemicalIngredientRequest $request): JsonResponse
+    {
+        if (!$this->canManageCooperativeCatalog()) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền chuẩn hóa hoạt chất vào từ điển HTX', status: 403);
+        }
+
+        $coopId = $this->resolveCooperativeId();
+        if (!$coopId) {
+            return ApiResponse::error('TENANT_REQUIRED', 'Không xác định được Hợp tác xã để lưu từ điển', status: 400);
+        }
+
+        $ingredient = $this->catalogService->promoteIngredientFromFieldLog(
+            $request->validated(),
+            $coopId,
+            auth()->id()
+        );
+
+        return ApiResponse::success(
+            data: $ingredient,
+            message: 'Đã chuẩn hóa hoạt chất mới vào từ điển HTX thành công',
+            status: 201
+        );
+    }
+
+    public function rules(): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.READ') && !Gate::allows('INVENTORY.READ') && !Gate::allows('OCOP_CRITERIA.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem quy tắc tương kỵ Tank-Mix', status: 403);
+        }
+
+        $coopId = $this->resolveCooperativeId();
+
+        return ApiResponse::success(
+            data: $this->catalogService->listRules($coopId),
+            message: 'Lấy danh sách quy tắc tương kỵ Tank-Mix thành công'
+        );
+    }
+
+    public function createRule(StoreCompatibilityRuleRequest $request): JsonResponse
+    {
+        if (!$this->canManageCooperativeCatalog()) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền thêm quy tắc tương kỵ Tank-Mix', status: 403);
+        }
+
+        $coopId = $this->isGlobalCatalogAdmin() && $request->boolean('is_global', false)
+            ? null
+            : $this->resolveCooperativeId();
+
+        $rule = $this->catalogService->createCustomRule($request->validated(), $coopId, auth()->id());
+
+        return ApiResponse::success(
+            data: $rule,
+            message: 'Thêm quy tắc tương kỵ Tank-Mix thành công',
+            status: 201
+        );
+    }
+
+    public function toggleRule(string $id, Request $request): JsonResponse
+    {
+        if (!$this->canManageCooperativeCatalog()) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền cập nhật quy tắc tương kỵ Tank-Mix', status: 403);
+        }
+
+        $validated = $request->validate([
+            'is_active' => ['required', 'boolean'],
+        ]);
+
+        $rule = $this->catalogService->toggleRule(
+            $id,
+            (bool) $validated['is_active'],
+            $this->resolveCooperativeId(),
+            $this->isGlobalCatalogAdmin()
+        );
+
+        return ApiResponse::success(
+            data: $rule,
+            message: 'Cập nhật trạng thái quy tắc tương kỵ thành công'
+        );
+    }
+
+    public function showIcsPolicy(): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.READ') && !Gate::allows('COOPERATIVE.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem cấu hình ICS HTX', status: 403);
+        }
+
+        $coopId = $this->resolveCooperativeId();
+
+        return ApiResponse::success(
+            data: $this->icsPolicyService->getForCooperative($coopId)->toArray(),
+            message: 'Lấy cấu hình ngưỡng hậu kiểm ICS thành công'
+        );
+    }
+
+    public function updateIcsPolicy(Request $request): JsonResponse
+    {
+        if (!$this->canManageCooperativeCatalog()) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền cập nhật cấu hình ngưỡng ICS của HTX', status: 403);
+        }
+
+        $coopId = $this->resolveCooperativeId();
+        if (!$coopId) {
+            return ApiResponse::error('TENANT_REQUIRED', 'Không xác định được Hợp tác xã', status: 400);
+        }
+
+        $updated = $this->icsPolicyService->updateForCooperative($coopId, $request->all());
+
+        return ApiResponse::success(
+            data: $updated->toArray(),
+            message: 'Cập nhật ngưỡng hậu kiểm ICS thành công'
+        );
+    }
+
+    private function resolveCooperativeId(): ?string
+    {
+        return $this->tenantContext->getCooperativeId() ?: auth()->user()?->cooperative_id;
+    }
+
+    private function isGlobalCatalogAdmin(): bool
+    {
+        $user = auth()->user();
+        if (!$user instanceof UserModel) {
+            return false;
+        }
+
+        return $user->hasRole('SYSTEM_ADMIN') || $user->hasRole('CRITERIA_ADMIN');
+    }
+
+    private function canManageCooperativeCatalog(): bool
+    {
+        $user = auth()->user();
+        if (!$user instanceof UserModel) {
+            return false;
+        }
+
+        if ($user->hasRole('SYSTEM_ADMIN') || $user->hasRole('CRITERIA_ADMIN')) {
+            return true;
+        }
+
+        return Gate::allows('AGRICULTURE.UPDATE')
+            || $user->hasRole('HTX_OWNER')
+            || $user->hasRole('HTX_DIRECTOR')
+            || $user->hasRole('AGRICULTURE_OFFICER');
+    }
+}

@@ -2,6 +2,7 @@
 
 use App\Shared\Presentation\Http\Controllers\HealthController;
 use Illuminate\Support\Facades\Route;
+use Modules\Agriculture\Presentation\Http\Controllers\AgrochemicalCatalogController;
 use Modules\Agriculture\Presentation\Http\Controllers\CropController;
 use Modules\Agriculture\Presentation\Http\Controllers\CropSeasonController;
 use Modules\Agriculture\Presentation\Http\Controllers\FarmingLogController;
@@ -229,6 +230,20 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/farming-logs/{log_id}/phi-calculations', [PhiCalculationController::class, 'indexByLog'])->name('api.farming-logs.phi.index');
     Route::post('/farming-logs/{log_id}/phi-calculations', [PhiCalculationController::class, 'calculate'])->name('api.farming-logs.phi.calculate');
     Route::get('/phi-calculations/{id}', [PhiCalculationController::class, 'show'])->name('api.phi-calculations.show');
+
+    // Versioned Agrochemical Catalog & ICS Policy APIs
+    Route::get('/agrochemical-catalog/bundle', [AgrochemicalCatalogController::class, 'bundle'])->name('api.agrochem.bundle');
+    Route::get('/agrochemical-catalog/versions', [AgrochemicalCatalogController::class, 'versions'])->name('api.agrochem.versions.index');
+    Route::post('/agrochemical-catalog/versions/import-preview', [AgrochemicalCatalogController::class, 'previewImport'])->name('api.agrochem.versions.preview');
+    Route::post('/agrochemical-catalog/versions', [AgrochemicalCatalogController::class, 'createVersion'])->name('api.agrochem.versions.store');
+    Route::post('/agrochemical-catalog/versions/{id}/publish', [AgrochemicalCatalogController::class, 'publishVersion'])->name('api.agrochem.versions.publish');
+    Route::get('/agrochemical-catalog/ingredients', [AgrochemicalCatalogController::class, 'ingredients'])->name('api.agrochem.ingredients.index');
+    Route::post('/agrochemical-catalog/ingredients/promote', [AgrochemicalCatalogController::class, 'promoteIngredient'])->name('api.agrochem.ingredients.promote');
+    Route::get('/agrochemical-catalog/rules', [AgrochemicalCatalogController::class, 'rules'])->name('api.agrochem.rules.index');
+    Route::post('/agrochemical-catalog/rules', [AgrochemicalCatalogController::class, 'createRule'])->name('api.agrochem.rules.store');
+    Route::patch('/agrochemical-catalog/rules/{id}', [AgrochemicalCatalogController::class, 'toggleRule'])->name('api.agrochem.rules.toggle');
+    Route::get('/agriculture/ics-policy', [AgrochemicalCatalogController::class, 'showIcsPolicy'])->name('api.agriculture.ics-policy.show');
+    Route::put('/agriculture/ics-policy', [AgrochemicalCatalogController::class, 'updateIcsPolicy'])->name('api.agriculture.ics-policy.update');
 
     // Harvest & Lot APIs (Section 19 of 12_API_SPECIFICATION.md)
     Route::get('/harvests', [HarvestController::class, 'index'])->name('api.harvests.index');

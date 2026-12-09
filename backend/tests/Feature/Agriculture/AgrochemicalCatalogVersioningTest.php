@@ -1,0 +1,235 @@
+<?php
+
+namespace Tests\Feature\Agriculture;
+
+use Carbon\Carbon;
+use Database\Seeders\AgrochemicalCatalogSeeder;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Modules\Agriculture\Application\Services\AgrochemicalCatalogService;
+use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
+use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
+use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
+use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\MaterialBatchModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\WarehouseModel;
+use Tests\TestCase;
+
+class AgrochemicalCatalogVersioningTest extends TestCase
+{
+    private function seedRolesAndUsers(CooperativeModel $coop, string $roleCode, array $perms): UserModel
+    {
+        $role = RoleModel::firstOrCreate(
+            ['code' => $roleCode],
+            ['id' => (string) Str::uuid(), 'name' => $roleCode]
+        );
+        foreach ($perms as $pCode) {
+            $perm = PermissionModel::firstOrCreate(
+                ['code' => $pCode],
+                ['id' => (string) Str::uuid(), 'name' => $pCode, 'module' => 'Agriculture']
+            );
+            $role->permissions()->syncWithoutDetaching([$perm->id]);
+        }
+
+        $user = UserModel::create([
+            'id' => (string) Str::uuid(),
+            'username' => strtolower($roleCode).'_'.Str::random(5),
+            'email' => Str::random(6).'@test.vn',
+            'password' => Hash::make('password123'),
+            'full_name' => $roleCode.' User',
+            'cooperative_id' => $coop->id,
+            'status' => 'ACTIVE',
+        ]);
+        $user->roles()->attach($role->id);
+
+        return $user;
+    }
+
+    public function test_publishing_new_circular_restricts_warehouse_materials_and_preserves_historical_lookup(): void
+    {
+        $this->seed(AgrochemicalCatalogSeeder::class);
+
+        $coop1 = CooperativeModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_code' => 'HTX-CAT-01',
+            'legal_name' => 'HTX Tân Tiến Test',
+            'status' => 'ACTIVE',
+        ]);
+
+        $warehouse = WarehouseModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop1->id,
+            'warehouse_code' => 'KHO-01',
+            'name' => 'Kho Vật Tư 01',
+            'status' => 'ACTIVE',
+        ]);
+
+        // Suppose material contains Mancozeb (initially ALLOWED in TT75-2025)
+        $mancozebMat = MaterialModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop1->id,
+            'sku' => 'MAT-MCZ-01',
+            'name' => 'Thuốc trừ nấm Dithane 80WP (Mancozeb)',
+            'category' => 'PESTICIDE',
+            'unit' => 'Kg',
+            'safety_information' => ['active_ingredient' => 'Mancozeb', 'phi_days' => 14],
+            'status' => 'ACTIVE',
+        ]);
+
+        MaterialBatchModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop1->id,
+            'material_id' => $mancozebMat->id,
+            'warehouse_id' => $warehouse->id,
+            'batch_number' => 'LOT-MCZ-2026',
+            'quantity' => 50,
+            'initial_quantity' => 50,
+            'unit_cost' => 150000,
+            'status' => 'AVAILABLE',
+        ]);
+
+        $sysAdmin = $this->seedRolesAndUsers($coop1, 'SYSTEM_ADMIN', [
+            'AGRICULTURE.READ', 'AGRICULTURE.UPDATE', 'INVENTORY.READ', 'INVENTORY.CREATE',
+        ]);
+        $storekeeper = $this->seedRolesAndUsers($coop1, 'STOREKEEPER', [
+            'AGRICULTURE.READ', 'INVENTORY.READ', 'INVENTORY.CREATE', 'INVENTORY.APPROVE',
+        ]);
+
+        // Non-admin cannot publish national circular
+        $this->actingAs($storekeeper, 'sanctum')
+            ->postJson('/api/v1/agrochemical-catalog/versions/import-preview', [
+                'ingredients' => [
+                    ['canonical_name' => 'Mancozeb', 'regulatory_status' => 'BANNED'],
+                ],
+            ])
+            ->assertStatus(403);
+
+        // 1. Preview diff as SYSTEM_ADMIN
+        $previewRes = $this->actingAs($sysAdmin, 'sanctum')
+            ->postJson('/api/v1/agrochemical-catalog/versions/import-preview', [
+                'ingredients' => [
+                    ['canonical_name' => 'Mancozeb', 'regulatory_status' => 'BANNED'],
+                    ['canonical_name' => 'Flonicamid', 'regulatory_status' => 'ALLOWED'],
+                ],
+            ]);
+        $previewRes->assertStatus(200);
+        $previewRes->assertJsonPath('data.newly_banned_from_allowed_count', 1);
+        $previewRes->assertJsonPath('data.affected_materials_count', 1);
+
+        // 2. Create draft circular effective 2027-01-01
+        $createRes = $this->actingAs($sysAdmin, 'sanctum')
+            ->postJson('/api/v1/agrochemical-catalog/versions', [
+                'version_code' => 'TT99-2027-BNNMT',
+                'legal_document_no' => 'Thông tư 99/2027/TT-BNNMT',
+                'name' => 'Danh mục cập nhật 2027',
+                'effective_from' => '2027-01-01',
+                'inherit_current' => true,
+                'ingredients' => [
+                    ['canonical_name' => 'Mancozeb', 'regulatory_status' => 'BANNED', 'default_phi_days' => 999],
+                ],
+            ]);
+        $createRes->assertStatus(201);
+        $newVersionId = $createRes->json('data.id');
+
+        // 3. Publish circular -> dispatches ScanInventoryRegulatoryJob (sync in testing)
+        $publishRes = $this->actingAs($sysAdmin, 'sanctum')
+            ->postJson("/api/v1/agrochemical-catalog/versions/{$newVersionId}/publish");
+        $publishRes->assertStatus(200);
+        $publishRes->assertJsonPath('data.status', 'PUBLISHED');
+
+        // 4. Verify warehouse material is now REGULATORY_RESTRICTED and StockIssue blocks it
+        $this->assertDatabaseHas('materials', [
+            'id' => $mancozebMat->id,
+            'regulatory_status' => 'REGULATORY_RESTRICTED',
+        ]);
+
+        $issueRes = $this->actingAs($storekeeper, 'sanctum')
+            ->postJson('/api/v1/stock-issues', [
+                'warehouse_id' => $warehouse->id,
+                'issue_date' => '2027-01-05',
+                'lines' => [
+                    [
+                        'material_id' => $mancozebMat->id,
+                        'quantity' => 5,
+                        'unit_price' => 150000,
+                    ],
+                ],
+            ]);
+        $issueRes->assertStatus(422);
+        $this->assertSame('ERR_MATERIAL_REGULATORY_RESTRICTED', $issueRes->json('error.code') ?? $issueRes->json('code'));
+
+        // 5. Time-Travel check: historical log dated 2026-06-15 uses TT75-2025-BNNMT where Mancozeb was ALLOWED
+        $catalogService = app(AgrochemicalCatalogService::class);
+        $historicalMatch = $catalogService->detectBannedIngredient('Mancozeb', Carbon::parse('2026-06-15'), $coop1->id);
+        $this->assertNull($historicalMatch);
+
+        $currentMatch = $catalogService->detectBannedIngredient('Mancozeb', Carbon::parse('2027-01-05'), $coop1->id);
+        $this->assertNotNull($currentMatch);
+        $this->assertSame('TT99-2027-BNNMT', $currentMatch['version_code']);
+    }
+
+    public function test_cooperative_dictionary_promotion_and_tenant_isolation(): void
+    {
+        $this->seed(AgrochemicalCatalogSeeder::class);
+
+        $coop1 = CooperativeModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_code' => 'HTX-T1',
+            'legal_name' => 'HTX 1',
+            'status' => 'ACTIVE',
+        ]);
+        $coop2 = CooperativeModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_code' => 'HTX-T2',
+            'legal_name' => 'HTX 2',
+            'status' => 'ACTIVE',
+        ]);
+
+        $officer1 = $this->seedRolesAndUsers($coop1, 'AGRICULTURE_OFFICER', ['AGRICULTURE.READ', 'AGRICULTURE.UPDATE']);
+        $officer2 = $this->seedRolesAndUsers($coop2, 'AGRICULTURE_OFFICER', ['AGRICULTURE.READ', 'AGRICULTURE.UPDATE']);
+
+        // Cannot promote a nationally banned ingredient
+        $this->actingAs($officer1, 'sanctum')
+            ->postJson('/api/v1/agrochemical-catalog/ingredients/promote', [
+                'canonical_name' => 'Carbosulfan 20EC',
+                'default_phi_days' => 7,
+            ])
+            ->assertStatus(422);
+
+        // Officer 1 promotes a new valid cooperative ingredient & custom rule
+        $promoteRes = $this->actingAs($officer1, 'sanctum')
+            ->postJson('/api/v1/agrochemical-catalog/ingredients/promote', [
+                'canonical_name' => 'Tolfenpyrad 15EC',
+                'aliases' => ['bactra', 'tolfenpyrad'],
+                'category' => 'CHEMICAL',
+                'resistance_group' => 'IRAC 21A',
+                'formulation' => 'EC',
+                'compatibility_tags' => ['CHEM_INSECTICIDE'],
+                'default_phi_days' => 5,
+            ]);
+        $promoteRes->assertStatus(201);
+        $this->assertSame($coop1->id, $promoteRes->json('data.cooperative_id'));
+
+        $ruleRes = $this->actingAs($officer1, 'sanctum')
+            ->postJson('/api/v1/agrochemical-catalog/rules', [
+                'match_type' => 'INGREDIENT_PAIR',
+                'left_key' => 'TOLFENPYRAD',
+                'right_key' => 'SULFUR',
+                'severity' => 'CAUTION',
+                'reason' => 'Tránh pha Tolfenpyrad với Lưu huỳnh khi trời nắng.',
+            ]);
+        $ruleRes->assertStatus(201);
+        $coop1RuleId = $ruleRes->json('data.id');
+
+        // Officer 2 (different tenant) must NOT see Coop 1's promoted ingredient or toggle Coop 1's rule
+        $coop2Bundle = $this->actingAs($officer2, 'sanctum')->getJson('/api/v1/agrochemical-catalog/bundle');
+        $coop2Bundle->assertStatus(200);
+        $names = collect($coop2Bundle->json('data.ingredients'))->pluck('canonical_name')->all();
+        $this->assertNotContains('Tolfenpyrad 15EC', $names);
+
+        $this->actingAs($officer2, 'sanctum')
+            ->patchJson("/api/v1/agrochemical-catalog/rules/{$coop1RuleId}", ['is_active' => false])
+            ->assertStatus(403);
+    }
+}
