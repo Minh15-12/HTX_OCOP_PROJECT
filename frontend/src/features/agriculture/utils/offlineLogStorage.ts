@@ -1,10 +1,23 @@
-import { FarmingLogPayload } from '@/types/agriculture';
+import { FarmingLogPayload, AgrochemicalIngredient, TankMixRule, CatalogVersion, IcsPolicyConfig } from '@/types/agriculture';
 import { batchSyncFarmingLogs } from '@/services/farmingLogApi';
 
 const DB_NAME = 'htx_ocop_offline_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'farming_logs_queue';
+const STORE_AGROCHEM_CATALOG = 'agrochem_catalog_cache';
+const STORE_ICS_POLICY = 'ics_policy_cache';
 const LEGACY_STORAGE_KEY = 'htx_ocop_offline_log_queue';
+const FALLBACK_CATALOG_KEY = 'htx_ocop_agrochem_catalog_cache_v2';
+const FALLBACK_POLICY_KEY = 'htx_ocop_ics_policy_cache_v2';
+
+export interface CachedAgrochemCatalog {
+  key: 'active';
+  cooperative_id?: string | null;
+  version?: CatalogVersion | null;
+  ingredients: AgrochemicalIngredient[];
+  rules: TankMixRule[];
+  updated_at: string;
+}
 
 let memoryMirror: FarmingLogPayload[] = [];
 let initializedFromDb = false;
@@ -20,6 +33,12 @@ function openOfflineDb(): Promise<IDBDatabase> {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'client_uuid' });
+      }
+      if (!db.objectStoreNames.contains(STORE_AGROCHEM_CATALOG)) {
+        db.createObjectStore(STORE_AGROCHEM_CATALOG, { keyPath: 'key' });
+      }
+      if (!db.objectStoreNames.contains(STORE_ICS_POLICY)) {
+        db.createObjectStore(STORE_ICS_POLICY, { keyPath: 'key' });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -169,11 +188,108 @@ export async function syncOfflineQueue(
 
   try {
     const results = await batchSyncFarmingLogs(queue);
+    if (Array.isArray(results) && results.length > 0) {
+      let syncedCount = 0;
+      for (const r of results) {
+        if (r?.status === 'SUCCESS' && r?.client_uuid) {
+          await removeOfflineItem(r.client_uuid);
+          syncedCount++;
+        }
+      }
+      if (syncedCount === queue.length) {
+        await clearOfflineQueue();
+      }
+      if (onSuccess) onSuccess(syncedCount);
+      return syncedCount;
+    }
+
     await clearOfflineQueue();
-    if (onSuccess) onSuccess(results.length);
-    return results.length;
+    if (onSuccess) onSuccess(queue.length);
+    return queue.length;
   } catch (err) {
     if (onError) onError(err);
     throw err;
+  }
+}
+
+export async function saveAgrochemCatalogCache(cache: Omit<CachedAgrochemCatalog, 'key'>): Promise<void> {
+  const record: CachedAgrochemCatalog = {
+    key: 'active',
+    ...cache,
+  };
+  try {
+    localStorage.setItem(FALLBACK_CATALOG_KEY, JSON.stringify(record));
+  } catch {}
+  if (!hasIndexedDb()) return;
+  try {
+    const db = await openOfflineDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_AGROCHEM_CATALOG, 'readwrite');
+      tx.objectStore(STORE_AGROCHEM_CATALOG).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {}
+}
+
+export async function getAgrochemCatalogCache(): Promise<CachedAgrochemCatalog | null> {
+  if (hasIndexedDb()) {
+    try {
+      const db = await openOfflineDb();
+      const res = await new Promise<CachedAgrochemCatalog | null>((resolve, reject) => {
+        const tx = db.transaction(STORE_AGROCHEM_CATALOG, 'readonly');
+        const req = tx.objectStore(STORE_AGROCHEM_CATALOG).get('active');
+        req.onsuccess = () => resolve((req.result as CachedAgrochemCatalog) || null);
+        req.onerror = () => reject(req.error);
+      });
+      if (res) return res;
+    } catch {}
+  }
+
+  try {
+    const raw = localStorage.getItem(FALLBACK_CATALOG_KEY);
+    return raw ? (JSON.parse(raw) as CachedAgrochemCatalog) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveIcsPolicyCache(policy: IcsPolicyConfig): Promise<void> {
+  const record = { key: 'active', policy, updated_at: new Date().toISOString() };
+  try {
+    localStorage.setItem(FALLBACK_POLICY_KEY, JSON.stringify(record));
+  } catch {}
+  if (!hasIndexedDb()) return;
+  try {
+    const db = await openOfflineDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_ICS_POLICY, 'readwrite');
+      tx.objectStore(STORE_ICS_POLICY).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {}
+}
+
+export async function getIcsPolicyCache(): Promise<IcsPolicyConfig | null> {
+  if (hasIndexedDb()) {
+    try {
+      const db = await openOfflineDb();
+      const res = await new Promise<{ policy?: IcsPolicyConfig } | null>((resolve, reject) => {
+        const tx = db.transaction(STORE_ICS_POLICY, 'readonly');
+        const req = tx.objectStore(STORE_ICS_POLICY).get('active');
+        req.onsuccess = () => resolve((req.result as { policy?: IcsPolicyConfig }) || null);
+        req.onerror = () => reject(req.error);
+      });
+      if (res?.policy) return res.policy;
+    } catch {}
+  }
+
+  try {
+    const raw = localStorage.getItem(FALLBACK_POLICY_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed?.policy ?? null;
+  } catch {
+    return null;
   }
 }

@@ -259,22 +259,223 @@ export interface FarmingLog {
   performed_by?: string;
   performer_name?: string;
   created_at?: string;
+  catalog_version_id?: string | null;
+  compatibility_status?: CompatibilitySeverity;
+  compatibility_warnings?: CompatibilityWarning[];
+  conflict_acknowledged_at?: string | null;
+  conflict_acknowledgement_note?: string | null;
+  ics_risk_tier?: IcsRiskTier;
+  precheck_results?: PrecheckResult | null;
+  ics_policy_snapshot?: Partial<IcsPolicyConfig> | null;
+  requires_kcs_lab?: boolean;
+  revision_count?: number;
+  void_reason?: string | null;
+  voided_by?: string | null;
+  voided_by_name?: string | null;
+  voided_at?: string | null;
+  batch_verify_id?: string | null;
+  attachments?: FarmingLogAttachmentMeta[];
+  revisions?: FarmingLogRevision[];
+  amendments?: FarmingLogAmendment[];
+}
+
+export type CompatibilitySeverity = 'SAFE' | 'CAUTION' | 'CRITICAL_CONFLICT' | 'PROHIBITED';
+export type IcsRiskTier = 'GREEN' | 'YELLOW' | 'RED';
+
+export interface CatalogVersion {
+  id: string;
+  version_code: string;
+  name: string;
+  legal_document_no?: string | null;
+  source_url?: string | null;
+  effective_from: string;
+  effective_to?: string | null;
+  status: 'DRAFT' | 'SCHEDULED' | 'PUBLISHED' | 'RETIRED';
+  allowed_count?: number;
+  banned_count?: number;
+  restricted_count?: number;
+  published_at?: string | null;
+  created_at?: string;
+}
+
+export interface AgrochemicalIngredient {
+  id: string;
+  catalog_version_id: string;
+  cooperative_id?: string | null;
+  canonical_name: string;
+  normalized_name: string;
+  aliases?: string[];
+  regulatory_status: 'ALLOWED' | 'BANNED' | 'RESTRICTED';
+  category: 'CHEMICAL' | 'BIO' | 'MINERAL' | 'FERTILIZER' | 'ADJUVANT';
+  resistance_group?: string | null;
+  formulation?: string | null;
+  compatibility_tags?: string[];
+  default_phi_days: number;
+  recommended_dose_min?: number | null;
+  recommended_dose_max?: number | null;
+  dose_unit?: string | null;
+  crop_scopes?: string[] | null;
+  safety_notes?: string | null;
+  is_active: boolean;
+}
+
+export interface TankMixRule {
+  id: string;
+  cooperative_id?: string | null;
+  rule_code: string;
+  match_type: 'TAG_PAIR' | 'FORMULATION_PAIR' | 'INGREDIENT_PAIR' | 'TEMPORAL_WINDOW';
+  left_key: string;
+  right_key: string;
+  window_days?: number | null;
+  severity: 'CAUTION' | 'CRITICAL_CONFLICT';
+  reason: string;
+  recommendation?: string | null;
+  source_reference?: string | null;
+  is_active: boolean;
+  is_system_locked: boolean;
+}
+
+export interface CompatibilityWarning {
+  rule_code: string;
+  severity: CompatibilitySeverity;
+  pair: string[];
+  reason: string;
+  recommendation?: string;
+  source_reference?: string;
+  is_temporal?: boolean;
+}
+
+export interface WalesStep {
+  rank: number;
+  code: 'W' | 'A' | 'L' | 'E' | 'S';
+  label: string;
+  material_name: string;
+  active_ingredient: string;
+  formulation: string;
+}
+
+export interface TankMixCheckResult {
+  overall_severity: CompatibilitySeverity;
+  catalog_version?: {
+    id: string;
+    version_code: string;
+    legal_document_no?: string | null;
+    effective_from?: string | null;
+  } | null;
+  max_phi_days: number;
+  requires_kcs_lab: boolean;
+  has_unknown_material: boolean;
+  requires_jar_test: boolean;
+  warnings: CompatibilityWarning[];
+  wales_order: WalesStep[];
+  resolved_items: Array<{
+    index: number;
+    material_id?: string | null;
+    ingredient_id?: string | null;
+    material_name: string;
+    active_ingredient: string;
+    resistance_group?: string | null;
+    formulation?: string | null;
+    compatibility_tags: string[];
+    server_phi_days: number;
+    is_unknown_material: boolean;
+  }>;
+}
+
+export interface PrecheckCriterion {
+  code: string;
+  label: string;
+  status: 'PASS' | 'WARN' | 'FAIL';
+  detail: string;
+}
+
+export interface PrecheckResult {
+  ics_risk_tier: IcsRiskTier;
+  score: number;
+  checks: PrecheckCriterion[];
+  summary_flags: string[];
+  evaluated_at: string;
+}
+
+export interface FarmingLogAttachmentMeta {
+  id: string;
+  role: string;
+  file_name?: string | null;
+  mime_type?: string | null;
+  sha256_hash: string;
+  is_duplicate_hash: boolean;
+  duplicate_of_log_id?: string | null;
+  captured_at?: string | null;
+}
+
+export interface FarmingLogRevision {
+  id: string;
+  farming_log_id: string;
+  version_no: number;
+  snapshot_before: Record<string, any>;
+  snapshot_after: Record<string, any>;
+  diff_summary: Record<string, { before: any; after: any }>;
+  rejection_reason?: string | null;
+  correction_reason: string;
+  corrected_by?: string | null;
+  corrector_name?: string | null;
+  prev_hash?: string | null;
+  hash_sha256: string;
+  created_at?: string;
+}
+
+export interface FarmingLogAmendment {
+  id: string;
+  farming_log_id: string;
+  amendment_type: 'TYPO_NOTE' | 'MATERIAL_CORRECTION' | 'PHI_CORRECTION' | 'DOSAGE_CORRECTION' | 'LATE_VOID_DISCLOSURE';
+  reason: string;
+  corrected_fields: Record<string, any>;
+  phi_impact_detected: boolean;
+  triggered_recall_lot_ids: string[];
+  created_by?: string | null;
+  creator_name?: string | null;
+  approved_by?: string | null;
+  approver_name?: string | null;
+  approved_at?: string | null;
+  hash_sha256: string;
+  created_at?: string;
+}
+
+export interface IcsPolicyConfig {
+  gps_tolerance_meters: number;
+  backdate_grace_hours: number;
+  biocontrol_protection_days: number;
+  dose_upper_ratio_alert: number;
+  dose_lower_ratio_alert: number;
+  burst_log_count_threshold: number;
+  burst_log_window_minutes: number;
+  force_spraying_yellow_lane: boolean;
+  batch_verify_max_size: number;
+  batch_spot_check_percent: number;
+  bounds?: Record<string, { min: number; max: number }>;
+  locked_invariants?: Record<string, boolean>;
 }
 
 export interface FarmingLogItem {
   id?: string;
   farming_log_id?: string;
   material_id?: string;
+  ingredient_id?: string;
   material_name: string;
   item_name?: string;
   item_type?: 'PESTICIDE' | 'FERTILIZER' | 'BIOCONTROL' | 'OTHER';
   active_ingredient?: string;
   resistance_group?: string;
+  compatibility_tags_snapshot?: string[];
   quantity_applied: number;
+  dose_per_tank?: number;
+  tank_capacity_liters?: number;
+  tank_count?: number;
   dosage_per_ha?: string;
   unit: string;
   phi_days?: number;
   is_external_purchase?: boolean;
+  is_unknown_material?: boolean;
   material_lot_number?: string;
   material_export_slip_code?: string;
 }
@@ -317,6 +518,8 @@ export interface FarmingLogPayload {
   items?: FarmingLogItem[];
   voice_raw_text?: string;
   status?: string;
+  conflict_acknowledged?: boolean;
+  conflict_acknowledgement_note?: string;
 }
 
 export interface SeasonMaterialReconciliation {
