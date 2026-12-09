@@ -20,6 +20,7 @@ const CropSeasonsPage = lazy(() => import('@/features/agriculture/pages/CropSeas
 const FarmingLogsPage = lazy(() => import('@/features/agriculture/pages/FarmingLogsPage').then(m => ({ default: m.FarmingLogsPage })));
 const FieldLogEntryPage = lazy(() => import('@/features/agriculture/pages/FieldLogEntryPage').then(m => ({ default: m.FieldLogEntryPage })));
 const HarvestsPage = lazy(() => import('@/features/agriculture/pages/HarvestsPage').then(m => ({ default: m.HarvestsPage })));
+const AgrochemicalCatalogPage = lazy(() => import('@/features/agriculture/pages/AgrochemicalCatalogPage').then(m => ({ default: m.AgrochemicalCatalogPage })));
 const LotTraceabilityPage = lazy(() => import('@/features/agriculture/pages/LotTraceabilityPage').then(m => ({ default: m.LotTraceabilityPage })));
 const PublicTraceabilityPage = lazy(() => import('@/features/agriculture/pages/PublicTraceabilityPage').then(m => ({ default: m.PublicTraceabilityPage })));
 const ProductsPage = lazy(() => import('@/features/inventory/pages/ProductsPage').then(m => ({ default: m.ProductsPage })));
@@ -94,6 +95,7 @@ export const AppRoutes: React.FC = () => {
               <Route path="/agriculture/logs" element={<FarmingLogsPage />} />
               <Route path="/agriculture/field-entry" element={<FieldLogEntryPage />} />
               <Route path="/agriculture/harvests" element={<HarvestsPage />} />
+              <Route path="/agriculture/agrochemical-catalog" element={<AgrochemicalCatalogPage />} />
               <Route path="/agriculture/lots/:id/traceability" element={<LotTraceabilityPage />} />
             </Route>
 

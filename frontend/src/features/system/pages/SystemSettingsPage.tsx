@@ -11,6 +11,7 @@ import {
   Save,
   Plus,
   RefreshCw,
+  FlaskConical,
 } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { useToast } from '@/components/ui/ToastNotification';
@@ -36,10 +37,11 @@ import { UserModal } from '../components/UserModal';
 import { AdminResetPasswordModal } from '../components/AdminResetPasswordModal';
 import { BusinessSettingsCard } from '../components/BusinessSettingsCard';
 import { TenantManagementCard } from '../components/TenantManagementCard';
+import { IcsPolicySettingsCard } from '../components/IcsPolicySettingsCard';
 
-type TabKey = 'overview' | 'permissions' | 'users' | 'roles' | 'config' | 'business' | 'audit' | 'backup' | 'tenants';
+type TabKey = 'overview' | 'permissions' | 'users' | 'roles' | 'config' | 'business' | 'ics_policy' | 'audit' | 'backup' | 'tenants';
 
-const VALID_TABS: TabKey[] = ['overview', 'permissions', 'users', 'roles', 'config', 'business', 'audit', 'backup', 'tenants'];
+const VALID_TABS: TabKey[] = ['overview', 'permissions', 'users', 'roles', 'config', 'business', 'ics_policy', 'audit', 'backup', 'tenants'];
 
 export const SystemSettingsPage: React.FC = () => {
   const { showToast } = useToast();
@@ -288,6 +290,7 @@ export const SystemSettingsPage: React.FC = () => {
             { key: 'overview', label: 'Tổng quan', icon: Building },
             { key: 'tenants', label: 'Mô hình Liên hiệp / Chi nhánh', icon: Building },
             { key: 'config', label: 'Cấu hình nghiệp vụ', icon: Settings },
+            { key: 'ics_policy', label: 'Quy chế Hậu kiểm ICS', icon: FlaskConical },
             { key: 'roles', label: 'Vai trò & Phân quyền', icon: ShieldCheck },
             { key: 'users', label: 'Người dùng', icon: Users },
             { key: 'audit', label: 'Nhật ký hệ thống', icon: History },
@@ -334,6 +337,13 @@ export const SystemSettingsPage: React.FC = () => {
         {activeTab === 'config' && (
           <div className="animate-fade-in">
             <BusinessSettingsCard settings={settings} onChange={handleSettingChange} onSave={handleSaveSettings} isSaving={isSaving} />
+          </div>
+        )}
+
+        {/* TAB: ICS POLICY */}
+        {activeTab === 'ics_policy' && (
+          <div className="animate-fade-in">
+            <IcsPolicySettingsCard />
           </div>
         )}
 

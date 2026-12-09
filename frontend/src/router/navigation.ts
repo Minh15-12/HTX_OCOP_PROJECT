@@ -22,6 +22,7 @@ import {
   CheckSquare,
   Vote,
   Smartphone,
+  FlaskConical,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -148,6 +149,12 @@ export const navigationConfig: NavGroup[] = [
         title: 'Thu hoạch & Lô tem GS1',
         path: '/agriculture/harvests',
         icon: Wheat,
+        roles: ['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_STAFF', 'AGRICULTURE_OFFICER'],
+      },
+      {
+        title: 'Kho Tri thức Thuốc BVTV',
+        path: '/agriculture/agrochemical-catalog',
+        icon: FlaskConical,
         roles: ['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_STAFF', 'AGRICULTURE_OFFICER'],
       },
     ],
