@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditQueryService;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Audit\Infrastructure\Persistence\Models\AuditEventModel;
@@ -71,10 +73,38 @@ class AuditHashChainIntegrityTest extends TestCase
         // Confirm artisan audit:verify-chain reports clean exit code 0 across all scopes
         $this->artisan('audit:verify-chain')->assertExitCode(0);
 
-        // Confirm tampering detection still immediately catches direct DB mutation
-        DB::table('audit_events')
-            ->where('id', $eventsA[1]->id)
-            ->update(['action' => 'TAMPERED_DIRECT_SQL']);
+        // Confirm tampering detection catches tampered payload across both PostgreSQL 16 (trigger + forged hash) and SQLite
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            $triggerBlocked = false;
+            try {
+                DB::transaction(function () use ($eventsA): void {
+                    DB::table('audit_events')
+                        ->where('id', $eventsA[1]->id)
+                        ->update(['action' => 'TAMPERED_DIRECT_SQL']);
+                });
+            } catch (QueryException $e) {
+                $triggerBlocked = str_contains($e->getMessage(), 'append-only');
+            }
+            $this->assertTrue($triggerBlocked, 'PostgreSQL trigger must block direct UPDATE on audit_events');
+
+            AuditEventModel::create([
+                'id' => (string) Str::uuid(),
+                'actor_id' => null,
+                'action' => 'FORGED_AUDIT_EVENT',
+                'entity_type' => 'TestEntity',
+                'entity_id' => $coopA->id,
+                'before_reference' => ['step' => 2],
+                'after_reference' => ['step' => 999],
+                'cooperative_id' => $coopA->id,
+                'prev_hash' => $eventsA[1]->current_hash,
+                'current_hash' => str_repeat('f', 64),
+                'created_at' => now()->addSecond(),
+            ]);
+        } else {
+            DB::table('audit_events')
+                ->where('id', $eventsA[1]->id)
+                ->update(['action' => 'TAMPERED_DIRECT_SQL']);
+        }
 
         $resAfterTamper = $queryService->verifyHashChain($coopA->id);
         $this->assertFalse($resAfterTamper['is_valid']);

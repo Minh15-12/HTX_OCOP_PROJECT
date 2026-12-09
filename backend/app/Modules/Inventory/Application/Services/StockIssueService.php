@@ -9,6 +9,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonBomModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
@@ -128,7 +129,7 @@ class StockIssueService
         }
 
         if (!empty($dto->cropSeasonId)) {
-            $cropSeason = \Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel::with('productionUnit')->find($dto->cropSeasonId);
+            $cropSeason = CropSeasonModel::with('productionUnit')->find($dto->cropSeasonId);
             if (!$cropSeason || $cropSeason->productionUnit?->cooperative_id !== $coopId) {
                 throw new DomainException('Mùa vụ liên kết không tồn tại hoặc không thuộc HTX hiện tại', 'CROP_SEASON_NOT_FOUND', null, 404);
             }

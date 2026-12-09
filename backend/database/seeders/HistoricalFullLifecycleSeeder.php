@@ -240,6 +240,7 @@ class HistoricalFullLifecycleSeeder extends Seeder
                     'created_at' => $s['start_date'].' 08:00:00',
                     'updated_at' => $s['actual_end_date'].' 17:00:00',
                 ]);
+
                 return $id;
             };
 
@@ -382,6 +383,7 @@ class HistoricalFullLifecycleSeeder extends Seeder
                         'updated_at' => $r['receipt_date'].' 08:30:00',
                     ]);
                 }
+
                 return $rid;
             };
 
@@ -428,6 +430,7 @@ class HistoricalFullLifecycleSeeder extends Seeder
                         'updated_at' => $iss['issue_date'].' 08:30:00',
                     ]);
                 }
+
                 return $iid;
             };
 
@@ -844,6 +847,7 @@ class HistoricalFullLifecycleSeeder extends Seeder
                     'created_at' => $d['created_at'],
                     'updated_at' => $d['updated_at'] ?? $d['created_at'],
                 ]);
+
                 return $did;
             };
 

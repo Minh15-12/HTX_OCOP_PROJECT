@@ -5,6 +5,7 @@ namespace Modules\Product\Presentation\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Agriculture\Presentation\Http\Resources\LotResource;
 
 class ProductResource extends JsonResource
@@ -57,7 +58,7 @@ class ProductResource extends JsonResource
         $unitsSummary = [];
         $unitNames = [];
         if (!empty($resolvedUnitIds)) {
-            $units = \Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel::withoutGlobalScope('tenant')
+            $units = ProductionUnitModel::withoutGlobalScope('tenant')
                 ->whereIn('id', $resolvedUnitIds)
                 ->get();
             foreach ($units as $u) {

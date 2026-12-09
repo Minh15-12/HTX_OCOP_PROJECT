@@ -6,8 +6,9 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Modules\Audit\Application\Services\AuditService;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
+use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
@@ -330,7 +331,7 @@ class OcopApplicationService
         $unitNames = [];
 
         if (!empty($explicitUnitIds)) {
-            $explicitUnits = \Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel::withoutGlobalScope('tenant')
+            $explicitUnits = ProductionUnitModel::withoutGlobalScope('tenant')
                 ->whereIn('id', $explicitUnitIds)
                 ->where('cooperative_id', $tenantId)
                 ->get();

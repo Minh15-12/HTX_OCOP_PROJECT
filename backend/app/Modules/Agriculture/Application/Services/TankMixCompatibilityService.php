@@ -9,7 +9,6 @@ use Illuminate\Support\Facades\Schema;
 use Modules\Agriculture\Domain\Enums\CompatibilitySeverity;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
-use Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 
 /**
@@ -188,6 +187,7 @@ class TankMixCompatibilityService
         }
 
         $rawArea = (float) $plot->area;
+
         // Convention aligned with FarmPlotModel::calculateHarvestQuota: < 100 is hectares, >= 100 is m2
         return $rawArea < 100.0 ? $rawArea : ($rawArea / 10000.0);
     }

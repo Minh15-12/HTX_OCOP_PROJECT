@@ -2,6 +2,7 @@
 
 namespace Modules\Inventory\Application\Services;
 
+use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -209,7 +210,7 @@ class ToolTrackingService
         })->first();
 
         if (!$tool) {
-            throw new \App\Shared\Domain\Exceptions\DomainException(
+            throw new DomainException(
                 'Không tìm thấy nông cụ định danh (TK 005) trong HTX',
                 'TOOL_TRACKING_NOT_FOUND',
                 null,

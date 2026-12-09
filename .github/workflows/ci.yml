@@ -79,7 +79,13 @@ jobs:
           node-version: '20'
 
       - name: Install dependencies
-        run: npm ci || npm install --no-audit --no-fund
+        run: |
+          npm ci || npm install --no-audit --no-fund
+          if [ "$(uname -s)" = "Linux" ]; then
+            ROLLUP_VER=$(node -p "require('./node_modules/rollup/package.json').version")
+            ESBUILD_VER=$(node -p "require('./node_modules/esbuild/package.json').version")
+            npm install --no-save --no-package-lock --no-audit --no-fund "@rollup/rollup-linux-x64-gnu@${ROLLUP_VER}" "@esbuild/linux-x64@${ESBUILD_VER}"
+          fi
 
       - name: TypeScript, ESLint & Vitest Check
         run: |

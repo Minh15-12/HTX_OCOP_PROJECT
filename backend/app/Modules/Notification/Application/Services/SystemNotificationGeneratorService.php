@@ -5,6 +5,7 @@ namespace Modules\Notification\Application\Services;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MeetingModel;
 use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
@@ -13,6 +14,7 @@ use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockReceiptModel;
 use Modules\Notification\Domain\Notifications\ExpiringOcopNotification;
+use Modules\Notification\Domain\Notifications\FieldLogPendingNotification;
 use Modules\Notification\Domain\Notifications\LowStockNotification;
 use Modules\Notification\Domain\Notifications\OverdueReceivableNotification;
 use Modules\Notification\Domain\Notifications\QuarantinePlotNotification;
@@ -228,7 +230,7 @@ class SystemNotificationGeneratorService
 
         // 8. PHÂN HỆ NÔNG NGHIỆP: Tác vụ ngoài đồng mới (SUBMITTED) đang chờ hậu kiểm ICS
         try {
-            $pendingLogsQuery = \Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel::with(['plot', 'performer', 'items'])
+            $pendingLogsQuery = FarmingLogModel::with(['plot', 'performer', 'items'])
                 ->where('status', 'SUBMITTED');
             if ($cooperativeId) {
                 $pendingLogsQuery->whereHas('cropSeason.productionUnit', function ($q) use ($cooperativeId) {
@@ -237,7 +239,7 @@ class SystemNotificationGeneratorService
             }
 
             foreach ($pendingLogsQuery->orderByDesc('created_at')->limit(15)->get() as $pendingLog) {
-                $notif = new \Modules\Notification\Domain\Notifications\FieldLogPendingNotification(
+                $notif = new FieldLogPendingNotification(
                     log: $pendingLog,
                     plotCode: $pendingLog->plot?->plot_code,
                     performerName: $pendingLog->performer?->full_name,

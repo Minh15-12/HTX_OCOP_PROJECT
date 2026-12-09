@@ -37,6 +37,7 @@ class CreateProductRequest extends FormRequest
                     $digits = trim((string) $value);
                     if (!preg_match('/^\d{8}$|^\d{12}$|^\d{13}$|^\d{14}$/', $digits)) {
                         $fail('Mã vạch GS1 GTIN phải gồm 8, 12, 13 hoặc 14 chữ số.');
+
                         return;
                     }
                     $len = strlen($digits);

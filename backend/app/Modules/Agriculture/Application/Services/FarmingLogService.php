@@ -7,6 +7,7 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Modules\Agriculture\Application\DTOs\CreateFarmingLogDTO;
 use Modules\Agriculture\Application\DTOs\UpdateFarmingLogDTO;
@@ -799,7 +800,7 @@ class FarmingLogService
                 $officer->notify(clone $notif);
             }
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('Failed to notify pending field log: '.$e->getMessage());
+            Log::warning('Failed to notify pending field log: '.$e->getMessage());
         }
     }
 
@@ -914,7 +915,7 @@ class FarmingLogService
 
         if (count($logIds) > $policy->batchVerifyMaxSize) {
             throw new DomainException(
-                "Số lượng duyệt hàng loạt (".count($logIds).") vượt giới hạn cho phép của HTX ({$policy->batchVerifyMaxSize} bản ghi/lần).",
+                'Số lượng duyệt hàng loạt ('.count($logIds).") vượt giới hạn cho phép của HTX ({$policy->batchVerifyMaxSize} bản ghi/lần).",
                 'ERR_BATCH_SIZE_EXCEEDED',
                 ['max_size' => $policy->batchVerifyMaxSize],
                 422

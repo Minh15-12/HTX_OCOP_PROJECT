@@ -6,6 +6,7 @@ use App\Shared\Application\Responses\ApiResponse;
 use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Finance\Application\Services\AccountingPeriodService;
@@ -127,7 +128,7 @@ class AccountingController extends BaseController
         }
         if ($request->filled('search')) {
             $search = '%'.trim((string) $request->input('search')).'%';
-            $likeOp = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
+            $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
             $query->where(function ($q) use ($search, $likeOp) {
                 $q->where('entry_number', $likeOp, $search)
                     ->orWhere('description', $likeOp, $search);

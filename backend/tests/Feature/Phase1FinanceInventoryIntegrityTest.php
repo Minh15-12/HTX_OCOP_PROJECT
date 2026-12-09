@@ -8,7 +8,6 @@ use Illuminate\Support\Str;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Finance\Application\Services\CashTransactionService;
-use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 use Modules\Finance\Infrastructure\Persistence\Models\JournalEntryModel;
 use Modules\Finance\Infrastructure\Persistence\Models\JournalLineModel;
 use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;

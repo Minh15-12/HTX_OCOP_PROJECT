@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Gate;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
+use Modules\Finance\Application\Services\CashTransactionService;
 use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
@@ -152,7 +153,7 @@ class ReportController extends BaseController
         ]);
 
         $coopId = $this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null;
-        $window = app(\Modules\Finance\Application\Services\CashTransactionService::class)->resolveDateWindow($filters, $coopId);
+        $window = app(CashTransactionService::class)->resolveDateWindow($filters, $coopId);
 
         $query = CashTransactionModel::query();
         if ($coopId) {

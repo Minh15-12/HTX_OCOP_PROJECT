@@ -7,6 +7,8 @@ use Modules\Cooperative\Infrastructure\Persistence\Models\CapitalContributionMod
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
+use Modules\Finance\Infrastructure\Persistence\Models\JournalEntryModel;
+use Modules\Finance\Infrastructure\Persistence\Models\JournalLineModel;
 use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
 use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
@@ -309,11 +311,11 @@ class CooperativeFinancialCircleE2ETest extends TestCase
         $this->assertEquals('SETTLED', $memberDebtUpdated->status);
 
         // Kiểm tra 4.2: Phí dịch vụ 2.5% được hạch toán doanh thu (Có TK 511) trên Sổ cái TT 71/2024 và KHÔNG sinh phiếu thu tiền mặt ảo trên Sổ quỹ
-        $settlementJe = \Modules\Finance\Infrastructure\Persistence\Models\JournalEntryModel::where('cooperative_id', $coop->id)
+        $settlementJe = JournalEntryModel::where('cooperative_id', $coop->id)
             ->where('source_type', 'HARVEST_SETTLEMENT')
             ->first();
         $this->assertNotNull($settlementJe);
-        $feeRevenueLine = \Modules\Finance\Infrastructure\Persistence\Models\JournalLineModel::where('journal_entry_id', $settlementJe->id)
+        $feeRevenueLine = JournalLineModel::where('journal_entry_id', $settlementJe->id)
             ->where('account_code', '511')
             ->first();
         $this->assertNotNull($feeRevenueLine, 'Chặng 4: Phí dịch vụ HTX phải được hạch toán vào doanh thu TK 511 trên Sổ cái');
