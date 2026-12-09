@@ -71,6 +71,20 @@ Artisan::command('audit:verify-chain {--cooperative= : Specific cooperative UUID
         }
     }
 
+    if (!$coopOpt) {
+        $globalRes = $auditQueryService->verifyHashChain(null, true);
+        if ($globalRes['total_blocks_checked'] > 0) {
+            $status = $globalRes['is_valid'] ? 'VALID' : 'TAMPERED';
+            $this->line("[GLOBAL] {$status} ({$globalRes['verified_continuous_blocks']}/{$globalRes['total_blocks_checked']} blocks)");
+            if (!$globalRes['is_valid']) {
+                $hasFailure = true;
+                foreach ($globalRes['anomalies'] as $anomaly) {
+                    $this->error("  -> {$anomaly['anomaly_type']} on {$anomaly['event_id']}: {$anomaly['description']}");
+                }
+            }
+        }
+    }
+
     return $hasFailure ? 1 : 0;
 })->purpose('Verify SHA-256 tamper-evident audit hash chain integrity across cooperatives');
 

@@ -26,20 +26,27 @@ class AuditService
             $requestId = request()->header('X-Request-ID');
             $ipAddress = request()->ip();
 
-            // Append-only audit record creation (scoped by cooperative_id and concurrency-locked)
+            // Append-only audit record creation (scoped by cooperative_id or isolated GLOBAL chain, concurrency-locked)
             if (Schema::hasTable('audit_events')) {
                 $persistAudit = function () use ($action, $entityType, $entityId, $before, $after, $currentActorId, $currentCoopId, $requestId, $ipAddress) {
                     if (DB::connection()->getDriverName() === 'pgsql') {
                         DB::statement('SELECT pg_advisory_xact_lock(hashtext(?))', [$currentCoopId ?: 'GLOBAL_AUDIT_CHAIN']);
                     }
 
-                    $query = AuditEventModel::query();
+                    $query = AuditEventModel::withoutGlobalScopes();
                     if ($currentCoopId) {
                         $query->where('cooperative_id', $currentCoopId);
+                    } else {
+                        $query->whereNull('cooperative_id');
                     }
 
                     $lastEvent = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')->lockForUpdate()->first();
                     $prevHash = $lastEvent?->current_hash ?: str_repeat('0', 64);
+
+                    $eventTimestamp = now();
+                    if ($lastEvent?->created_at && $eventTimestamp->lt($lastEvent->created_at)) {
+                        $eventTimestamp = $lastEvent->created_at->copy();
+                    }
 
                     $payloadData = [
                         'action' => $action,
@@ -66,7 +73,7 @@ class AuditService
                         'request_id' => $requestId,
                         'prev_hash' => $prevHash,
                         'current_hash' => $currentHash,
-                        'created_at' => now(),
+                        'created_at' => $eventTimestamp,
                     ]);
                 };
 
