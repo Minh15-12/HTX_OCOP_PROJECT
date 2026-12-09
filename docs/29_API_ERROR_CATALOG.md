@@ -757,7 +757,7 @@ For stock-sensitive mutations:
 
 ---
 
-# 21. Production Errors
+# 21. Production & Agrochemical / ICS Error Catalog
 
 Potential codes:
 
@@ -769,17 +769,67 @@ CROP_SEASON_ALREADY_CLOSED
 FARMING_LOG_NOT_EDITABLE
 HARVEST_NOT_ALLOWED
 PHI_NOT_SATISFIED
+ERR_HARVEST_PHI_VIOLATION
+ERR_GPS_LOCATION_REQUIRED
+ERR_EVIDENCE_PHOTO_REQUIRED
+ERR_EXTERNAL_LABEL_PHOTO_REQUIRED
+ERR_BANNED_PESTICIDE_VIOLATION
+ERR_MATERIAL_REGULATORY_RESTRICTED
+ERR_SUPPLY_PROHIBITED_SUBSTANCE
+ERR_TANK_MIX_CRITICAL_CONFLICT
+ERR_RULE_SYSTEM_LOCKED
+ERR_INVALID_ICS_POLICY
+ERR_ICS_POLICY_OUT_OF_BOUNDS
+ERR_CANNOT_DISABLE_LOCKED_INVARIANT
+ERR_EMPTY_BATCH_VERIFY
+ERR_BATCH_SIZE_EXCEEDED
+ERR_SPOT_CHECK_INSUFFICIENT
+ERR_BATCH_VERIFY_RISK_VIOLATION
+ERR_SELF_APPROVAL_FORBIDDEN
+ERR_REQUIRES_AMENDMENT_FLOW
+ERR_POST_HARVEST_REQUIRES_AMENDMENT
+ERR_ALREADY_VOIDED
+ERR_LOG_VOIDED
+ERR_INVALID_ATTACHMENT_FORMAT
+ERR_UNSUPPORTED_ATTACHMENT_MIME
+ERR_CORRUPTED_ATTACHMENT
+ERR_ATTACHMENT_TOO_LARGE
+ERR_INVALID_ATTACHMENT_CONTENT
+ERR_ATTACHMENT_STORAGE_FAILED
 ```
+
+### Detailed Mapping (Agrochemical Versioning, Tank-Mix, ICS Triage & Log Corrections)
+
+| Error Code | HTTP Status | Source / Trigger | Meaning |
+|---|---:|---|---|
+| `ERR_BANNED_PESTICIDE_VIOLATION` | 422 | `AgrochemicalCatalogService`, `FarmingLogService`, `FarmingLogCorrectionService` | Active ingredient is `BANNED` under the catalog version effective on `activity_date` |
+| `ERR_MATERIAL_REGULATORY_RESTRICTED` | 422 | `StockIssueService`, `FarmingLogService` | Referenced inventory `MaterialModel` or ingredient is banned/restricted and blocked for issue/application |
+| `ERR_SUPPLY_PROHIBITED_SUBSTANCE` | 422 | `MaterialService` | Attempt to register or activate a material matching banned pesticides |
+| `ERR_TANK_MIX_CRITICAL_CONFLICT` | 422 | `FarmingLogService`, `FarmingLogCorrectionService` | Tank-mix includes `CRITICAL_CONFLICT` / `PROHIBITED` pairs without explicit acknowledgement (or hard-blocked rule) |
+| `ERR_RULE_SYSTEM_LOCKED` | 422 | `AgrochemicalCatalogService` | Cooperative attempted to disable a locked system safety tank-mix rule (`is_system_locked = true`) |
+| `ERR_INVALID_ICS_POLICY` | 422 | `IcsPolicyConfig` | Non-numeric threshold passed to `PUT /agriculture/ics-policy` |
+| `ERR_ICS_POLICY_OUT_OF_BOUNDS` | 422 | `IcsPolicyConfig` | Threshold violates safe cooperative policy bounds `[min, max]` |
+| `ERR_CANNOT_DISABLE_LOCKED_INVARIANT` | 422 | `IcsPolicyConfig` | Client attempted to disable legal/architectural locked ICS invariants |
+| `ERR_EMPTY_BATCH_VERIFY` | 422 | `FarmingLogService::batchVerifyLogs` | Batch verification array empty |
+| `ERR_BATCH_SIZE_EXCEEDED` | 422 | `FarmingLogService::batchVerifyLogs` | Batch count exceeds cooperative `batch_verify_max_size` |
+| `ERR_SPOT_CHECK_INSUFFICIENT` | 422 | `FarmingLogService::batchVerifyLogs` | Supplied `spot_checked_ids` below required `batch_spot_check_percent` quorum |
+| `ERR_BATCH_VERIFY_RISK_VIOLATION` | 422 | `FarmingLogService::batchVerifyLogs` | Batch contains `YELLOW` or `RED` risk tier log (only `GREEN` allowed) |
+| `ERR_SELF_APPROVAL_FORBIDDEN` | 403 | `FarmingLogService::batchVerifyLogs` | Verifier cannot batch-approve a log they performed/submitted themselves (Separation of Duties) |
+| `ERR_REQUIRES_AMENDMENT_FLOW` | 422 | `FarmingLogCorrectionService` | Verified or frozen logs cannot be directly edited; must use immutable `POST /farming-logs/{id}/amendments` |
+| `ERR_POST_HARVEST_REQUIRES_AMENDMENT` | 422 | `FarmingLogCorrectionService` | Plot already has harvested lot linked to this season; direct correction/void blocked, requires Amendment |
+| `ERR_ALREADY_VOIDED` | 422 | `FarmingLogCorrectionService` | Log is already soft-voided (`VOIDED`) |
+| `ERR_LOG_VOIDED` | 422 | `FarmingLogCorrectionService` | Cannot create amendments against a soft-voided log |
+| `ERR_INVALID_ATTACHMENT_FORMAT` / `_MIME` / `_CONTENT` / `_TOO_LARGE` / `ERR_CORRUPTED_ATTACHMENT` | 422 | `FarmingLogAttachmentService` | Attachment validation failed (magic bytes, MIME whitelist, size > 10MB, base64 integrity) |
+| `ERR_ATTACHMENT_STORAGE_FAILED` | 500 | `FarmingLogAttachmentService` | Storage driver write error |
 
 Important:
 
-`PHI_NOT_SATISFIED` must only exist if the project specification defines a blocking or validation behavior for PHI.
+`PHI_NOT_SATISFIED` / `ERR_HARVEST_PHI_VIOLATION` must only exist because the project specification defines deterministic PHI blocking before safe harvest dates (`R-COP-001` / `R-AGRO-003`).
 
 Never hard-code:
 
-- pesticide PHI days;
-- material safety intervals;
-- crop-specific rules;
+- static pesticide PHI days;
+- static unversioned compatibility assumptions outside versioned catalog rules;
 
 inside the error catalog.
 
