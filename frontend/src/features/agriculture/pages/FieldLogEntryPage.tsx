@@ -14,9 +14,11 @@ import {
   Calendar,
   AlertTriangle,
   Search,
+  Edit3,
 } from 'lucide-react';
 import { FieldPlotSelectorCard, FieldPlotItem } from '../components/field/FieldPlotSelectorCard';
 import { FieldLogQuickForm } from '../components/field/FieldLogQuickForm';
+import { CorrectRejectedLogModal } from '../components/field/CorrectRejectedLogModal';
 import { fetchAllPlots, FarmPlot } from '@/services/farmPlotApi';
 import { fetchCropSeasons, CropSeason } from '@/services/cropSeasonApi';
 import { fetchFarmingLogs, createFarmingLog } from '@/services/farmingLogApi';
@@ -40,6 +42,7 @@ export const FieldLogEntryPage: React.FC = () => {
   const [offlineCount, setOfflineCount] = useState<number>(0);
   const [isSyncingOffline, setIsSyncingOffline] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
+  const [editingLogForCorrection, setEditingLogForCorrection] = useState<FarmingLog | null>(null);
 
   // Monitor network status & IndexedDB offline queue
   useEffect(() => {
@@ -481,14 +484,22 @@ export const FieldLogEntryPage: React.FC = () => {
           </div>
           <div className="space-y-1.5">
             {rejectedLogs.slice(0, 3).map((rl) => (
-              <div key={rl.id} className="p-2 rounded-xl bg-white/80 border border-rose-200 flex flex-wrap items-center justify-between gap-2">
-                <div>
+              <div key={rl.id} className="p-2.5 rounded-xl bg-white/90 border border-rose-200 flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
                   <span className="font-mono font-bold text-rose-900">{rl.plot_code}</span>
                   <span className="text-slate-500 mx-1.5">&bull; {rl.activity_date}</span>
-                  <span className="font-semibold text-rose-800">
+                  <span className="font-semibold text-rose-800 break-words">
                     Lý do: {rl.rejection_reason || 'Cần bổ sung thông tin giải trình'}
                   </span>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setEditingLogForCorrection(rl)}
+                  className="px-3 py-1.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-black text-[11px] flex items-center gap-1.5 shrink-0 transition cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Sửa &amp; Giải trình</span>
+                </button>
               </div>
             ))}
           </div>
@@ -649,24 +660,51 @@ export const FieldLogEntryPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* PHI status badge */}
-                  {log.phi_days && log.phi_days > 0 ? (
-                    <div className="shrink-0 flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
-                      <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Cách ly {log.phi_days} ngày (đến {log.safe_harvest_date})</span>
-                    </div>
-                  ) : (
-                    <div className="shrink-0 flex items-center gap-1 text-emerald-700 text-xs font-semibold">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>An toàn thu hoạch</span>
-                    </div>
-                  )}
+                  {/* PHI status badge & Correction trigger */}
+                  <div className="shrink-0 flex items-center gap-2 flex-wrap">
+                    {log.status === 'VOIDED' ? (
+                      <span className="px-2.5 py-1 rounded-xl bg-slate-200 text-slate-700 text-[11px] font-bold">
+                        Đã hủy (VOIDED)
+                      </span>
+                    ) : log.phi_days && log.phi_days > 0 ? (
+                      <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+                        <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
+                        <span>Cách ly {log.phi_days} ngày (đến {log.safe_harvest_date})</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1 text-emerald-700 text-xs font-semibold">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>An toàn thu hoạch</span>
+                      </div>
+                    )}
+
+                    {(log.status === 'REJECTED' || log.status === 'SUBMITTED') && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingLogForCorrection(log)}
+                        className="px-2.5 py-1 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        <span>{log.status === 'REJECTED' ? 'Giải trình' : 'Sửa / Hủy'}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
         )}
       </section>
+
+      <CorrectRejectedLogModal
+        isOpen={Boolean(editingLogForCorrection)}
+        onClose={() => setEditingLogForCorrection(null)}
+        log={editingLogForCorrection}
+        onSuccess={() => {
+          void queryClient.invalidateQueries({ queryKey: ['farmingLogs'] });
+          void queryClient.invalidateQueries({ queryKey: ['farmPlots'] });
+        }}
+      />
     </div>
   );
 };

@@ -1,12 +1,18 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { useState, useMemo, useEffect } from 'react';
 import type { ActivityType, FarmingLogPayload, FarmingLogItem } from '@/types/agriculture';
 import { compressImage } from '../../utils/imageCompressor';
-import { calculateSafeHarvestDate, fetchBannedPesticides } from '@/services/farmingLogApi';
+import { calculateSafeHarvestDate } from '@/services/farmingLogApi';
+import { fetchIcsPolicy } from '@/services/agrochemicalApi';
 import { inventoryApi } from '@/services/inventoryApi';
+import { useQuery } from '@tanstack/react-query';
 import { useToast } from '@/components/ui/ToastNotification';
 import { useAuthStore } from '@/stores/authStore';
-import { saveOfflineLogAsync } from '../../utils/offlineLogStorage';
+import {
+  getIcsPolicyCache,
+  saveIcsPolicyCache,
+  saveOfflineLogAsync,
+} from '../../utils/offlineLogStorage';
+import { useTankMixCompatibility } from '../../hooks/useTankMixCompatibility';
 
 function getLocalTodayDate(): string {
   const now = new Date();
@@ -37,6 +43,13 @@ export function useFieldLogQuickForm({
   const { showToast } = useToast();
   const { user } = useAuthStore();
 
+  const isMemberRole = useMemo(() => {
+    const roles = (user as any)?.roles || [];
+    return Array.isArray(roles)
+      ? roles.some((r: any) => (typeof r === 'string' ? r : r?.code) === 'HTX_MEMBER')
+      : false;
+  }, [user]);
+
   const [activityType, setActivityType] = useState<ActivityType>('FERTILIZATION');
   const [activityDate, setActivityDate] = useState<string>(() => getLocalTodayDate());
   const [description, setDescription] = useState<string>('');
@@ -62,8 +75,8 @@ export function useFieldLogQuickForm({
       item_type: 'PESTICIDE',
       active_ingredient: '',
       resistance_group: '',
-      quantity_applied: 1,
-      unit: 'Lít',
+      quantity_applied: 100,
+      unit: 'ml',
       phi_days: 0,
       material_lot_number: '',
       material_export_slip_code: '',
@@ -76,57 +89,58 @@ export function useFieldLogQuickForm({
   const [gpsLoading, setGpsLoading] = useState<boolean>(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [distanceToEdge, setDistanceToEdge] = useState<number | null>(null);
+  const [gpsToleranceMeters, setGpsToleranceMeters] = useState<number>(50);
 
   const [photos, setPhotos] = useState<string[]>([]);
   const [isCompressingPhoto, setIsCompressingPhoto] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [conflictModalOpen, setConflictModalOpen] = useState(false);
+  const [pendingPayload, setPendingPayload] = useState<FarmingLogPayload | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadPolicy = async () => {
+      try {
+        if (navigator.onLine) {
+          const policy = await fetchIcsPolicy();
+          if (active && policy?.gps_tolerance_meters) {
+            setGpsToleranceMeters(policy.gps_tolerance_meters);
+            void saveIcsPolicyCache(policy);
+          }
+          return;
+        }
+      } catch {}
+      const cached = await getIcsPolicyCache();
+      if (active && cached?.gps_tolerance_meters) {
+        setGpsToleranceMeters(cached.gps_tolerance_meters);
+      }
+    };
+    void loadPolicy();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const { data: warehouseMaterials = [] } = useQuery({
     queryKey: ['materials', 'for-field-log'],
     queryFn: () => inventoryApi.getMaterials(),
   });
 
-  useEffect(() => {
-    if (
-      warehouseMaterials.length > 0 &&
-      tankMixItems.length === 1 &&
-      !tankMixItems[0].material_name &&
-      !tankMixItems[0].material_id
-    ) {
-      const firstPesticide =
-        warehouseMaterials.find(
-          (m: any) =>
-            String(m.category || '').toUpperCase().includes('PESTICIDE') ||
-            String(m.category || '').includes('BVTV')
-        ) || warehouseMaterials[0];
-      if (firstPesticide) {
-        setTankMixItems([
-          {
-            material_id: firstPesticide.id,
-            material_name: firstPesticide.name,
-            item_type: 'PESTICIDE',
-            active_ingredient: (firstPesticide as any).activeIngredient || '',
-            resistance_group: '',
-            quantity_applied: 1,
-            unit: firstPesticide.unit || 'Lít',
-            phi_days: (firstPesticide as any).phiDays || 0,
-            material_lot_number: '',
-            material_export_slip_code: '',
-          },
-        ]);
-      }
-    }
-  }, [warehouseMaterials, tankMixItems]);
-
-  const { data: bannedPesticides = [] } = useQuery({
-    queryKey: ['bannedPesticides'],
-    queryFn: () => fetchBannedPesticides(),
+  const { catalogIngredients, compatResult, isCheckingCompat, setCompatResult } = useTankMixCompatibility({
+    enabled: activityType === 'SPRAYING' || activityType === 'BIOCONTROL',
+    plotId: selectedPlotId,
+    activityDate,
+    activityType,
+    items: activityType === 'SPRAYING' ? tankMixItems : [],
   });
 
   const maxPhiDays = useMemo(() => {
     if (activityType !== 'SPRAYING') return 0;
-    return tankMixItems.reduce((max, item) => Math.max(max, Number(item.phi_days) || 0), 0);
-  }, [activityType, tankMixItems]);
+    const itemMax = tankMixItems.reduce((max, item) => Math.max(max, Number(item.phi_days) || 0), 0);
+    return Math.max(itemMax, compatResult?.max_phi_days || 0);
+  }, [activityType, tankMixItems, compatResult?.max_phi_days]);
 
   const safeHarvestDate = useMemo(() => calculateSafeHarvestDate(activityDate, maxPhiDays), [activityDate, maxPhiDays]);
 
@@ -137,18 +151,12 @@ export function useFieldLogQuickForm({
 
   const bannedViolation = useMemo(() => {
     if (activityType !== 'SPRAYING') return null;
-    for (const it of tankMixItems) {
-      if (it.active_ingredient) {
-        const lower = it.active_ingredient.toLowerCase();
-        for (const banned of bannedPesticides) {
-          if (lower.includes(banned.toLowerCase())) {
-            return `Hoạt chất "${it.active_ingredient}" nằm trong danh mục CẤM SỬ DỤNG theo Thông tư 75/2025/TT-BNNMT!`;
-          }
-        }
-      }
+    if (compatResult?.overall_severity === 'PROHIBITED') {
+      const ban = compatResult.warnings.find((w) => w.severity === 'PROHIBITED');
+      return ban?.reason || 'Phát hiện hoạt chất CẤM SỬ DỤNG hoặc vật tư bị đình chỉ lưu hành!';
     }
     return null;
-  }, [activityType, tankMixItems, bannedPesticides]);
+  }, [activityType, compatResult]);
 
   const handleToggleVoice = () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -212,8 +220,8 @@ export function useFieldLogQuickForm({
           const dLng = (lng - plotGpsLng) * 111320 * Math.cos((plotGpsLat * Math.PI) / 180);
           const dist = Math.round(Math.sqrt(dLat * dLat + dLng * dLng));
           setDistanceToEdge(dist);
-          if (dist > 50) {
-            showToast(`Cảnh báo: GPS lệch cách mép thửa ${dist}m (Dung sai cho phép: 50m)`, 'info');
+          if (dist > gpsToleranceMeters) {
+            showToast(`Cảnh báo: GPS lệch cách mép thửa ${dist}m (Dung sai cho phép: ${gpsToleranceMeters}m)`, 'info');
           } else {
             showToast(`Đã xác thực vị trí tại ruộng (Sai số ${dist}m, độ chính xác ${acc}m)!`, 'success');
           }
@@ -246,18 +254,17 @@ export function useFieldLogQuickForm({
       showToast('Tối đa phối trộn 4 loại vật tư trong 1 lần phun', 'info');
       return;
     }
-    const fallbackMaterial = warehouseMaterials[0];
     setTankMixItems((prev) => [
       ...prev,
       {
-        material_id: fallbackMaterial?.id || '',
-        material_name: fallbackMaterial?.name || '',
+        material_id: '',
+        material_name: '',
         item_type: 'PESTICIDE',
-        active_ingredient: (fallbackMaterial as any)?.activeIngredient || '',
+        active_ingredient: '',
         resistance_group: '',
-        quantity_applied: 1,
-        unit: fallbackMaterial?.unit || 'Lít',
-        phi_days: (fallbackMaterial as any)?.phiDays || 0,
+        quantity_applied: 100,
+        unit: 'ml',
+        phi_days: 0,
         material_lot_number: '',
         material_export_slip_code: '',
       },
@@ -418,31 +425,91 @@ export function useFieldLogQuickForm({
       phi_days: maxPhiDays,
     };
 
+    if (compatResult?.overall_severity === 'CRITICAL_CONFLICT') {
+      setPendingPayload(payload);
+      setConflictModalOpen(true);
+      return;
+    }
+
+    setPendingPayload(payload);
+    setReviewModalOpen(true);
+  };
+
+  const executePayloadSubmit = async (payloadToSend: FarmingLogPayload) => {
     try {
       if (!navigator.onLine) {
-        await saveOfflineLogAsync(payload);
+        await saveOfflineLogAsync(payloadToSend);
         showToast('Mất sóng Internet! Đã lưu tạm an toàn vào IndexedDB trên máy. Sẽ tự đồng bộ khi có mạng.', 'info');
         setDescription('');
         setPhotos([]);
+        setReviewModalOpen(false);
+        setConflictModalOpen(false);
+        setPendingPayload(null);
         onSuccess();
         return;
       }
 
-      await onSubmit(payload);
+      await onSubmit(payloadToSend);
       setDescription('');
       setPhotos([]);
       setFertMaterialId('');
       setFertQuantityApplied('');
+      setReviewModalOpen(false);
+      setConflictModalOpen(false);
+      setPendingPayload(null);
       onSuccess();
     } catch (err: any) {
       if (err?.message?.includes('Network') || err?.message?.includes('Failed to fetch')) {
-        await saveOfflineLogAsync(payload);
+        await saveOfflineLogAsync(payloadToSend);
         showToast('Lỗi mạng truyền dẫn! Đã lưu bản ghi vào hàng đợi ngoại tuyến IndexedDB.', 'info');
+        setReviewModalOpen(false);
+        setConflictModalOpen(false);
+        setPendingPayload(null);
         onSuccess();
         return;
       }
-      setValidationError(err?.message || 'Có lỗi khi lưu nhật ký. Vui lòng thử lại!');
+
+      const errCode = err?.response?.data?.error?.code ?? err?.response?.data?.code ?? err?.code;
+      const compatFromServer =
+        err?.response?.data?.error?.details?.compatibility ?? err?.response?.data?.details?.compatibility;
+
+      if (errCode === 'ERR_TANK_MIX_CRITICAL_CONFLICT') {
+        if (compatFromServer) {
+          setCompatResult(compatFromServer);
+        }
+        setReviewModalOpen(false);
+        setPendingPayload(payloadToSend);
+        setConflictModalOpen(true);
+        return;
+      }
+
+      setReviewModalOpen(false);
+      setValidationError(err?.response?.data?.message || err?.message || 'Có lỗi khi lưu nhật ký. Vui lòng thử lại!');
     }
+  };
+
+  const handleConfirmReviewSubmit = async () => {
+    if (!pendingPayload) return;
+    await executePayloadSubmit(pendingPayload);
+  };
+
+  const handleConfirmConflictIncident = async (note: string) => {
+    if (!pendingPayload) return;
+    await executePayloadSubmit({
+      ...pendingPayload,
+      conflict_acknowledged: true,
+      conflict_acknowledgement_note: note,
+    });
+  };
+
+  const handleRemoveConflictingItem = (itemName: string) => {
+    setTankMixItems((prev) => {
+      if (prev.length <= 1) return prev;
+      const filtered = prev.filter((it) => it.material_name !== itemName);
+      return filtered.length > 0 ? filtered : prev;
+    });
+    setConflictModalOpen(false);
+    setPendingPayload(null);
   };
 
   return {
@@ -453,6 +520,10 @@ export function useFieldLogQuickForm({
     description,
     setDescription,
     isVoiceRecording,
+    isMemberRole,
+    catalogIngredients,
+    compatResult,
+    isCheckingCompat,
     fertMaterialId,
     handleSelectFertMaterial,
     fertQuantityApplied,
@@ -488,6 +559,14 @@ export function useFieldLogQuickForm({
     maxPhiDays,
     safeHarvestDate,
     hasHarvestCollision,
+    reviewModalOpen,
+    setReviewModalOpen,
+    conflictModalOpen,
+    setConflictModalOpen,
+    pendingPayload,
+    handleConfirmReviewSubmit,
+    handleConfirmConflictIncident,
+    handleRemoveConflictingItem,
     handleToggleVoice,
     handleGetGps,
     handleUsePlotGps,

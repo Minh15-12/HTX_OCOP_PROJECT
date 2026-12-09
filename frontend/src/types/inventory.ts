@@ -19,6 +19,10 @@ export interface Material {
   description?: string;
   phiDays?: number;
   activeIngredient?: string;
+  rawCategory?: string;
+  regulatoryStatus?: 'ALLOWED' | 'REGULATORY_RESTRICTED' | 'DISCONTINUED' | string;
+  restrictedReason?: string | null;
+  activeIngredientId?: string | null;
   status: 'ACTIVE' | 'INACTIVE';
 }
 

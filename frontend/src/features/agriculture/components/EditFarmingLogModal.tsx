@@ -13,6 +13,8 @@ import { updateFarmingLog, calculateSafeHarvestDate } from '@/services/farmingLo
 import { inventoryApi } from '@/services/inventoryApi';
 import { useToast } from '@/components/ui/ToastNotification';
 import { FieldTankMixSection } from './field/FieldTankMixSection';
+import { useTankMixCompatibility } from '../hooks/useTankMixCompatibility';
+import { useAuthStore } from '@/stores/authStore';
 
 interface EditFarmingLogModalProps {
   isOpen: boolean;
@@ -28,6 +30,10 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
   onSuccess,
 }) => {
   const { showToast } = useToast();
+  const { user } = useAuthStore();
+  const isMemberRole = Array.isArray((user as any)?.roles)
+    ? (user as any).roles.some((r: any) => (typeof r === 'string' ? r : r?.code) === 'HTX_MEMBER')
+    : false;
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -102,12 +108,21 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
 
   const isTankMixMode = activityType === 'SPRAYING' || tankMixItems.length > 0;
 
+  const { compatResult, isCheckingCompat, catalogIngredients } = useTankMixCompatibility({
+    enabled: Boolean(isOpen && log && isTankMixMode),
+    plotId: log?.plot_id,
+    activityDate,
+    activityType,
+    items: tankMixItems,
+  });
+
   const effectivePhiDays = useMemo(() => {
     if (isTankMixMode && tankMixItems.length > 0) {
-      return tankMixItems.reduce((max, it) => Math.max(max, Number(it.phi_days) || 0), 0);
+      const itemMax = tankMixItems.reduce((max, it) => Math.max(max, Number(it.phi_days) || 0), 0);
+      return Math.max(itemMax, compatResult?.max_phi_days || 0);
     }
     return phiDays;
-  }, [isTankMixMode, tankMixItems, phiDays]);
+  }, [isTankMixMode, tankMixItems, phiDays, compatResult?.max_phi_days]);
 
   if (!isOpen || !log) return null;
 
@@ -284,10 +299,14 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
             <FieldTankMixSection
               tankMixItems={tankMixItems}
               warehouseMaterials={warehouseMaterials}
+              catalogIngredients={catalogIngredients}
               maxPhiDays={effectivePhiDays}
               safeHarvestDate={liveSafeDate}
               waterVolumeLiters={waterVolumeLiters}
               onChangeWaterVolumeLiters={setWaterVolumeLiters}
+              compatibilityResult={compatResult}
+              isCheckingCompatibility={isCheckingCompat}
+              isMemberRole={isMemberRole}
               onAddItem={handleAddTankMixItem}
               onRemoveItem={handleRemoveTankMixItem}
               onUpdateItem={handleUpdateTankMixItem}
