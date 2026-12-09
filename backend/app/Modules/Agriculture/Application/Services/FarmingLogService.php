@@ -882,7 +882,165 @@ class FarmingLogService
             cooperativeId: $log->cropSeason->productionUnit->cooperative_id
         );
 
-        return $log->fresh(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'phiCalculations']);
+        return $log->fresh(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'attachments', 'phiCalculations']);
+    }
+
+    /**
+     * Duyệt hàng loạt có kiểm soát (Guarded Batch Verify):
+     * Chỉ cho phép các nhật ký Luồng Xanh (GREEN), trạng thái SUBMITTED, đủ tỷ lệ kiểm tra mẫu (spot-check),
+     * áp dụng khóa dòng (lockForUpdate) và chặn tuyệt đối tự duyệt phiếu của chính mình.
+     */
+    public function batchVerifyLogs(
+        array $logIds,
+        array $spotCheckedIds = [],
+        ?string $verifierId = null,
+        ?string $notes = null
+    ): array {
+        $logIds = array_values(array_unique(array_filter(array_map('strval', $logIds))));
+        $spotCheckedIds = array_values(array_unique(array_filter(array_map('strval', $spotCheckedIds))));
+
+        if (empty($logIds)) {
+            throw new DomainException('Danh sách nhật ký duyệt hàng loạt không được rỗng.', 'ERR_EMPTY_BATCH_VERIFY', null, 422);
+        }
+
+        $actorId = $verifierId ?: (auth()->check() ? auth()->id() : null);
+        $coopId = $this->tenantContext->hasTenant()
+            ? $this->tenantContext->getCooperativeId()
+            : auth()->user()?->cooperative_id;
+
+        $policy = $this->icsPolicyService->getForCooperative($coopId);
+
+        if (count($logIds) > $policy->batchVerifyMaxSize) {
+            throw new DomainException(
+                "Số lượng duyệt hàng loạt (".count($logIds).") vượt giới hạn cho phép của HTX ({$policy->batchVerifyMaxSize} bản ghi/lần).",
+                'ERR_BATCH_SIZE_EXCEEDED',
+                ['max_size' => $policy->batchVerifyMaxSize],
+                422
+            );
+        }
+
+        $spotCheckedValidCount = count(array_intersect($logIds, $spotCheckedIds));
+        $requiredSpotCount = (int) ceil(count($logIds) * ($policy->batchSpotCheckPercent / 100.0));
+        if ($requiredSpotCount > 0 && $spotCheckedValidCount < $requiredSpotCount) {
+            throw new DomainException(
+                "Theo quy chế HTX (tối thiểu {$policy->batchSpotCheckPercent}%), vui lòng kiểm tra mẫu đối chiếu ít nhất {$requiredSpotCount} nhật ký trong lô trước khi ký duyệt.",
+                'ERR_SPOT_CHECK_INSUFFICIENT',
+                ['required_spot_count' => $requiredSpotCount, 'provided' => $spotCheckedValidCount],
+                422
+            );
+        }
+
+        $batchVerifyId = (string) Str::uuid();
+
+        return DB::transaction(function () use ($logIds, $spotCheckedIds, $spotCheckedValidCount, $actorId, $coopId, $notes, $batchVerifyId) {
+            $lockedLogs = FarmingLogModel::with('cropSeason.productionUnit')
+                ->whereIn('id', $logIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($lockedLogs->count() !== count($logIds)) {
+                throw new DomainException('Một hoặc nhiều nhật ký không tồn tại trong hệ thống.', 'FARMING_LOG_NOT_FOUND', null, 404);
+            }
+
+            $plotIdsToRecheck = [];
+            $resolvedCoopId = $coopId;
+
+            foreach ($lockedLogs as $log) {
+                $logCoopId = $log->cropSeason?->productionUnit?->cooperative_id;
+                if ($coopId && $logCoopId !== $coopId) {
+                    throw new DomainException(
+                        'Bạn không có quyền duyệt nhật ký thuộc Hợp tác xã khác.',
+                        'UNAUTHORIZED_TENANT_ACCESS',
+                        ['log_id' => $log->id],
+                        403
+                    );
+                }
+                if (!$resolvedCoopId && $logCoopId) {
+                    $resolvedCoopId = $logCoopId;
+                }
+
+                if ($log->cropSeason?->logbook_status === 'FROZEN_ARCHIVED') {
+                    throw new DomainException(
+                        "Sổ nhật ký mùa vụ của nhật ký [{$log->id}] đã đóng băng (FROZEN_ARCHIVED).",
+                        'LOGBOOK_FROZEN',
+                        ['log_id' => $log->id],
+                        403
+                    );
+                }
+
+                if ($log->status !== 'SUBMITTED') {
+                    throw new DomainException(
+                        "Nhật ký [{$log->id}] đang ở trạng thái {$log->status}, không thể duyệt hàng loạt.",
+                        'ERR_BATCH_VERIFY_INVALID_STATUS',
+                        ['log_id' => $log->id, 'status' => $log->status],
+                        422
+                    );
+                }
+
+                if ($log->ics_risk_tier !== 'GREEN'
+                    || in_array($log->compatibility_status, ['CRITICAL_CONFLICT', 'PROHIBITED'], true)
+                    || (bool) $log->is_backdated) {
+                    throw new DomainException(
+                        "Từ chối duyệt hàng loạt: Nhật ký [{$log->id}] thuộc luồng {$log->ics_risk_tier} hoặc có dấu hiệu bất thường, bắt buộc hậu kiểm đơn lẻ.",
+                        'ERR_BATCH_VERIFY_RISK_VIOLATION',
+                        ['log_id' => $log->id, 'ics_risk_tier' => $log->ics_risk_tier],
+                        422
+                    );
+                }
+
+                if ($actorId && $log->performed_by && $log->performed_by === $actorId) {
+                    throw new DomainException(
+                        'Vi phạm nguyên tắc phân tách trách nhiệm (SoD): Không thể tự duyệt nhật ký do chính mình ghi nhận.',
+                        'ERR_SELF_APPROVAL_FORBIDDEN',
+                        ['log_id' => $log->id],
+                        403
+                    );
+                }
+            }
+
+            foreach ($lockedLogs as $log) {
+                $log->update([
+                    'status' => 'VERIFIED',
+                    'verified_by' => $actorId,
+                    'verified_at' => now(),
+                    'batch_verify_id' => $batchVerifyId,
+                    'rejection_reason' => null,
+                ]);
+
+                if (($log->phi_days ?? 0) > 0) {
+                    PhiCalculationModel::where('farming_log_id', $log->id)
+                        ->where('status', 'CANCELLED')
+                        ->update(['status' => 'ACTIVE']);
+                    $plotIdsToRecheck[$log->plot_id] = true;
+                }
+            }
+
+            foreach (array_keys($plotIdsToRecheck) as $plotId) {
+                $this->recheckPlotQuarantineStatus((string) $plotId);
+            }
+
+            $this->auditService->log(
+                action: 'FARMING_LOG_BATCH_VERIFIED',
+                entityType: 'FarmingLogBatch',
+                entityId: $batchVerifyId,
+                after: [
+                    'batch_verify_id' => $batchVerifyId,
+                    'verified_count' => $lockedLogs->count(),
+                    'log_ids' => $logIds,
+                    'spot_checked_ids' => array_values(array_intersect($logIds, $spotCheckedIds)),
+                    'notes' => $notes,
+                ],
+                cooperativeId: $resolvedCoopId
+            );
+
+            return [
+                'batch_verify_id' => $batchVerifyId,
+                'verified_count' => $lockedLogs->count(),
+                'spot_checked_count' => $spotCheckedValidCount,
+                'log_ids' => $logIds,
+            ];
+        });
     }
 
     /**

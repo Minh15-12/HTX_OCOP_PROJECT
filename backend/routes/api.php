@@ -214,6 +214,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::post('/farming-logs', [FarmingLogController::class, 'store'])->name('api.farming-logs.store');
     Route::get('/farming-logs/banned-pesticides', [FarmingLogController::class, 'bannedPesticides'])->name('api.farming-logs.banned-pesticides');
     Route::post('/farming-logs/check-compatibility', [FarmingLogController::class, 'checkCompatibility'])->name('api.farming-logs.check-compatibility');
+    Route::post('/farming-logs/batch-verify', [FarmingLogController::class, 'batchVerify'])->name('api.farming-logs.batch-verify');
     Route::post('/farming-logs/batch-sync', [FarmingLogController::class, 'batchSync'])->name('api.farming-logs.batch-sync');
     Route::get('/farming-logs/{id}', [FarmingLogController::class, 'show'])->name('api.farming-logs.show');
     Route::patch('/farming-logs/{id}', [FarmingLogController::class, 'update'])->name('api.farming-logs.update');

@@ -11,6 +11,7 @@ use Modules\Agriculture\Application\DTOs\CreateFarmingLogDTO;
 use Modules\Agriculture\Application\DTOs\UpdateFarmingLogDTO;
 use Modules\Agriculture\Application\Services\FarmingLogService;
 use Modules\Agriculture\Application\Services\TankMixCompatibilityService;
+use Modules\Agriculture\Presentation\Http\Requests\BatchVerifyFarmingLogsRequest;
 use Modules\Agriculture\Presentation\Http\Requests\CheckTankMixCompatibilityRequest;
 use Modules\Agriculture\Presentation\Http\Requests\CreateFarmingLogRequest;
 use Modules\Agriculture\Presentation\Http\Requests\RejectFarmingLogRequest;
@@ -299,6 +300,28 @@ class FarmingLogController extends BaseController
         return ApiResponse::success(
             data: $result,
             message: 'Đánh giá tương thích bình phun thành công'
+        );
+    }
+
+    /**
+     * Duyệt hàng loạt có kiểm soát cho các nhật ký Luồng Xanh (Guarded Batch Verify)
+     */
+    public function batchVerify(BatchVerifyFarmingLogsRequest $request): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền duyệt hàng loạt nhật ký canh tác', status: 403);
+        }
+
+        $result = $this->logService->batchVerifyLogs(
+            logIds: $request->input('log_ids', []),
+            spotCheckedIds: $request->input('spot_checked_ids', []),
+            verifierId: auth()->id(),
+            notes: $request->input('notes')
+        );
+
+        return ApiResponse::success(
+            data: $result,
+            message: "Đã thẩm định hàng loạt {$result['verified_count']} nhật ký Luồng Xanh thành công"
         );
     }
 }
