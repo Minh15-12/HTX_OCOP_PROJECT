@@ -304,7 +304,7 @@ class FarmingLogPrecheckService
 
         foreach ($materialIds as $matId) {
             $issuedQty = (float) StockIssueLineModel::where('material_id', $matId)
-                ->whereHas('issue', function ($q) use ($log) {
+                ->whereHas('stockIssue', function ($q) use ($log) {
                     $q->where('crop_season_id', $log->crop_season_id)
                         ->whereIn('status', ['APPROVED', 'ISSUED']);
                 })

@@ -178,8 +178,10 @@ class FarmingLogService
             'material',
             'items.material',
             'attachments',
-            'revisions',
-            'amendments',
+            'revisions.corrector',
+            'amendments.creator',
+            'amendments.approver',
+            'voidedBy',
             'materialUsages',
             'phiCalculations',
         ])->find($id);

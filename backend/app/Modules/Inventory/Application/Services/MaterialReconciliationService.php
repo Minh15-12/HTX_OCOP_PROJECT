@@ -164,7 +164,7 @@ class MaterialReconciliationService
         ])
             ->where('crop_season_id', $cropSeasonId)
             ->where(function ($q) {
-                $q->whereNull('status')->orWhere('status', '!=', 'REJECTED');
+                $q->whereNull('status')->orWhereNotIn('status', ['REJECTED', 'VOIDED']);
             });
 
         if ($memberPlotIds !== null) {

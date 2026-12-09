@@ -166,6 +166,7 @@ class HarvestService
 
         $latestSprayLog = FarmingLogModel::where('crop_season_id', $season->id)
             ->where('plot_id', $plot->id)
+            ->whereNotIn('status', ['REJECTED', 'VOIDED'])
             ->whereNotNull('active_ingredient')
             ->where('activity_date', '<=', $dto->harvestDate)
             ->orderBy('activity_date', 'desc')
@@ -517,14 +518,23 @@ class HarvestService
         // Gate Check: Enforce PHI safety check; if harvest_date < safe_harvest_date, throw ERR_HARVEST_PHI_VIOLATION (HTTP 400)
         $this->verifyPhiSafety($harvest->crop_season_id, $harvest->plot_id, $harvestDate);
 
+        $requiresKcsLabMandate = FarmingLogModel::where('crop_season_id', $harvest->crop_season_id)
+            ->where('plot_id', $harvest->plot_id)
+            ->whereNotIn('status', ['REJECTED', 'VOIDED'])
+            ->where('requires_kcs_lab', true)
+            ->exists();
+
         $before = $harvest->toArray();
         $gateCheckData = array_merge([
             'passed' => true,
             'phi_checked' => true,
+            'requires_kcs_lab_mandate' => $requiresKcsLabMandate,
             'safe_harvest_date' => $harvestDate,
             'harvest_date' => $harvestDate,
             'checked_at' => now()->toIso8601String(),
-            'note' => $params['note'] ?? 'Cổng nông trường: Đạt đối soát an toàn PHI',
+            'note' => $params['note'] ?? ($requiresKcsLabMandate
+                ? 'Đạt PHI cổng nông trường — CHÚ Ý: Thửa đất có nhật ký phối trộn/thuốc ngoài HTX, BẮT BUỘC test nhanh Quick Lab!'
+                : 'Cổng nông trường: Đạt đối soát an toàn PHI'),
         ], $params);
 
         $harvest->update([
@@ -687,7 +697,7 @@ class HarvestService
             ->where('safety_date', '>', $harvestDate)
             ->whereHas('farmingLog', function ($q) use ($plotId, $harvestDate) {
                 $q->where('plot_id', $plotId)
-                    ->where('status', '!=', 'REJECTED')
+                    ->whereNotIn('status', ['REJECTED', 'VOIDED'])
                     ->whereDate('activity_date', '<=', $harvestDate);
             })
             ->orderBy('safety_date', 'desc')

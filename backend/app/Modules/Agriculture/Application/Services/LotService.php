@@ -97,7 +97,7 @@ class LotService
         $logs = FarmingLogModel::with(['performer', 'material', 'items.material'])
             ->where('crop_season_id', $season->id)
             ->where('plot_id', $plot->id)
-            ->where('status', '!=', 'REJECTED')
+            ->whereNotIn('status', ['REJECTED', 'VOIDED'])
             ->where('activity_date', '<=', $harvest->harvest_date->format('Y-m-d'))
             ->orderBy('activity_date', 'desc')
             ->get();

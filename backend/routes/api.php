@@ -222,6 +222,9 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::post('/farming-logs/{id}/verify', [FarmingLogController::class, 'verify'])->name('api.farming-logs.verify');
     Route::post('/farming-logs/{id}/reject', [FarmingLogController::class, 'reject'])->name('api.farming-logs.reject');
     Route::post('/farming-logs/{id}/unverify', [FarmingLogController::class, 'unverify'])->name('api.farming-logs.unverify');
+    Route::post('/farming-logs/{id}/correct', [FarmingLogController::class, 'correct'])->name('api.farming-logs.correct');
+    Route::post('/farming-logs/{id}/void', [FarmingLogController::class, 'void'])->name('api.farming-logs.void');
+    Route::post('/farming-logs/{id}/amendments', [FarmingLogController::class, 'amendments'])->name('api.farming-logs.amendments.store');
 
     // Material Usage APIs (Section 17 of 12_API_SPECIFICATION.md)
     Route::get('/farming-logs/{log_id}/material-usages', [MaterialUsageController::class, 'indexByLog'])->name('api.farming-logs.usages.index');

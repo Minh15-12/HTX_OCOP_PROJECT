@@ -9,21 +9,27 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Modules\Agriculture\Application\DTOs\CreateFarmingLogDTO;
 use Modules\Agriculture\Application\DTOs\UpdateFarmingLogDTO;
+use Modules\Agriculture\Application\Services\FarmingLogCorrectionService;
 use Modules\Agriculture\Application\Services\FarmingLogService;
 use Modules\Agriculture\Application\Services\TankMixCompatibilityService;
 use Modules\Agriculture\Presentation\Http\Requests\BatchVerifyFarmingLogsRequest;
 use Modules\Agriculture\Presentation\Http\Requests\CheckTankMixCompatibilityRequest;
+use Modules\Agriculture\Presentation\Http\Requests\CorrectFarmingLogRequest;
+use Modules\Agriculture\Presentation\Http\Requests\CreateFarmingLogAmendmentRequest;
 use Modules\Agriculture\Presentation\Http\Requests\CreateFarmingLogRequest;
 use Modules\Agriculture\Presentation\Http\Requests\RejectFarmingLogRequest;
 use Modules\Agriculture\Presentation\Http\Requests\UpdateFarmingLogRequest;
 use Modules\Agriculture\Presentation\Http\Requests\VerifyFarmingLogRequest;
+use Modules\Agriculture\Presentation\Http\Requests\VoidFarmingLogRequest;
+use Modules\Agriculture\Presentation\Http\Resources\FarmingLogAmendmentResource;
 use Modules\Agriculture\Presentation\Http\Resources\FarmingLogResource;
 
 class FarmingLogController extends BaseController
 {
     public function __construct(
         private readonly FarmingLogService $logService,
-        private readonly TankMixCompatibilityService $compatibilityService
+        private readonly TankMixCompatibilityService $compatibilityService,
+        private readonly FarmingLogCorrectionService $correctionService
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -322,6 +328,60 @@ class FarmingLogController extends BaseController
         return ApiResponse::success(
             data: $result,
             message: "Đã thẩm định hàng loạt {$result['verified_count']} nhật ký Luồng Xanh thành công"
+        );
+    }
+
+    /**
+     * Xã viên / Kỹ sư sửa và gửi lại nhật ký trước thu hoạch (Revision & Resubmit)
+     */
+    public function correct(string $id, CorrectFarmingLogRequest $request): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.UPDATE') && !Gate::allows('AGRICULTURE.CREATE') && !Gate::allows('FARMING_LOG.CREATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền chỉnh sửa giải trình nhật ký canh tác', status: 403);
+        }
+
+        $log = $this->correctionService->correctAndResubmitLog($id, $request->validated(), auth()->id());
+
+        return ApiResponse::success(
+            data: new FarmingLogResource($log),
+            message: 'Đã lưu phiên bản chỉnh sửa và gửi lại hậu kiểm ICS thành công'
+        );
+    }
+
+    /**
+     * Đánh dấu hủy nhật ký nhầm lẫn trước thu hoạch (VOIDED - không xóa cứng)
+     */
+    public function void(string $id, VoidFarmingLogRequest $request): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.UPDATE') && !Gate::allows('AGRICULTURE.CREATE') && !Gate::allows('FARMING_LOG.CREATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền hủy bản ghi nhật ký canh tác', status: 403);
+        }
+
+        $log = $this->correctionService->voidLog($id, $request->input('void_reason'), auth()->id());
+
+        return ApiResponse::success(
+            data: new FarmingLogResource($log),
+            message: 'Đã đánh dấu hủy bản ghi nhật ký (VOIDED) và bảo toàn chuỗi kiểm toán'
+        );
+    }
+
+    /**
+     * Lập Bút toán Đính chính bất biến (Amendment) cho nhật ký đã duyệt / sau thu hoạch / đóng băng
+     */
+    public function amendments(string $id, CreateFarmingLogAmendmentRequest $request): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.UPDATE') && !Gate::allows('FARMING_LOG.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Chỉ cán bộ kỹ thuật / Chủ nhiệm HTX mới có quyền lập Bút toán Đính chính sau thẩm định', status: 403);
+        }
+
+        $amendment = $this->correctionService->createAmendment($id, $request->validated(), auth()->id());
+
+        return ApiResponse::success(
+            data: new FarmingLogAmendmentResource($amendment),
+            message: $amendment->phi_impact_detected
+                ? 'Đã ghi nhận Bút toán Đính chính và phát hiện CẢNH BÁO PHI ảnh hưởng lô thu hoạch!'
+                : 'Đã ghi nhận Bút toán Đính chính bất biến thành công',
+            status: 201
         );
     }
 }
