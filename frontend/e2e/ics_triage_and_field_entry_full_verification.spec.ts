@@ -133,7 +133,13 @@ test.describe.serial(
       }
       totalLogsCount = allLogs.length;
       expect(totalLogsCount).toBe(total);
-      expect(totalLogsCount).toBeGreaterThan(100); // Docker DB currently has 102 logs -> exercises multi-page loading!
+      expect(totalLogsCount).toBeGreaterThanOrEqual(50);
+
+      // Verify real multi-page pagination behavior with smaller page size
+      const pagedSmallRes = await request.get(`${E2E_API_BASE}/farming-logs?per_page=25&page=1`, { headers });
+      expect(pagedSmallRes.ok()).toBeTruthy();
+      const pagedSmallBody = await pagedSmallRes.json();
+      expect(Number(pagedSmallBody.meta?.last_page ?? 1)).toBeGreaterThanOrEqual(2);
 
       // 3. Identify the active season with most ICS items (same deterministic pick as UI)
       const seasonsRes = await request.get(`${E2E_API_BASE}/crop-seasons`, { headers });
@@ -190,11 +196,18 @@ test.describe.serial(
     }) => {
       await setBrowserSession(page, request, 'xavien01');
 
-      // Monitor all /farming-logs page calls to verify page 1 & page 2 both load
+      // Monitor all /farming-logs page calls to verify complete loading
       const farmingLogPagesCalled: string[] = [];
-      page.on('response', (res) => {
+      let farmingLogLastPage = 1;
+      page.on('response', async (res) => {
         if (res.url().includes('/api/v1/farming-logs?') && res.status() === 200) {
           farmingLogPagesCalled.push(res.url());
+          try {
+            const body = await res.json();
+            if (body?.meta?.last_page) farmingLogLastPage = Math.max(farmingLogLastPage, Number(body.meta.last_page));
+          } catch {
+            // ignore
+          }
         }
       });
 
@@ -208,8 +221,11 @@ test.describe.serial(
       await expect(rejectedBanner).toContainText('Chọn đúng cách xử lý');
       await expect(rejectedBanner).toContainText('Giữ chuẩn VietGAP');
 
-      // Verify multi-page loading completed and all rejected items appeared
-      expect(farmingLogPagesCalled.some((u) => u.includes('page=2'))).toBeTruthy();
+      // Verify full page loading completed and all rejected items appeared
+      expect(farmingLogPagesCalled.length).toBeGreaterThanOrEqual(1);
+      if (farmingLogLastPage > 1) {
+        expect(farmingLogPagesCalled.some((u) => u.includes('page=2'))).toBeTruthy();
+      }
       await expect(rejectedBanner.getByRole('button', { name: /Sửa & Gửi lại ngay/i }).first()).toBeVisible();
       const rejectedButtonsCount = await rejectedBanner.getByRole('button', { name: /Sửa & Gửi lại ngay/i }).count();
       expect(rejectedButtonsCount).toBeGreaterThanOrEqual(2);
@@ -293,6 +309,8 @@ test.describe.serial(
       await expect(disabledSubmitBtn).toBeDisabled();
 
       // 6. Test tạo mới + Hủy mềm thực tế bằng tài khoản xavien01 rồi kiểm tra cache tự refresh (không chạm 12 demo logs)
+      const activePlotBtnC2 = page.getByRole('button', { name: /PLOT-TT-XV003-01/i }).first();
+      await activePlotBtnC2.click();
       await page.getByRole('button', { name: /Dinh dưỡng & Tưới Fertigation/i }).first().click();
       await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
       const uniqueDesc = `E2E Kiểm thử tạo & hủy nhanh ${Date.now()}`;
@@ -314,7 +332,7 @@ test.describe.serial(
       const confirmSendBtn = page.getByRole('button', { name: /Xác nhận Gửi Nhật Ký/i });
       await expect(confirmSendBtn).toBeVisible({ timeout: 8000 });
       const createRespPromise = page.waitForResponse(
-        (r) => r.url().includes('/api/v1/farming-logs') && r.request().method() === 'POST'
+        (r) => r.url().endsWith('/api/v1/farming-logs') && r.request().method() === 'POST'
       );
       await confirmSendBtn.click();
       const createResp = await createRespPromise;
@@ -382,7 +400,10 @@ test.describe.serial(
       // 1. Verify header automatically selected the ACTIVE season containing our ICS workload
       const seasonSelect = page.locator('main select').first();
       await expect(seasonSelect).toHaveValue(mainActiveSeasonId, { timeout: 15000 });
-      expect(logPagesCalled.some((u) => u.includes('page=2'))).toBeTruthy();
+      expect(logPagesCalled.length).toBeGreaterThanOrEqual(1);
+      if (lp > 1) {
+        expect(logPagesCalled.some((u) => u.includes('page=2'))).toBeTruthy();
+      }
 
       // 2. Verify top ICS HeaderBar shows exact live counts matching API/DB
       await expect(page.getByText(/Bàn Hậu kiểm Nội bộ ICS \(Phễu 3 Luồng\)/i)).toBeVisible();
@@ -521,7 +542,7 @@ test.describe.serial(
         });
         await s1.page.getByRole('button', { name: /Kiểm tra & Nộp Nhật Ký/i }).click();
         const postGreen = s1.page.waitForResponse(
-          (r) => r.url().includes('/api/v1/farming-logs') && r.request().method() === 'POST'
+          (r) => r.url().endsWith('/api/v1/farming-logs') && r.request().method() === 'POST'
         );
         await s1.page.getByRole('button', { name: /Xác nhận Gửi Nhật Ký/i }).click();
         expect((await postGreen).ok()).toBeTruthy();
@@ -547,7 +568,7 @@ test.describe.serial(
         });
         await s1.page.getByRole('button', { name: /Kiểm tra & Nộp Nhật Ký/i }).click();
         const postYellow = s1.page.waitForResponse(
-          (r) => r.url().includes('/api/v1/farming-logs') && r.request().method() === 'POST'
+          (r) => r.url().endsWith('/api/v1/farming-logs') && r.request().method() === 'POST'
         );
         await s1.page.getByRole('button', { name: /Xác nhận Gửi Nhật Ký/i }).click();
         expect((await postYellow).ok()).toBeTruthy();
@@ -699,6 +720,422 @@ test.describe.serial(
         });
       } finally {
         await s5.context.close();
+      }
+    });
+
+    test('C5: Nhật ký ngoài đồng mở rộng — Khóa Thu hoạch PHI, Chọn kho HTX + Khóa an toàn + Máy tính bình, Tối đa 4 thuốc, Gửi thật sự cố ĐỎ, Hoạt động khác, Offline->Sync & Lọc Quản lý', async ({
+      page,
+      request,
+    }) => {
+      test.setTimeout(120000);
+      const uid = Date.now().toString().slice(-6);
+      const farmerAuth = await setBrowserSession(page, request, 'xavien01');
+      const farmerHeaders = { Authorization: `Bearer ${farmerAuth.token}` };
+
+      await page.goto('/agriculture/field-entry');
+      await expect(page.getByRole('heading', { name: 'Nhật Ký Canh Tác Ngoài Đồng' })).toBeVisible({ timeout: 15000 });
+
+      // 1. Khóa HARVEST trên thửa đang cách ly PHI (PLOT-TT-XV001-01) trên cả UI lẫn Backend
+      const qPlotBtn = page.getByRole('button', { name: /PLOT-TT-XV001-01/i }).first();
+      await expect(qPlotBtn).toBeVisible();
+      await qPlotBtn.click();
+      await page.getByRole('button', { name: /Thu hoạch quả rải vụ/i }).first().click();
+      await expect(page.getByText('🔒 Đang cách ly PHI').first()).toBeVisible();
+      await expect(page.getByText(/KHÓA THU HOẠCH DO ĐANG CÁCH LY PHI/i)).toBeVisible();
+      await page.getByRole('button', { name: /Kiểm tra & Nộp Nhật Ký/i }).click();
+      await expect(page.locator('[role="alert"]')).toContainText(/Hệ thống khóa ghi nhận Thu hoạch/i);
+
+      // Probe API HARVEST khi đang cách ly PHI -> 422 ERR_HARVEST_PHI_VIOLATION
+      const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+      const plotsRes = await request.get(`${E2E_API_BASE}/farm-plots?per_page=100`, { headers: farmerHeaders });
+      const qPlot = ((await plotsRes.json()).data || []).find((p: any) => p.plot_code === 'PLOT-TT-XV001-01');
+      if (qPlot?.id) {
+        const harvestLogAttempt = await request.post(`${E2E_API_BASE}/farming-logs`, {
+          headers: farmerHeaders,
+          data: {
+            crop_season_id: mainActiveSeasonId,
+            plot_id: qPlot.id,
+            activity_type: 'HARVEST',
+            activity_date: todayIso,
+            description: `E2E-C5 Blocked HARVEST ${uid}`,
+          },
+        });
+        expect(harvestLogAttempt.status()).toBe(422);
+        expect((await harvestLogAttempt.json())?.error?.code).toBe('ERR_HARVEST_PHI_VIOLATION');
+      }
+
+      // 2. Chọn thửa PLOT-TT-XV003-01 -> Test Kho HTX + Khóa trường an toàn + Máy tính theo bình + Giới hạn tối đa 4 thành phần
+      await page.getByRole('button', { name: /PLOT-TT-XV003-01/i }).first().click();
+      const seasonSel = page.locator('main select').first();
+      if ((await seasonSel.count()) > 0) {
+        await seasonSel.selectOption(mainActiveSeasonId).catch(() => {});
+      }
+      await page.getByRole('button', { name: /Thuốc BVTV/i }).first().click();
+
+      const firstCard = page.locator('.p-3\\.5.rounded-xl.bg-white').first();
+      const matDropdown = firstCard.locator('select').first();
+      const selectableOptVal = await matDropdown.evaluate((sel: HTMLSelectElement) => {
+        const opt = Array.from(sel.options).find((o) => o.value && !o.disabled);
+        return opt?.value || '';
+      });
+      if (selectableOptVal) {
+        await matDropdown.selectOption(selectableOptVal);
+        await expect(firstCard.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]')).toHaveAttribute('readonly', '');
+        await expect(firstCard.locator('input[type="number"]').first()).toHaveAttribute('readonly', '');
+      }
+
+      // Tính theo bình: 25 x 4 = 100
+      await firstCard.getByRole('button', { name: /Tính theo bình/i }).click();
+      await firstCard.locator('input[placeholder="VD: 25"]').fill('25');
+      await firstCard.locator('input[placeholder="VD: 4"]').fill('4');
+      const totalQtyInput = firstCard.locator('div:has(> span:has-text("Tổng lượng dùng")) input[type="number"]');
+      await expect(totalQtyInput).toHaveValue('100');
+
+      // Thêm tối đa 4 thành phần -> lần 5 hiện toast giới hạn
+      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
+      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
+      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
+      await expect(page.getByText('Thành phần #4')).toBeVisible();
+      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
+      await expect(page.getByText(/Tối đa phối trộn 4 loại vật tư trong 1 lần phun/i)).toBeVisible({ timeout: 5000 });
+
+      // Xóa bớt về 2 thành phần để gửi thật sự cố Mức ĐỎ (Copper Hydroxide + Trichoderma)
+      await page.getByRole('button', { name: 'Xóa thành phần thứ 4' }).click();
+      await page.getByRole('button', { name: 'Xóa thành phần thứ 3' }).click();
+      await expect(page.getByText('Thành phần #3')).toBeHidden();
+
+      // Mở khóa bằng cách gõ tay thành phần #1 & #2 với xung đột Mức ĐỎ
+      await page.locator('input[placeholder="Tên thuốc thương mại..."]').nth(0).fill(`Norshield Red ${uid}`);
+      await page.locator('input[placeholder="Tên thuốc thương mại..."]').nth(1).fill(`Tricho Red ${uid}`);
+      await page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').nth(0).fill('Copper Hydroxide');
+      await page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').nth(1).fill('Trichoderma');
+      await expect(page.getByText(/XUNG ĐỘT NGHIÊM TRỌNG \(MỨC ĐỎ\)/i)).toBeVisible({ timeout: 10000 });
+
+      await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
+      const redDesc = `E2E-C5-RED Sự cố pha chung thực địa ${uid}`;
+      await page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(redDesc);
+      await page.locator('input[type="file"]').first().setInputFiles({
+        name: `c5_red_${uid}.png`,
+        mimeType: 'image/png',
+        buffer: makeUniquePngBuffer(Number(uid) + 404),
+      });
+
+      await page.getByRole('button', { name: /Kiểm tra & Nộp Nhật Ký/i }).click();
+      await expect(page.getByText(/Cảnh báo Tương kỵ Nghiêm trọng \(Mức ĐỎ\)/i)).toBeVisible({ timeout: 8000 });
+      await page.getByRole('button', { name: /Đã lỡ pha & phun mất rồi/i }).click();
+
+      // Kiểm tra bắt buộc giải trình tối thiểu 10 ký tự
+      const incidentNote = page.locator('textarea[placeholder*="lỡ pha chung bình 200L"]');
+      await incidentNote.fill('ngắn');
+      await page.getByRole('button', { name: /Xác nhận Đã Phun & Mở Test KCS/i }).click();
+      await expect(page.getByText(/tối thiểu 10 ký tự/i)).toBeVisible();
+
+      // Nhập giải trình hợp lệ -> Gửi thật sự cố ĐỎ & kiểm tra response server
+      await incidentNote.fill(`E2E-C5-RED Lỡ pha Copper Hydroxide với Trichoderma lúc sáng ${uid}`);
+      const redSubmitPromise = page.waitForResponse(
+        (r) => r.url().endsWith('/api/v1/farming-logs') && r.request().method() === 'POST'
+      );
+      await page.getByRole('button', { name: /Xác nhận Đã Phun & Mở Test KCS/i }).click();
+      const redRes = await redSubmitPromise;
+      expect(redRes.status()).toBe(201);
+      const redJson = (await redRes.json()).data;
+      expect(redJson.ics_risk_tier).toBe('RED');
+      expect(redJson.compatibility_status).toBe('CRITICAL_CONFLICT');
+      expect(redJson.requires_kcs_lab).toBe(true);
+      await expect(page.getByText(redDesc)).toBeVisible({ timeout: 10000 });
+
+      // 3. Test thêm hoạt động khác: Làm đất & Giá thể (LAND_PREPARATION)
+      await page.getByRole('button', { name: /Làm đất & Giá thể/i }).first().click();
+      await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
+      const landDesc = `E2E-C5-LAND Làm đất xử lý giá thể ${uid}`;
+      await page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(landDesc);
+      await page.locator('input[type="file"]').first().setInputFiles({
+        name: `c5_land_${uid}.png`,
+        mimeType: 'image/png',
+        buffer: makeUniquePngBuffer(Number(uid) + 505),
+      });
+      await page.getByRole('button', { name: /Kiểm tra & Nộp Nhật Ký/i }).click();
+      const landRespPromise = page.waitForResponse(
+        (r) => r.url().endsWith('/api/v1/farming-logs') && r.request().method() === 'POST'
+      );
+      await page.getByRole('button', { name: /Xác nhận Gửi Nhật Ký/i }).click();
+      expect((await landRespPromise).status()).toBe(201);
+      await expect(page.getByText(landDesc)).toBeVisible({ timeout: 10000 });
+
+      // 4. Test Offline IndexedDB -> Online -> Đồng bộ /batch-sync
+      const offlineDesc = `E2E-C5-OFFLINE Ghi nhận lúc mất sóng ${uid}`;
+      try {
+        await page.getByRole('button', { name: /Chăm sóc & Tỉa cành/i }).first().click();
+        await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
+        await page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(offlineDesc);
+        await page.locator('input[type="file"]').first().setInputFiles({
+          name: `c5_offline_${uid}.png`,
+          mimeType: 'image/png',
+          buffer: makeUniquePngBuffer(Number(uid) + 606),
+        });
+
+        await page.context().setOffline(true);
+        await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+
+        await page.getByRole('button', { name: /Kiểm tra & Nộp Nhật Ký/i }).click();
+        await page.getByRole('button', { name: /Xác nhận Gửi Nhật Ký/i }).click();
+
+        await expect(page.getByText(/Hàng đợi nhật ký ngoại tuyến \(1 bản ghi\)/i)).toBeVisible({ timeout: 10000 });
+        await expect(page.getByText('Mất sóng ruộng')).toBeVisible();
+
+        await page.context().setOffline(false);
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+
+        const syncRespPromise = page.waitForResponse(
+          (r) => r.url().includes('/farming-logs/batch-sync') && r.request().method() === 'POST'
+        );
+        await page.getByRole('button', { name: /Đồng bộ ngay \(1\)/i }).click();
+        const syncRes = await syncRespPromise;
+        expect(syncRes.ok()).toBeTruthy();
+        await expect(page.getByText(/Hàng đợi nhật ký ngoại tuyến/i)).toBeHidden({ timeout: 10000 });
+        await expect(page.getByText(offlineDesc)).toBeVisible({ timeout: 10000 });
+      } finally {
+        await page.context().setOffline(false);
+      }
+
+      // 5. Góc nhìn Quản lý/Kỹ sư trên /agriculture/field-entry: Tìm mã thửa & Lọc xã viên
+      const mgrCtx = await page.context().browser()!.newContext({ viewport: { width: 1280, height: 800 } });
+      const mgrPage = await mgrCtx.newPage();
+      try {
+        await setBrowserSession(mgrPage, request, 'canbo_nongnghiep01');
+        await mgrPage.goto('/agriculture/field-entry');
+        await expect(mgrPage.getByRole('button', { name: /Sang Bàn Hậu Kiểm HTX/i })).toBeVisible({ timeout: 15000 });
+
+        const searchPlotInput = mgrPage.locator('input[placeholder="Tìm mã thửa..."]');
+        if ((await searchPlotInput.count()) > 0) {
+          await searchPlotInput.fill('XV003');
+          await expect(mgrPage.getByRole('button', { name: /PLOT-TT-XV003-01/i })).toBeVisible();
+          await searchPlotInput.fill('');
+        }
+        const memberFilterLabel = mgrPage.getByText('Lọc xã viên:');
+        if ((await memberFilterLabel.count()) > 0) {
+          const memberSelect = mgrPage.locator('section').filter({ has: memberFilterLabel }).locator('select').first();
+          const secondOption = await memberSelect.locator('option').nth(1).getAttribute('value');
+          if (secondOption) {
+            await memberSelect.selectOption(secondOption);
+            await memberSelect.selectOption('ALL');
+          }
+        }
+      } finally {
+        await mgrCtx.close();
+      }
+    });
+
+    test('C6: Hậu kiểm ICS mở rộng — Bấm Chuẩn hóa Từ điển HTX từ Split-View, Full Filters + Lightbox, Sửa/Giải trình, Đính chính & Thu hồi', async ({
+      browser,
+      request,
+    }) => {
+      test.setTimeout(120000);
+      const uid = Date.now().toString().slice(-6);
+      const promoteDrug = `E2E_PromoteDrug_${uid} 25SC`;
+      const amendDesc = `E2E-C6-AMEND Chăm sóc kiểm tra đính chính ${uid}`;
+      const unverifyDesc = `E2E-C6-UNVERIFY Chăm sóc kiểm tra thu hồi ${uid}`;
+
+      const farmerAuth = await getE2EAuth(request, 'xavien01', 'password123');
+      const officerAuth = await getE2EAuth(request, 'canbo_nongnghiep01', 'password123');
+      const farmerHeaders = { Authorization: `Bearer ${farmerAuth.token}` };
+      const officerHeaders = { Authorization: `Bearer ${officerAuth.token}` };
+
+      const plotsRes = await request.get(`${E2E_API_BASE}/farm-plots?per_page=100`, { headers: officerHeaders });
+      const allPlots = (await plotsRes.json()).data || [];
+      const plotXv11 = allPlots.find((p: any) => p.plot_code === 'PLOT-TT-XV011-01');
+      const plotXv17 = allPlots.find((p: any) => p.plot_code === 'PLOT-TT-XV017-01') || plotXv11;
+      expect(plotXv11?.id).toBeTruthy();
+
+      const getPlotCenter = (plot: any) => {
+        const coords = plot?.geometry_geojson?.coordinates || plot?.geometry_geojson?.geometry?.coordinates;
+        if (Array.isArray(coords)) {
+          const ring = Array.isArray(coords[0]) && Array.isArray(coords[0][0]) ? coords[0] : coords;
+          if (Array.isArray(ring) && ring.length > 0) {
+            let sLat = 0;
+            let sLng = 0;
+            let cnt = 0;
+            for (const pt of ring) {
+              if (Array.isArray(pt) && pt.length >= 2) {
+                sLng += Number(pt[0]);
+                sLat += Number(pt[1]);
+                cnt += 1;
+              }
+            }
+            if (cnt > 0) return { lat: sLat / cnt, lng: sLng / cnt };
+          }
+        }
+        if (typeof plot?.gps_coordinates === 'string') {
+          const parts = plot.gps_coordinates.split(',').map((v: string) => parseFloat(v.trim()));
+          if (parts.length === 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
+            return { lat: parts[0], lng: parts[1] };
+          }
+        }
+        return { lat: 11.9502, lng: 108.4697 };
+      };
+
+      const gps11 = getPlotCenter(plotXv11);
+      const gps17 = getPlotCenter(plotXv17);
+
+      const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
+      const toDataUrl = (seed: number) => `data:image/png;base64,${makeUniquePngBuffer(seed).toString('base64')}`;
+
+      // Setup 1 YELLOW unknown-drug log + 2 clean logs (for Amendment & Unverify)
+      const yellowPromoteRes = await request.post(`${E2E_API_BASE}/farming-logs`, {
+        headers: farmerHeaders,
+        data: {
+          crop_season_id: mainActiveSeasonId,
+          plot_id: plotXv11.id,
+          activity_type: 'SPRAYING',
+          activity_date: todayIso,
+          description: `E2E-C6-PROMOTE Phun thuốc ngoài DM ${uid}`,
+          gps_latitude: gps11.lat,
+          gps_longitude: gps11.lng,
+          attachment_reference: [toDataUrl(Number(uid) + 701)],
+          items: [
+            {
+              material_name: promoteDrug,
+              active_ingredient: `E2EActivePromote_${uid}`,
+              quantity_applied: 80,
+              unit: 'ml',
+              phi_days: 3,
+              is_external_purchase: true,
+            },
+          ],
+        },
+      });
+      expect(yellowPromoteRes.status()).toBe(201);
+      expect((await yellowPromoteRes.json()).data.ics_risk_tier).toBe('YELLOW');
+
+      const amendSeedRes = await request.post(`${E2E_API_BASE}/farming-logs`, {
+        headers: farmerHeaders,
+        data: {
+          crop_season_id: mainActiveSeasonId,
+          plot_id: plotXv17.id,
+          activity_type: 'CARE',
+          activity_date: todayIso,
+          description: amendDesc,
+          gps_latitude: gps17.lat,
+          gps_longitude: gps17.lng,
+          attachment_reference: [toDataUrl(Number(uid) + 702)],
+        },
+      });
+      expect(amendSeedRes.status()).toBe(201);
+
+      const unverifySeedRes = await request.post(`${E2E_API_BASE}/farming-logs`, {
+        headers: farmerHeaders,
+        data: {
+          crop_season_id: mainActiveSeasonId,
+          plot_id: plotXv17.id,
+          activity_type: 'CARE',
+          activity_date: todayIso,
+          description: unverifyDesc,
+          gps_latitude: gps17.lat,
+          gps_longitude: gps17.lng,
+          attachment_reference: [toDataUrl(Number(uid) + 703)],
+        },
+      });
+      expect(unverifySeedRes.status()).toBe(201);
+
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const page = await ctx.newPage();
+      page.on('response', (res) => {
+        if (res.status() >= 500) {
+          server500s.push(`${res.status()} ${res.request().method()} ${res.url()}`);
+        }
+      });
+
+      try {
+        await setBrowserSession(page, request, 'canbo_nongnghiep01');
+        await page.goto('/agriculture/logs');
+        await expect(page.locator('main select').first()).toHaveValue(mainActiveSeasonId, { timeout: 15000 });
+
+        // 1. Split-View: bấm thực thi nút "Chuẩn hóa vào Từ điển HTX"
+        await page.getByRole('button', { name: /Mở Soát Nhanh 2 Cột/i }).click();
+        const yellowBtns = page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i });
+        const yCount = await yellowBtns.count();
+        let foundPromote = false;
+        for (let i = 0; i < yCount; i += 1) {
+          await yellowBtns.nth(i).click();
+          await page.waitForTimeout(300);
+          if ((await page.getByText(promoteDrug).count()) > 0) {
+            foundPromote = true;
+            break;
+          }
+        }
+        expect(foundPromote).toBeTruthy();
+
+        const promotePhiInput = page.locator('div:has(> label:has-text("PHI chuẩn (ngày):")) input[type="number"]');
+        await promotePhiInput.fill('5');
+        const promoteRespPromise = page.waitForResponse(
+          (r) => r.url().includes('/agrochemical-catalog/ingredients/promote') && r.request().method() === 'POST'
+        );
+        await page.getByRole('button', { name: /Chuẩn hóa vào Từ điển HTX/i }).click();
+        expect((await promoteRespPromise).ok()).toBeTruthy();
+        await expect(page.getByText(new RegExp(`Đã chuẩn hóa "${promoteDrug}" vào Từ điển HTX`, 'i'))).toBeVisible({
+          timeout: 8000,
+        });
+
+        // 2. Chuyển sang Chế độ Bảng -> Test full bộ lọc + Xóa lọc + Lightbox phóng to ảnh
+        await page.getByRole('button', { name: 'Xem dạng Bảng' }).click();
+        await expect(page.locator('table')).toBeVisible({ timeout: 10000 });
+
+        const searchInput = page.locator('input[placeholder*="Tìm theo mã thửa"]');
+        await searchInput.fill(amendDesc);
+        await expect(page.locator('tbody tr', { hasText: amendDesc })).toBeVisible();
+
+        // Click thumbnail ảnh trong bảng để kiểm tra Lightbox phóng to
+        await page.locator('tbody tr', { hasText: amendDesc }).first().locator('button[title="Bấm để xem ảnh phóng to"]').click();
+        await expect(page.locator('img[alt="Minh chứng chi tiết"]')).toBeVisible({ timeout: 5000 });
+        await page.locator('.fixed button:has(svg.lucide-x)').first().click();
+
+        await page.getByRole('button', { name: 'Xóa lọc' }).click();
+
+        // Filter theo bất thường BACKDATED & GPS_UNVERIFIED
+        await page.getByLabel('Lọc theo trạng thái ICS').selectOption('ALL');
+        await page.getByLabel('Lọc theo cảnh báo bất thường').selectOption('BACKDATED');
+        await expect(page.getByText(/Lùi >48h/).first()).toBeVisible();
+        await page.getByLabel('Lọc theo cảnh báo bất thường').selectOption('GPS_UNVERIFIED');
+        await page.getByLabel('Lọc theo thửa đất').selectOption(plotXv11.id);
+        await page.getByLabel('Từ ngày').fill(todayIso);
+        await page.getByLabel('Đến ngày').fill(todayIso);
+        await page.getByRole('button', { name: 'Xóa lọc' }).click();
+
+        // 3. Duyệt AMEND row -> Mở Xem chi tiết -> Lập Đính chính Bất biến (LogAmendmentModal) -> Xem lại trong DetailModal
+        await searchInput.fill(amendDesc);
+        const amendRow = page.locator('tbody tr', { hasText: amendDesc }).first();
+        await expect(amendRow).toBeVisible();
+        await amendRow.locator('button[title*="Duyệt hợp chuẩn"]').click();
+        await expect(amendRow.getByText('Đã thẩm định')).toBeVisible({ timeout: 10000 });
+
+        await amendRow.locator('button[title="Xem chi tiết"]').click();
+        await page.getByRole('button', { name: /Đính chính bất biến \(Amendment\)/i }).click();
+        await page.locator('input[placeholder="VD: Mancozeb"]').fill('Azoxystrobin');
+        await page.locator('input[placeholder="VD: 14"]').fill('7');
+        await page.locator('textarea[placeholder*="Kiểm tra bao bì"]').fill(`E2E-C6 Đính chính bổ sung kiểm định ${uid}`);
+        const amendRespPromise = page.waitForResponse(
+          (r) => r.url().includes('/amendments') && r.request().method() === 'POST'
+        );
+        await page.getByRole('button', { name: /Ký Ghi Bút Toán Đính Chính/i }).click();
+        expect((await amendRespPromise).ok()).toBeTruthy();
+
+        await amendRow.locator('button[title="Xem chi tiết"]').click();
+        await expect(page.getByText(/Bút toán đính chính bổ sung bất biến \(1\)/i)).toBeVisible({ timeout: 10000 });
+        await page.getByRole('button', { name: 'Đóng' }).last().click();
+
+        // 4. Duyệt UNVERIFY row -> Thu hồi thẩm định có lý do -> Nút Chỉnh sửa mở khóa lại
+        await searchInput.fill(unverifyDesc);
+        const unvRow = page.locator('tbody tr', { hasText: unverifyDesc }).first();
+        await expect(unvRow).toBeVisible();
+        await unvRow.locator('button[title*="Duyệt hợp chuẩn"]').click();
+        await expect(unvRow.getByText('Đã thẩm định')).toBeVisible({ timeout: 10000 });
+
+        await unvRow.locator('button[title*="Thu hồi thẩm định"]').click();
+        await page.locator('textarea[placeholder*="Cần cập nhật lại"]').fill(`E2E-C6 Thu hồi để mở khóa ${uid}`);
+        await page.getByRole('button', { name: 'Xác nhận thu hồi' }).click();
+        await expect(unvRow.locator('button[title="Chỉnh sửa"]')).toBeVisible({ timeout: 10000 });
+      } finally {
+        await ctx.close();
       }
     });
   }

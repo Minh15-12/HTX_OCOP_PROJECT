@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use Carbon\Carbon;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -15,6 +16,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogRevisionMode
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PesticideCatalogVersionModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberPlotAssignmentModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
@@ -664,6 +666,8 @@ class IcsTriageAndTankMixDemoSeeder extends Seeder
     ): FarmingLogModel {
         $existing = FarmingLogModel::where('client_uuid', $clientUuid)->first();
         if ($existing) {
+            $this->ensurePhiRecord($existing, $items);
+
             return $existing;
         }
 
@@ -709,7 +713,50 @@ class IcsTriageAndTankMixDemoSeeder extends Seeder
             'precheck_results' => $precheckResult,
         ]);
 
+        $this->ensurePhiRecord($log, $items);
+
         return $log->fresh(['items', 'attachments']);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $items
+     */
+    private function ensurePhiRecord(FarmingLogModel $log, array $items = []): void
+    {
+        $phiDays = (int) ($log->phi_days ?? 0);
+        if ($phiDays <= 0 || in_array(strtoupper((string) $log->status), ['REJECTED', 'VOIDED'], true)) {
+            return;
+        }
+
+        $actDate = Carbon::parse($log->activity_date);
+        $safetyDate = $actDate->copy()->addDays($phiDays)->format('Y-m-d');
+        $materialId = $log->material_id;
+        if (!$materialId) {
+            foreach ($items as $it) {
+                if (!empty($it['material_id'])) {
+                    $materialId = $it['material_id'];
+                    break;
+                }
+            }
+        }
+
+        PhiCalculationModel::firstOrCreate(
+            ['farming_log_id' => $log->id],
+            [
+                'id' => (string) Str::uuid(),
+                'material_id' => $materialId,
+                'application_date' => $actDate->format('Y-m-d'),
+                'configured_phi_days' => $phiDays,
+                'safety_date' => $safetyDate,
+                'status' => 'ACTIVE',
+                'source_reference' => ['source' => 'FARMING_LOG', 'log_id' => $log->id],
+                'created_at' => now(),
+            ]
+        );
+
+        if ($safetyDate > now()->format('Y-m-d') && $log->plot_id) {
+            FarmPlotModel::where('id', $log->plot_id)->update(['status' => 'IN_QUARANTINE']);
+        }
     }
 
     private function decodeDataUrlBinary(string $dataUrl): string

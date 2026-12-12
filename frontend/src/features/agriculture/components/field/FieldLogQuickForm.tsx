@@ -17,6 +17,9 @@ interface FieldLogQuickFormProps {
   plotGpsLng?: number;
   plotBoundary?: any[];
   expectedHarvestStart?: string;
+  isPlotQuarantined?: boolean;
+  quarantineSafeDate?: string;
+  quarantineDaysRemaining?: number;
   onSuccess: () => void;
   onSubmit: (payload: FarmingLogPayload) => Promise<void>;
   isSubmitting: boolean;
@@ -29,6 +32,9 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
   plotGpsLat,
   plotGpsLng,
   expectedHarvestStart,
+  isPlotQuarantined = false,
+  quarantineSafeDate,
+  quarantineDaysRemaining,
   onSuccess,
   onSubmit,
   isSubmitting,
@@ -40,12 +46,19 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
     plotGpsLat,
     plotGpsLng,
     expectedHarvestStart,
+    isPlotQuarantined,
+    quarantineSafeDate,
+    quarantineDaysRemaining,
     onSuccess,
     onSubmit,
   });
 
   const isProhibited =
     form.activityType === 'SPRAYING' && form.compatResult?.overall_severity === 'PROHIBITED';
+  const isHarvestQuarantined =
+    form.activityType === 'HARVEST' &&
+    Boolean(isPlotQuarantined) &&
+    (!quarantineSafeDate || form.activityDate < quarantineSafeDate);
 
   return (
     <>
@@ -54,6 +67,20 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
           <div role="alert" className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5 shadow-xs animate-shake">
             <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
             <div className="font-semibold leading-relaxed">{form.validationError}</div>
+          </div>
+        )}
+
+        {isHarvestQuarantined && (
+          <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-400 text-rose-900 text-xs flex items-start gap-2.5 shadow-xs">
+            <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-black block">KHÓA THU HOẠCH DO ĐANG CÁCH LY PHI</span>
+              <p className="mt-0.5 leading-relaxed">
+                Thửa {selectedPlotCode} đang trong thời gian cách ly
+                {quarantineSafeDate ? ` đến hết ${quarantineSafeDate}` : ''}
+                {quarantineDaysRemaining ? ` (còn ${quarantineDaysRemaining} ngày)` : ''}. Không được phép thu hoạch trước ngày an toàn.
+              </p>
+            </div>
           </div>
         )}
 
@@ -80,6 +107,7 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
             {(Object.keys(ACTIVITY_TYPES_META) as ActivityType[]).map((key) => {
               const meta = ACTIVITY_TYPES_META[key];
               const isSelected = form.activityType === key;
+              const harvestLockedBadge = key === 'HARVEST' && isPlotQuarantined;
               return (
                 <button
                   key={key}
@@ -87,7 +115,11 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
                   onClick={() => form.setActivityType(key)}
                   className={`flex flex-col items-center justify-center p-3.5 rounded-2xl border transition-all text-center cursor-pointer min-h-[82px] active:scale-[0.98] ${
                     isSelected
-                      ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-black shadow-xs ring-2 ring-emerald-500/20'
+                      ? harvestLockedBadge
+                        ? 'border-rose-500 bg-rose-50 text-rose-950 font-black shadow-xs ring-2 ring-rose-500/20'
+                        : 'border-emerald-600 bg-emerald-50 text-emerald-950 font-black shadow-xs ring-2 ring-emerald-500/20'
+                      : harvestLockedBadge
+                      ? 'border-amber-300 bg-amber-50/70 hover:bg-amber-100/70 text-amber-900 font-bold'
                       : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold'
                   }`}
                 >
@@ -103,6 +135,11 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
                       : '🌿'}
                   </span>
                   <span className="text-xs leading-tight">{meta.label}</span>
+                  {harvestLockedBadge && (
+                    <span className="mt-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[9.5px] font-black">
+                      🔒 Đang cách ly PHI
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -131,6 +168,20 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
             tankCompositionB={form.tankCompositionB}
             onChangeTankCompositionB={form.setTankCompositionB}
           />
+        )}
+
+        {form.activityType === 'BIOCONTROL' && form.compatResult?.warnings && form.compatResult.warnings.length > 0 && (
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-1.5">
+            <div className="font-black flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+              <span>Cảnh báo Tương thích Sinh học (Thả Thiên Địch)</span>
+            </div>
+            {form.compatResult.warnings.map((w, idx) => (
+              <p key={idx} className="leading-relaxed break-words">
+                &bull; {w.reason}
+              </p>
+            ))}
+          </div>
         )}
 
         {form.activityType === 'SPRAYING' && (

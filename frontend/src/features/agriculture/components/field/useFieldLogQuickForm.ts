@@ -26,6 +26,9 @@ interface UseFieldLogQuickFormProps {
   plotGpsLat?: number;
   plotGpsLng?: number;
   expectedHarvestStart?: string;
+  isPlotQuarantined?: boolean;
+  quarantineSafeDate?: string;
+  quarantineDaysRemaining?: number;
   onSuccess: () => void;
   onSubmit: (payload: FarmingLogPayload) => Promise<void>;
 }
@@ -37,6 +40,9 @@ export function useFieldLogQuickForm({
   plotGpsLat,
   plotGpsLng,
   expectedHarvestStart,
+  isPlotQuarantined = false,
+  quarantineSafeDate,
+  quarantineDaysRemaining,
   onSuccess,
   onSubmit,
 }: UseFieldLogQuickFormProps) {
@@ -328,6 +334,18 @@ export function useFieldLogQuickForm({
     }
     if (bannedViolation) {
       setValidationError(bannedViolation);
+      return;
+    }
+    const isHarvestBlockedByQuarantine =
+      activityType === 'HARVEST' &&
+      Boolean(isPlotQuarantined) &&
+      (!quarantineSafeDate || activityDate < quarantineSafeDate);
+    if (isHarvestBlockedByQuarantine) {
+      setValidationError(
+        `Thửa đất đang trong thời gian cách ly PHI${quarantineSafeDate ? ` đến hết ${quarantineSafeDate}` : ''}${
+          quarantineDaysRemaining ? ` (còn ${quarantineDaysRemaining} ngày)` : ''
+        }. Hệ thống khóa ghi nhận Thu hoạch để bảo vệ an toàn thực phẩm VietGAP!`
+      );
       return;
     }
     if (activityType === 'FERTILIZATION') {

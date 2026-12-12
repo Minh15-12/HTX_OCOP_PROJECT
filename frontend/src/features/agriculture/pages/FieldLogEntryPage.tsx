@@ -216,13 +216,15 @@ export const FieldLogEntryPage: React.FC = () => {
     return rawPlots.find((p) => p.id === selectedPlot?.id) || null;
   }, [rawPlots, selectedPlot]);
 
-  // Lọc các mùa vụ phù hợp với vùng sản xuất của thửa đất đang chọn
+  // Lọc các mùa vụ phù hợp với vùng sản xuất của thửa đất đang chọn (không fallback chéo vùng gây lỗi 400)
   const availableSeasons = useMemo(() => {
-    const nonClosed = seasons.filter((s) => s.status !== 'COMPLETED' && s.status !== 'CANCELLED');
-    const pool = nonClosed.length > 0 ? nonClosed : seasons;
-    if (!activeRawPlot?.production_unit_id) return pool;
-    const matched = pool.filter((s) => s.production_unit_id === activeRawPlot.production_unit_id);
-    return matched.length > 0 ? matched : pool;
+    const unitScoped = activeRawPlot?.production_unit_id
+      ? seasons.filter((s) => s.production_unit_id === activeRawPlot.production_unit_id)
+      : seasons;
+    const nonClosed = unitScoped.filter(
+      (s) => s.status !== 'COMPLETED' && s.status !== 'CANCELLED' && s.logbook_status !== 'FROZEN_ARCHIVED'
+    );
+    return nonClosed.length > 0 ? nonClosed : unitScoped;
   }, [seasons, activeRawPlot]);
 
   useEffect(() => {
@@ -541,7 +543,13 @@ export const FieldLogEntryPage: React.FC = () => {
             plotGpsLng={plotGpsLng}
             plotBoundary={plotBoundary}
             expectedHarvestStart={(activeSeason as any)?.expected_harvest_start || activeSeason?.start_date}
-            onSuccess={() => refetchLogs()}
+            isPlotQuarantined={selectedPlot.is_in_quarantine}
+            quarantineSafeDate={selectedPlot.safe_harvest_date}
+            quarantineDaysRemaining={selectedPlot.phi_days_remaining}
+            onSuccess={() => {
+              void refetchLogs();
+              void getOfflineQueueAsync().then((q) => setOfflineCount(q.length));
+            }}
             onSubmit={handleFormSubmit}
             isSubmitting={isSubmitting}
           />

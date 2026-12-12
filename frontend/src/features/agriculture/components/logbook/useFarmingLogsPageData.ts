@@ -535,6 +535,11 @@ export function useFarmingLogsPageData() {
     setCurrentPage(1);
   };
 
+  const resolvedDetailLog = useMemo(() => {
+    if (!selectedLogForDetailModal) return null;
+    return rawLogsList.find((l) => l.id === selectedLogForDetailModal.id) ?? selectedLogForDetailModal;
+  }, [selectedLogForDetailModal, rawLogsList]);
+
   return {
     currentUserId: user?.id,
     queryClient,
@@ -594,7 +599,7 @@ export function useFarmingLogsPageData() {
     setIsIpmModalOpen,
     selectedPhoto,
     setSelectedPhoto,
-    selectedLogForDetailModal,
+    selectedLogForDetailModal: resolvedDetailLog,
     setSelectedLogForDetailModal,
     selectedLogForEdit,
     setSelectedLogForEdit,

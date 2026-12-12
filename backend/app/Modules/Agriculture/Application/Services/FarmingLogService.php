@@ -275,6 +275,47 @@ class FarmingLogService
 
         $actDate = Carbon::parse($dto->activityDate);
 
+        if (in_array(strtoupper($dto->activityType), ['HARVEST', 'THU_HOACH'], true)) {
+            $actDateStr = $actDate->format('Y-m-d');
+            $safetyDateStr = null;
+
+            $activeIsolation = PhiCalculationModel::whereIn('status', ['ISOLATED', 'ACTIVE'])
+                ->where('safety_date', '>', $actDateStr)
+                ->whereHas('farmingLog', function ($q) use ($plot, $actDateStr) {
+                    $q->where('plot_id', $plot->id)
+                        ->whereNotIn('status', ['REJECTED', 'VOIDED'])
+                        ->whereDate('activity_date', '<=', $actDateStr);
+                })
+                ->orderByDesc('safety_date')
+                ->first();
+
+            if ($activeIsolation) {
+                $safetyDateStr = $activeIsolation->safety_date->format('Y-m-d');
+            } else {
+                $phiLogs = FarmingLogModel::where('plot_id', $plot->id)
+                    ->where('phi_days', '>', 0)
+                    ->whereNotIn('status', ['REJECTED', 'VOIDED'])
+                    ->whereDate('activity_date', '<=', $actDateStr)
+                    ->get();
+
+                foreach ($phiLogs as $pLog) {
+                    $calcSafe = Carbon::parse($pLog->activity_date)->addDays((int) $pLog->phi_days)->format('Y-m-d');
+                    if ($calcSafe > $actDateStr && ($safetyDateStr === null || $calcSafe > $safetyDateStr)) {
+                        $safetyDateStr = $calcSafe;
+                    }
+                }
+            }
+
+            if ($safetyDateStr !== null) {
+                throw new DomainException(
+                    "Thửa đất đang trong thời gian cách ly PHI đến hết ngày {$safetyDateStr}, hệ thống khóa ghi nhận Thu hoạch trước ngày an toàn!",
+                    'ERR_HARVEST_PHI_VIOLATION',
+                    ['safe_harvest_date' => $safetyDateStr],
+                    422
+                );
+            }
+        }
+
         // 3. Đánh giá tương thích Tank-Mix 2 tầng & Danh mục Nông dược theo phiên bản ngày activity_date
         if ($dto->activeIngredient) {
             $this->checkBannedActiveIngredient($dto->activeIngredient, $actDate, $coopId);

@@ -1,13 +1,55 @@
 import { test, expect, Page, APIRequestContext } from '@playwright/test';
+import zlib from 'node:zlib';
 import { getE2EAuth, E2E_API_BASE } from './helpers/e2eAuthHelper';
 
 const UID = Date.now().toString().slice(-6);
 
-// 1x1 PNG hợp lệ để test upload ảnh hiện trường (không phụ thuộc file ngoài)
-const PNG_1X1_BUFFER = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
-  'base64'
-);
+function makeUniquePngBuffer(seed = Date.now()): Buffer {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c;
+  }
+  const crc32 = (buf: Buffer) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i += 1) c = table[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body), 0);
+    return Buffer.concat([len, body, crc]);
+  };
+  const width = 48;
+  const height = 48;
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const s = Math.abs(Math.floor(seed));
+  const raw = Buffer.alloc(height * (1 + width * 3));
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (1 + width * 3);
+    raw[rowStart] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const idx = rowStart + 1 + x * 3;
+      raw[idx] = ((s * 17 + x * 7 + y * 3) % 255) & 0xff;
+      raw[idx + 1] = ((s * 31 + y * 9) % 255) & 0xff;
+      raw[idx + 2] = ((s * 11 + (x ^ y) * 13) % 255) & 0xff;
+    }
+  }
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlib.deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
 
 function isoDateDaysOffset(offsetDays: number): string {
   const d = new Date();
@@ -181,86 +223,90 @@ test.describe.serial(
       // 3. Invalid Case — Fertigation EC vượt ngưỡng (>10) & pH vượt ngưỡng (>14)
       const ecInput = page.locator('input[placeholder="2.20"]');
       await ecInput.fill('15');
-      await page.getByRole('button', { name: 'Lưu Nhật Ký Tác Nghiệp Ngoài Ruộng' }).click();
+      await page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' }).click();
       await expect(page.locator('[role="alert"]')).toContainText('EC dung dịch tưới phải nằm trong khoảng từ 0 đến 10');
 
       await ecInput.fill('2.1');
       await page.locator('input[placeholder="6.00"]').fill('18');
-      await page.getByRole('button', { name: 'Lưu Nhật Ký Tác Nghiệp Ngoài Ruộng' }).click();
+      await page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' }).click();
       await expect(page.locator('[role="alert"]')).toContainText('pH dung dịch phải nằm trong khoảng chuẩn hóa học từ 0 đến 14');
       await page.locator('input[placeholder="6.00"]').fill('6.0');
 
       // 4. Chuyển sang Phun Thuốc BVTV (Tank-Mix) & kiểm tra các trường hợp không hợp lệ
-      await page.getByRole('button', { name: /Thuốc BVTV/i }).click();
+      await page.getByRole('button', { name: /Thuốc BVTV/i }).first().click();
       await expect(page.getByText(/Thành phần Phối trộn Bình phun \(Tank-Mix\)/i)).toBeVisible();
 
       // Invalid: Bấm lưu khi chưa có GPS -> phải báo lỗi BR-FARM-003 GPS
-      const firstDrugNameInput = page.locator('input[placeholder="Nhập tên thuốc thương mại hoặc hoạt chất..."]').nth(0);
+      const firstDrugNameInput = page.locator('input[placeholder="Tên thuốc thương mại..."]').nth(0);
       await firstDrugNameInput.fill(tankMixDrug1);
-      await page.getByRole('button', { name: 'Lưu Nhật Ký Tác Nghiệp Ngoài Ruộng' }).click();
+      await page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' }).click();
       await expect(page.locator('[role="alert"]')).toContainText('bắt buộc phải có tọa độ GPS tại ruộng');
 
       // Lấy GPS tâm thửa test -> Bấm lưu khi thiếu Ảnh -> phải báo lỗi BR-FARM-003 Ảnh hiện trường
       await page.getByRole('button', { name: new RegExp(`Dùng GPS thửa ${testPlotCode}`) }).click();
       await expect(page.getByText(/Trong ranh giới/i)).toBeVisible();
-      await page.getByRole('button', { name: 'Lưu Nhật Ký Tác Nghiệp Ngoài Ruộng' }).click();
+      await page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' }).click();
       await expect(page.locator('[role="alert"]')).toContainText('bắt buộc phải chụp ít nhất 1 ảnh hiện trường');
 
-      // Upload ảnh minh chứng PNG
+      // Upload ảnh minh chứng PNG duy nhất
       const photoInput = page.locator('input[type="file"][accept="image/*"]').first();
       await photoInput.setInputFiles({
-        name: 'spray-proof.png',
+        name: `spray-proof-${UID}.png`,
         mimeType: 'image/png',
-        buffer: PNG_1X1_BUFFER,
+        buffer: makeUniquePngBuffer(Number(UID) + 111),
       });
       await expect(page.getByText(/Ảnh minh chứng hiện trường \(1\)/)).toBeVisible({ timeout: 5000 });
 
-      // Invalid: Hoạt chất cấm Thông tư 75/2025/TT-BNNMT (Chlorpyrifos)
-      const firstActiveInput = page.locator('input[placeholder="Hoạt chất chính (VD: Azoxystrobin)"]').nth(0);
-      await firstActiveInput.fill('Chlorpyrifos');
-      await page.getByRole('button', { name: 'Lưu Nhật Ký Tác Nghiệp Ngoài Ruộng' }).click();
-      await expect(page.locator('[role="alert"]')).toContainText('CẤM SỬ DỤNG');
+      // Invalid: Hoạt chất cấm Thông tư 75/2025/TT-BNNMT (Chlorpyrifos Ethyl) -> cảnh báo & khóa nút nộp
+      const firstActiveInput = page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').nth(0);
+      await firstActiveInput.fill('Chlorpyrifos Ethyl');
+      await expect(page.getByText(/CẤM SỬ DỤNG \/ HOẠT CHẤT BỊ ĐÌNH CHỈ/i)).toBeVisible({ timeout: 10000 });
+      await expect(page.getByRole('button', { name: /Không thể lưu \(Chứa hoạt chất CẤM/i })).toBeDisabled();
 
       // 5. Hợp lệ: Phối trộn ĐỒNG THỜI 2 loại thuốc (Tank-Mix) + Thể tích nước + Nhóm IRAC/FRAC
       await page.locator('input[placeholder="VD: 200"]').fill('200');
       await firstActiveInput.fill('Spinetoram');
-      await page.locator('input[placeholder="Nhóm IRAC/FRAC (VD: IRAC 6)"]').nth(0).fill('IRAC 5');
+      await expect(page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' })).toBeEnabled({ timeout: 10000 });
+      await page.locator('input[placeholder*="Nhóm IRAC/FRAC (VD: IRAC 5)"]').nth(0).fill('IRAC 5');
       // Phi = 3, qty = 120ml, lot = LOT-TM1
       const itemCards = page.locator('.p-3\\.5.rounded-xl.bg-white');
       await itemCards.nth(0).locator('input[type="number"]').nth(0).fill('3');
       await itemCards.nth(0).locator('input[type="number"]').nth(1).fill('120');
-      await itemCards.nth(0).locator('select').nth(1).selectOption('ml');
+      await itemCards.nth(0).locator('select').last().selectOption('ml');
       await itemCards.nth(0).locator('input[type="text"]').last().fill('LOT-TM1');
 
-      // Bấm "Thêm thuốc/phân phối trộn"
-      await page.getByRole('button', { name: 'Thêm thuốc/phân phối trộn' }).click();
-      await expect(page.getByText('Thành phần #2:')).toBeVisible();
+      // Bấm "Thêm thuốc phối trộn"
+      await page.getByRole('button', { name: 'Thêm thuốc phối trộn' }).click();
+      await expect(page.getByText('Thành phần #2')).toBeVisible();
 
       // Invalid: Để trống tên thuốc #2 -> phải chặn submit
-      await page.locator('input[placeholder="Nhập tên thuốc thương mại hoặc hoạt chất..."]').nth(1).fill('');
-      await page.getByRole('button', { name: 'Lưu Nhật Ký Tác Nghiệp Ngoài Ruộng' }).click();
+      await page.locator('input[placeholder="Tên thuốc thương mại..."]').nth(1).fill('');
+      await page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' }).click();
       await expect(page.locator('[role="alert"]')).toContainText('Thành phần phối trộn #2 chưa có tên thuốc');
 
       // Nhập đủ thuốc #2 với PHI = 7 ngày -> MAX(3, 7) = 7 ngày
-      await page.locator('input[placeholder="Nhập tên thuốc thương mại hoặc hoạt chất..."]').nth(1).fill(tankMixDrug2);
-      await page.locator('input[placeholder="Hoạt chất chính (VD: Azoxystrobin)"]').nth(1).fill('Azoxystrobin');
-      await page.locator('input[placeholder="Nhóm IRAC/FRAC (VD: IRAC 6)"]').nth(1).fill('FRAC 11');
+      await page.locator('input[placeholder="Tên thuốc thương mại..."]').nth(1).fill(tankMixDrug2);
+      await page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').nth(1).fill('Azoxystrobin');
+      await page.locator('input[placeholder*="Nhóm IRAC/FRAC (VD: IRAC 5)"]').nth(1).fill('FRAC 11');
       await itemCards.nth(1).locator('input[type="number"]').nth(0).fill('7');
       await itemCards.nth(1).locator('input[type="number"]').nth(1).fill('100');
-      await itemCards.nth(1).locator('select').nth(1).selectOption('ml');
+      await itemCards.nth(1).locator('select').last().selectOption('ml');
       await itemCards.nth(1).locator('input[type="text"]').last().fill('LOT-TM2');
 
       // Xác nhận hiển thị MAX(PHI) = 7 ngày cho 2 thành phần
-      await expect(page.getByText(/Thời gian cách ly tổng thể bình phun \(2 thành phần • MAX PHI\):/)).toBeVisible();
+      await expect(page.getByText(/Thời gian cách ly bình phun \(2 thành phần • MAX PHI\):/)).toBeVisible();
       await expect(page.getByText(/7 ngày • Thu hoạch an toàn:/)).toBeVisible();
 
       // Ghi chú công việc
       await page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(`Phun trộn 2 thuốc phòng trừ tổng hợp E2E ${UID}`);
 
-      // Submit & bắt ID từ API response
+      // Mở Modal xem lại -> Xác nhận gửi & bắt ID từ API response
+      await page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' }).click();
+      const confirmBtn = page.getByRole('button', { name: /Xác nhận Gửi Nhật Ký/i });
+      await expect(confirmBtn).toBeVisible({ timeout: 8000 });
       const [createRes] = await Promise.all([
-        page.waitForResponse((res) => res.url().includes('/api/v1/farming-logs') && res.request().method() === 'POST'),
-        page.getByRole('button', { name: 'Lưu Nhật Ký Tác Nghiệp Ngoài Ruộng' }).click(),
+        page.waitForResponse((res) => res.url().endsWith('/api/v1/farming-logs') && res.request().method() === 'POST'),
+        confirmBtn.click(),
       ]);
       expect(createRes.status()).toBe(201);
       const createBody = await createRes.json();
@@ -304,7 +350,7 @@ test.describe.serial(
 
       // Điều hướng tự động tới /agriculture/logs?tab=all_logs&ics=SUBMITTED
       await page.waitForURL(/\/agriculture\/logs\?tab=all_logs&ics=SUBMITTED/, { timeout: 10000 });
-      await expect(page.getByText(/Cần hậu kiểm nội bộ \(ICS\)/)).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText(/Bàn Hậu kiểm Nội bộ ICS \(Phễu 3 Luồng\)/)).toBeVisible({ timeout: 10000 });
       await expect(page.locator('select[aria-label="Lọc theo trạng thái ICS"]')).toHaveValue('SUBMITTED');
     });
 
@@ -319,7 +365,7 @@ test.describe.serial(
       await expect(page.getByText('Sổ Nhật Ký Mùa Vụ Số (Digital Season Logbook)')).toBeVisible({ timeout: 15000 });
 
       // Tab I: Bìa sổ & Đầu vụ (không dùng hardcode giả)
-      await expect(page.getByText(`Thửa ${testPlotCode}`)).toBeVisible({ timeout: 10000 });
+      await expect(page.getByRole('button', { name: `Thửa ${testPlotCode}` })).toBeVisible({ timeout: 10000 });
       await expect(page.getByText('Hợp tác xã Nông nghiệp Tân Tiến')).toBeVisible();
 
       // Tab II: Sổ Dinh Dưỡng & Fertigation — Invalid EC/pH -> Thêm hợp lệ
@@ -328,6 +374,11 @@ test.describe.serial(
       await page.locator('.fixed form select').first().selectOption(plotId);
       await page.locator('form input[type="checkbox"]').first().check();
       await page.locator('form input[placeholder="Nhập tên phân bón tự mua ngoài..."]').fill(fertOutsideName);
+      await page.locator('.fixed form input[type="file"]').setInputFiles({
+        name: `fert-outside-${UID}.png`,
+        mimeType: 'image/png',
+        buffer: makeUniquePngBuffer(Number(UID) + 333),
+      });
       // Invalid pH = 99
       const fertNumberInputs = page.locator('form input[type="number"]');
       await fertNumberInputs.nth(2).fill('99'); // pH
@@ -363,21 +414,22 @@ test.describe.serial(
       await modalForm.locator('select').first().selectOption(plotId);
       await modalForm.locator(`button:has-text("Dùng GPS thửa ${testPlotCode}")`).click();
       await modalForm.locator('input[type="file"][accept="image/*"]').setInputFiles({
-        name: 'ipm-tank.png',
+        name: `ipm-tank-${UID}.png`,
         mimeType: 'image/png',
-        buffer: PNG_1X1_BUFFER,
+        buffer: makeUniquePngBuffer(Number(UID) + 222),
       });
-      await modalForm.locator('input[placeholder="Nhập tên thuốc thương mại hoặc hoạt chất..."]').nth(0).fill(tankMixDrugOffice1);
-      await modalForm.locator('input[placeholder="Hoạt chất chính (VD: Azoxystrobin)"]').nth(0).fill('Trichoderma');
-      await modalForm.locator('input[type="number"]').nth(1).fill('2'); // phi 2
-      await modalForm.getByRole('button', { name: 'Thêm thuốc/phân phối trộn' }).click();
-      await modalForm.locator('input[placeholder="Nhập tên thuốc thương mại hoặc hoạt chất..."]').nth(1).fill(tankMixDrugOffice2);
-      await modalForm.locator('input[placeholder="Hoạt chất chính (VD: Azoxystrobin)"]').nth(1).fill('Metalaxyl-M');
-      await modalForm.locator('input[placeholder="Nhóm IRAC/FRAC (VD: IRAC 6)"]').nth(1).fill('FRAC 4');
-      await modalForm.getByText('Thành phần #2:').locator('..').locator('..').locator('input[type="number"]').first().fill('5');
+      await modalForm.locator('input[placeholder="Tên thuốc thương mại..."]').nth(0).fill(tankMixDrugOffice1);
+      await modalForm.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').nth(0).fill('Chitosan');
+      await modalForm.locator('.p-3\\.5.rounded-xl.bg-white').nth(0).locator('input[type="number"]').nth(0).fill('2');
+      await modalForm.getByRole('button', { name: 'Thêm thuốc phối trộn' }).click();
+      await expect(modalForm.getByText('Thành phần #2')).toBeVisible();
+      await modalForm.locator('input[placeholder="Tên thuốc thương mại..."]').nth(1).fill(tankMixDrugOffice2);
+      await modalForm.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').nth(1).fill('Azoxystrobin');
+      await modalForm.locator('input[placeholder*="Nhóm IRAC/FRAC (VD: IRAC 5)"]').nth(1).fill('FRAC 11');
+      await modalForm.locator('.p-3\\.5.rounded-xl.bg-white').nth(1).locator('input[type="number"]').nth(0).fill('5');
       await expect(modalForm.getByText(/5 ngày • Thu hoạch an toàn:/)).toBeVisible();
       await modalForm.getByRole('button', { name: 'Lưu Bản Ghi IPM / BVTV' }).click();
-      await expect(page.getByText(tankMixDrugOffice2)).toBeVisible({ timeout: 10000 });
+      await expect(page.locator('table').getByText(tankMixDrugOffice2).first()).toBeVisible({ timeout: 10000 });
 
       // Tab IV: Sổ Thu Hoạch Rải Vụ
       await page.getByRole('button', { name: /IV\. Sổ Thu Hoạch/i }).click();
@@ -401,8 +453,8 @@ test.describe.serial(
       // Sửa bản ghi Tank-Mix: nâng PHI món #2 từ 7 -> 10 ngày
       await rowTank.locator('button[title="Chỉnh sửa"]').click();
       const editModal = page.locator('.fixed form');
-      await expect(editModal.getByText('Thành phần #2:')).toBeVisible();
-      await editModal.getByText('Thành phần #2:').locator('..').locator('..').locator('input[type="number"]').first().fill('10');
+      await expect(editModal.getByText('Thành phần #2')).toBeVisible();
+      await editModal.locator('.p-3\\.5.rounded-xl.bg-white').nth(1).locator('input[type="number"]').nth(0).fill('10');
       await expect(editModal.getByText(/10 ngày • Thu hoạch an toàn:/)).toBeVisible();
       await editModal.getByRole('button', { name: 'Lưu Thay Đổi' }).click();
       await expect(rowTank.getByText(/10 ngày/)).toBeVisible({ timeout: 10000 });
@@ -496,17 +548,19 @@ test.describe.serial(
       await page.getByRole('button', { name: 'In', exact: true }).click();
       expect(await page.evaluate(() => (window as any).__printCallCount)).toBe(1);
 
-      // 6. Quay lại FieldLogEntryPage kiểm tra Cảnh báo nhật ký bị từ chối ICS hiện rõ ràng
+      // 6. Quay lại FieldLogEntryPage kiểm tra Cảnh báo nhật ký bị từ chối ICS hiện rõ ràng ở banner đầu trang
       await page.goto('/agriculture/field-entry');
       await page.locator('button', { hasText: testPlotCode }).first().click();
-      await expect(page.getByText(/nhật ký bị từ chối thẩm định ICS/i)).toBeVisible({ timeout: 10000 });
+      const rejectedBanner = page.getByLabel('Cảnh báo nhật ký cần sửa lại');
+      await expect(rejectedBanner).toBeVisible({ timeout: 10000 });
+      await expect(rejectedBanner).toContainText(fertOutsideName);
     });
 
-    test('T5: Bất thường (Ghi trễ >48h & GPS lệch >50m), Khóa đóng băng sổ & RBAC / Cô lập Tenant', async ({
+    test('T5: Bất thường (>48h & GPS), Đính chính sau thu hoạch gây Truy hồi PHI, Khóa sổ & RBAC / Cô lập Tenant', async ({
       page,
       request,
     }) => {
-      test.setTimeout(60000);
+      test.setTimeout(90000);
       const auth = await setBrowserSession(page, request, 'admin_htx');
       const headers = { Authorization: `Bearer ${auth.token}` };
 
@@ -532,7 +586,55 @@ test.describe.serial(
       await expect(page.getByText(`Bản ghi trễ & lệch GPS E2E ${UID}`).first()).toBeVisible({ timeout: 10000 });
       await expect(page.getByText(/Lùi >48h/).first()).toBeVisible();
 
-      // 2. RBAC: Xã viên không được duyệt thẩm định hoặc thu hồi thẩm định ICS
+      // 2. Bút toán Đính chính Bất biến (LogAmendmentModal) gây PHI Breach Recall sau thu hoạch
+      const preLogDesc = `Phun chuẩn để test Amendment PHI Breach ${UID}`;
+      const preLogRes = await request.post(`${E2E_API_BASE}/farming-logs`, {
+        headers,
+        data: {
+          crop_season_id: seasonId,
+          plot_id: plotId,
+          activity_type: 'CARE',
+          activity_date: isoDateDaysOffset(-12),
+          phi_days: 2,
+          description: preLogDesc,
+          gps_latitude: 11.9404,
+          gps_longitude: 108.4584,
+        },
+      });
+      expect(preLogRes.status()).toBe(201);
+      const preLog = (await preLogRes.json()).data;
+      const verifyPreRes = await request.post(`${E2E_API_BASE}/farming-logs/${preLog.id}/verify`, {
+        headers,
+        data: { is_compliant: true },
+      });
+      expect(verifyPreRes.ok()).toBeTruthy();
+
+      // Tạo thu hoạch 2 ngày trước (vượt xa ngày an toàn ban đầu là -10 -> hợp lệ lúc tạo)
+      const harvestRes = await request.post(`${E2E_API_BASE}/harvests`, {
+        headers,
+        data: {
+          crop_season_id: seasonId,
+          plot_id: plotId,
+          harvest_date: isoDateDaysOffset(-2),
+          quantity: 120,
+          unit: 'KG',
+          quality_information: { grade: 'LOAI_1' },
+        },
+      });
+      expect(harvestRes.status()).toBe(201);
+
+      await page.goto(`/agriculture/logs?season_id=${seasonId}&tab=all_logs`);
+      const preLogRow = page.locator('tbody tr', { hasText: preLogDesc }).first();
+      await expect(preLogRow).toBeVisible({ timeout: 15000 });
+      await preLogRow.locator('button[title*="Lập bút toán đính chính"]').click();
+      await expect(page.getByText(/Lập Bút Toán Đính Chính Bất Biến/i)).toBeVisible();
+      await page.locator('input[placeholder="VD: 14"]').fill('25');
+      await page.locator('textarea[placeholder*="Kiểm tra bao bì"]').fill('Kiểm tra phát hiện PHI thực tế 25 ngày vượt ngày thu hoạch');
+      await page.getByRole('button', { name: /Ký Ghi Bút Toán Đính Chính/i }).click();
+      await expect(page.getByText(/CẢNH BÁO TRUY HỒI LÔ \(PHI BREACH DETECTED\)/i)).toBeVisible({ timeout: 10000 });
+      await page.getByRole('button', { name: /Đã hiểu & Chuyển tổ KCS thu hồi/i }).click();
+
+      // 3. RBAC: Xã viên không được duyệt thẩm định hoặc thu hồi thẩm định ICS
       const farmerAuth = await getE2EAuth(request, 'xavien01', 'password123');
       const verifyForbidden = await request.post(`${E2E_API_BASE}/farming-logs/${anomalyLog.id}/verify`, {
         headers: { Authorization: `Bearer ${farmerAuth.token}` },
@@ -540,8 +642,8 @@ test.describe.serial(
       });
       expect(verifyForbidden.status()).toBe(403);
 
-      // 3. Cross-tenant isolation:
-      // 3a. X-Cooperative-ID không tồn tại -> 404 INVALID_TENANT_ID từ EnforceTenantScope
+      // 4. Cross-tenant isolation:
+      // 4a. X-Cooperative-ID không tồn tại -> 404 INVALID_TENANT_ID từ EnforceTenantScope
       const sysAuth = await getE2EAuth(request, 'sys_admin', 'password123');
       const invalidTenantHeaders = {
         Authorization: `Bearer ${sysAuth.token}`,
@@ -553,7 +655,7 @@ test.describe.serial(
       expect(invalidTenantRes.status()).toBe(404);
       expect((await invalidTenantRes.json())?.error?.code).toBe('INVALID_TENANT_ID');
 
-      // 3b. X-Cooperative-ID thuộc HTX khác (thật) -> không xem được log của HTX hiện tại & latest_pending_id không khớp
+      // 4b. X-Cooperative-ID thuộc HTX khác (thật) -> không xem được log của HTX hiện tại & latest_pending_id không khớp
       const coopsRes = await request.get(`${E2E_API_BASE}/cooperatives`, {
         headers: { Authorization: `Bearer ${sysAuth.token}` },
       });
@@ -574,7 +676,7 @@ test.describe.serial(
         }
       }
 
-      // 4. Đóng băng khóa sổ mùa vụ (freeze-logbook) -> Chặn ghi/sửa/xóa nhật ký mới (LOGBOOK_FROZEN 403)
+      // 5. Đóng băng khóa sổ mùa vụ (freeze-logbook) -> Chặn ghi/sửa/xóa nhật ký mới (LOGBOOK_FROZEN 403)
       const freezeRes = await request.post(`${E2E_API_BASE}/crop-seasons/${seasonId}/freeze-logbook`, { headers });
       expect(freezeRes.ok()).toBeTruthy();
 
