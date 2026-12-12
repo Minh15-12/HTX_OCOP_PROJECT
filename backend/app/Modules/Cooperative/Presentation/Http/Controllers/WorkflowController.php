@@ -41,7 +41,7 @@ class WorkflowController extends BaseController
             return ApiResponse::error('VALIDATION_ERROR', 'entityId phải là UUID hợp lệ', status: 422);
         }
 
-        $instance = $this->workflowService->getOrCreateInstance($entityType, $entityId);
+        $instance = $this->workflowService->getInstance($entityType, $entityId);
 
         return ApiResponse::success(
             data: $this->serialize($instance),
@@ -51,6 +51,16 @@ class WorkflowController extends BaseController
 
     public function advance(Request $request): JsonResponse
     {
+        if (
+            !Gate::allows('COOPERATIVE.READ')
+            && !Gate::allows('FINANCE.READ')
+            && !Gate::allows('COOPERATIVE.UPDATE')
+            && !Gate::allows('FINANCE.UPDATE')
+            && !Gate::allows('FINANCE.TRANSACTION.APPROVE')
+        ) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền thao tác quy trình phê duyệt', status: 403);
+        }
+
         $validated = $request->validate([
             'entity_type' => ['required', 'string', 'max:100'],
             'entity_id' => ['required', 'uuid'],
@@ -74,6 +84,16 @@ class WorkflowController extends BaseController
 
     public function reject(Request $request): JsonResponse
     {
+        if (
+            !Gate::allows('COOPERATIVE.READ')
+            && !Gate::allows('FINANCE.READ')
+            && !Gate::allows('COOPERATIVE.UPDATE')
+            && !Gate::allows('FINANCE.UPDATE')
+            && !Gate::allows('FINANCE.TRANSACTION.APPROVE')
+        ) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền từ chối quy trình phê duyệt', status: 403);
+        }
+
         $validated = $request->validate([
             'entity_type' => ['required', 'string', 'max:100'],
             'entity_id' => ['required', 'uuid'],

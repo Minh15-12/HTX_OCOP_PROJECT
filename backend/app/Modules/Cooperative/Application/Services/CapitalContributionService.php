@@ -142,181 +142,196 @@ class CapitalContributionService
 
     public function createContribution(CreateCapitalContributionDTO $dto): CapitalContributionModel
     {
-        $member = $this->getVerifiedMember($dto->memberId);
+        return DB::transaction(function () use ($dto) {
+            $verifiedMember = $this->getVerifiedMember($dto->memberId);
 
-        if ($member->status === 'TERMINATED') {
-            throw new DomainException(
-                'Xã viên đã chấm dứt tư cách (TERMINATED), không thể phát sinh giao dịch góp vốn mới!',
-                'ERR_MEMBER_TERMINATED_LOCKED',
-                null,
-                422
-            );
-        }
+            $coop = CooperativeModel::where('id', $verifiedMember->cooperative_id)
+                ->lockForUpdate()
+                ->first();
 
-        $this->accountingPeriodService->assertPostingDateOpen($member->cooperative_id, $dto->transactionDate);
+            $member = MemberModel::where('id', $verifiedMember->id)
+                ->where('cooperative_id', $verifiedMember->cooperative_id)
+                ->lockForUpdate()
+                ->first();
 
-        if (!empty($dto->landCertificateNo)) {
-            $dupSoDo = LandContributionModel::where('land_certificate_no', $dto->landCertificateNo)
-                ->where(fn ($q) => $q->whereNull('cadastral_status')->orWhere('cadastral_status', '!=', 'REVOKED'))
-                ->whereHas('contribution.member', fn ($q) => $q->where('cooperative_id', $member->cooperative_id))
-                ->exists();
-            if ($dupSoDo) {
-                throw new DomainException(
-                    "Số Giấy chứng nhận QSDĐ (Sổ đỏ) [{$dto->landCertificateNo}] đã được đăng ký góp vốn trong Hợp tác xã!",
-                    'DUPLICATE_LAND_CERTIFICATE',
-                    null,
-                    409
-                );
+            if (!$member) {
+                throw new DomainException('Xã viên không tồn tại hoặc thuộc Hợp tác xã khác', 'MEMBER_NOT_FOUND', null, 404);
             }
-        }
 
-        $coop = CooperativeModel::find($member->cooperative_id);
-        $charterCapital = (float) ($coop?->charter_capital ?? 0);
-
-        // 1. Validate Law 2023 Rules: Personal 30% Limit (BR-COOP-004, Điều 74 Luật HTX 2023)
-        $existingTotalCoopCapital = (float) CapitalContributionModel::whereHas('member', function ($q) use ($member) {
-            $q->where('cooperative_id', $member->cooperative_id);
-        })->where('status', 'PAID')->sum('amount');
-
-        $newCoopTotalCapital = $existingTotalCoopCapital + $dto->amount;
-        $capDenominator = $charterCapital > 0
-            ? max($charterCapital, $newCoopTotalCapital)
-            : $newCoopTotalCapital;
-
-        $existingMemberCapital = (float) CapitalContributionModel::where('member_id', $member->id)
-            ->where('status', 'PAID')
-            ->sum('amount');
-
-        $newMemberCapital = $existingMemberCapital + $dto->amount;
-
-        if ($capDenominator > 0) {
-            $newOwnershipRatio = ($newMemberCapital / $capDenominator) * 100;
-            $shouldCheckIndividual = ($charterCapital > 0) || ($existingTotalCoopCapital > 0 && $capDenominator > $newMemberCapital);
-            if ($shouldCheckIndividual && $member->member_type === 'OFFICIAL' && $newOwnershipRatio > 30.0) {
+            if ($member->status === 'TERMINATED') {
                 throw new DomainException(
-                    'Giao dịch góp vốn làm tỷ lệ sở hữu của thành viên chính thức vượt trần 30% vốn điều lệ (dự kiến: '.round($newOwnershipRatio, 2).'%). Vi phạm Điều 74 Luật HTX 2023.',
-                    'ERR_CAPITAL_EXCEED_LIMIT',
+                    'Xã viên đã chấm dứt tư cách (TERMINATED), không thể phát sinh giao dịch góp vốn mới!',
+                    'ERR_MEMBER_TERMINATED_LOCKED',
                     null,
                     422
                 );
             }
-        }
 
-        // 2. Validate Law 2023 Rules: Associate Member Group 30% Limit (BR-COOP-005)
-        $associateTypes = ['ASSOCIATED', 'CAPITAL_ASSOCIATE', 'LIEN_KET_GOP_VON'];
-        if (in_array($member->member_type, $associateTypes, true)) {
-            $existingAssociateCapital = (float) CapitalContributionModel::whereHas('member', function ($q) use ($member, $associateTypes) {
-                $q->where('cooperative_id', $member->cooperative_id)
-                    ->whereIn('member_type', $associateTypes);
+            $this->accountingPeriodService->assertPostingDateOpen($member->cooperative_id, $dto->transactionDate);
+
+            if (!empty($dto->landCertificateNo)) {
+                $dupSoDo = LandContributionModel::where('land_certificate_no', $dto->landCertificateNo)
+                    ->where(fn ($q) => $q->whereNull('cadastral_status')->orWhere('cadastral_status', '!=', 'REVOKED'))
+                    ->whereHas('contribution.member', fn ($q) => $q->where('cooperative_id', $member->cooperative_id))
+                    ->exists();
+                if ($dupSoDo) {
+                    throw new DomainException(
+                        "Số Giấy chứng nhận QSDĐ (Sổ đỏ) [{$dto->landCertificateNo}] đã được đăng ký góp vốn trong Hợp tác xã!",
+                        'DUPLICATE_LAND_CERTIFICATE',
+                        null,
+                        409
+                    );
+                }
+            }
+
+            $charterCapital = (float) ($coop?->charter_capital ?? 0);
+            $maxCapitalPercent = (float) config('htx.legal.member_capital_max_percent', 30.0);
+
+            // 1. Validate Law 2023 Rules: Personal Limit (BR-COOP-004, Điều 74 Luật HTX 2023)
+            $existingTotalCoopCapital = (float) CapitalContributionModel::whereHas('member', function ($q) use ($member) {
+                $q->where('cooperative_id', $member->cooperative_id);
             })->where('status', 'PAID')->sum('amount');
 
-            $newAssociateTotal = $existingAssociateCapital + $dto->amount;
-            $shouldCheckAssociate = ($charterCapital > 0) || ($existingTotalCoopCapital > 0 && $capDenominator > $newAssociateTotal);
-            if ($shouldCheckAssociate && $capDenominator > 0 && (($newAssociateTotal / $capDenominator) * 100) > 30.0) {
-                throw new DomainException(
-                    'Tổng vốn góp của nhóm Thành viên liên kết vượt trần 30% vốn điều lệ HTX. Vi phạm Luật HTX 2023.',
-                    'ERR_ASSOCIATE_GROUP_CAPITAL_EXCEED_LIMIT',
-                    null,
-                    422
-                );
+            $newCoopTotalCapital = $existingTotalCoopCapital + $dto->amount;
+            $capDenominator = $charterCapital > 0
+                ? max($charterCapital, $newCoopTotalCapital)
+                : $newCoopTotalCapital;
+
+            $existingMemberCapital = (float) CapitalContributionModel::where('member_id', $member->id)
+                ->where('status', 'PAID')
+                ->sum('amount');
+
+            $newMemberCapital = $existingMemberCapital + $dto->amount;
+
+            if ($capDenominator > 0) {
+                $newOwnershipRatio = ($newMemberCapital / $capDenominator) * 100;
+                $shouldCheckIndividual = ($charterCapital > 0) || ($existingTotalCoopCapital > 0 && $capDenominator > $newMemberCapital);
+                if ($shouldCheckIndividual && $member->member_type === 'OFFICIAL' && $newOwnershipRatio > $maxCapitalPercent) {
+                    throw new DomainException(
+                        "Giao dịch góp vốn làm tỷ lệ sở hữu của thành viên chính thức vượt trần {$maxCapitalPercent}% vốn điều lệ (dự kiến: ".round($newOwnershipRatio, 2).'%). Vi phạm Điều 74 Luật HTX 2023.',
+                        'ERR_CAPITAL_EXCEED_LIMIT',
+                        null,
+                        422
+                    );
+                }
             }
-        }
 
-        $domainEntity = new CapitalContribution(
-            id: (string) Str::uuid(),
-            memberId: $member->id,
-            contributionType: $dto->contributionType,
-            amount: $dto->amount,
-            transactionDate: $dto->transactionDate,
-            valueDescription: $dto->valueDescription,
-            evidenceReference: $dto->evidenceReference,
-            status: 'PAID'
-        );
+            // 2. Validate Law 2023 Rules: Associate Member Group Limit (BR-COOP-005)
+            $associateTypes = ['ASSOCIATED', 'ASSOCIATE', 'CAPITAL_ASSOCIATE', 'LIEN_KET', 'LIEN_KET_GOP_VON'];
+            if (in_array($member->member_type, $associateTypes, true)) {
+                $existingAssociateCapital = (float) CapitalContributionModel::whereHas('member', function ($q) use ($member, $associateTypes) {
+                    $q->where('cooperative_id', $member->cooperative_id)
+                        ->whereIn('member_type', $associateTypes);
+                })->where('status', 'PAID')->sum('amount');
 
-        $certificateCode = 'GCN-'.date('Y').'-'.strtoupper(Str::random(6));
+                $newAssociateTotal = $existingAssociateCapital + $dto->amount;
+                $shouldCheckAssociate = ($charterCapital > 0) || ($existingTotalCoopCapital > 0 && $capDenominator > $newAssociateTotal);
+                if ($shouldCheckAssociate && $capDenominator > 0 && (($newAssociateTotal / $capDenominator) * 100) > $maxCapitalPercent) {
+                    throw new DomainException(
+                        "Tổng vốn góp của nhóm Thành viên liên kết vượt trần {$maxCapitalPercent}% vốn điều lệ HTX. Vi phạm Luật HTX 2023.",
+                        'ERR_ASSOCIATE_GROUP_CAPITAL_EXCEED_LIMIT',
+                        null,
+                        422
+                    );
+                }
+            }
 
-        $contribution = CapitalContributionModel::create([
-            'id' => $domainEntity->id,
-            'member_id' => $domainEntity->memberId,
-            'contribution_type' => $domainEntity->contributionType,
-            'amount' => $domainEntity->amount,
-            'actual_amount' => $domainEntity->amount,
-            'committed_amount' => $member->committed_capital ?: $domainEntity->amount,
-            'ownership_ratio' => $capDenominator > 0 ? round(($newMemberCapital / $capDenominator) * 100, 2) : 0,
-            'transaction_date' => $domainEntity->transactionDate,
-            'value_description' => $domainEntity->valueDescription,
-            'evidence_reference' => $domainEntity->evidenceReference,
-            'status' => $domainEntity->status,
-            'certificate_code' => $certificateCode,
-            'certificate_issue_date' => date('Y-m-d'),
-            'issue_count' => 1,
-            'qr_code_url' => 'https://htx.ocop.gov.vn/verify-certificate?code='.$certificateCode,
-        ]);
+            $domainEntity = new CapitalContribution(
+                id: (string) Str::uuid(),
+                memberId: $member->id,
+                contributionType: $dto->contributionType,
+                amount: $dto->amount,
+                transactionDate: $dto->transactionDate,
+                valueDescription: $dto->valueDescription,
+                evidenceReference: $dto->evidenceReference,
+                status: 'PAID'
+            );
 
-        // Save Land Contribution details if LAND type
-        if (($dto->contributionType === 'LAND' || $dto->contributionType === 'QUYEN_SU_DUNG_DAT') && $dto->landCertificateNo) {
-            LandContributionModel::create([
-                'id' => (string) Str::uuid(),
-                'contribution_id' => $contribution->id,
-                'land_certificate_no' => $dto->landCertificateNo,
-                'plot_number' => $dto->plotNumber ?: 'N/A',
-                'map_sheet_number' => $dto->mapSheetNumber ?: 'N/A',
-                'land_area_sqm' => $dto->landAreaSqm ?: 0,
-                'land_use_type' => $dto->landUseType ?: 'Đất lúa',
-                'appraised_unit_price' => $dto->appraisedUnitPrice ?: 0,
-                'total_land_value' => $dto->amount,
-                'cadastral_status' => $dto->cadastralStatus ?: 'REGISTERED_CHANGE',
-            ]);
-        }
+            $certificateCode = 'GCN-'.date('Y').'-'.strtoupper(Str::random(6));
 
-        // Synchronize with HTX Cashbook if contribution is cash or bank transfer
-        $fundChannel = in_array($domainEntity->contributionType, ['CHUYEN_KHOAN', 'BANK_TRANSFER'], true)
-            ? 'BANK_112'
-            : 'CASH_111';
-        if (in_array($domainEntity->contributionType, ['INITIAL', 'ADDITIONAL', 'TIEN_MAT', 'CHUYEN_KHOAN', 'CASH', 'BANK_TRANSFER'], true)) {
-            CashTransactionModel::create([
-                'id' => (string) Str::uuid(),
-                'cooperative_id' => $member->cooperative_id,
-                'voucher_number' => 'PT-'.date('Ymd').'-'.strtoupper(Str::random(4)),
-                'transaction_type' => 'INCOME',
-                'fund_channel' => $fundChannel,
-                'counterparty_scope' => 'INTERNAL_MEMBER',
+            $contribution = CapitalContributionModel::create([
+                'id' => $domainEntity->id,
+                'member_id' => $domainEntity->memberId,
+                'contribution_type' => $domainEntity->contributionType,
                 'amount' => $domainEntity->amount,
+                'actual_amount' => $domainEntity->amount,
+                'committed_amount' => $member->committed_capital ?: $domainEntity->amount,
+                'ownership_ratio' => $capDenominator > 0 ? round(($newMemberCapital / $capDenominator) * 100, 2) : 0,
                 'transaction_date' => $domainEntity->transactionDate,
-                'category' => 'CAPITAL_CONTRIBUTION',
-                'description' => "Thu tiền góp vốn điều lệ từ xã viên [{$member->member_code}]",
-                'payer_payee' => $member->identity_information['full_name'] ?? $member->member_code,
-                'member_id' => $member->id,
-                'status' => 'POSTED',
-                'evidence_reference' => ['contribution_id' => $contribution->id, 'certificate_code' => $certificateCode],
-                'created_by' => auth()->id() ?? $member->user_id,
+                'value_description' => $domainEntity->valueDescription,
+                'evidence_reference' => $domainEntity->evidenceReference,
+                'status' => $domainEntity->status,
+                'certificate_code' => $certificateCode,
+                'certificate_issue_date' => date('Y-m-d'),
+                'issue_count' => 1,
+                'qr_code_url' => 'https://htx.ocop.gov.vn/verify-certificate?code='.$certificateCode,
             ]);
-        }
 
-        $this->journalPostingService->postCapitalContribution($contribution, $member, $fundChannel);
-
-        // Auto-assign / adjust member credit limit if not yet set
-        if (($member->credit_limit === null || (float) $member->credit_limit <= 0) && $newMemberCapital > 0) {
-            $suggestedCredit = min($newMemberCapital * 0.5, 50000000.0);
-            $member->update(['credit_limit' => $suggestedCredit]);
-        }
-        if (($dto->contributionType === 'LAND' || $dto->contributionType === 'QUYEN_SU_DUNG_DAT') && $dto->landAreaSqm > 0) {
-            $landHa = (float) $dto->landAreaSqm / 10000.0;
-            $suggestedLandCredit = $landHa * 15000000.0;
-            if ($suggestedLandCredit > (float) ($member->credit_limit ?? 0)) {
-                $member->update(['credit_limit' => $suggestedLandCredit]);
+            // Save Land Contribution details if LAND type
+            if (($dto->contributionType === 'LAND' || $dto->contributionType === 'QUYEN_SU_DUNG_DAT') && $dto->landCertificateNo) {
+                LandContributionModel::create([
+                    'id' => (string) Str::uuid(),
+                    'contribution_id' => $contribution->id,
+                    'land_certificate_no' => $dto->landCertificateNo,
+                    'plot_number' => $dto->plotNumber ?: 'N/A',
+                    'map_sheet_number' => $dto->mapSheetNumber ?: 'N/A',
+                    'land_area_sqm' => $dto->landAreaSqm ?: 0,
+                    'land_use_type' => $dto->landUseType ?: 'Đất lúa',
+                    'appraised_unit_price' => $dto->appraisedUnitPrice ?: 0,
+                    'total_land_value' => $dto->amount,
+                    'cadastral_status' => $dto->cadastralStatus ?: 'REGISTERED_CHANGE',
+                ]);
             }
-        }
 
-        $this->auditService->log(
-            action: 'CAPITAL_CONTRIBUTION_CREATED',
-            entityType: 'CapitalContribution',
-            entityId: $contribution->id,
-            after: $contribution->toArray(),
-            cooperativeId: $member->cooperative_id
-        );
+            // Synchronize with HTX Cashbook if contribution is cash or bank transfer
+            $fundChannel = in_array($domainEntity->contributionType, ['CHUYEN_KHOAN', 'BANK_TRANSFER'], true)
+                ? 'BANK_112'
+                : 'CASH_111';
+            if (in_array($domainEntity->contributionType, ['INITIAL', 'ADDITIONAL', 'TIEN_MAT', 'CHUYEN_KHOAN', 'CASH', 'BANK_TRANSFER'], true)) {
+                CashTransactionModel::create([
+                    'id' => (string) Str::uuid(),
+                    'cooperative_id' => $member->cooperative_id,
+                    'voucher_number' => 'PT-'.date('Ymd').'-'.strtoupper(Str::random(4)),
+                    'transaction_type' => 'INCOME',
+                    'fund_channel' => $fundChannel,
+                    'counterparty_scope' => 'INTERNAL_MEMBER',
+                    'amount' => $domainEntity->amount,
+                    'transaction_date' => $domainEntity->transactionDate,
+                    'category' => 'CAPITAL_CONTRIBUTION',
+                    'description' => "Thu tiền góp vốn điều lệ từ xã viên [{$member->member_code}]",
+                    'payer_payee' => $member->identity_information['full_name'] ?? $member->member_code,
+                    'member_id' => $member->id,
+                    'status' => 'POSTED',
+                    'evidence_reference' => ['contribution_id' => $contribution->id, 'certificate_code' => $certificateCode],
+                    'created_by' => auth()->id() ?? $member->user_id,
+                ]);
+            }
 
-        return $contribution->load(['member', 'landContribution']);
+            $this->journalPostingService->postCapitalContribution($contribution, $member, $fundChannel);
+
+            // Auto-assign / adjust member credit limit if not yet set
+            if (($member->credit_limit === null || (float) $member->credit_limit <= 0) && $newMemberCapital > 0) {
+                $suggestedCredit = min($newMemberCapital * 0.5, 50000000.0);
+                $member->update(['credit_limit' => $suggestedCredit]);
+            }
+            if (($dto->contributionType === 'LAND' || $dto->contributionType === 'QUYEN_SU_DUNG_DAT') && $dto->landAreaSqm > 0) {
+                $landHa = (float) $dto->landAreaSqm / 10000.0;
+                $suggestedLandCredit = $landHa * 15000000.0;
+                if ($suggestedLandCredit > (float) ($member->credit_limit ?? 0)) {
+                    $member->update(['credit_limit' => $suggestedLandCredit]);
+                }
+            }
+
+            $this->auditService->log(
+                action: 'CAPITAL_CONTRIBUTION_CREATED',
+                entityType: 'CapitalContribution',
+                entityId: $contribution->id,
+                after: $contribution->toArray(),
+                cooperativeId: $member->cooperative_id
+            );
+
+            return $contribution->load(['member', 'landContribution']);
+        });
     }
 
     private function getVerifiedMember(string $memberId): MemberModel

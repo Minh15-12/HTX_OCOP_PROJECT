@@ -90,9 +90,11 @@ class SurplusDistributionService
             throw new DomainException('Cần xác định Hợp tác xã trước khi tạo phương án phân phối thặng dư', 'TENANT_REQUIRED', null, 400);
         }
 
-        if ($dto->distributableSurplus > round($dto->totalSurplus * 0.95, 2)) {
+        $minReserveRate = (float) config('htx.legal.min_surplus_reserve_rate', 5.0);
+        $maxDistributableRatio = max(0.0, (100.0 - $minReserveRate) / 100.0);
+        if ($dto->distributableSurplus > round($dto->totalSurplus * $maxDistributableRatio, 2)) {
             throw new DomainException(
-                "Thặng dư phân phối [{$dto->distributableSurplus}] vượt quá 95% tổng thặng dư. Phải trích tối thiểu 5% vào quỹ không chia theo Luật HTX 2023",
+                "Thặng dư phân phối [{$dto->distributableSurplus}] vượt quá phần được phép chia. Phải trích tối thiểu {$minReserveRate}% vào quỹ không chia theo Luật HTX 2023",
                 'ERR_FINANCE_INVALID_SURPLUS_PLAN',
                 null,
                 422
@@ -108,9 +110,10 @@ class SurplusDistributionService
             );
         }
 
-        if ($dto->serviceUsageWeight < 50.0) {
+        $minServiceWeight = (float) config('htx.legal.min_surplus_service_usage_weight', 51.0);
+        if ($dto->serviceUsageWeight < $minServiceWeight) {
             throw new DomainException(
-                "Tỷ trọng phân phối theo mức độ sử dụng dịch vụ [{$dto->serviceUsageWeight}%] không được thấp hơn 50% theo Luật Hợp tác xã 2023 Điều 85",
+                "Tỷ trọng phân phối theo mức độ sử dụng dịch vụ [{$dto->serviceUsageWeight}%] không được thấp hơn {$minServiceWeight}% theo Luật Hợp tác xã 2023 Điều 85",
                 'ERR_FINANCE_INVALID_SURPLUS_PLAN',
                 null,
                 422
@@ -130,7 +133,7 @@ class SurplusDistributionService
         $reconciliationPreview = $this->reconciliationService->buildPreview($dto->financialYear, $coopId);
         $systemComputedSurplus = (float) ($reconciliationPreview['system_computed_surplus'] ?? 0.0);
         $unallocatedAmount = round(max(0.0, $dto->totalSurplus - $dto->distributableSurplus), 2);
-        $reserveFundRate = $dto->reserveFundRate ?? ($dto->totalSurplus > 0 ? round(($unallocatedAmount / $dto->totalSurplus) * 100, 2) : 5.0);
+        $reserveFundRate = $dto->reserveFundRate ?? ($dto->totalSurplus > 0 ? round(($unallocatedAmount / $dto->totalSurplus) * 100, 2) : $minReserveRate);
 
         $domainEntity = new SurplusDistributionPlan(
             id: (string) Str::uuid(),
@@ -166,44 +169,56 @@ class SurplusDistributionService
                 'created_by' => $domainEntity->createdBy,
             ]);
 
-            // Calculate member allocations
             $activeMembers = MemberModel::where('cooperative_id', $coopId)
                 ->where('status', 'ACTIVE')
+                ->orderBy('created_at')
+                ->orderBy('id')
                 ->get();
 
             if ($activeMembers->isEmpty()) {
                 throw new DomainException('Hợp tác xã chưa có xã viên ACTIVE để phân phối thặng dư', 'NO_ACTIVE_MEMBERS', null, 400);
             }
 
-            // Calculate total capital & total service usage across active members
+            $memberIds = $activeMembers->pluck('id')->all();
+
+            // Batch-load capital contributions and input material issues (avoids N+1)
+            $capByMember = CapitalContributionModel::whereIn('member_id', $memberIds)
+                ->where('status', 'PAID')
+                ->select('member_id', DB::raw('SUM(amount) as total_cap'))
+                ->groupBy('member_id')
+                ->pluck('total_cap', 'member_id');
+
+            $materialSvcByMember = StockIssueModel::where('cooperative_id', $coopId)
+                ->whereIn('member_id', $memberIds)
+                ->where('status', 'APPROVED')
+                ->whereYear('issue_date', $domainEntity->financialYear)
+                ->select('member_id', DB::raw('SUM(total_amount) as total_mat_svc'))
+                ->groupBy('member_id')
+                ->pluck('total_mat_svc', 'member_id');
+
+            $assignmentsByPlot = MemberPlotAssignmentModel::whereIn('member_id', $memberIds)
+                ->get(['member_id', 'plot_id']);
+            $allPlotIds = $assignmentsByPlot->pluck('plot_id')->unique()->values()->all();
+            $harvestsByPlot = $allPlotIds !== []
+                ? HarvestModel::whereIn('plot_id', $allPlotIds)
+                    ->whereYear('harvest_date', $domainEntity->financialYear)
+                    ->get()
+                    ->groupBy('plot_id')
+                : collect();
+
             $memberCapitals = [];
             $memberServices = [];
             $totalCoopCapital = 0.0;
             $totalCoopService = 0.0;
 
             foreach ($activeMembers as $m) {
-                $cap = (float) CapitalContributionModel::where('member_id', $m->id)
-                    ->where('status', 'PAID')
-                    ->sum('amount');
+                $cap = (float) ($capByMember[$m->id] ?? 0.0);
+                $materialSvc = (float) ($materialSvcByMember[$m->id] ?? 0.0);
 
-                // 1. Dịch vụ cung ứng vật tư đầu vào trong năm tài chính
-                $materialSvc = (float) StockIssueModel::where('cooperative_id', $coopId)
-                    ->where('member_id', $m->id)
-                    ->where('status', 'APPROVED')
-                    ->whereYear('issue_date', $domainEntity->financialYear)
-                    ->sum('total_amount');
-
-                // 2. Dịch vụ tiêu thụ nông sản đầu ra (Điều 74 Luật HTX 2023)
-                $plotIds = MemberPlotAssignmentModel::where('member_id', $m->id)
-                    ->pluck('plot_id');
-
+                $plotIds = $assignmentsByPlot->where('member_id', $m->id)->pluck('plot_id')->unique();
                 $produceSvc = 0.0;
-                if ($plotIds->isNotEmpty()) {
-                    $harvests = HarvestModel::whereIn('plot_id', $plotIds)
-                        ->whereYear('harvest_date', $domainEntity->financialYear)
-                        ->get();
-
-                    foreach ($harvests as $h) {
+                foreach ($plotIds as $plotId) {
+                    foreach ($harvestsByPlot->get($plotId, collect()) as $h) {
                         if (!empty($h->quality_information['settled_gross_value'])) {
                             $produceSvc += (float) $h->quality_information['settled_gross_value'];
                         } else {
@@ -232,31 +247,58 @@ class SurplusDistributionService
                 $totalCoopService += $svc;
             }
 
-            $capPool = $domainEntity->distributableSurplus * ($domainEntity->capitalWeight / 100.0);
-            $svcPool = $domainEntity->distributableSurplus * ($domainEntity->serviceUsageWeight / 100.0);
+            $capPool = round($domainEntity->distributableSurplus * ($domainEntity->capitalWeight / 100.0), 2);
+            $svcPool = round($domainEntity->distributableSurplus - $capPool, 2);
 
-            foreach ($activeMembers as $m) {
+            $memberCount = $activeMembers->count();
+            $computedAllocations = [];
+            $sumCapShares = 0.0;
+            $sumSvcShares = 0.0;
+
+            foreach ($activeMembers as $idx => $m) {
                 $mCap = $memberCapitals[$m->id];
                 $mSvc = $memberServices[$m->id];
 
                 $capShare = $totalCoopCapital > 0
                     ? round($capPool * ($mCap / $totalCoopCapital), 2)
-                    : round($capPool / max(1, $activeMembers->count()), 2);
+                    : round($capPool / max(1, $memberCount), 2);
 
                 $svcShare = $totalCoopService > 0
                     ? round($svcPool * ($mSvc / $totalCoopService), 2)
-                    : round($svcPool / max(1, $activeMembers->count()), 2);
+                    : round($svcPool / max(1, $memberCount), 2);
 
-                $totalAllocated = $capShare + $svcShare;
+                $sumCapShares += $capShare;
+                $sumSvcShares += $svcShare;
+
+                $computedAllocations[] = [
+                    'member' => $m,
+                    'mCap' => $mCap,
+                    'mSvc' => $mSvc,
+                    'capShare' => $capShare,
+                    'svcShare' => $svcShare,
+                ];
+            }
+
+            // Reconcile any +/- 0.01 rounding residual on the final allocation so total equals distributableSurplus exactly
+            $capResidual = round($capPool - $sumCapShares, 2);
+            $svcResidual = round($svcPool - $sumSvcShares, 2);
+            if ($memberCount > 0 && (abs($capResidual) >= 0.01 || abs($svcResidual) >= 0.01)) {
+                $lastIdx = $memberCount - 1;
+                $computedAllocations[$lastIdx]['capShare'] = max(0.0, round($computedAllocations[$lastIdx]['capShare'] + $capResidual, 2));
+                $computedAllocations[$lastIdx]['svcShare'] = max(0.0, round($computedAllocations[$lastIdx]['svcShare'] + $svcResidual, 2));
+            }
+
+            foreach ($computedAllocations as $item) {
+                $totalAllocated = round($item['capShare'] + $item['svcShare'], 2);
 
                 SurplusDistributionAllocationModel::create([
                     'id' => (string) Str::uuid(),
                     'plan_id' => $plan->id,
-                    'member_id' => $m->id,
-                    'capital_contribution_snapshot' => $mCap,
-                    'service_usage_snapshot' => $mSvc,
-                    'capital_share_amount' => $capShare,
-                    'service_share_amount' => $svcShare,
+                    'member_id' => $item['member']->id,
+                    'capital_contribution_snapshot' => $item['mCap'],
+                    'service_usage_snapshot' => $item['mSvc'],
+                    'capital_share_amount' => $item['capShare'],
+                    'service_share_amount' => $item['svcShare'],
                     'total_allocated_amount' => $totalAllocated,
                     'debt_deduction' => 0.00,
                     'net_payout_amount' => $totalAllocated,
@@ -314,35 +356,53 @@ class SurplusDistributionService
             return $plan;
         }
 
-        $domainEntity = new SurplusDistributionPlan(
-            id: $plan->id,
-            cooperativeId: $plan->cooperative_id,
-            planCode: $plan->plan_code,
-            financialYear: $plan->financial_year,
-            totalSurplus: (float) $plan->total_surplus,
-            distributableSurplus: (float) $plan->distributable_surplus,
-            capitalWeight: (float) $plan->capital_weight,
-            serviceUsageWeight: (float) $plan->service_usage_weight,
-            status: $plan->status
-        );
-
         $approverId = auth()->check() ? auth()->id() : null;
-        $domainEntity->approve($approverId ?: 'SYSTEM');
 
-        $plan->update([
-            'status' => $domainEntity->status,
-            'approved_by' => $approverId,
-        ]);
+        return DB::transaction(function () use ($plan, $approverId) {
+            $lockedPlan = SurplusDistributionPlanModel::where('id', $plan->id)
+                ->where('cooperative_id', $plan->cooperative_id)
+                ->lockForUpdate()
+                ->first();
 
-        $this->auditService->log(
-            action: 'SURPLUS_PLAN_APPROVED',
-            entityType: 'SurplusDistributionPlan',
-            entityId: $plan->id,
-            after: $plan->toArray(),
-            cooperativeId: $plan->cooperative_id
-        );
+            if (!$lockedPlan) {
+                throw new DomainException('Phương án phân phối thặng dư không tồn tại', 'SURPLUS_PLAN_NOT_FOUND', null, 404);
+            }
 
-        return $plan->fresh(['allocations.member', 'creator', 'approver']);
+            if ($lockedPlan->status === 'APPROVED') {
+                return $lockedPlan->fresh(['allocations.member', 'creator', 'approver']);
+            }
+
+            $domainEntity = new SurplusDistributionPlan(
+                id: $lockedPlan->id,
+                cooperativeId: $lockedPlan->cooperative_id,
+                planCode: $lockedPlan->plan_code,
+                financialYear: $lockedPlan->financial_year,
+                totalSurplus: (float) $lockedPlan->total_surplus,
+                distributableSurplus: (float) $lockedPlan->distributable_surplus,
+                capitalWeight: (float) $lockedPlan->capital_weight,
+                serviceUsageWeight: (float) $lockedPlan->service_usage_weight,
+                status: $lockedPlan->status,
+                createdBy: $lockedPlan->created_by,
+                approvedBy: $lockedPlan->approved_by
+            );
+
+            $domainEntity->approve($approverId ?: 'SYSTEM');
+
+            $lockedPlan->update([
+                'status' => $domainEntity->status,
+                'approved_by' => $approverId,
+            ]);
+
+            $this->auditService->log(
+                action: 'SURPLUS_PLAN_APPROVED',
+                entityType: 'SurplusDistributionPlan',
+                entityId: $lockedPlan->id,
+                after: $lockedPlan->toArray(),
+                cooperativeId: $lockedPlan->cooperative_id
+            );
+
+            return $lockedPlan->fresh(['allocations.member', 'creator', 'approver']);
+        });
     }
 
     public function executePlan(string $id, array $options = []): SurplusDistributionPlanModel
@@ -368,24 +428,42 @@ class SurplusDistributionService
 
             $coop = CooperativeModel::where('id', $lockedPlan->cooperative_id)->lockForUpdate()->first();
             $charterCapital = (float) ($coop?->charter_capital ?? 0);
+            $maxCapitalPercent = (float) config('htx.legal.member_capital_max_percent', 30.0);
+            $associateTypes = ['ASSOCIATED', 'ASSOCIATE', 'CAPITAL_ASSOCIATE', 'LIEN_KET', 'LIEN_KET_GOP_VON'];
 
-            $allocations = $lockedPlan->allocations;
+            $allocations = $lockedPlan->allocations()->with(['member' => fn ($q) => $q->withTrashed()])->get();
+
+            $resolveIsReinvest = function ($alloc, $member) use ($options): bool {
+                // Terminated or soft-deleted members cannot reinvest as share capital; settle via cash payout
+                if ($member->status === 'TERMINATED' || (method_exists($member, 'trashed') && $member->trashed())) {
+                    return false;
+                }
+                if (isset($options['reinvest_member_ids']) && is_array($options['reinvest_member_ids'])) {
+                    return in_array($alloc->member_id, $options['reinvest_member_ids']);
+                }
+                if (isset($options['reinvest_as_capital'])) {
+                    return (bool) $options['reinvest_as_capital'];
+                }
+
+                return (bool) $alloc->reinvest_as_capital;
+            };
 
             // Pre-calculate total cash payout required to prevent negative cash balance (TT 71/2024/TT-BTC)
             $totalCashPayout = 0.0;
             foreach ($allocations as $alloc) {
-                if (!$alloc->member || (float) $alloc->total_allocated_amount <= 0) {
+                $member = $alloc->member;
+                if (!$member) {
+                    throw new DomainException(
+                        "Không tìm thấy hồ sơ xã viên [{$alloc->member_id}] trong bảng phân bổ thặng dư",
+                        'SURPLUS_ALLOCATION_MEMBER_MISSING',
+                        null,
+                        422
+                    );
+                }
+                if ((float) $alloc->total_allocated_amount <= 0) {
                     continue;
                 }
-                $reinvest = false;
-                if (isset($options['reinvest_member_ids']) && is_array($options['reinvest_member_ids'])) {
-                    $reinvest = in_array($alloc->member_id, $options['reinvest_member_ids']);
-                } elseif (isset($options['reinvest_as_capital'])) {
-                    $reinvest = (bool) $options['reinvest_as_capital'];
-                } else {
-                    $reinvest = (bool) $alloc->reinvest_as_capital;
-                }
-                if (!$reinvest) {
+                if (!$resolveIsReinvest($alloc, $member)) {
                     $totalCashPayout += (float) $alloc->total_allocated_amount;
                 }
             }
@@ -421,31 +499,28 @@ class SurplusDistributionService
                 $q->where('cooperative_id', $lockedPlan->cooperative_id);
             })->where('status', 'PAID')->sum('amount');
 
+            $existingAssociateCapital = (float) CapitalContributionModel::whereHas('member', function ($q) use ($lockedPlan, $associateTypes) {
+                $q->where('cooperative_id', $lockedPlan->cooperative_id)
+                    ->whereIn('member_type', $associateTypes);
+            })->where('status', 'PAID')->sum('amount');
+
             $reinvestTotal = 0.0;
+            $associateReinvestTotal = 0.0;
+            $executedCashTotal = 0.0;
 
             foreach ($allocations as $alloc) {
                 $member = $alloc->member;
-                if (!$member) {
+                if (!$member || (float) $alloc->total_allocated_amount <= 0) {
                     continue;
                 }
 
                 $payoutAmount = (float) $alloc->total_allocated_amount;
-                if ($payoutAmount <= 0) {
-                    continue;
-                }
-
-                $reinvest = false;
-                if (isset($options['reinvest_member_ids']) && is_array($options['reinvest_member_ids'])) {
-                    $reinvest = in_array($alloc->member_id, $options['reinvest_member_ids']);
-                } elseif (isset($options['reinvest_as_capital'])) {
-                    $reinvest = (bool) $options['reinvest_as_capital'];
-                } else {
-                    $reinvest = (bool) $alloc->reinvest_as_capital;
-                }
+                $reinvest = $resolveIsReinvest($alloc, $member);
 
                 if ($reinvest) {
                     $memberCurrentPaid = (float) CapitalContributionModel::where('member_id', $member->id)
                         ->where('status', 'PAID')
+                        ->lockForUpdate()
                         ->sum('amount');
                     $projectedMemberPaid = $memberCurrentPaid + $payoutAmount;
                     $projectedCoopPaid = $existingCoopPaidCapital + $reinvestTotal + $payoutAmount;
@@ -453,14 +528,28 @@ class SurplusDistributionService
                         ? max($charterCapital, $projectedCoopPaid)
                         : $projectedCoopPaid;
 
-                    if ($capDenominator > 0 && $projectedCoopPaid > $projectedMemberPaid && (($projectedMemberPaid / $capDenominator) * 100.0) > 30.0) {
+                    if ($capDenominator > 0 && $projectedCoopPaid > $projectedMemberPaid && (($projectedMemberPaid / $capDenominator) * 100.0) > $maxCapitalPercent) {
                         $ratio = round(($projectedMemberPaid / $capDenominator) * 100, 2);
                         throw new DomainException(
-                            "Tái đầu tư thặng dư làm tỷ lệ vốn góp của xã viên [{$member->member_code}] đạt {$ratio}%, vượt trần 30% theo Điều 74 Luật HTX 2023!",
+                            "Tái đầu tư thặng dư làm tỷ lệ vốn góp của xã viên [{$member->member_code}] đạt {$ratio}%, vượt trần {$maxCapitalPercent}% theo Điều 74 Luật HTX 2023!",
                             'ERR_CAPITAL_EXCEED_LIMIT',
                             ['member_id' => $member->id, 'projected_ratio' => $ratio],
                             422
                         );
+                    }
+
+                    if (in_array($member->member_type, $associateTypes, true)) {
+                        $projectedAssociateTotal = $existingAssociateCapital + $associateReinvestTotal + $payoutAmount;
+                        if ($capDenominator > 0 && $projectedCoopPaid > $projectedAssociateTotal && (($projectedAssociateTotal / $capDenominator) * 100.0) > $maxCapitalPercent) {
+                            $ratio = round(($projectedAssociateTotal / $capDenominator) * 100, 2);
+                            throw new DomainException(
+                                "Tái đầu tư thặng dư làm tổng vốn nhóm Thành viên liên kết đạt {$ratio}%, vượt trần {$maxCapitalPercent}% theo Luật HTX 2023!",
+                                'ERR_ASSOCIATE_GROUP_CAPITAL_EXCEED_LIMIT',
+                                ['member_id' => $member->id, 'projected_ratio' => $ratio],
+                                422
+                            );
+                        }
+                        $associateReinvestTotal += $payoutAmount;
                     }
 
                     // Option A: REINVEST AS CAPITAL CONTRIBUTION -> Closes circle back to Stage 1!
@@ -473,7 +562,7 @@ class SurplusDistributionService
                         'actual_amount' => $payoutAmount,
                         'committed_amount' => $member->committed_capital ?: $payoutAmount,
                         'transaction_date' => $postingDate,
-                        'value_description' => "Tái đầu tư thặng dư năm {$plan->financial_year} vào vốn điều lệ HTX",
+                        'value_description' => "Tái đầu tư thặng dư năm {$lockedPlan->financial_year} vào vốn điều lệ HTX",
                         'status' => 'PAID',
                         'certificate_code' => $certCode,
                         'certificate_issue_date' => $postingDate,
@@ -493,10 +582,10 @@ class SurplusDistributionService
                     ]);
                 } else {
                     // Option B: CASH PAYOUT -> Records Cash Expense in Cashbook
-                    $voucherNo = strtoupper("PC-TD-{$plan->financial_year}-".Str::random(4));
+                    $voucherNo = strtoupper("PC-TD-{$lockedPlan->financial_year}-".Str::random(4));
                     CashTransactionModel::create([
                         'id' => (string) Str::uuid(),
-                        'cooperative_id' => $plan->cooperative_id,
+                        'cooperative_id' => $lockedPlan->cooperative_id,
                         'voucher_number' => $voucherNo,
                         'transaction_type' => 'EXPENSE',
                         'fund_channel' => $fundChannel,
@@ -504,12 +593,15 @@ class SurplusDistributionService
                         'amount' => $payoutAmount,
                         'transaction_date' => $postingDate,
                         'category' => 'PROFIT_DISTRIBUTION',
-                        'description' => "Chi trả thặng dư năm {$plan->financial_year} cho xã viên [{$member->member_code}]",
+                        'description' => "Chi trả thặng dư năm {$lockedPlan->financial_year} cho xã viên [{$member->member_code}]",
                         'payer_payee' => $member->identity_information['full_name'] ?? $member->member_code,
                         'member_id' => $member->id,
                         'status' => 'POSTED',
                         'created_by' => auth()->check() ? auth()->id() : null,
+                        'approved_by' => $lockedPlan->approved_by ?? (auth()->check() ? auth()->id() : null),
                     ]);
+
+                    $executedCashTotal += $payoutAmount;
 
                     $alloc->update([
                         'reinvest_as_capital' => false,
@@ -522,7 +614,7 @@ class SurplusDistributionService
             $this->journalPostingService->postSurplusDistribution(
                 plan: $lockedPlan,
                 reserveAmount: $reserveAmount,
-                cashPayoutTotal: round($totalCashPayout, 2),
+                cashPayoutTotal: round($executedCashTotal, 2),
                 reinvestTotal: round($reinvestTotal, 2),
                 fundChannel: $fundChannel
             );

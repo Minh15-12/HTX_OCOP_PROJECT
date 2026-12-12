@@ -187,54 +187,69 @@ class StockCountService
         }
 
         $approverId = auth()->check() ? auth()->id() : null;
-        if ($approverId && $count->created_by && $approverId === $count->created_by) {
-            throw new DomainException(
-                'Vi phạm nguyên tắc Bất kiêm nhiệm (SoD): Người lập phiếu kiểm kê không được tự phê duyệt chốt sổ kiểm kê!',
-                'SEPARATION_OF_DUTIES_VIOLATION',
-                null,
-                403
+
+        return DB::transaction(function () use ($count, $approverId) {
+            $lockedCount = StockCountModel::with('lines')
+                ->where('id', $count->id)
+                ->where('cooperative_id', $count->cooperative_id)
+                ->lockForUpdate()
+                ->first();
+
+            if (!$lockedCount) {
+                throw new DomainException('Không tìm thấy phiếu kiểm kê kho', 'STOCK_COUNT_NOT_FOUND', null, 404);
+            }
+
+            if ($lockedCount->status === 'APPROVED') {
+                return $lockedCount->fresh(['lines.material', 'creator', 'approver']);
+            }
+
+            if ($approverId && $lockedCount->created_by && $approverId === $lockedCount->created_by) {
+                throw new DomainException(
+                    'Vi phạm nguyên tắc Bất kiêm nhiệm (SoD): Người lập phiếu kiểm kê không được tự phê duyệt chốt sổ kiểm kê!',
+                    'SEPARATION_OF_DUTIES_VIOLATION',
+                    null,
+                    403
+                );
+            }
+
+            $domainEntity = new StockCount(
+                id: $lockedCount->id,
+                cooperativeId: $lockedCount->cooperative_id,
+                countNumber: $lockedCount->count_number,
+                countDate: $lockedCount->count_date->format('Y-m-d'),
+                status: $lockedCount->status
             );
-        }
 
-        $domainEntity = new StockCount(
-            id: $count->id,
-            cooperativeId: $count->cooperative_id,
-            countNumber: $count->count_number,
-            countDate: $count->count_date->format('Y-m-d'),
-            status: $count->status
-        );
+            $domainEntity->approve($approverId ?: 'SYSTEM');
 
-        $domainEntity->approve($approverId ?: 'SYSTEM');
-
-        return DB::transaction(function () use ($count, $domainEntity, $approverId) {
             $this->accountingPeriodService->assertPostingDateOpen(
-                $count->cooperative_id,
-                $count->count_date?->format('Y-m-d') ?? now()->toDateString()
+                $lockedCount->cooperative_id,
+                $lockedCount->count_date?->format('Y-m-d') ?? now()->toDateString()
             );
 
-            $count->loadMissing('lines');
             $surplusValue = 0.0;
             $shortageValue = 0.0;
 
-            foreach ($count->lines as $line) {
+            foreach ($lockedCount->lines as $line) {
                 $delta = (float) $line->actual_quantity - (float) $line->expected_quantity;
                 if (abs($delta) < 0.0001) {
                     continue;
                 }
 
-                $fallbackUnitCost = (float) (MaterialBatchModel::where('cooperative_id', $count->cooperative_id)
+                $fallbackUnitCost = (float) (MaterialBatchModel::where('cooperative_id', $lockedCount->cooperative_id)
                     ->where('material_id', $line->material_id)
                     ->where('unit_cost', '>', 0)
                     ->orderByDesc('created_at')
                     ->value('unit_cost')
                     ?? StockReceiptLineModel::where('material_id', $line->material_id)
                         ->where('unit_price', '>', 0)
+                        ->whereHas('stockReceipt', fn ($q) => $q->where('status', 'APPROVED'))
                         ->orderByDesc('created_at')
                         ->value('unit_price')
                     ?? 0.0);
 
                 if ($delta > 0) {
-                    $latestBatch = MaterialBatchModel::where('cooperative_id', $count->cooperative_id)
+                    $latestBatch = MaterialBatchModel::where('cooperative_id', $lockedCount->cooperative_id)
                         ->where('material_id', $line->material_id)
                         ->where('status', 'ACTIVE')
                         ->orderBy('created_at', 'desc')
@@ -247,9 +262,9 @@ class StockCountService
                     } else {
                         MaterialBatchModel::create([
                             'id' => (string) Str::uuid(),
-                            'cooperative_id' => $count->cooperative_id,
+                            'cooperative_id' => $lockedCount->cooperative_id,
                             'material_id' => $line->material_id,
-                            'batch_number' => 'KK-'.$count->count_number.'-'.strtoupper(Str::random(3)),
+                            'batch_number' => 'KK-'.$lockedCount->count_number.'-'.strtoupper(Str::random(3)),
                             'quantity' => $delta,
                             'initial_quantity' => $delta,
                             'unit_cost' => $fallbackUnitCost,
@@ -260,8 +275,9 @@ class StockCountService
                     $surplusValue += $delta * $unitCost;
                 } else {
                     $toDeduct = abs($delta);
-                    $batches = MaterialBatchModel::where('cooperative_id', $count->cooperative_id)
+                    $batches = MaterialBatchModel::where('cooperative_id', $lockedCount->cooperative_id)
                         ->where('material_id', $line->material_id)
+                        ->where('status', '!=', 'DISPOSED')
                         ->where('quantity', '>', 0)
                         ->orderByRaw('expired_at ASC NULLS LAST')
                         ->orderBy('created_at', 'asc')
@@ -284,13 +300,13 @@ class StockCountService
                 }
             }
 
-            $count->update([
+            $lockedCount->update([
                 'status' => $domainEntity->status,
                 'approved_by' => $approverId,
             ]);
 
             $this->journalPostingService->postStockCountAdjustment(
-                $count,
+                $lockedCount,
                 round($shortageValue, 2),
                 round($surplusValue, 2)
             );
@@ -298,12 +314,12 @@ class StockCountService
             $this->auditService->log(
                 action: 'STOCK_COUNT_APPROVED',
                 entityType: 'StockCount',
-                entityId: $count->id,
-                after: $count->toArray(),
-                cooperativeId: $count->cooperative_id
+                entityId: $lockedCount->id,
+                after: $lockedCount->toArray(),
+                cooperativeId: $lockedCount->cooperative_id
             );
 
-            return $count->fresh(['lines.material', 'creator', 'approver']);
+            return $lockedCount->fresh(['lines.material', 'creator', 'approver']);
         });
     }
 
@@ -387,24 +403,36 @@ class StockCountService
     public function cancelCount(string $id): StockCountModel
     {
         $count = $this->getCountById($id);
-        $domainEntity = new StockCount(
-            id: $count->id,
-            cooperativeId: $count->cooperative_id,
-            countNumber: $count->count_number,
-            countDate: $count->count_date->format('Y-m-d'),
-            status: $count->status
-        );
-        $domainEntity->cancel();
-        $count->update(['status' => $domainEntity->status]);
 
-        $this->auditService->log(
-            action: 'STOCK_COUNT_CANCELLED',
-            entityType: 'StockCount',
-            entityId: $count->id,
-            after: $count->toArray(),
-            cooperativeId: $count->cooperative_id
-        );
+        return DB::transaction(function () use ($count) {
+            $lockedCount = StockCountModel::where('id', $count->id)
+                ->where('cooperative_id', $count->cooperative_id)
+                ->lockForUpdate()
+                ->first();
 
-        return $count->fresh(['lines.material', 'creator', 'approver']);
+            if (!$lockedCount) {
+                throw new DomainException('Phiếu kiểm kê kho không tồn tại', 'STOCK_COUNT_NOT_FOUND', null, 404);
+            }
+
+            $domainEntity = new StockCount(
+                id: $lockedCount->id,
+                cooperativeId: $lockedCount->cooperative_id,
+                countNumber: $lockedCount->count_number,
+                countDate: $lockedCount->count_date->format('Y-m-d'),
+                status: $lockedCount->status
+            );
+            $domainEntity->cancel();
+            $lockedCount->update(['status' => $domainEntity->status]);
+
+            $this->auditService->log(
+                action: 'STOCK_COUNT_CANCELLED',
+                entityType: 'StockCount',
+                entityId: $lockedCount->id,
+                after: $lockedCount->toArray(),
+                cooperativeId: $lockedCount->cooperative_id
+            );
+
+            return $lockedCount->fresh(['lines.material', 'creator', 'approver']);
+        });
     }
 }

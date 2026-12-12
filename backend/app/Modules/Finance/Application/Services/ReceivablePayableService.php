@@ -228,7 +228,7 @@ class ReceivablePayableService
                 counterpartyName: $debtModel->counterparty_name,
                 originalAmount: (float) $debtModel->original_amount,
                 outstandingAmount: (float) $debtModel->outstanding_amount,
-                dueDate: $debtModel->due_date->format('Y-m-d'),
+                dueDate: $debtModel->due_date ? $debtModel->due_date->format('Y-m-d') : now()->toDateString(),
                 status: $debtModel->status,
                 counterpartyId: $debtModel->counterparty_id,
                 description: $debtModel->description
@@ -337,7 +337,7 @@ class ReceivablePayableService
         string $fundChannel = 'CASH_111',
         ?string $cropSeasonId = null,
         ?string $seasonName = null,
-        bool $strictCashCheck = false
+        bool $strictCashCheck = true
     ): array {
         if ($harvestProduceValue <= 0) {
             throw new DomainException('Giá trị nông sản thu mua phải lớn hơn 0', 'ERR_FINANCE_INVALID_SETTLEMENT', null, 400);
@@ -372,13 +372,14 @@ class ReceivablePayableService
                 $this->accountingPeriodService->assertPostingDateOpen($coopId, $postingDate);
             }
 
-            // Lock open RECEIVABLE debts inside transaction to avoid double-offset race conditions
+            // Lock open and overdue RECEIVABLE debts inside transaction to avoid double-offset race conditions
             $openDebts = ReceivablePayableModel::where(function ($q) use ($memberId) {
                 $q->where('counterparty_id', $memberId)->orWhere('member_id', $memberId);
             })
                 ->when($coopId, fn ($q) => $q->where('cooperative_id', $coopId))
                 ->where('debt_type', 'RECEIVABLE')
-                ->whereIn('status', ['OPEN', 'PARTIALLY_SETTLED'])
+                ->whereIn('status', ['OPEN', 'PARTIALLY_SETTLED', 'OVERDUE'])
+                ->where('outstanding_amount', '>', 0)
                 ->orderBy('due_date', 'asc')
                 ->lockForUpdate()
                 ->get();

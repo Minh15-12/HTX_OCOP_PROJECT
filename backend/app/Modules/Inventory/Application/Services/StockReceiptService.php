@@ -454,25 +454,37 @@ class StockReceiptService
     public function cancelReceipt(string $id): StockReceiptModel
     {
         $receipt = $this->getReceiptById($id);
-        $domainEntity = new StockReceipt(
-            id: $receipt->id,
-            cooperativeId: $receipt->cooperative_id,
-            receiptNumber: $receipt->receipt_number,
-            receiptDate: $receipt->receipt_date->format('Y-m-d'),
-            status: $receipt->status
-        );
-        $domainEntity->cancel();
-        $receipt->update(['status' => $domainEntity->status]);
 
-        $this->auditService->log(
-            action: 'STOCK_RECEIPT_CANCELLED',
-            entityType: 'StockReceipt',
-            entityId: $receipt->id,
-            after: $receipt->toArray(),
-            cooperativeId: $receipt->cooperative_id
-        );
+        return DB::transaction(function () use ($receipt) {
+            $lockedReceipt = StockReceiptModel::where('id', $receipt->id)
+                ->where('cooperative_id', $receipt->cooperative_id)
+                ->lockForUpdate()
+                ->first();
 
-        return $receipt->fresh(['lines.material', 'warehouse', 'creator', 'approver']);
+            if (!$lockedReceipt) {
+                throw new DomainException('Phiếu nhập kho không tồn tại', 'STOCK_RECEIPT_NOT_FOUND', null, 404);
+            }
+
+            $domainEntity = new StockReceipt(
+                id: $lockedReceipt->id,
+                cooperativeId: $lockedReceipt->cooperative_id,
+                receiptNumber: $lockedReceipt->receipt_number,
+                receiptDate: $lockedReceipt->receipt_date->format('Y-m-d'),
+                status: $lockedReceipt->status
+            );
+            $domainEntity->cancel();
+            $lockedReceipt->update(['status' => $domainEntity->status]);
+
+            $this->auditService->log(
+                action: 'STOCK_RECEIPT_CANCELLED',
+                entityType: 'StockReceipt',
+                entityId: $lockedReceipt->id,
+                after: $lockedReceipt->toArray(),
+                cooperativeId: $lockedReceipt->cooperative_id
+            );
+
+            return $lockedReceipt->fresh(['lines.material', 'warehouse', 'creator', 'approver']);
+        });
     }
 
     private function assertWarehouseBelongsToCooperative(string $coopId, ?string $warehouseId): void

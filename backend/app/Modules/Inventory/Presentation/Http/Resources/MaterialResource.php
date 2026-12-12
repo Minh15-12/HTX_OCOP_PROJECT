@@ -31,6 +31,7 @@ class MaterialResource extends JsonResource
             } else {
                 $latestLinePrice = StockReceiptLineModel::where('material_id', $this->id)
                     ->where('unit_price', '>', 0)
+                    ->whereHas('stockReceipt', fn ($q) => $q->where('status', 'APPROVED'))
                     ->orderByDesc('created_at')
                     ->value('unit_price');
                 if ($latestLinePrice !== null) {

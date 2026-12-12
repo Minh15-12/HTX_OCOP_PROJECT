@@ -72,12 +72,14 @@ class FinancialStatementService
             }
         }
 
-        // B02-HTX & B03-HTX & Trial Balance (Số phát sinh trong niên độ $year)
+        // B02-HTX & B03-HTX & Trial Balance (Số phát sinh từ đầu năm $year đến hết ngày $asOfDate)
+        $periodStart = sprintf('%04d-01-01', $year);
         $periodRows = DB::table('journal_lines as jl')
             ->join('journal_entries as je', 'jl.journal_entry_id', '=', 'je.id')
             ->where('je.status', 'POSTED')
             ->when($coopId, fn ($q) => $q->where('je.cooperative_id', $coopId))
-            ->whereYear('je.posting_date', $year)
+            ->whereDate('je.posting_date', '>=', $periodStart)
+            ->whereDate('je.posting_date', '<=', $asOfDate)
             ->select(
                 'jl.account_code',
                 'jl.partner_scope',
@@ -180,6 +182,8 @@ class FinancialStatementService
                     'expense' => round($externalExpense, 2),
                     'surplus' => $externalSurplus,
                 ],
+                'total_revenue' => round($internalRevenue + $externalRevenue, 2),
+                'total_expense' => round($internalExpense + $externalExpense, 2),
                 'total_surplus' => $totalSurplus,
             ],
             'b03_htx' => [
@@ -190,7 +194,7 @@ class FinancialStatementService
             'trial_balance' => [
                 'total_debit' => (float) $trialDebit,
                 'total_credit' => (float) $trialCredit,
-                'is_balanced' => (float) $trialDebit === (float) $trialCredit,
+                'is_balanced' => bccomp($trialDebit, $trialCredit, 2) === 0,
                 'b01_equation_balanced' => abs($totalAssets - $totalLiabilitiesAndEquity) < 1.0,
             ],
         ];
@@ -198,6 +202,7 @@ class FinancialStatementService
 
     private function buildFromCashbookSubsidiary(int $year, ?string $coopId, string $asOfDate): array
     {
+        $periodStart = sprintf('%04d-01-01', $year);
         $cashCumBase = CashTransactionModel::query()
             ->where('status', 'POSTED')
             ->whereNull('reversal_of_id')
@@ -205,8 +210,9 @@ class FinancialStatementService
         $cashPeriodBase = CashTransactionModel::query()
             ->where('status', 'POSTED')
             ->whereNull('reversal_of_id')
-            ->whereYear('transaction_date', $year);
-        $debtBase = ReceivablePayableModel::query()->where('status', '!=', 'SETTLED');
+            ->whereDate('transaction_date', '>=', $periodStart)
+            ->whereDate('transaction_date', '<=', $asOfDate);
+        $debtBase = ReceivablePayableModel::query()->whereNotIn('status', ['PAID', 'SETTLED', 'CANCELLED', 'WRITTEN_OFF']);
         $capBase = CapitalContributionModel::query()
             ->whereIn('status', ['PAID', 'COMPLETED', 'APPROVED'])
             ->whereDate('transaction_date', '<=', $asOfDate);
@@ -239,10 +245,22 @@ class FinancialStatementService
         $bank112In = (float) (clone $cashPeriodBase)->where('fund_channel', 'BANK_112')->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
         $bank112Out = (float) (clone $cashPeriodBase)->where('fund_channel', 'BANK_112')->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
 
-        $internalIncome = (float) (clone $cashPeriodBase)->where('counterparty_scope', 'INTERNAL_MEMBER')->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
-        $internalExpense = (float) (clone $cashPeriodBase)->where('counterparty_scope', 'INTERNAL_MEMBER')->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
-        $externalIncome = (float) (clone $cashPeriodBase)->where('counterparty_scope', 'EXTERNAL_NON_MEMBER')->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
-        $externalExpense = (float) (clone $cashPeriodBase)->where('counterparty_scope', 'EXTERNAL_NON_MEMBER')->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
+        $nonOperatingCategories = [
+            'CAPITAL_CONTRIBUTION',
+            'GOP_VON',
+            'THU_GOP_VON',
+            'PROFIT_DISTRIBUTION',
+            'CHIA_THANG_DU',
+            'THANH_TOAN_CONG_NO',
+            'THU_NO',
+            'TRA_NO',
+        ];
+        $pnlQuery = (clone $cashPeriodBase)->whereNotIn(DB::raw("UPPER(COALESCE(category, ''))"), $nonOperatingCategories);
+
+        $internalIncome = (float) (clone $pnlQuery)->where('counterparty_scope', 'INTERNAL_MEMBER')->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
+        $internalExpense = (float) (clone $pnlQuery)->where('counterparty_scope', 'INTERNAL_MEMBER')->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
+        $externalIncome = (float) (clone $pnlQuery)->where('counterparty_scope', 'EXTERNAL_NON_MEMBER')->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
+        $externalExpense = (float) (clone $pnlQuery)->where('counterparty_scope', 'EXTERNAL_NON_MEMBER')->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
 
         $totalReceivables = (float) (clone $debtBase)->where('debt_type', 'RECEIVABLE')->sum('outstanding_amount');
         $totalPayables = (float) (clone $debtBase)->where('debt_type', 'PAYABLE')->sum('outstanding_amount');

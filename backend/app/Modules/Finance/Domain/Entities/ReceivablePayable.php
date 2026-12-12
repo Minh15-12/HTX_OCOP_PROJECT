@@ -33,16 +33,37 @@ class ReceivablePayable
 
     public function applySettlement(float $amount): void
     {
-        if ($amount <= 0) {
+        if (in_array($this->status, ['SETTLED', 'PAID', 'CANCELLED', 'WRITTEN_OFF'], true)) {
+            throw new DomainException("Khoản công nợ [{$this->debtCode}] đã đóng ({$this->status}), không thể thanh toán thêm", 'DEBT_ALREADY_CLOSED', null, 422);
+        }
+
+        $amountFixed = number_format($amount, 2, '.', '');
+        $outstandingFixed = number_format($this->outstandingAmount, 2, '.', '');
+
+        if ((float) $amountFixed <= 0) {
             throw new DomainException('Số tiền thanh toán cấn trừ nợ phải lớn hơn 0', 'INVALID_SETTLEMENT_AMOUNT');
         }
-        if ($amount > $this->outstandingAmount) {
+
+        $compare = function_exists('bccomp')
+            ? bccomp($amountFixed, $outstandingFixed, 2)
+            : ((float) $amountFixed <=> (float) $outstandingFixed);
+
+        if ($compare > 0) {
             throw new DomainException("Số tiền thanh toán [{$amount}] vượt quá dư nợ còn lại [{$this->outstandingAmount}]", 'OVER_SETTLEMENT_VIOLATION');
         }
 
-        $this->outstandingAmount -= $amount;
+        $remainingFixed = function_exists('bcsub')
+            ? bcsub($outstandingFixed, $amountFixed, 2)
+            : number_format((float) $outstandingFixed - (float) $amountFixed, 2, '.', '');
 
-        if ($this->outstandingAmount == 0.0) {
+        $this->outstandingAmount = max(0.0, (float) $remainingFixed);
+
+        $isZero = function_exists('bccomp')
+            ? bccomp($remainingFixed, '0.00', 2) <= 0
+            : $this->outstandingAmount <= 0.0;
+
+        if ($isZero) {
+            $this->outstandingAmount = 0.0;
             $this->status = 'SETTLED';
         } else {
             $this->status = 'PARTIALLY_SETTLED';

@@ -129,11 +129,14 @@ class SurplusReconciliationService
 
         $currentCashBalance = $this->cashTransactionService->calculateCashBalance($coopId);
 
+        $minReserveRate = (float) config('htx.legal.min_surplus_reserve_rate', 5.0);
+        $minServiceWeight = (float) config('htx.legal.min_surplus_service_usage_weight', 51.0);
+
         $netOperatingSurplus = round($operatingIncomeTotal - $operatingExpenseTotal, 2);
         $netDebtCashflow = round($debtCollectionTotal - $debtPaymentTotal, 2);
         $rawComputedSurplus = round($netOperatingSurplus + $netDebtCashflow, 2);
         $systemComputedSurplus = max(0.0, $rawComputedSurplus);
-        $recommendedReserveAmount = round($systemComputedSurplus * 0.05, 2);
+        $recommendedReserveAmount = round($systemComputedSurplus * ($minReserveRate / 100.0), 2);
         $recommendedDistributableSurplus = round($systemComputedSurplus - $recommendedReserveAmount, 2);
 
         return [
@@ -147,7 +150,9 @@ class SurplusReconciliationService
             'net_debt_cashflow' => $netDebtCashflow,
             'raw_computed_surplus' => $rawComputedSurplus,
             'system_computed_surplus' => $systemComputedSurplus,
-            'recommended_reserve_rate' => 5.0,
+            'min_service_usage_weight' => $minServiceWeight,
+            'min_reserve_fund_rate' => $minReserveRate,
+            'recommended_reserve_rate' => $minReserveRate,
             'recommended_reserve_amount' => $recommendedReserveAmount,
             'recommended_distributable_surplus' => $recommendedDistributableSurplus,
             'current_cash_balance' => round($currentCashBalance, 2),

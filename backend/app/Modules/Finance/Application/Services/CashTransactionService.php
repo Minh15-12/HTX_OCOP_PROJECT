@@ -271,39 +271,67 @@ class CashTransactionService
             return $tx;
         }
 
-        $this->accountingPeriodService->assertPostingDateOpen(
-            $tx->cooperative_id,
-            $tx->transaction_date?->format('Y-m-d') ?? now()->toDateString()
-        );
-
-        $domainEntity = new CashTransaction(
-            id: $tx->id,
-            cooperativeId: $tx->cooperative_id,
-            voucherNumber: $tx->voucher_number,
-            transactionType: $tx->transaction_type,
-            amount: (float) $tx->amount,
-            transactionDate: $tx->transaction_date->format('Y-m-d'),
-            category: $tx->category,
-            status: $tx->status
-        );
-
         $approverId = auth()->check() ? auth()->id() : null;
-        $domainEntity->approve($approverId ?: 'SYSTEM');
 
-        $tx->update([
-            'status' => $domainEntity->status,
-            'approved_by' => $approverId,
-        ]);
+        return DB::transaction(function () use ($tx, $approverId) {
+            $lockedTx = CashTransactionModel::withoutTenantScope()
+                ->where('id', $tx->id)
+                ->where('cooperative_id', $tx->cooperative_id)
+                ->lockForUpdate()
+                ->first();
 
-        $this->auditService->log(
-            action: 'CASH_TRANSACTION_APPROVED',
-            entityType: 'CashTransaction',
-            entityId: $tx->id,
-            after: $tx->toArray(),
-            cooperativeId: $tx->cooperative_id
-        );
+            if (!$lockedTx) {
+                throw new DomainException('Không tìm thấy giao dịch tiền mặt', 'CASH_TRANSACTION_NOT_FOUND', null, 404);
+            }
 
-        return $tx->fresh(['member', 'creator', 'approver']);
+            if ($lockedTx->status === 'APPROVED' || $lockedTx->status === 'POSTED') {
+                return $lockedTx->fresh(['member', 'creator', 'approver']);
+            }
+
+            if ($approverId && $lockedTx->created_by && $approverId === $lockedTx->created_by) {
+                throw new DomainException(
+                    'Vi phạm nguyên tắc Bất kiêm nhiệm (SoD): Người lập phiếu thu/chi không được tự phê duyệt phiếu của chính mình!',
+                    'SEPARATION_OF_DUTIES_VIOLATION',
+                    null,
+                    403
+                );
+            }
+
+            $this->accountingPeriodService->assertPostingDateOpen(
+                $lockedTx->cooperative_id,
+                $lockedTx->transaction_date?->format('Y-m-d') ?? now()->toDateString()
+            );
+
+            $domainEntity = new CashTransaction(
+                id: $lockedTx->id,
+                cooperativeId: $lockedTx->cooperative_id,
+                voucherNumber: $lockedTx->voucher_number,
+                transactionType: $lockedTx->transaction_type,
+                amount: (float) $lockedTx->amount,
+                transactionDate: $lockedTx->transaction_date->format('Y-m-d'),
+                category: $lockedTx->category,
+                status: $lockedTx->status,
+                createdBy: $lockedTx->created_by,
+                approvedBy: $lockedTx->approved_by
+            );
+
+            $domainEntity->approve($approverId ?: 'SYSTEM');
+
+            $lockedTx->update([
+                'status' => $domainEntity->status,
+                'approved_by' => $approverId,
+            ]);
+
+            $this->auditService->log(
+                action: 'CASH_TRANSACTION_APPROVED',
+                entityType: 'CashTransaction',
+                entityId: $lockedTx->id,
+                after: $lockedTx->toArray(),
+                cooperativeId: $lockedTx->cooperative_id
+            );
+
+            return $lockedTx->fresh(['member', 'creator', 'approver']);
+        });
     }
 
     public function postTransaction(string $id): CashTransactionModel
@@ -482,11 +510,50 @@ class CashTransactionService
             throw new DomainException('Chỉ phiếu thu/chi đã ghi sổ (POSTED) mới có thể lập bút toán đảo', 'INVALID_TRANSACTION_STATE', null, 422);
         }
 
+        if ($tx->reversal_of_id !== null) {
+            throw new DomainException('Không được phép đảo một bút toán đã là chứng từ đảo', 'CANNOT_REVERSE_REVERSAL', null, 422);
+        }
+
         return DB::transaction(function () use ($tx, $reason) {
             DB::table('cooperatives')->where('id', $tx->cooperative_id)->lockForUpdate()->first();
             $lockedTx = CashTransactionModel::where('id', $tx->id)->lockForUpdate()->first();
             if ($lockedTx->status !== 'POSTED') {
                 throw new DomainException('Phiếu thu/chi đã được đảo hoặc không ở trạng thái POSTED', 'INVALID_TRANSACTION_STATE', null, 422);
+            }
+
+            if ($lockedTx->reversal_of_id !== null || CashTransactionModel::where('reversal_of_id', $lockedTx->id)->exists()) {
+                throw new DomainException('Chứng từ này không thể đảo thêm lần nữa', 'CANNOT_REVERSE_REVERSAL', null, 422);
+            }
+
+            $evRef = is_array($lockedTx->evidence_reference) ? $lockedTx->evidence_reference : [];
+            $lockedCategories = [
+                'QUYET_TOAN_MUA_VU',
+                'CAPITAL_CONTRIBUTION',
+                'GOP_VON',
+                'THU_GOP_VON',
+                'PROFIT_DISTRIBUTION',
+                'CHIA_THANG_DU',
+            ];
+            if (
+                in_array(strtoupper((string) $lockedTx->category), $lockedCategories, true)
+                || !empty($evRef['stock_receipt_id'])
+                || !empty($evRef['stock_issue_id'])
+                || !empty($evRef['settlement_batch_id'])
+            ) {
+                throw new DomainException(
+                    'Không thể đảo trực tiếp chứng từ thu/chi tự động liên kết nghiệp vụ gốc (Kho/Vốn/Quyết toán/Thặng dư). Vui lòng xử lý tại chứng từ gốc!',
+                    'CANNOT_REVERSE_SYSTEM_VOUCHER',
+                    null,
+                    422
+                );
+            }
+
+            // Both the original transaction period and current reversal posting period must be open
+            if ($lockedTx->transaction_date) {
+                $this->accountingPeriodService->assertPostingDateOpen(
+                    $lockedTx->cooperative_id,
+                    $lockedTx->transaction_date->format('Y-m-d')
+                );
             }
 
             $postingDate = now()->toDateString();

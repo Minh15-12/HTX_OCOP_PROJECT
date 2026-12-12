@@ -1,4 +1,4 @@
-import { apiClient } from './apiClient';
+import { apiClient, createIdempotencyKey } from './apiClient';
 import { getVietnamDateString } from '@/utils/formatters';
 import {
   Material,
@@ -285,12 +285,20 @@ export const inventoryApi = {
     return apiClient.post(`/stock-receipts/${id}/submit`);
   },
 
-  async approveStockReceipt(id: string): Promise<any> {
-    return apiClient.post(`/stock-receipts/${id}/approve`);
+  async approveStockReceipt(id: string, idempotencyKey?: string): Promise<any> {
+    return apiClient.post(
+      `/stock-receipts/${id}/approve`,
+      {},
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
   },
 
-  async cancelStockReceipt(id: string): Promise<any> {
-    return apiClient.post(`/stock-receipts/${id}/cancel`);
+  async cancelStockReceipt(id: string, idempotencyKey?: string): Promise<any> {
+    return apiClient.post(
+      `/stock-receipts/${id}/cancel`,
+      {},
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
   },
 
   async createStockIssue(payload: {
@@ -371,12 +379,20 @@ export const inventoryApi = {
     return apiClient.post(`/stock-issues/${id}/submit`);
   },
 
-  async approveStockIssue(id: string): Promise<any> {
-    return apiClient.post(`/stock-issues/${id}/approve`);
+  async approveStockIssue(id: string, idempotencyKey?: string): Promise<any> {
+    return apiClient.post(
+      `/stock-issues/${id}/approve`,
+      {},
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
   },
 
-  async cancelStockIssue(id: string): Promise<any> {
-    return apiClient.post(`/stock-issues/${id}/cancel`);
+  async cancelStockIssue(id: string, idempotencyKey?: string): Promise<any> {
+    return apiClient.post(
+      `/stock-issues/${id}/cancel`,
+      {},
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
   },
 
   // Material Batches FEFO API (real endpoint, no fake batches)
@@ -414,8 +430,12 @@ export const inventoryApi = {
     });
   },
 
-  async disposeMaterialBatch(id: string, reason?: string): Promise<any> {
-    const res = await apiClient.post<any>(`/material-batches/${id}/dispose`, { reason });
+  async disposeMaterialBatch(id: string, reason?: string, idempotencyKey?: string): Promise<any> {
+    const res = await apiClient.post<any>(
+      `/material-batches/${id}/dispose`,
+      { reason },
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
     return res.data?.data || res.data;
   },
 
@@ -467,12 +487,20 @@ export const inventoryApi = {
     return apiClient.post(`/stock-counts/${id}/complete`);
   },
 
-  async approveStockCount(id: string): Promise<any> {
-    return apiClient.post(`/stock-counts/${id}/approve`);
+  async approveStockCount(id: string, idempotencyKey?: string): Promise<any> {
+    return apiClient.post(
+      `/stock-counts/${id}/approve`,
+      {},
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
   },
 
-  async cancelStockCount(id: string): Promise<any> {
-    return apiClient.post(`/stock-counts/${id}/cancel`);
+  async cancelStockCount(id: string, idempotencyKey?: string): Promise<any> {
+    return apiClient.post(
+      `/stock-counts/${id}/cancel`,
+      {},
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
   },
 
   async getVoucher02Data(id: string): Promise<Voucher02Data> {

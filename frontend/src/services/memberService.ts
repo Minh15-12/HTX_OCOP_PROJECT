@@ -487,6 +487,8 @@ export interface SurplusReconciliationPreview {
   raw_computed_surplus: number;
   system_computed_surplus: number;
   recommended_reserve_rate: number;
+  min_service_usage_weight?: number;
+  min_reserve_fund_rate?: number;
   recommended_reserve_amount: number;
   recommended_distributable_surplus: number;
   current_cash_balance: number;
@@ -523,18 +525,23 @@ export const createSurplusPlanApi = async (payload: {
   adjustment_reason?: string;
   reserve_fund_rate?: number;
 }) => {
-  const response = await apiClient.post('/surplus-distribution-plans', payload);
-  return response.data;
+  const response: any = await apiClient.post('/surplus-distribution-plans', payload);
+  return response;
 };
 
 export const submitSurplusPlanApi = async (id: string) => {
-  const response = await apiClient.post(`/surplus-distribution-plans/${id}/submit`);
-  return response.data;
+  const response: any = await apiClient.post(`/surplus-distribution-plans/${id}/submit`);
+  return response;
 };
 
-export const approveSurplusPlanApi = async (id: string) => {
-  const response = await apiClient.post(`/surplus-distribution-plans/${id}/approve`);
-  return response.data;
+export const approveSurplusPlanApi = async (id: string, idempotencyKey?: string) => {
+  const { createIdempotencyKey } = await import('./apiClient');
+  const response: any = await apiClient.post(
+    `/surplus-distribution-plans/${id}/approve`,
+    {},
+    { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+  );
+  return response;
 };
 
 export const executeSurplusPlanApi = async (
@@ -542,11 +549,16 @@ export const executeSurplusPlanApi = async (
   options?: {
     reinvest_as_capital?: boolean;
     reinvest_member_ids?: string[];
+    fund_channel?: 'CASH_111' | 'BANK_112';
     notes?: string;
-  }
+  },
+  idempotencyKey?: string
 ) => {
-  const response = await apiClient.post(`/surplus-distribution-plans/${id}/execute`, options || {});
-  return response.data;
+  const { createIdempotencyKey } = await import('./apiClient');
+  const response: any = await apiClient.post(
+    `/surplus-distribution-plans/${id}/execute`,
+    options || {},
+    { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+  );
+  return response;
 };
-
-

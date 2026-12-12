@@ -38,7 +38,9 @@ describe('formatters utilities', () => {
     expect(numberToVietnameseWords(15)).toBe('Mười lăm đồng');
     expect(numberToVietnameseWords(21)).toBe('Hai mươi mốt đồng');
     expect(numberToVietnameseWords(105)).toBe('Một trăm lẻ năm đồng');
+    expect(numberToVietnameseWords(1000005)).toBe('Một triệu không trăm lẻ năm đồng');
     expect(numberToVietnameseWords(40000000)).toBe('Bốn mươi triệu đồng');
     expect(numberToVietnameseWords(2500000000)).toBe('Hai tỷ năm trăm triệu đồng');
+    expect(numberToVietnameseWords(-1500000)).toBe('Âm một triệu năm trăm nghìn đồng');
   });
 });

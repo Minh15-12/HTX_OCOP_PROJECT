@@ -77,8 +77,10 @@ export const CreateSurplusPlanModal: React.FC<CreateSurplusPlanModalProps> = ({
   if (!isOpen) return null;
 
   const systemComputedSurplus = preview?.system_computed_surplus ?? 0;
+  const minServiceWeight = preview?.min_service_usage_weight ?? 51;
+  const minReserveRate = preview?.min_reserve_fund_rate ?? 5;
   const effectiveTotalSurplus = isManualOverride ? manualTotalSurplus : systemComputedSurplus;
-  const clampedReserveRate = Math.min(99, Math.max(5, Number(reserveFundRate || 5)));
+  const clampedReserveRate = Math.min(99, Math.max(minReserveRate, Number(reserveFundRate || minReserveRate)));
   const reserveFundAmount = Math.round((effectiveTotalSurplus * clampedReserveRate) / 100);
   const distributableSurplus = Math.max(0, effectiveTotalSurplus - reserveFundAmount);
   const capitalWeight = Math.max(0, 100 - serviceUsageWeight);
@@ -118,8 +120,13 @@ export const CreateSurplusPlanModal: React.FC<CreateSurplusPlanModalProps> = ({
       return;
     }
 
-    if (clampedReserveRate < 5) {
-      setValidationError('Tỷ lệ trích Quỹ chung không chia phải tối thiểu 5% theo Luật HTX 2023.');
+    if (clampedReserveRate < minReserveRate) {
+      setValidationError(`Tỷ lệ trích Quỹ chung không chia phải tối thiểu ${minReserveRate}% theo Luật HTX 2023.`);
+      return;
+    }
+
+    if (serviceUsageWeight < minServiceWeight) {
+      setValidationError(`Tỷ trọng phân phối theo mức độ sử dụng dịch vụ phải tối thiểu ${minServiceWeight}% theo Luật HTX 2023 Điều 85.`);
       return;
     }
 
@@ -425,7 +432,7 @@ export const CreateSurplusPlanModal: React.FC<CreateSurplusPlanModalProps> = ({
                     ))}
                     <input
                       type="number"
-                      min={5}
+                      min={minReserveRate}
                       max={99}
                       step={0.5}
                       value={reserveFundRate}
@@ -464,15 +471,15 @@ export const CreateSurplusPlanModal: React.FC<CreateSurplusPlanModalProps> = ({
                   </label>
                   <input
                     type="number"
-                    min={50}
+                    min={minServiceWeight}
                     max={100}
                     value={serviceUsageWeight}
-                    onChange={(e) => setServiceUsageWeight(Math.min(100, Math.max(50, Number(e.target.value))))}
+                    onChange={(e) => setServiceUsageWeight(Math.min(100, Math.max(minServiceWeight, Number(e.target.value))))}
                     className="w-full px-3 py-2 border border-blue-300 rounded-xl text-xs font-bold text-blue-900 outline-none"
                     required
                   />
                   <span className="text-[10px] text-blue-700 font-bold block mt-0.5">
-                    ≥ 51% Luật HTX 2023 • {formatMoney(svcPoolAmount)}
+                    ≥ {minServiceWeight}% Luật HTX 2023 • {formatMoney(svcPoolAmount)}
                   </span>
                 </div>
                 <div>

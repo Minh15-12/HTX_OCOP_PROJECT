@@ -9,7 +9,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MeetingModel;
+use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\VoteModel;
+use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 
 class MeetingService
 {
@@ -147,56 +149,118 @@ class MeetingService
             throw new DomainException('Không thể biểu quyết cho cuộc họp đã kết thúc hoặc bị hủy', 'MEETING_CLOSED', null, 400);
         }
 
-        $resolutionCode = trim($data['resolution_code']);
-
-        // Check duplicate vote
-        $existing = VoteModel::where('meeting_id', $meeting->id)
-            ->where('user_id', $userId)
-            ->where('resolution_code', $resolutionCode)
-            ->exists();
-
-        if ($existing) {
-            throw new DomainException("Bạn đã thực hiện biểu quyết cho nghị quyết [{$resolutionCode}] rồi", 'DUPLICATE_VOTE', null, 409);
+        $actor = UserModel::with('roles')->find($userId);
+        if (!$actor || $actor->status !== 'ACTIVE' || ($actor->cooperative_id && $actor->cooperative_id !== $meeting->cooperative_id)) {
+            throw new DomainException('Tài khoản không đủ tư cách biểu quyết tại Hợp tác xã này', 'VOTER_INELIGIBLE', null, 403);
         }
 
-        $choice = match ($data['choice']) {
-            'DONG_Y' => 'FOR',
-            'KHONG_DONG_Y' => 'AGAINST',
-            'TRANG' => 'ABSTAIN',
-            default => $data['choice'],
-        };
+        $memberRecord = MemberModel::withTrashed()
+            ->where('cooperative_id', $meeting->cooperative_id)
+            ->where('user_id', $actor->id)
+            ->first();
 
-        $resType = match ($data['resolution_type'] ?? 'REGULAR') {
-            'TRONG_YEU', 'CRITICAL' => 'CRITICAL',
-            default => 'REGULAR',
-        };
+        if ($memberRecord) {
+            if ($memberRecord->trashed() || $memberRecord->status !== 'ACTIVE' || $memberRecord->member_type !== 'OFFICIAL') {
+                throw new DomainException(
+                    'Chỉ xã viên chính thức (OFFICIAL) đang hoạt động (ACTIVE) mới có quyền biểu quyết tại Đại hội thành viên theo Luật HTX 2023!',
+                    'VOTER_INELIGIBLE',
+                    null,
+                    403
+                );
+            }
+        } else {
+            $actorRoles = $actor->roles->pluck('code')->all();
+            $disqualifiedExternalRoles = [
+                'EVALUATOR',
+                'COUNCIL_CHAIR',
+                'COUNCIL_MEMBER',
+                'COUNCIL_SECRETARY',
+                'AUTHORITY',
+                'RECEIVING_REVIEWER',
+                'EVIDENCE_REVIEWER',
+                'CRITERIA_ADMIN',
+                'AUDITOR',
+                'REPORT_VIEWER',
+                'HTX_MEMBER',
+            ];
+            if (!empty($actorRoles) && count(array_intersect($actorRoles, $disqualifiedExternalRoles)) === count($actorRoles)) {
+                throw new DomainException(
+                    'Vai trò hiện tại không có tư cách biểu quyết hoặc chưa được gắn hồ sơ xã viên chính thức ACTIVE!',
+                    'VOTER_INELIGIBLE',
+                    null,
+                    403
+                );
+            }
+        }
 
-        $vote = VoteModel::create([
-            'id' => (string) Str::uuid(),
-            'meeting_id' => $meeting->id,
-            'user_id' => $userId,
-            'resolution_code' => $resolutionCode,
-            'resolution_type' => $resType,
-            'choice' => $choice,
-            'weight' => 1.0000,
-            'created_at' => now(),
-        ]);
+        $resolutionCode = trim((string) $data['resolution_code']);
 
-        $this->auditService->log(
-            action: 'VOTE_CAST',
-            entityType: 'Vote',
-            entityId: $vote->id,
-            after: [
-                'meeting_id' => $meeting->id,
+        return DB::transaction(function () use ($meeting, $userId, $data, $resolutionCode) {
+            $lockedMeeting = MeetingModel::where('id', $meeting->id)->lockForUpdate()->first();
+            if (!$lockedMeeting || $lockedMeeting->status === 'COMPLETED' || $lockedMeeting->status === 'CANCELLED') {
+                throw new DomainException('Không thể biểu quyết cho cuộc họp đã kết thúc hoặc bị hủy', 'MEETING_CLOSED', null, 400);
+            }
+
+            $existing = VoteModel::where('meeting_id', $lockedMeeting->id)
+                ->where('user_id', $userId)
+                ->where('resolution_code', $resolutionCode)
+                ->exists();
+
+            if ($existing) {
+                throw new DomainException("Bạn đã thực hiện biểu quyết cho nghị quyết [{$resolutionCode}] rồi", 'DUPLICATE_VOTE', null, 409);
+            }
+
+            $choice = match ($data['choice']) {
+                'DONG_Y' => 'FOR',
+                'KHONG_DONG_Y' => 'AGAINST',
+                'TRANG' => 'ABSTAIN',
+                default => $data['choice'],
+            };
+
+            $requestedResType = match ($data['resolution_type'] ?? 'REGULAR') {
+                'TRONG_YEU', 'CRITICAL' => 'CRITICAL',
+                default => 'REGULAR',
+            };
+
+            if (preg_match('/(DIEULE|GIAITHE|SAPNHAP|CRITICAL|TRONG_YEU)/i', $resolutionCode)) {
+                $requestedResType = 'CRITICAL';
+            }
+
+            // Lock resolution_type to the first recorded vote for this resolution_code to prevent post-hoc threshold flipping
+            $firstResolutionVote = VoteModel::where('meeting_id', $lockedMeeting->id)
+                ->where('resolution_code', $resolutionCode)
+                ->orderBy('created_at', 'asc')
+                ->first();
+
+            $resType = $firstResolutionVote ? $firstResolutionVote->resolution_type : $requestedResType;
+
+            $vote = VoteModel::create([
+                'id' => (string) Str::uuid(),
+                'meeting_id' => $lockedMeeting->id,
                 'user_id' => $userId,
                 'resolution_code' => $resolutionCode,
                 'resolution_type' => $resType,
                 'choice' => $choice,
-            ],
-            cooperativeId: $meeting->cooperative_id
-        );
+                'weight' => 1.0000,
+                'created_at' => now(),
+            ]);
 
-        return $vote->load('user');
+            $this->auditService->log(
+                action: 'VOTE_CAST',
+                entityType: 'Vote',
+                entityId: $vote->id,
+                after: [
+                    'meeting_id' => $lockedMeeting->id,
+                    'user_id' => $userId,
+                    'resolution_code' => $resolutionCode,
+                    'resolution_type' => $resType,
+                    'choice' => $choice,
+                ],
+                cooperativeId: $lockedMeeting->cooperative_id
+            );
+
+            return $vote->load('user');
+        });
     }
 
     public function getResolutionsSummary(string $meetingId): array

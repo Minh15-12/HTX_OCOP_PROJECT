@@ -89,8 +89,9 @@ export const ProfitPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['surplusPlans'] });
       triggerToast('Đã khởi tạo đợt phân chia thặng dư niên độ mới thành công!');
       setIsCreateModalOpen(false);
-      if (res?.data?.id) {
-        setSelectedPlanId(res.data.id);
+      const createdId = res?.data?.id || res?.id;
+      if (createdId) {
+        setSelectedPlanId(createdId);
       }
     },
     onError: (err: any) => {
@@ -114,7 +115,7 @@ export const ProfitPage: React.FC = () => {
   });
 
   const approvePlanMutation = useMutation({
-    mutationFn: approveSurplusPlanApi,
+    mutationFn: (id: string) => approveSurplusPlanApi(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['surplusPlans'] });
       queryClient.invalidateQueries({ queryKey: ['surplusPlanDetail', activePlanId] });

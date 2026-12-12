@@ -297,7 +297,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
 
     // Material Batches FEFO APIs
     Route::get('/material-batches', [MaterialBatchController::class, 'index'])->name('api.material-batches.index');
-    Route::post('/material-batches/{id}/dispose', [MaterialBatchController::class, 'dispose'])->name('api.material-batches.dispose');
+    Route::post('/material-batches/{id}/dispose', [MaterialBatchController::class, 'dispose'])->middleware('idempotency')->name('api.material-batches.dispose');
 
     // Stock Receipt APIs (Section 22 of 12_API_SPECIFICATION.md)
     Route::get('/stock-receipts', [StockReceiptController::class, 'index'])->name('api.stock-receipts.index');
@@ -306,8 +306,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::patch('/stock-receipts/{id}', [StockReceiptController::class, 'update'])->name('api.stock-receipts.update');
     Route::delete('/stock-receipts/{id}', [StockReceiptController::class, 'destroy'])->name('api.stock-receipts.destroy');
     Route::post('/stock-receipts/{id}/submit', [StockReceiptController::class, 'submit'])->name('api.stock-receipts.submit');
-    Route::post('/stock-receipts/{id}/approve', [StockReceiptController::class, 'approve'])->name('api.stock-receipts.approve');
-    Route::post('/stock-receipts/{id}/cancel', [StockReceiptController::class, 'cancel'])->name('api.stock-receipts.cancel');
+    Route::post('/stock-receipts/{id}/approve', [StockReceiptController::class, 'approve'])->middleware('idempotency')->name('api.stock-receipts.approve');
+    Route::post('/stock-receipts/{id}/cancel', [StockReceiptController::class, 'cancel'])->middleware('idempotency')->name('api.stock-receipts.cancel');
 
     // Stock Issue APIs (Section 23 of 12_API_SPECIFICATION.md)
     Route::get('/inventory/pending-summary', [StockIssueController::class, 'pendingSummary'])->name('api.inventory.pending-summary');
@@ -317,8 +317,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::patch('/stock-issues/{id}', [StockIssueController::class, 'update'])->name('api.stock-issues.update');
     Route::delete('/stock-issues/{id}', [StockIssueController::class, 'destroy'])->name('api.stock-issues.destroy');
     Route::post('/stock-issues/{id}/submit', [StockIssueController::class, 'submit'])->name('api.stock-issues.submit');
-    Route::post('/stock-issues/{id}/approve', [StockIssueController::class, 'approve'])->name('api.stock-issues.approve');
-    Route::post('/stock-issues/{id}/cancel', [StockIssueController::class, 'cancel'])->name('api.stock-issues.cancel');
+    Route::post('/stock-issues/{id}/approve', [StockIssueController::class, 'approve'])->middleware('idempotency')->name('api.stock-issues.approve');
+    Route::post('/stock-issues/{id}/cancel', [StockIssueController::class, 'cancel'])->middleware('idempotency')->name('api.stock-issues.cancel');
     Route::get('/stock-issues/{id}/voucher-02', [StockIssueController::class, 'printVoucher02'])->name('api.stock-issues.voucher-02');
     Route::post('/stock-issues/{id}/return-packaging', [StockIssueController::class, 'returnPackaging'])->name('api.stock-issues.return-packaging');
 
@@ -338,8 +338,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::patch('/stock-counts/{id}', [StockCountController::class, 'update'])->name('api.stock-counts.update');
     Route::delete('/stock-counts/{id}', [StockCountController::class, 'destroy'])->name('api.stock-counts.destroy');
     Route::post('/stock-counts/{id}/complete', [StockCountController::class, 'complete'])->name('api.stock-counts.complete');
-    Route::post('/stock-counts/{id}/approve', [StockCountController::class, 'approve'])->name('api.stock-counts.approve');
-    Route::post('/stock-counts/{id}/cancel', [StockCountController::class, 'cancel'])->name('api.stock-counts.cancel');
+    Route::post('/stock-counts/{id}/approve', [StockCountController::class, 'approve'])->middleware('idempotency')->name('api.stock-counts.approve');
+    Route::post('/stock-counts/{id}/cancel', [StockCountController::class, 'cancel'])->middleware('idempotency')->name('api.stock-counts.cancel');
 
     // Cash Transaction APIs (Section 25 of 12_API_SPECIFICATION.md)
     Route::get('/cash-transactions', [CashTransactionController::class, 'index'])->name('api.cash-transactions.index');

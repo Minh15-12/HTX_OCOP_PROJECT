@@ -175,7 +175,8 @@ class HarvestSettlementService
                 settlementBatchId: $batchId,
                 fundChannel: $fundChannel,
                 cropSeasonId: $seasonId,
-                seasonName: $season->name
+                seasonName: $season->name,
+                strictCashCheck: true
             );
 
             $settledAt = now()->toIso8601String();
@@ -250,7 +251,8 @@ class HarvestSettlementService
         string $harvestId,
         ?float $gradeAPrice = null,
         ?float $gradeBPrice = null,
-        float $serviceFeeRate = 0.025
+        float $serviceFeeRate = 0.025,
+        string $fundChannel = 'CASH_111'
     ): array {
         $harvest = HarvestModel::with([
             'cropSeason.productionUnit' => fn ($q) => $q->withoutTenantScope(),
@@ -269,7 +271,7 @@ class HarvestSettlementService
             throw new DomainException('Thửa đất thu hoạch chưa được gán cho xã viên phụ trách', 'ERR_MEMBER_NO_ASSIGNED_PLOTS', null, 400);
         }
 
-        return DB::transaction(function () use ($harvestId, $assignment, $coopId, $gradeAPrice, $gradeBPrice, $serviceFeeRate) {
+        return DB::transaction(function () use ($harvestId, $assignment, $coopId, $gradeAPrice, $gradeBPrice, $serviceFeeRate, $fundChannel) {
             $locked = HarvestModel::with('cropSeason')->where('id', $harvestId)->lockForUpdate()->first();
             $qi = $locked->quality_information ?? [];
 
@@ -303,8 +305,10 @@ class HarvestSettlementService
                 serviceFeeRate: $serviceFeeRate,
                 cooperativeId: $coopId,
                 settlementBatchId: $batchId,
+                fundChannel: $fundChannel,
                 cropSeasonId: $locked->crop_season_id,
-                seasonName: $locked->cropSeason?->name
+                seasonName: $locked->cropSeason?->name,
+                strictCashCheck: true
             );
 
             $qi['withheld_excess_settled'] = true;

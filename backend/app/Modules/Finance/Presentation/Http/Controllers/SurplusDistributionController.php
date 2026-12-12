@@ -86,12 +86,15 @@ class SurplusDistributionController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền lập phương án phân phối thặng dư mới', status: 403);
         }
 
+        $defaultServiceWeight = (float) config('htx.legal.min_surplus_service_usage_weight', 51.0);
+        $defaultCapitalWeight = round(100.0 - $defaultServiceWeight, 2);
+
         $dto = new CreateSurplusDistributionPlanDTO(
             financialYear: (int) $request->input('financial_year'),
             totalSurplus: (float) $request->input('total_surplus'),
             distributableSurplus: (float) $request->input('distributable_surplus'),
-            capitalWeight: (float) $request->input('capital_weight', 50.0),
-            serviceUsageWeight: (float) $request->input('service_usage_weight', 50.0),
+            capitalWeight: $request->filled('capital_weight') ? (float) $request->input('capital_weight') : $defaultCapitalWeight,
+            serviceUsageWeight: $request->filled('service_usage_weight') ? (float) $request->input('service_usage_weight') : $defaultServiceWeight,
             customPlanCode: $request->input('custom_plan_code'),
             cooperativeId: $request->input('cooperative_id'),
             isManualOverride: (bool) $request->boolean('is_manual_override', false),
@@ -124,7 +127,7 @@ class SurplusDistributionController extends BaseController
 
     public function approve(string $id): JsonResponse
     {
-        if (!Gate::allows('FINANCE.UPDATE')) {
+        if (!Gate::allows('FINANCE.TRANSACTION.APPROVE')) {
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền phê duyệt phương án phân phối thặng dư', status: 403);
         }
 
@@ -138,13 +141,22 @@ class SurplusDistributionController extends BaseController
 
     public function execute(string $id, Request $request): JsonResponse
     {
-        if (!Gate::allows('FINANCE.UPDATE')) {
+        if (!Gate::allows('FINANCE.UPDATE') && !Gate::allows('FINANCE.TRANSACTION.APPROVE')) {
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền thực thi chi trả hoặc tái đầu tư thặng dư', status: 403);
         }
+
+        $request->validate([
+            'reinvest_as_capital' => ['nullable', 'boolean'],
+            'reinvest_member_ids' => ['nullable', 'array'],
+            'reinvest_member_ids.*' => ['uuid'],
+            'fund_channel' => ['nullable', 'string', 'in:CASH_111,BANK_112'],
+            'notes' => ['nullable', 'string', 'max:500'],
+        ]);
 
         $options = [
             'reinvest_as_capital' => (bool) $request->input('reinvest_as_capital', false),
             'reinvest_member_ids' => $request->input('reinvest_member_ids'),
+            'fund_channel' => $request->input('fund_channel', 'CASH_111'),
             'notes' => $request->input('notes'),
         ];
 
