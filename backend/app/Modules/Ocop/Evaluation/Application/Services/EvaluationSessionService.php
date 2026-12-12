@@ -156,11 +156,44 @@ class EvaluationSessionService
         $session = $this->getSession($id);
 
         if (isset($data['status'])) {
-            $session->status = $data['status'];
-            if ($data['status'] === 'IN_PROGRESS' && !$session->started_at) {
+            $nextStatus = (string) $data['status'];
+            if ($nextStatus === 'CONSOLIDATED') {
+                throw new DomainException(
+                    'Không thể tự chuyển trạng thái CONSOLIDATED trực tiếp; phải thực hiện tổng hợp điểm qua API consolidate().',
+                    'ERR_MUST_USE_CONSOLIDATION_SERVICE',
+                    null,
+                    422
+                );
+            }
+
+            $allowedTransitions = [
+                'DRAFT' => ['SCHEDULED', 'ASSIGNED', 'IN_PROGRESS', 'CANCELLED'],
+                'SCHEDULED' => ['ASSIGNED', 'IN_PROGRESS', 'CANCELLED'],
+                'ASSIGNED' => ['IN_PROGRESS', 'COMPLETED', 'CANCELLED'],
+                'IN_PROGRESS' => ['COMPLETED', 'CANCELLED'],
+                'COMPLETED' => [],
+                'CONSOLIDATED' => [],
+                'CANCELLED' => [],
+            ];
+
+            $currentStatus = (string) $session->status;
+            if ($nextStatus !== $currentStatus) {
+                $allowed = $allowedTransitions[$currentStatus] ?? [];
+                if (!in_array($nextStatus, $allowed, true)) {
+                    throw new DomainException(
+                        "Không thể chuyển phiên đánh giá từ trạng thái [{$currentStatus}] sang [{$nextStatus}].",
+                        'INVALID_SESSION_STATE_TRANSITION',
+                        null,
+                        422
+                    );
+                }
+            }
+
+            $session->status = $nextStatus;
+            if ($nextStatus === 'IN_PROGRESS' && !$session->started_at) {
                 $session->started_at = now();
             }
-            if ($data['status'] === 'COMPLETED' && !$session->completed_at) {
+            if ($nextStatus === 'COMPLETED' && !$session->completed_at) {
                 $session->completed_at = now();
             }
         }

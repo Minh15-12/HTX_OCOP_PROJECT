@@ -111,7 +111,11 @@ class OpenXmlSpreadsheetService
         $sheetXml .= '<row r="'.$rowIndex.'" spans="1:'.count($headers).'">';
         foreach ($headers as $colIdx => $headerText) {
             $colLetter = $this->getColumnLetter($colIdx + 1);
-            $strIdx = $getStringIndex((string) $headerText);
+            $headerStr = (string) $headerText;
+            if (preg_match('/^\s*[=+\-@\t\r\n]/', $headerStr)) {
+                $headerStr = "'".$headerStr;
+            }
+            $strIdx = $getStringIndex($headerStr);
             $sheetXml .= '<c r="'.$colLetter.$rowIndex.'" s="1" t="s"><v>'.$strIdx.'</v></c>';
         }
         $sheetXml .= '</row>';
@@ -135,7 +139,7 @@ class OpenXmlSpreadsheetService
                     $sheetXml .= '<c r="'.$colLetter.$rowIndex.'" s="0"/>';
                 } else {
                     $cellStr = (string) $cellVal;
-                    if (preg_match('/^[=+\-@\t\r]/', $cellStr)) {
+                    if (preg_match('/^\s*[=+\-@\t\r\n]/', $cellStr)) {
                         $cellStr = "'".$cellStr;
                     }
                     $strIdx = $getStringIndex($cellStr);

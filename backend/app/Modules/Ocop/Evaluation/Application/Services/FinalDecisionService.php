@@ -12,6 +12,7 @@ use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Ocop\Evaluation\Application\DTOs\ApproveFinalDecisionDTO;
 use Modules\Ocop\Evaluation\Application\DTOs\RejectApplicationDTO;
 use Modules\Ocop\Evaluation\Domain\Entities\FinalDecision;
+use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\EvaluationSessionModel;
 use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\FinalDecisionModel;
 
 class FinalDecisionService
@@ -34,6 +35,54 @@ class FinalDecisionService
         }
 
         $this->assertApplicationTenantAccess($application->cooperative_id);
+
+        if (!in_array($application->status, ['SUBMITTED', 'IN_EVALUATION', 'CONSOLIDATED'], true)) {
+            throw new DomainException(
+                "Hồ sơ đang ở trạng thái [{$application->status}], chưa nộp hoặc đã chốt quyết định, không thể ban hành công nhận.",
+                'APPLICATION_NOT_READY_FOR_DECISION',
+                ['current_status' => $application->status],
+                422
+            );
+        }
+
+        if (FinalDecisionModel::where('application_id', $applicationId)->where('status', 'ISSUED')->exists()) {
+            throw new DomainException(
+                'Hồ sơ OCOP này đã được ban hành Quyết định công nhận chính thức trước đó.',
+                'ERR_DECISION_ALREADY_ISSUED',
+                null,
+                409
+            );
+        }
+
+        $hasUnconsolidatedSession = EvaluationSessionModel::where('application_id', $applicationId)
+            ->whereNotIn('status', ['CONSOLIDATED', 'COMPLETED', 'CANCELLED'])
+            ->exists();
+        if ($hasUnconsolidatedSession) {
+            throw new DomainException(
+                'Phiên đánh giá của Hội đồng OCOP chưa hoàn tất tổng hợp điểm (CONSOLIDATED), không thể ban hành quyết định.',
+                'ERR_SESSION_NOT_CONSOLIDATED',
+                null,
+                422
+            );
+        }
+
+        $latestSession = EvaluationSessionModel::with('councilLevel')
+            ->where('application_id', $applicationId)
+            ->orderByDesc('created_at')
+            ->first();
+
+        $normalizedStar = strtoupper((string) $dto->finalClassification);
+        if (in_array($normalizedStar, ['5_STAR', 'FIVE_STAR'], true)) {
+            $councilType = strtoupper((string) ($latestSession?->councilLevel?->level_type ?? $application->eval_level ?? ''));
+            if (!str_contains($councilType, 'CENTRAL')) {
+                throw new DomainException(
+                    'Theo Quyết định 148/QĐ-TTg & 1489/QĐ-TTg, thẩm quyền công nhận hạng 5 sao (5_STAR) thuộc Hội đồng OCOP cấp Trung ương (CENTRAL).',
+                    'ERR_QD1489_CENTRAL_COUNCIL_REQUIRED',
+                    ['council_level' => $councilType],
+                    422
+                );
+            }
+        }
 
         // Validate via Domain Entity
         $domainDecision = new FinalDecision(
@@ -91,6 +140,24 @@ class FinalDecisionService
         }
 
         $this->assertApplicationTenantAccess($application->cooperative_id);
+
+        if (!in_array($application->status, ['SUBMITTED', 'IN_EVALUATION', 'CONSOLIDATED'], true)) {
+            throw new DomainException(
+                "Hồ sơ đang ở trạng thái [{$application->status}], không thể ban hành thông báo từ chối.",
+                'APPLICATION_NOT_READY_FOR_DECISION',
+                ['current_status' => $application->status],
+                422
+            );
+        }
+
+        if (FinalDecisionModel::where('application_id', $applicationId)->where('status', 'ISSUED')->exists()) {
+            throw new DomainException(
+                'Hồ sơ OCOP này đã có Quyết định chính thức trước đó.',
+                'ERR_DECISION_ALREADY_ISSUED',
+                null,
+                409
+            );
+        }
 
         return DB::transaction(function () use ($applicationId, $application, $dto) {
             $decisionModel = FinalDecisionModel::create([

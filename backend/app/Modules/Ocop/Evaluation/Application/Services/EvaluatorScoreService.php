@@ -182,6 +182,31 @@ class EvaluatorScoreService
             );
         }
 
+        if ($assignment->session && in_array($assignment->session->status, ['CONSOLIDATED', 'COMPLETED', 'CANCELLED'], true)) {
+            throw new DomainException(
+                'Phiên họp đánh giá đã chốt kết quả hoặc đóng, không thể khóa thêm phiếu chấm.',
+                'SESSION_ALREADY_CLOSED',
+                null,
+                422
+            );
+        }
+
+        $versionId = $assignment->session?->application?->criteria_version_id;
+        $submittedScoreCount = EvaluatorScoreModel::where('assignment_id', $assignment->id)
+            ->when($versionId, function ($q) use ($versionId) {
+                $q->whereHas('indicator.criterion.group', fn ($gq) => $gq->where('criteria_version_id', $versionId));
+            })
+            ->count();
+
+        if ($submittedScoreCount <= 0) {
+            throw new DomainException(
+                'Giám khảo chưa chấm điểm chỉ tiêu nào thuộc bộ tiêu chí của hồ sơ, không thể khóa phiếu trắng (0 điểm).',
+                'ERR_EMPTY_SCORES_CANNOT_LOCK',
+                null,
+                422
+            );
+        }
+
         $assignment->update([
             'status' => 'LOCKED',
             'completed_at' => now(),

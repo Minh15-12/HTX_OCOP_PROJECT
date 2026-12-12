@@ -119,7 +119,7 @@ class ProductService
             throw new DomainException("Mã sản phẩm [{$domainEntity->productCode}] đã tồn tại trong Hợp tác xã", 'DUPLICATE_PRODUCT_CODE', null, 409);
         }
 
-        if ($dto->ocopStatus === 'CERTIFIED' && (empty($dto->decisionNumber) || empty($dto->decisionDate))) {
+        if (in_array($dto->ocopStatus, ['CERTIFIED', 'OCOP_3_STAR', 'OCOP_4_STAR', 'OCOP_5_STAR'], true) && (empty($dto->decisionNumber) || empty($dto->decisionDate))) {
             throw new DomainException(
                 'Sản phẩm mới tạo không thể tự đặt trạng thái Đã chứng nhận (CERTIFIED) khi chưa có Số Quyết định và Ngày công nhận.',
                 'CERTIFIED_REQUIRES_DECISION',
@@ -236,7 +236,7 @@ class ProductService
         $effectiveDecisionNumber = $dto->decisionNumber !== null ? $dto->decisionNumber : $product->decision_number;
         $effectiveDecisionDate = $dto->decisionDate !== null ? $dto->decisionDate : ($product->decision_date?->format('Y-m-d') ?? $product->decision_date);
 
-        if ($effectiveOcopStatus === 'CERTIFIED' && (empty($effectiveDecisionNumber) || empty($effectiveDecisionDate))) {
+        if (in_array($effectiveOcopStatus, ['CERTIFIED', 'OCOP_3_STAR', 'OCOP_4_STAR', 'OCOP_5_STAR'], true) && (empty($effectiveDecisionNumber) || empty($effectiveDecisionDate))) {
             throw new DomainException(
                 'Không thể chuyển sản phẩm sang trạng thái Đã chứng nhận (CERTIFIED) khi chưa có Số Quyết định và Ngày công nhận.',
                 'CERTIFIED_REQUIRES_DECISION',

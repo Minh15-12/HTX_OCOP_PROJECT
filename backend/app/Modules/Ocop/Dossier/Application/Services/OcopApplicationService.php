@@ -452,10 +452,12 @@ class OcopApplicationService
         );
         $domainEntity->assertEditable();
 
-        $totalIndicators = $this->countTotalIndicatorsInVersion($app->criteria_version_id);
-        $assessedIndicators = $app->selfAssessments()->where('status', 'COMPLETED')->count();
+        $readiness = app(OcopReadinessService::class)->evaluate($app);
+        $totalIndicators = (int) $readiness['self_assessment']['total_indicators'];
+        $assessedIndicators = (int) $readiness['self_assessment']['assessed_indicators'];
+        $blockers = $readiness['submission_blockers'] ?? [];
 
-        $domainEntity->markReadyForSubmission($totalIndicators, $assessedIndicators);
+        $domainEntity->markReadyForSubmission($totalIndicators, $assessedIndicators, $blockers);
 
         $app->update(['status' => $domainEntity->status]);
 
@@ -583,11 +585,23 @@ class OcopApplicationService
         $domainEntity->assertEditable();
 
         $defaults = OcopReadinessService::defaultChecklistState();
+        $defsByCode = collect(OcopReadinessService::CHECKLIST_DEFINITIONS)->keyBy('code');
         $state = array_merge($defaults, is_array($app->checklist_state) ? $app->checklist_state : []);
         foreach ($items as $code => $payload) {
             if (!isset($defaults[$code]) && !isset($state[$code])) {
                 continue;
             }
+            $nextStatus = (string) ($payload['status'] ?? ($state[$code]['status'] ?? 'PENDING'));
+            $def = $defsByCode->get($code);
+            if ($def && ($def['group'] ?? '') === 'A' && $nextStatus === 'NOT_APPLICABLE') {
+                throw new DomainException(
+                    "Đầu mục [{$def['label']}] thuộc Nhóm A bắt buộc theo QĐ 148/QĐ 1489, không thể đánh dấu Không áp dụng.",
+                    'ERR_MANDATORY_CHECKLIST_NOT_APPLICABLE',
+                    ['checklist_code' => $code],
+                    422
+                );
+            }
+
             $linkedEvidenceId = array_key_exists('linked_evidence_id', $payload)
                 ? $payload['linked_evidence_id']
                 : ($state[$code]['linked_evidence_id'] ?? null);
@@ -597,7 +611,7 @@ class OcopApplicationService
             }
 
             $state[$code] = [
-                'status' => $payload['status'] ?? ($state[$code]['status'] ?? 'PENDING'),
+                'status' => $nextStatus,
                 'linked_evidence_id' => $linkedEvidenceId ?: null,
                 'updated_at' => now()->toIso8601String(),
             ];

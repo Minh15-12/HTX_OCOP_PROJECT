@@ -34,10 +34,12 @@ class FarmingLogPrecheckService
         $actUpper = strtoupper((string) $log->activity_type);
         $isChemicalActivity = in_array($actUpper, ['SPRAYING', 'PHUN_THUOC', 'FERTILIZING', 'FERTILIZATION'], true);
 
+        $isSprayingActivity = in_array($actUpper, ['SPRAYING', 'PHUN_THUOC'], true);
+
         // 1. GPS Geofencing Check
         $gpsDist = $log->gps_distance_to_edge_meters;
         $gpsVerified = (bool) $log->is_gps_verified;
-        if ($actUpper === 'SPRAYING' && ($log->gps_latitude === null || $log->gps_longitude === null)) {
+        if ($isSprayingActivity && ($log->gps_latitude === null || $log->gps_longitude === null)) {
             $checks[] = [
                 'code' => 'gps_boundary',
                 'label' => 'Định vị GPS tại ranh giới thửa đất',
@@ -98,7 +100,7 @@ class FarmingLogPrecheckService
             ];
             $flags[] = 'Ảnh trùng lặp Hash SHA-256';
             $hasFail = true;
-        } elseif ($actUpper === 'SPRAYING' && $attachmentCount === 0) {
+        } elseif ($isSprayingActivity && $attachmentCount === 0) {
             $checks[] = [
                 'code' => 'photo_evidence',
                 'label' => 'Ảnh hiện trường & Chống trùng lặp Hash SHA-256',
@@ -267,22 +269,23 @@ class FarmingLogPrecheckService
      */
     private function evaluateStockQuota(FarmingLogModel $log, IcsPolicyConfig $policy, bool $isExternalPurchase): array
     {
-        if ($isExternalPurchase || !Schema::hasTable('stock_issues') || !Schema::hasTable('stock_issue_lines')) {
+        if (!Schema::hasTable('stock_issues') || !Schema::hasTable('stock_issue_lines')) {
             return [
                 'code' => 'stock_quota_reconciliation',
                 'label' => 'Đối soát tồn kho & Phiếu xuất kho (BR-FARM-004)',
                 'status' => 'PASS',
-                'detail' => $isExternalPurchase ? 'Vật tư tự túc bên ngoài (không đối trừ kho HTX).' : 'Hợp lệ.',
+                'detail' => 'Hợp lệ.',
             ];
         }
 
         $materialIds = collect();
-        if ($log->material_id) {
+        if ($log->material_id && !$isExternalPurchase) {
             $materialIds->push($log->material_id);
         }
         if ($log->relationLoaded('items')) {
             foreach ($log->items as $item) {
-                if ($item->material_id) {
+                $itemExternal = (bool) ($item->is_external_purchase ?? $isExternalPurchase);
+                if ($item->material_id && !$itemExternal) {
                     $materialIds->push($item->material_id);
                 }
             }
@@ -294,7 +297,7 @@ class FarmingLogPrecheckService
                 'code' => 'stock_quota_reconciliation',
                 'label' => 'Đối soát tồn kho & Phiếu xuất kho (BR-FARM-004)',
                 'status' => 'PASS',
-                'detail' => 'Không tiêu hao vật tư từ kho HTX.',
+                'detail' => $isExternalPurchase ? 'Vật tư tự túc bên ngoài (không đối trừ kho HTX).' : 'Không tiêu hao vật tư từ kho HTX.',
             ];
         }
 

@@ -487,8 +487,9 @@ class FarmingLogCorrectionService
 
         $phiImpactDetected = false;
         $triggeredRecallLotIds = [];
+        $hasPhiChange = $correctedPhi > 0 && ($correctedPhi > (int) ($log->phi_days ?? 0) || isset($correctedFields['activity_date']) || isset($correctedFields['active_ingredient']) || isset($correctedFields['material_name']));
 
-        if ($correctedPhi > 0 && ($correctedPhi > (int) ($log->phi_days ?? 0) || isset($correctedFields['activity_date']) || isset($correctedFields['active_ingredient']) || isset($correctedFields['material_name']))) {
+        if ($hasPhiChange) {
             $newSafeDate = $newActDate->copy()->addDays($correctedPhi)->format('Y-m-d');
 
             $affectedHarvests = HarvestModel::with('lot')
@@ -507,8 +508,22 @@ class FarmingLogCorrectionService
                 $baseLotIds = array_values(array_unique(array_merge($lotIdsFromHarvestCol, $lotIdsFromLotTable)));
 
                 if (!empty($baseLotIds)) {
-                    $childLotIds = LotModel::whereIn('parent_lot_id', $baseLotIds)->pluck('id')->all();
-                    $triggeredRecallLotIds = array_values(array_unique(array_merge($baseLotIds, $childLotIds)));
+                    $allRecallIds = [];
+                    $queue = $baseLotIds;
+                    while (!empty($queue)) {
+                        $nextQueue = [];
+                        foreach ($queue as $candidateId) {
+                            if (!isset($allRecallIds[$candidateId])) {
+                                $allRecallIds[$candidateId] = true;
+                                $nextQueue[] = $candidateId;
+                            }
+                        }
+                        if (empty($nextQueue)) {
+                            break;
+                        }
+                        $queue = LotModel::whereIn('parent_lot_id', $nextQueue)->pluck('id')->all();
+                    }
+                    $triggeredRecallLotIds = array_keys($allRecallIds);
                 }
             }
         }
@@ -520,6 +535,9 @@ class FarmingLogCorrectionService
             $coopId,
             $payload,
             $correctedFields,
+            $hasPhiChange,
+            $correctedPhi,
+            $newActDate,
             $phiImpactDetected,
             $triggeredRecallLotIds,
             $actorId,
@@ -550,6 +568,36 @@ class FarmingLogCorrectionService
                 'approved_at' => $approveImmediately ? now() : null,
                 'hash_sha256' => $amendmentHash,
             ]);
+
+            if ($approveImmediately && $hasPhiChange) {
+                $newSafeDate = $newActDate->copy()->addDays($correctedPhi)->format('Y-m-d');
+                $existingPhi = PhiCalculationModel::where('farming_log_id', $log->id)
+                    ->orderByDesc('created_at')
+                    ->first();
+
+                if ($existingPhi && $newSafeDate > ($existingPhi->safety_date?->format('Y-m-d') ?? '')) {
+                    $existingPhi->update([
+                        'application_date' => $newActDate->format('Y-m-d'),
+                        'configured_phi_days' => $correctedPhi,
+                        'safety_date' => $newSafeDate,
+                        'status' => 'ACTIVE',
+                    ]);
+                } elseif (!$existingPhi) {
+                    PhiCalculationModel::create([
+                        'id' => (string) Str::uuid(),
+                        'farming_log_id' => $log->id,
+                        'material_id' => $log->material_id,
+                        'application_date' => $newActDate->format('Y-m-d'),
+                        'configured_phi_days' => $correctedPhi,
+                        'safety_date' => $newSafeDate,
+                        'status' => 'ACTIVE',
+                        'source_reference' => ['source' => 'POST_HARVEST_AMENDMENT', 'amendment_id' => $amendment->id],
+                        'created_at' => now(),
+                    ]);
+                }
+
+                app(FarmingLogService::class)->recheckPlotQuarantineStatus($log->plot_id);
+            }
 
             $this->auditService->log(
                 action: $phiImpactDetected ? 'POST_HARVEST_PHI_AMENDMENT_ALERT' : 'FARMING_LOG_AMENDMENT_CREATED',

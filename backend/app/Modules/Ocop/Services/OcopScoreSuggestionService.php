@@ -293,13 +293,19 @@ class OcopScoreSuggestionService
             })->count();
         }
 
-        // 4. Farming logs & PHI compliance (Tenant scoped)
+        // 4. Farming logs & PHI compliance (Tenant scoped, excluding REJECTED/VOIDED logs & CANCELLED PHI)
         $phiCount = 0;
         $farmingLogCount = 0;
         $phiCompliantRate = 0.0;
         if ($coopId) {
-            $farmingLogCount = FarmingLogModel::whereHas('plot.productionUnit', fn ($q) => $q->where('cooperative_id', $coopId))->count();
-            $phiBase = PhiCalculationModel::whereHas('farmingLog.plot.productionUnit', fn ($q) => $q->where('cooperative_id', $coopId));
+            $farmingLogCount = FarmingLogModel::whereNotIn('status', ['REJECTED', 'VOIDED'])
+                ->whereHas('plot.productionUnit', fn ($q) => $q->where('cooperative_id', $coopId))
+                ->count();
+            $phiBase = PhiCalculationModel::whereNotIn('status', ['CANCELLED', 'VOIDED'])
+                ->whereHas('farmingLog', function ($fq) use ($coopId) {
+                    $fq->whereNotIn('status', ['REJECTED', 'VOIDED'])
+                        ->whereHas('plot.productionUnit', fn ($q) => $q->where('cooperative_id', $coopId));
+                });
             $phiCount = (clone $phiBase)->count();
             if ($phiCount > 0) {
                 $safeCount = (clone $phiBase)
@@ -315,15 +321,21 @@ class OcopScoreSuggestionService
             }
         }
 
-        // 5. Real Evidences attached to application or cooperative vault (excluding REJECTED/SUPERSEDED)
+        // 5. Real Evidences attached to application or cooperative vault (excluding REJECTED/SUPERSEDED/expired)
+        $todayStr = now()->format('Y-m-d');
         $evidences = collect();
         if ($application) {
-            $evidences = $application->evidences->whereNotIn('status', ['REJECTED', 'SUPERSEDED']);
+            $evidences = $application->evidences
+                ->whereNotIn('status', ['REJECTED', 'SUPERSEDED'])
+                ->filter(fn ($ev) => !$ev->valid_to || $ev->valid_to->format('Y-m-d') >= $todayStr);
         }
         if ($evidences->isEmpty() && $coopId) {
             $evidences = EvidenceModel::withoutTenantScope()
                 ->where('cooperative_id', $coopId)
                 ->whereNotIn('status', ['REJECTED', 'SUPERSEDED'])
+                ->where(function ($q) use ($todayStr) {
+                    $q->whereNull('valid_to')->orWhereDate('valid_to', '>=', $todayStr);
+                })
                 ->get();
         }
 

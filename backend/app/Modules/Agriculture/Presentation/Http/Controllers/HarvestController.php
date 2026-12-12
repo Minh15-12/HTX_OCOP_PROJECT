@@ -237,8 +237,19 @@ class HarvestController extends BaseController
 
     public function auditQuota(string $id, Request $request): JsonResponse
     {
-        if (!Gate::allows('AGRICULTURE.UPDATE')) {
-            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền đối soát sản lượng thu hoạch', status: 403);
+        $actor = auth()->user();
+        $isBoardOrSupervisor = $actor && method_exists($actor, 'hasRole') && (
+            $actor->hasRole('HTX_SUPERVISOR')
+            || $actor->hasRole('HTX_OWNER')
+            || $actor->hasRole('SYSTEM_ADMIN')
+            || $actor->hasRole('AUDITOR')
+        );
+        $hasAuditAccess = Gate::allows('AGRICULTURE.QUOTA.AUDIT')
+            || ($isBoardOrSupervisor && (Gate::allows('AGRICULTURE.READ') || Gate::allows('AGRICULTURE.UPDATE')))
+            || (Gate::allows('FINANCE.TRANSACTION.APPROVE') && Gate::allows('AGRICULTURE.UPDATE'));
+
+        if (!$hasAuditAccess) {
+            return ApiResponse::error('FORBIDDEN', 'Chỉ Ban Kiểm Soát (BKS) hoặc Chủ tịch HTX mới có quyền đối soát sản lượng vượt trần sinh thái', status: 403);
         }
 
         $request->validate([

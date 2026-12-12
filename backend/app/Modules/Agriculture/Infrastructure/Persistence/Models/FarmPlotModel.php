@@ -70,14 +70,16 @@ class FarmPlotModel extends Model
 
     public function isInQuarantine(?string $checkDate = null): bool
     {
-        $date = $checkDate ? Carbon::parse($checkDate) : now();
-        if ($this->quarantine_until && $date->greaterThan($this->quarantine_until)) {
+        $date = ($checkDate ? Carbon::parse($checkDate) : now())->startOfDay();
+        $qDate = $this->quarantine_until ? Carbon::parse($this->quarantine_until)->startOfDay() : null;
+
+        if ($qDate && $date->greaterThan($qDate)) {
             return false;
         }
         if ($this->status === 'IN_QUARANTINE') {
             return true;
         }
-        if ($this->quarantine_until && $date->lessThanOrEqualTo($this->quarantine_until)) {
+        if ($qDate && $date->lessThanOrEqualTo($qDate)) {
             return true;
         }
 

@@ -470,6 +470,21 @@ class AgrochemicalCatalogService
         ))));
 
         $ingredient = DB::transaction(function () use ($version, $cooperativeId, $canonical, $norm, $aliases, $data, $actorId): PesticideActiveIngredientModel {
+            $nationalMatch = PesticideActiveIngredientModel::where('catalog_version_id', $version->id)
+                ->whereNull('cooperative_id')
+                ->where('normalized_name', $norm)
+                ->first();
+
+            $requestedPhi = max(0, (int) ($data['default_phi_days'] ?? 0));
+            if ($nationalMatch && $requestedPhi < (int) $nationalMatch->default_phi_days) {
+                throw new DomainException(
+                    "Thời gian cách ly đề xuất ({$requestedPhi} ngày) không được thấp hơn ngưỡng chuẩn quốc gia ({$nationalMatch->default_phi_days} ngày) của hoạt chất [{$nationalMatch->canonical_name}].",
+                    'ERR_PHI_BELOW_NATIONAL_STANDARD',
+                    ['national_min_phi' => (int) $nationalMatch->default_phi_days],
+                    422
+                );
+            }
+
             $existing = PesticideActiveIngredientModel::where('catalog_version_id', $version->id)
                 ->where('cooperative_id', $cooperativeId)
                 ->where('normalized_name', $norm)
@@ -484,7 +499,7 @@ class AgrochemicalCatalogService
                 'resistance_group' => $data['resistance_group'] ?? null,
                 'formulation' => $data['formulation'] ?? null,
                 'compatibility_tags' => $data['compatibility_tags'] ?? [],
-                'default_phi_days' => max(0, (int) ($data['default_phi_days'] ?? 0)),
+                'default_phi_days' => $nationalMatch ? max($requestedPhi, (int) $nationalMatch->default_phi_days) : $requestedPhi,
                 'recommended_dose_min' => isset($data['recommended_dose_min']) ? (float) $data['recommended_dose_min'] : null,
                 'recommended_dose_max' => isset($data['recommended_dose_max']) ? (float) $data['recommended_dose_max'] : null,
                 'dose_unit' => $data['dose_unit'] ?? null,

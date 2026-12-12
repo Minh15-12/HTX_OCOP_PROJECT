@@ -175,7 +175,7 @@ class EvidenceController extends BaseController
 
         $validated = $request->validate([
             'title' => ['sometimes', 'string', 'max:255'],
-            'evidence_type' => ['sometimes', 'string', 'in:CERTIFICATE,TEST_REPORT,LOGBOOK,PHOTO,INVOICE,CONTRACT,OTHER'],
+            'evidence_type' => ['sometimes', 'string', 'in:CERTIFICATE,LAB_REPORT,PROCESS_PHOTO,LEGAL_DOCUMENT,TEST_REPORT,LOGBOOK,PHOTO,INVOICE,CONTRACT,OTHER,ENVIRONMENTAL,MARKET_CONTRACT,PACKAGING_LABEL,PRODUCT_STORY,LAB_TEST,IP_CERTIFICATE'],
             'valid_from' => ['nullable', 'date'],
             'valid_to' => ['nullable', 'date', 'after_or_equal:valid_from'],
         ]);

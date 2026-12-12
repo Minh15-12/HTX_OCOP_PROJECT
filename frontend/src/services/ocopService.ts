@@ -353,7 +353,7 @@ export const ocopServiceFull = {
   async getScoreSuggestions(applicationId: string): Promise<any> {
     try {
       const res = await apiClient.get<any>(`/ocop/applications/${applicationId}/score-suggestions`);
-      return res.data?.data || res.data;
+      return res?.data ?? res;
     } catch (e) {
       console.warn('Could not fetch score suggestions:', e);
       return null;
@@ -362,17 +362,17 @@ export const ocopServiceFull = {
 
   async saveSelfAssessment(applicationId: string, payload: { indicator_id: string; score: number; explanation?: string }): Promise<any> {
     const res = await apiClient.post<any>(`/ocop/applications/${applicationId}/self-assessments`, payload);
-    return res.data?.data || res.data;
+    return res?.data ?? res;
   },
 
   async updateDossier(applicationId: string, payload: Record<string, any>): Promise<any> {
     const res = await apiClient.patch<any>(`/ocop/applications/${applicationId}`, payload);
-    return res.data?.data || res.data;
+    return res?.data ?? res;
   },
 
   async syncDossierSnapshots(applicationId: string): Promise<any> {
     const res = await apiClient.post<any>(`/ocop/applications/${applicationId}/sync-snapshots`);
-    return res.data?.data || res.data;
+    return res?.data ?? res;
   },
 
   async updateDossierChecklist(
@@ -380,7 +380,7 @@ export const ocopServiceFull = {
     items: Record<string, { status: 'PENDING' | 'COMPLETED' | 'NOT_APPLICABLE'; linked_evidence_id?: string | null }>
   ): Promise<any> {
     const res = await apiClient.patch<any>(`/ocop/applications/${applicationId}/checklist`, { items });
-    return res.data?.data || res.data;
+    return res?.data ?? res;
   },
 
   async exportDossierDocument(
@@ -388,11 +388,18 @@ export const ocopServiceFull = {
     type: 'FORM_01' | 'FORM_02' | 'FORM_03' | 'SELF_ASSESSMENT' | 'FULL_BUNDLE',
     format: 'pdf' | 'docx' | 'zip'
   ): Promise<void> {
-    const res = await apiClient.get<Blob>(`/ocop/applications/${applicationId}/documents/export`, {
+    const res = await apiClient.get<any>(`/ocop/applications/${applicationId}/documents/export`, {
       params: { type, format },
-      responseType: 'blob' as any,
+      responseType: 'blob',
     });
-    const blob = res.data instanceof Blob ? res.data : new Blob([res.data as any]);
+    const rawBlobData = res instanceof Blob ? res : (res?.data instanceof Blob ? res.data : res?.data ?? res);
+    const mimeType =
+      type === 'FULL_BUNDLE' || format === 'zip'
+        ? 'application/zip'
+        : format === 'docx'
+          ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+          : 'application/pdf';
+    const blob = rawBlobData instanceof Blob ? rawBlobData : new Blob([rawBlobData], { type: mimeType });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;

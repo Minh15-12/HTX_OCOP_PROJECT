@@ -332,8 +332,9 @@ class ReportController extends BaseController
         $stt = 1;
         $now = now();
         foreach ($materials as $m) {
-            $totalStock = (float) $m->batches->sum('quantity');
-            $nearestBatch = $m->batches->where('quantity', '>', 0)->sortBy('expired_at')->first();
+            $activeBatches = $m->batches->whereNotIn('status', ['DISPOSED', 'CANCELLED']);
+            $totalStock = (float) $activeBatches->sum('quantity');
+            $nearestBatch = $activeBatches->where('quantity', '>', 0)->sortBy('expired_at')->first();
 
             $fefoStatus = 'Bình thường';
             $expiryStr = '';
@@ -355,7 +356,7 @@ class ReportController extends BaseController
                 $m->name,
                 $m->category,
                 $m->unit,
-                $m->batches->count(),
+                $activeBatches->count(),
                 $totalStock,
                 (float) $m->reorder_threshold,
                 $batchNum,
@@ -376,7 +377,8 @@ class ReportController extends BaseController
             return $this->error('FORBIDDEN', 'Bạn không có quyền kết xuất nhật ký canh tác', status: 403);
         }
 
-        $query = FarmingLogModel::with(['cropSeason', 'plot.productionUnit', 'performer', 'material']);
+        $query = FarmingLogModel::with(['cropSeason', 'plot.productionUnit', 'performer', 'material', 'items.material'])
+            ->whereNotIn('status', ['VOIDED', 'REJECTED']);
 
         if ($this->tenantContext->hasTenant()) {
             $coopId = $this->tenantContext->getCooperativeId();
@@ -426,6 +428,19 @@ class ReportController extends BaseController
                 }
             }
 
+            $itemNames = $log->items && $log->items->isNotEmpty()
+                ? $log->items->map(function ($it) {
+                    $name = $it->material?->name ?? $it->material_name;
+                    $dose = ($it->quantity_applied !== null && (float) $it->quantity_applied > 0)
+                        ? ' ('.(float) $it->quantity_applied.' '.($it->unit ?? '').')'
+                        : '';
+
+                    return trim((string) $name).$dose;
+                })->filter()->implode(' + ')
+                : '';
+
+            $materialDisplay = $itemNames !== '' ? $itemNames : ($log->material ? $log->material->name : '');
+
             $rows[] = [
                 $stt++,
                 $log->activity_date ? $log->activity_date->format('Y-m-d') : '',
@@ -433,7 +448,7 @@ class ReportController extends BaseController
                 $log->cropSeason ? $log->cropSeason->name : '',
                 $log->activity_type,
                 $log->description ?? '',
-                $log->material ? $log->material->name : '',
+                $materialDisplay,
                 $log->material_batch_number ?? '',
                 (float) $log->quantity_applied,
                 $log->unit ?? '',

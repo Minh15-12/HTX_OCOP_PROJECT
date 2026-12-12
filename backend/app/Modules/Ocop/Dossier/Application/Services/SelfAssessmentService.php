@@ -44,13 +44,31 @@ class SelfAssessmentService
         $domainApp->assertEditable();
 
         $indicator = (Str::isUuid($dto->indicatorId) ? IndicatorModel::find($dto->indicatorId) : null)
+            ?? IndicatorModel::whereHas('criterion.group', fn ($q) => $q->where('criteria_version_id', $app->criteria_version_id))
+                ->where('code', $dto->indicatorId)
+                ->first()
             ?? IndicatorModel::where('code', $dto->indicatorId)->first();
         if (!$indicator) {
             throw new DomainException('Chỉ tiêu không tồn tại trong hệ thống', 'INDICATOR_NOT_FOUND', null, 404);
         }
 
+        $indicator->loadMissing('criterion.group');
+        $indicatorVersionId = $indicator->criterion?->group?->criteria_version_id;
+        if ($indicatorVersionId && $indicatorVersionId !== $app->criteria_version_id) {
+            throw new DomainException(
+                "Chỉ tiêu [{$indicator->code}] không thuộc phiên bản bộ tiêu chí của hồ sơ OCOP hiện tại.",
+                'ERR_INDICATOR_VERSION_MISMATCH',
+                ['indicator_code' => $indicator->code],
+                422
+            );
+        }
+
+        $existing = SelfAssessmentModel::where('application_id', $app->id)
+            ->where('indicator_id', $indicator->id)
+            ->first();
+
         $domainEntity = new SelfAssessment(
-            id: (string) Str::uuid(),
+            id: $existing ? $existing->id : (string) Str::uuid(),
             applicationId: $app->id,
             indicatorId: $indicator->id,
             score: $dto->score,
@@ -59,18 +77,23 @@ class SelfAssessmentService
             status: 'COMPLETED'
         );
 
-        $record = SelfAssessmentModel::updateOrCreate(
-            [
-                'application_id' => $app->id,
-                'indicator_id' => $indicator->id,
-            ],
-            [
-                'id' => $domainEntity->id,
+        if ($existing) {
+            $existing->update([
                 'score' => $domainEntity->score,
                 'explanation' => $domainEntity->explanation,
                 'status' => $domainEntity->status,
-            ]
-        );
+            ]);
+            $record = $existing;
+        } else {
+            $record = SelfAssessmentModel::create([
+                'id' => $domainEntity->id,
+                'application_id' => $app->id,
+                'indicator_id' => $indicator->id,
+                'score' => $domainEntity->score,
+                'explanation' => $domainEntity->explanation,
+                'status' => $domainEntity->status,
+            ]);
+        }
 
         // Update application status to SELF_ASSESSING if currently DRAFT
         if ($app->status === 'DRAFT') {

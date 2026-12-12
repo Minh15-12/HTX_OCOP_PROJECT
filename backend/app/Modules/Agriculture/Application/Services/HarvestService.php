@@ -11,8 +11,10 @@ use Modules\Agriculture\Application\DTOs\CreateHarvestDTO;
 use Modules\Agriculture\Application\DTOs\UpdateHarvestDTO;
 use Modules\Agriculture\Domain\Entities\Harvest;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\LotTransformationModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
@@ -161,8 +163,6 @@ class HarvestService
         if ($dto->uniformityRate !== null) {
             $qualityInfo['uniformity_rate'] = $dto->uniformityRate;
         }
-        $maxStage = HarvestModel::where('crop_season_id', $season->id)->where('plot_id', $plot->id)->max('stage_number');
-        $stageNumber = $dto->stageNumber ?? (($maxStage ?? 0) + 1);
 
         $latestSprayLog = FarmingLogModel::where('crop_season_id', $season->id)
             ->where('plot_id', $plot->id)
@@ -177,128 +177,157 @@ class HarvestService
         $daysSinceLastSpray = $lastSprayDate ? Carbon::parse($dto->harvestDate)->diffInDays($lastSprayDate) : null;
         $weighingSlip = !empty($dto->weighingSlipCode) ? trim($dto->weighingSlipCode) : ('PC-SK-'.strtoupper(substr(str_replace('-', '', (string) Str::uuid()), 0, 6)));
 
-        // Anti-fraud: calculate ecological harvest quota & detect over-quota
-        $harvestQty = (float) $domainEntity->quantity;
-        $accumulated = (float) HarvestModel::where('plot_id', $plot->id)
-            ->where('crop_season_id', $season->id)
-            ->sum('quantity');
-        $totalProjected = $accumulated + $harvestQty;
-        $plotQuota = $plot->calculateHarvestQuota();
-
-        $isOverQuota = false;
-        $quotaExcessKg = 0.0;
-        $quotaAuditStatus = 'APPROVED';
-        $quotaAuditNote = null;
-
-        if ($plotQuota > 0 && $totalProjected > $plotQuota) {
-            $isOverQuota = true;
-            $quotaExcessKg = round($totalProjected - $plotQuota, 2);
-            $quotaAuditStatus = 'NEEDS_RECONCILIATION';
-            $quotaAuditNote = "Sản lượng lũy kế ({$totalProjected} kg) vượt định mức trần sinh thái ({$plotQuota} kg) của thửa đất [{$plot->plot_code}]. Cần Ban Kiểm Soát đối soát thực địa.";
-        }
-
-        $harvest = HarvestModel::create([
-            'id' => $domainEntity->id,
-            'crop_season_id' => $domainEntity->cropSeasonId,
-            'plot_id' => $domainEntity->plotId,
-            'stage_number' => $stageNumber,
-            'harvest_date' => $domainEntity->harvestDate,
-            'last_spray_date' => $lastSprayDate,
-            'last_active_ingredient' => $lastActiveIngredient,
-            'days_since_last_spray' => $daysSinceLastSpray,
-            'weighing_slip_code' => $weighingSlip,
-            'quantity' => $domainEntity->quantity,
-            'rejection_weight_kg' => $dto->rejectionWeightKg ?? 0,
-            'unit' => $domainEntity->unit,
-            'quality_information' => $qualityInfo,
-            'kcs_status' => $dto->kcsStatus ?? 'PENDING_KCS',
-            'kcs_gate_check' => $dto->kcsGateCheck,
-            'kcs_quick_lab' => $dto->kcsQuickLab,
-            'grade' => $grade,
-            'brix_level' => $dto->brixLevel,
-            'uniformity_rate' => $dto->uniformityRate,
-            'is_over_quota' => $isOverQuota,
-            'quota_excess_kg' => $quotaExcessKg,
-            'quota_audit_status' => $quotaAuditStatus,
-            'quota_audit_note' => $quotaAuditNote,
-            'scale_slip_photo_url' => $dto->scaleSlipPhotoUrl,
-            'harvest_window_status' => 'OPTIMAL',
-            'harvest_ripeness_percent' => $dto->harvestRipenessPercent ?? 85.00,
-            'cutting_tool_sterilized' => $dto->cuttingToolSterilized ?? true,
-            'stem_length_cm' => $dto->stemLengthCm ?? 1.80,
-            'crate_layer_count' => $dto->crateLayerCount ?? 2,
-            'transport_duration_hours' => $dto->transportDurationHours ?? 1.50,
-            'cold_storage_temp_c' => $dto->coldStorageTempC ?? 11.00,
-            'cold_storage_humidity_percent' => $dto->coldStorageHumidityPercent ?? 88.00,
-        ]);
-
-        // Auto-generate standard GS1 lot for harvest
         $coop = $season->productionUnit->cooperative;
-        $coopCode = $coop->cooperative_code ?? 'TT';
-        $plotCode = $plot->plot_code ?? 'P001';
-        $dateStr = Carbon::parse($domainEntity->harvestDate)->format('Ymd');
-        $seq = str_pad((string) (LotModel::whereDate('created_at', now()->toDateString())->count() + 1), 2, '0', STR_PAD_LEFT);
-        $lotCode = strtoupper("LOT-{$coopCode}-{$plotCode}-{$dateStr}-{$seq}");
+        $coopId = $coop->id;
 
-        if (LotModel::where('lot_code', $lotCode)->exists()) {
-            $lotCode = strtoupper("LOT-{$coopCode}-{$plotCode}-{$dateStr}-".Str::random(4));
-        }
+        $harvest = DB::transaction(function () use (
+            $dto,
+            $domainEntity,
+            $season,
+            $plot,
+            $coop,
+            $coopId,
+            $grade,
+            $qualityInfo,
+            $lastSprayDate,
+            $lastActiveIngredient,
+            $daysSinceLastSpray,
+            $weighingSlip
+        ): HarvestModel {
+            $lockedPlot = FarmPlotModel::where('id', $plot->id)->lockForUpdate()->first() ?? $plot;
 
-        // Generate GTIN-13 with standard Modulo 10 check digit
-        $coopGs1 = $coop->gs1_prefix ?? '8938500000000';
-        $prefix12 = substr(preg_replace('/[^0-9]/', '', $coopGs1.'1001'), 0, 12);
-        if (strlen($prefix12) < 12) {
-            $prefix12 = str_pad($prefix12, 12, '0', STR_PAD_RIGHT);
-        }
-        $gtinSum = 0;
-        for ($i = 0; $i < 12; $i++) {
-            $digit = (int) $prefix12[$i];
-            $gtinSum += ($i % 2 === 0) ? $digit : ($digit * 3);
-        }
-        $checkDigit = (10 - ($gtinSum % 10)) % 10;
-        $gtin = $prefix12.$checkDigit;
+            $maxStage = HarvestModel::where('crop_season_id', $season->id)->where('plot_id', $plot->id)->max('stage_number');
+            $stageNumber = $dto->stageNumber ?? (($maxStage ?? 0) + 1);
 
-        $expiryDate = Carbon::parse($domainEntity->harvestDate)->addDays(21)->format('Y-m-d');
+            // Anti-fraud: calculate incremental ecological harvest quota under plot row lock
+            $harvestQty = (float) $domainEntity->quantity;
+            $accumulated = (float) HarvestModel::where('plot_id', $plot->id)
+                ->where('crop_season_id', $season->id)
+                ->sum('quantity');
+            $totalProjected = $accumulated + $harvestQty;
+            $plotQuota = $lockedPlot->calculateHarvestQuota();
 
-        $lot = LotModel::create([
-            'id' => (string) Str::uuid(),
-            'lot_code' => $lotCode,
-            'harvest_id' => $harvest->id,
-            'quantity' => $domainEntity->quantity,
-            'unit' => $domainEntity->unit,
-            'status' => 'AVAILABLE',
-            'gtin' => $gtin,
-            'expiry_date' => $expiryDate,
-            'transformation_type' => 'DIRECT',
-            'tare_loss_kg' => 0,
-            'source_information' => [
-                'harvest_id' => $harvest->id,
-                'plot_code' => $plot->plot_code,
-                'plot_name' => $plot->name ?? $plot->plot_name,
-                'season_name' => $season->name,
+            $isOverQuota = false;
+            $quotaExcessKg = 0.0;
+            $quotaAuditStatus = 'APPROVED';
+            $quotaAuditNote = null;
+
+            if ($plotQuota > 0 && $totalProjected > $plotQuota) {
+                $isOverQuota = true;
+                $alreadyOver = max(0.0, $accumulated - $plotQuota);
+                $totalOverAfter = max(0.0, $totalProjected - $plotQuota);
+                $quotaExcessKg = round(max(0.0, $totalOverAfter - $alreadyOver), 2);
+                $quotaAuditStatus = 'NEEDS_RECONCILIATION';
+                $quotaAuditNote = "Sản lượng lũy kế ({$totalProjected} kg) vượt định mức trần sinh thái ({$plotQuota} kg) của thửa đất [{$lockedPlot->plot_code}]. Vượt tăng thêm {$quotaExcessKg} kg, cần Ban Kiểm Soát đối soát thực địa.";
+            }
+
+            $harvest = HarvestModel::create([
+                'id' => $domainEntity->id,
+                'crop_season_id' => $domainEntity->cropSeasonId,
+                'plot_id' => $domainEntity->plotId,
+                'stage_number' => $stageNumber,
+                'harvest_date' => $domainEntity->harvestDate,
+                'last_spray_date' => $lastSprayDate,
+                'last_active_ingredient' => $lastActiveIngredient,
+                'days_since_last_spray' => $daysSinceLastSpray,
                 'weighing_slip_code' => $weighingSlip,
+                'quantity' => $domainEntity->quantity,
+                'rejection_weight_kg' => $dto->rejectionWeightKg ?? 0,
+                'unit' => $domainEntity->unit,
+                'quality_information' => $qualityInfo,
+                'kcs_status' => $dto->kcsStatus ?? 'PENDING_KCS',
+                'kcs_gate_check' => $dto->kcsGateCheck,
+                'kcs_quick_lab' => $dto->kcsQuickLab,
+                'grade' => $grade,
+                'brix_level' => $dto->brixLevel,
+                'uniformity_rate' => $dto->uniformityRate,
+                'is_over_quota' => $isOverQuota,
+                'quota_excess_kg' => $quotaExcessKg,
+                'quota_audit_status' => $quotaAuditStatus,
+                'quota_audit_note' => $quotaAuditNote,
+                'scale_slip_photo_url' => $dto->scaleSlipPhotoUrl,
+                'harvest_window_status' => 'OPTIMAL',
+                'harvest_ripeness_percent' => $dto->harvestRipenessPercent ?? 85.00,
+                'cutting_tool_sterilized' => $dto->cuttingToolSterilized ?? true,
+                'stem_length_cm' => $dto->stemLengthCm ?? 1.80,
+                'crate_layer_count' => $dto->crateLayerCount ?? 2,
+                'transport_duration_hours' => $dto->transportDurationHours ?? 1.50,
+                'cold_storage_temp_c' => $dto->coldStorageTempC ?? 11.00,
+                'cold_storage_humidity_percent' => $dto->coldStorageHumidityPercent ?? 88.00,
+            ]);
+
+            // Auto-generate standard GS1 lot for harvest (cooperative-scoped daily sequence)
+            $coopCode = $coop->cooperative_code ?? 'TT';
+            $plotCode = $lockedPlot->plot_code ?? 'P001';
+            $dateStr = Carbon::parse($domainEntity->harvestDate)->format('Ymd');
+            $coopDailyCount = LotModel::whereHas('harvest.cropSeason.productionUnit', fn ($q) => $q->where('cooperative_id', $coopId))
+                ->whereDate('created_at', now()->toDateString())
+                ->count();
+            $seq = str_pad((string) ($coopDailyCount + 1), 2, '0', STR_PAD_LEFT);
+            $lotCode = strtoupper("LOT-{$coopCode}-{$plotCode}-{$dateStr}-{$seq}");
+
+            if (LotModel::where('lot_code', $lotCode)->exists()) {
+                $lotCode = strtoupper("LOT-{$coopCode}-{$plotCode}-{$dateStr}-".Str::random(4));
+            }
+
+            // Generate GTIN-13 with standard Modulo 10 check digit
+            $coopGs1 = $coop->gs1_prefix ?? '8938500000000';
+            $prefix12 = substr(preg_replace('/[^0-9]/', '', $coopGs1.'1001'), 0, 12);
+            if (strlen($prefix12) < 12) {
+                $prefix12 = str_pad($prefix12, 12, '0', STR_PAD_RIGHT);
+            }
+            $gtinSum = 0;
+            for ($i = 0; $i < 12; $i++) {
+                $digit = (int) $prefix12[$i];
+                $gtinSum += ($i % 2 === 0) ? $digit : ($digit * 3);
+            }
+            $checkDigit = (10 - ($gtinSum % 10)) % 10;
+            $gtin = $prefix12.$checkDigit;
+
+            $expiryDate = Carbon::parse($domainEntity->harvestDate)->addDays(21)->format('Y-m-d');
+
+            $lot = LotModel::create([
+                'id' => (string) Str::uuid(),
+                'lot_code' => $lotCode,
+                'harvest_id' => $harvest->id,
+                'quantity' => $domainEntity->quantity,
+                'unit' => $domainEntity->unit,
+                'status' => 'AVAILABLE',
                 'gtin' => $gtin,
                 'expiry_date' => $expiryDate,
-            ],
-        ]);
+                'transformation_type' => 'DIRECT',
+                'tare_loss_kg' => 0,
+                'source_information' => [
+                    'harvest_id' => $harvest->id,
+                    'plot_code' => $lockedPlot->plot_code,
+                    'plot_name' => $lockedPlot->name ?? $lockedPlot->plot_name,
+                    'season_name' => $season->name,
+                    'weighing_slip_code' => $weighingSlip,
+                    'gtin' => $gtin,
+                    'expiry_date' => $expiryDate,
+                ],
+            ]);
 
-        $harvest->update(['lot_id' => $lot->id]);
+            $harvest->update(['lot_id' => $lot->id]);
 
-        $this->auditService->log(
-            action: 'LOT_CREATED',
-            entityType: 'Lot',
-            entityId: $lot->id,
-            after: $lot->toArray(),
-            cooperativeId: $season->productionUnit->cooperative_id
-        );
+            $this->auditService->log(
+                action: 'LOT_CREATED',
+                entityType: 'Lot',
+                entityId: $lot->id,
+                after: $lot->toArray(),
+                cooperativeId: $coopId
+            );
 
-        $this->auditService->log(
-            action: 'HARVEST_CREATED',
-            entityType: 'Harvest',
-            entityId: $harvest->id,
-            after: $harvest->toArray(),
-            cooperativeId: $season->productionUnit->cooperative_id
-        );
+            $this->auditService->log(
+                action: 'HARVEST_CREATED',
+                entityType: 'Harvest',
+                entityId: $harvest->id,
+                after: $harvest->toArray(),
+                cooperativeId: $coopId
+            );
+
+            return $harvest;
+        });
 
         return $harvest->load(['cropSeason.productionUnit', 'plot', 'lot']);
     }
@@ -434,7 +463,37 @@ class HarvestService
         }
 
         if (!empty($updates)) {
-            DB::transaction(function () use ($harvest, $updates, $dto, $before): void {
+            DB::transaction(function () use ($harvest, &$updates, $dto, $before): void {
+                if ($dto->quantity !== null) {
+                    $lockedPlot = FarmPlotModel::where('id', $harvest->plot_id)->lockForUpdate()->first();
+                    if ($lockedPlot) {
+                        $otherAccumulated = (float) HarvestModel::where('plot_id', $harvest->plot_id)
+                            ->where('crop_season_id', $harvest->crop_season_id)
+                            ->where('id', '!=', $harvest->id)
+                            ->sum('quantity');
+                        $newQty = (float) $dto->quantity;
+                        $totalProjected = $otherAccumulated + $newQty;
+                        $plotQuota = $lockedPlot->calculateHarvestQuota();
+
+                        if ($plotQuota > 0 && $totalProjected > $plotQuota) {
+                            $alreadyOver = max(0.0, $otherAccumulated - $plotQuota);
+                            $totalOverAfter = max(0.0, $totalProjected - $plotQuota);
+                            $excessKg = round(max(0.0, $totalOverAfter - $alreadyOver), 2);
+                            $updates['is_over_quota'] = true;
+                            $updates['quota_excess_kg'] = $excessKg;
+                            if ($harvest->quota_audit_status !== 'APPROVED' || $newQty > (float) $harvest->quantity) {
+                                $updates['quota_audit_status'] = 'NEEDS_RECONCILIATION';
+                            }
+                            $updates['quota_audit_note'] = "Sản lượng lũy kế ({$totalProjected} kg) vượt định mức trần sinh thái ({$plotQuota} kg) của thửa đất [{$lockedPlot->plot_code}].";
+                        } else {
+                            $updates['is_over_quota'] = false;
+                            $updates['quota_excess_kg'] = 0.0;
+                            $updates['quota_audit_status'] = 'APPROVED';
+                            $updates['quota_audit_note'] = null;
+                        }
+                    }
+                }
+
                 $harvest->update($updates);
 
                 if ($dto->quantity !== null && $harvest->lot && in_array($harvest->lot->status, ['AVAILABLE', 'CREATED'], true)) {
@@ -484,6 +543,9 @@ class HarvestService
             }
             if (LotModel::where('parent_lot_id', $lot->id)->exists()) {
                 throw new DomainException('Lô GS1 đã được chia tách thành lô thành phẩm con, không thể xóa!', 'LOT_HAS_CHILDREN', null, 409);
+            }
+            if (LotTransformationModel::where('parent_lot_id', $lot->id)->orWhere('child_lot_id', $lot->id)->exists()) {
+                throw new DomainException('Lô GS1 đã có lịch sử chế biến/chuyển đổi lô, không thể xóa!', 'LOT_HAS_TRANSFORMATION', null, 409);
             }
             if (ProductLotModel::where('lot_id', $lot->id)->exists()) {
                 throw new DomainException('Lô GS1 đã gắn vào Sản phẩm OCOP, vui lòng gỡ liên kết trước khi xóa!', 'LOT_LINKED_TO_PRODUCT', null, 409);
@@ -622,6 +684,15 @@ class HarvestService
         $harvest = $this->getHarvestById($id);
         $before = $harvest->toArray();
 
+        if (($harvest->quality_information['is_settled'] ?? false) === true) {
+            throw new DomainException(
+                'Phiếu thu hoạch đã được quyết toán chi trả cho xã viên, không thể phân loại lại!',
+                'HARVEST_ALREADY_SETTLED',
+                null,
+                409
+            );
+        }
+
         $labRecorded = in_array($harvest->kcs_status, ['LAB_PASSED', 'LAB_REJECTED', 'GRADED'], true)
             || !empty($harvest->kcs_quick_lab);
 
@@ -662,6 +733,30 @@ class HarvestService
             $gradeAKg = 0.0;
         }
 
+        if ($gradeAKg < 0 || $gradeBKg < 0 || $rejectKg < 0) {
+            throw new DomainException(
+                'Sản lượng phân loại (Grade A, Grade B, Hàng loại) không được phép âm.',
+                'INVALID_MASS_BALANCE',
+                null,
+                422
+            );
+        }
+
+        $harvestQty = (float) $harvest->quantity;
+        $sumSplit = round($gradeAKg + $gradeBKg + $rejectKg, 2);
+        $hasAllWeights = array_key_exists('grade_a_kg', $params)
+            && array_key_exists('grade_b_kg', $params)
+            && array_key_exists('reject_kg', $params);
+        if ($sumSplit > round($harvestQty + 0.05, 2)
+            || ($hasAllWeights && $finalGrade !== 'REJECT' && abs($sumSplit - round($harvestQty, 2)) > 0.05)) {
+            throw new DomainException(
+                "Tổng sản lượng phân loại Grade A + Grade B + Hàng loại ({$sumSplit} kg) không khớp tổng sản lượng cân ({$harvestQty} kg).",
+                'INVALID_MASS_BALANCE',
+                null,
+                422
+            );
+        }
+
         $qualityInfo = array_merge($harvest->quality_information ?? [], [
             'grade_a_kg' => ($finalGrade === 'GRADE_A') ? $gradeAKg : 0.0,
             'grade_b_kg' => $gradeBKg,
@@ -693,7 +788,10 @@ class HarvestService
 
     private function verifyPhiSafety(string $seasonId, string $plotId, string $harvestDate): void
     {
-        $activeIsolation = PhiCalculationModel::whereIn('status', ['ISOLATED', 'ACTIVE'])
+        $safetyDateStr = null;
+        $isolationId = null;
+
+        $activeIsolation = PhiCalculationModel::whereNotIn('status', ['CANCELLED', 'VOIDED'])
             ->where('safety_date', '>', $harvestDate)
             ->whereHas('farmingLog', function ($q) use ($plotId, $harvestDate) {
                 $q->where('plot_id', $plotId)
@@ -705,7 +803,24 @@ class HarvestService
 
         if ($activeIsolation) {
             $safetyDateStr = $activeIsolation->safety_date->format('Y-m-d');
+            $isolationId = $activeIsolation->id;
+        } else {
+            $phiLogs = FarmingLogModel::where('plot_id', $plotId)
+                ->where('phi_days', '>', 0)
+                ->whereNotIn('status', ['REJECTED', 'VOIDED'])
+                ->whereDate('activity_date', '<=', $harvestDate)
+                ->get();
 
+            foreach ($phiLogs as $pLog) {
+                $calcSafe = Carbon::parse($pLog->activity_date)->addDays((int) $pLog->phi_days)->format('Y-m-d');
+                if ($calcSafe > $harvestDate && ($safetyDateStr === null || $calcSafe > $safetyDateStr)) {
+                    $safetyDateStr = $calcSafe;
+                    $isolationId = $pLog->id;
+                }
+            }
+        }
+
+        if ($safetyDateStr !== null) {
             $season = $this->seasonService->getSeasonById($seasonId);
             $this->auditService->log(
                 action: 'PHI_VIOLATION_ATTEMPTED',
@@ -716,7 +831,7 @@ class HarvestService
                     'plot_id' => $plotId,
                     'harvest_date' => $harvestDate,
                     'safety_date' => $safetyDateStr,
-                    'active_isolation_id' => $activeIsolation->id,
+                    'active_isolation_id' => $isolationId,
                 ],
                 cooperativeId: $season->productionUnit->cooperative_id
             );
@@ -724,7 +839,7 @@ class HarvestService
             throw new DomainException(
                 "Cảnh báo an toàn PHI: Thửa đất đang trong thời gian cách ly sử dụng vật tư đến hết ngày [{$safetyDateStr}]. Ngày thu hoạch [{$harvestDate}] chưa đủ điều kiện an toàn!",
                 'ERR_HARVEST_PHI_VIOLATION',
-                null,
+                ['safe_harvest_date' => $safetyDateStr],
                 400
             );
         }

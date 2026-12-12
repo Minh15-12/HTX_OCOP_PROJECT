@@ -163,11 +163,39 @@ class OcopReadinessService
         $completedChecklist = 0;
         $groupAMissing = [];
 
+        $validEvidenceIds = $validEvidences->pluck('id')->all();
+        $expiredOrMissingIds = $app->evidences
+            ->filter(function ($ev) use ($now, $evidenceDisk) {
+                if (in_array($ev->status, ['REJECTED', 'SUPERSEDED'], true)) {
+                    return true;
+                }
+                if ($ev->valid_to && $ev->valid_to->lt($now)) {
+                    return true;
+                }
+                $ref = $ev->currentVersion?->file_reference;
+                $fileExists = !empty($ref) && (
+                    Storage::disk($evidenceDisk)->exists($ref)
+                    || ($evidenceDisk !== 'local' && Storage::disk('local')->exists($ref))
+                );
+
+                return !$fileExists;
+            })
+            ->pluck('id')
+            ->all();
+
         foreach (self::CHECKLIST_DEFINITIONS as $def) {
             $code = $def['code'];
             $entry = $rawChecklist[$code] ?? ['status' => $code === 'MC_14_AWARDS' ? 'NOT_APPLICABLE' : 'PENDING', 'linked_evidence_id' => null];
             $status = (string) ($entry['status'] ?? 'PENDING');
             $linkedId = $entry['linked_evidence_id'] ?? null;
+
+            if ($def['group'] === 'A' && $status === 'NOT_APPLICABLE') {
+                $status = 'PENDING';
+            }
+
+            if ($linkedId && in_array($linkedId, $expiredOrMissingIds, true)) {
+                $status = 'PENDING';
+            }
 
             // Auto-detect valid uploaded/extracted evidence matching this MC item if still PENDING
             if ($status === 'PENDING' && $validEvidences->isNotEmpty()) {
@@ -186,13 +214,13 @@ class OcopReadinessService
 
                     return false;
                 });
-                if ($matched) {
+                if ($matched && !in_array($matched->id, $expiredOrMissingIds, true)) {
                     $status = 'COMPLETED';
                     $linkedId = $linkedId ?: $matched->id;
                 }
             }
 
-            if ($status === 'COMPLETED' || $status === 'NOT_APPLICABLE') {
+            if ($status === 'COMPLETED' || ($status === 'NOT_APPLICABLE' && $def['group'] !== 'A')) {
                 $completedChecklist++;
             } elseif ($def['group'] === 'A') {
                 $groupAMissing[] = "{$def['stt']}. {$def['label']}";

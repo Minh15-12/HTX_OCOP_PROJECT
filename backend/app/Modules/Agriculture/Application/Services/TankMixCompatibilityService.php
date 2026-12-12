@@ -447,12 +447,14 @@ class TankMixCompatibilityService
             return [];
         }
 
-        $windowStart = $evalDate->copy()->subDays(30)->toDateString();
+        $maxWindowDays = max(30, (int) ($rules->max('window_days') ?? 30));
+        $windowStart = $evalDate->copy()->subDays($maxWindowDays)->toDateString();
+        $windowEnd = $evalDate->copy()->addDays($maxWindowDays)->toDateString();
         $recentQuery = FarmingLogModel::with(['items.ingredient', 'material.activeIngredient'])
             ->where('plot_id', $plot->id)
             ->whereNotIn('status', ['REJECTED', 'VOIDED'])
             ->whereDate('activity_date', '>=', $windowStart)
-            ->whereDate('activity_date', '<=', $evalDate->toDateString())
+            ->whereDate('activity_date', '<=', $windowEnd)
             ->orderByDesc('activity_date');
 
         if ($excludeLogId) {
