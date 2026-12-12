@@ -4,7 +4,8 @@ import { Printer, Download, FileSpreadsheet, X, HelpCircle, Loader2 } from 'luci
 import { CashTransaction } from '@/services/financeApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
-import { numberToVietnameseWords } from '@/utils/formatters';
+import { safeAoaToSheet } from '@/utils/exportUtils';
+import { getVietnamDateString, numberToVietnameseWords } from '@/utils/formatters';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -34,7 +35,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
   const day = dateParts[2] || '...';
   const isIncome = voucher.transactionType === 'INCOME';
 
-  // Hạch toán kế toán HTX theo TT 24/2017/TT-BTC & TT 71/2024/TT-BTC
+  // Hạch toán kế toán HTX theo TT 71/2024/TT-BTC
   const catLower = (voucher.category || '').toLowerCase();
   const debitAccount = isIncome
     ? voucher.paymentMethod === 'BANK_TRANSFER'
@@ -62,11 +63,10 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
     if (!printRef.current) return;
     try {
       setIsExportingPdf(true);
-      const filename = `${isIncome ? 'phieu_thu' : 'phieu_chi'}_${voucher.voucherNumber}_${new Date().toISOString().slice(0, 10)}`;
+      const filename = `${isIncome ? 'phieu_thu' : 'phieu_chi'}_${voucher.voucherNumber}_${getVietnamDateString()}`;
       await exportPdfFromElement(printRef.current, filename, { orientation: 'portrait' });
     } catch (err) {
       console.error('Lỗi xuất PDF chứng từ:', err);
-      alert('Không thể tạo PDF tự động. Bạn có thể sử dụng nút "In trực tiếp" và chọn "Lưu dưới dạng PDF".');
     } finally {
       setIsExportingPdf(false);
     }
@@ -75,12 +75,12 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
   const handleExportExcel = () => {
     const wb = XLSX.utils.book_new();
     const data = [
-      ['HỢP TÁC XÃ', activeCooperative?.legal_name || 'HỢP TÁC XÃ NÔNG NGHIỆP CÔNG NGHỆ CAO'],
-      ['ĐỊA CHỈ', activeCooperative?.address || 'Hệ thống Quản trị HTX & Nông sản OCOP'],
-      ['MÃ SỐ THUẾ', activeCooperative?.tax_code || '5801452291'],
+      ['HỢP TÁC XÃ', activeCooperative?.legal_name || 'HỢP TÁC XÃ NÔNG NGHIỆP'],
+      ['ĐỊA CHỈ', activeCooperative?.address || '---'],
+      ['MÃ SỐ THUẾ', activeCooperative?.tax_code || activeCooperative?.cooperative_code || '---'],
       [],
       [isIncome ? 'PHIẾU THU' : 'PHIẾU CHI', `Số: ${voucher.voucherNumber}`],
-      ['Căn cứ', 'Mẫu ' + (isIncome ? '01-TT' : '02-TT') + ' ban hành theo Thông tư 24/2017/TT-BTC & TT 71/2024/TT-BTC'],
+      ['Căn cứ', 'Mẫu ' + (isIncome ? '01-TT' : '02-TT') + ' ban hành theo Thông tư 71/2024/TT-BTC'],
       ['Định khoản', `Nợ: ${debitAccount} | Có: ${creditAccount}`],
       ['Ngày lập', `Ngày ${day} tháng ${month} năm ${year}`],
       [],
@@ -96,7 +96,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
       ['(Đã ký)', '(Đã ký)', '(Đã ký)', voucher.personName],
     ];
 
-    const ws = XLSX.utils.aoa_to_sheet(data);
+    const ws = safeAoaToSheet(data);
     ws['!cols'] = [{ wch: 25 }, { wch: 45 }, { wch: 25 }, { wch: 25 }];
     XLSX.utils.book_append_sheet(wb, ws, isIncome ? 'Phieu_Thu' : 'Phieu_Chi');
     XLSX.writeFile(wb, `${isIncome ? 'phieu_thu' : 'phieu_chi'}_${voucher.voucherNumber}.xlsx`);
@@ -184,10 +184,10 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
           <div className="flex justify-between items-start border-b border-dashed border-slate-300 pb-4">
             <div>
               <div className="font-bold text-[11px] uppercase tracking-wide text-slate-800">
-                {activeCooperative?.legal_name || 'HỢP TÁC XÃ NÔNG NGHIỆP CÔNG NGHỆ CAO'}
+                {activeCooperative?.legal_name || 'HỢP TÁC XÃ NÔNG NGHIỆP'}
               </div>
               <div className="text-[10px] text-slate-500 mt-0.5">
-                {activeCooperative?.address || 'Hệ thống Quản trị HTX & Nông sản OCOP'}
+                {activeCooperative?.address || '---'}
               </div>
             </div>
             <div className="text-right">

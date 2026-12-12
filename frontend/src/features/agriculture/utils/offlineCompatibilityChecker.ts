@@ -163,6 +163,10 @@ export function evaluateTankMixOffline(
           const fa = (a.formulation || '').toUpperCase();
           const fb = (b.formulation || '').toUpperCase();
           matched = (fa === left && fb === right) || (fa === right && fb === left);
+        } else if (rule.match_type === 'INGREDIENT_PAIR') {
+          const ia = (a.active_ingredient || '').toUpperCase();
+          const ib = (b.active_ingredient || '').toUpperCase();
+          matched = (ia === left && ib === right) || (ia === right && ib === left);
         }
 
         if (matched) {

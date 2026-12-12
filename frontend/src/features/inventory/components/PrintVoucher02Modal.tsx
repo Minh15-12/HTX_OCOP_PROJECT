@@ -1,8 +1,9 @@
-import React, { useRef, useState, useEffect } from 'react';
+﻿import React, { useRef, useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { Printer, Download, FileSpreadsheet, X, CheckCircle2, ShieldCheck, AlertCircle, Loader2 } from 'lucide-react';
 import { Voucher02Data } from '../../../types/inventory';
 import { exportPdfFromElement } from '../../../utils/pdfExportUtils';
+import { safeAoaToSheet } from '../../../utils/exportUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { getVietnamDateString } from '@/utils/formatters';
 
@@ -140,7 +141,7 @@ export const PrintVoucher02Modal: React.FC<PrintVoucher02ModalProps> = ({
       [`Số tiền viết bằng chữ: ${totalInWords}`],
     ];
 
-    const ws = XLSX.utils.aoa_to_sheet(titleRows);
+    const ws = safeAoaToSheet(titleRows);
     ws['!cols'] = [
       { wch: 6 },
       { wch: 32 },

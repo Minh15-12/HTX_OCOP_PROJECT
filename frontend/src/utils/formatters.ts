@@ -163,3 +163,17 @@ export function numberToVietnameseWords(n: number | null | undefined): string {
   return result.charAt(0).toUpperCase() + result.slice(1) + ' đồng';
 }
 
+/**
+ * Escapes HTML special characters to prevent Stored/DOM XSS in HTML print views and Leaflet tooltips.
+ */
+export function escapeHtml(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  return String(val)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/\//g, '&#x2F;');
+}
+

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { X, Printer, FileText, Download, Loader2, FileSpreadsheet } from 'lucide-react';
 import { Member, CapitalTransaction } from '@/types/memberTypes';
-import { getVoucherHtml } from '@/utils/voucherDocumentGenerator';
+import { getVoucherFragmentHtml } from '@/utils/voucherDocumentGenerator';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
 import { exportToExcel } from '@/utils/exportUtils';
 
@@ -23,7 +23,7 @@ export const CapitalVoucherModal: React.FC<CapitalVoucherModalProps> = ({
   const voucherCode =
     transaction.receipt_number || transaction.transaction_code || `PT-${member?.member_code || '001'}`;
 
-  const docHtml = member ? getVoucherHtml(member, transaction) : '';
+  const docHtml = member ? getVoucherFragmentHtml(member, transaction) : '';
 
   const handleDownloadPdf = async () => {
     try {

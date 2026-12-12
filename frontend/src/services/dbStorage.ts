@@ -1,7 +1,11 @@
 import { Member, CapitalTransaction } from '@/types/memberTypes';
+import { tokenStorage } from './tokenStorage';
 
 const MEMBERS_STORAGE_KEY = 'htx_ocop_members_db';
 const CAPITAL_TXS_STORAGE_KEY = 'htx_ocop_capital_txs_db';
+
+const getMembersKey = () => tokenStorage.getTenantScopedKey(MEMBERS_STORAGE_KEY);
+const getCapitalTxsKey = () => tokenStorage.getTenantScopedKey(CAPITAL_TXS_STORAGE_KEY);
 
 /**
  * Deduplicate members list by unique business identifier:
@@ -40,7 +44,8 @@ export const deduplicateCapitalTransactions = (txs: CapitalTransaction[]): Capit
 
 export const getStoredMembers = (): Member[] | null => {
   try {
-    const raw = localStorage.getItem(MEMBERS_STORAGE_KEY);
+    localStorage.removeItem(MEMBERS_STORAGE_KEY);
+    const raw = localStorage.getItem(getMembersKey());
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Member[];
     const cleaned = deduplicateMembers(parsed);
@@ -56,8 +61,9 @@ export const getStoredMembers = (): Member[] | null => {
 
 export const saveMembersToStorage = (members: Member[]): void => {
   try {
+    localStorage.removeItem(MEMBERS_STORAGE_KEY);
     const cleaned = deduplicateMembers(members);
-    localStorage.setItem(MEMBERS_STORAGE_KEY, JSON.stringify(cleaned));
+    localStorage.setItem(getMembersKey(), JSON.stringify(cleaned));
   } catch (e) {
     console.error('Error saving members to localStorage:', e);
   }
@@ -85,7 +91,8 @@ export const updateMemberInStorage = (updatedMember: Member): Member[] => {
 
 export const getStoredCapitalTransactions = (): CapitalTransaction[] | null => {
   try {
-    const raw = localStorage.getItem(CAPITAL_TXS_STORAGE_KEY);
+    localStorage.removeItem(CAPITAL_TXS_STORAGE_KEY);
+    const raw = localStorage.getItem(getCapitalTxsKey());
     if (!raw) return null;
     const parsed = JSON.parse(raw) as CapitalTransaction[];
     const cleaned = deduplicateCapitalTransactions(parsed);
@@ -101,8 +108,9 @@ export const getStoredCapitalTransactions = (): CapitalTransaction[] | null => {
 
 export const saveCapitalTransactionsToStorage = (txs: CapitalTransaction[]): void => {
   try {
+    localStorage.removeItem(CAPITAL_TXS_STORAGE_KEY);
     const cleaned = deduplicateCapitalTransactions(txs);
-    localStorage.setItem(CAPITAL_TXS_STORAGE_KEY, JSON.stringify(cleaned));
+    localStorage.setItem(getCapitalTxsKey(), JSON.stringify(cleaned));
   } catch (e) {
     console.error('Error saving capital transactions to localStorage:', e);
   }
@@ -112,6 +120,8 @@ export const clearStoredMembers = (): void => {
   try {
     localStorage.removeItem(MEMBERS_STORAGE_KEY);
     localStorage.removeItem(CAPITAL_TXS_STORAGE_KEY);
+    localStorage.removeItem(getMembersKey());
+    localStorage.removeItem(getCapitalTxsKey());
   } catch (e) {
     console.error('Error clearing localStorage:', e);
   }

@@ -206,7 +206,7 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
               </p>
               <div className="w-28 border-b border-black mx-auto mt-1 mb-1"></div>
               <p className="text-[12pt] text-slate-800">
-                Số: {dossier.code ? `${dossier.code}/BC-OCOP` : '16/BC-OCOP'}
+                Số: {dossier.code ? `${dossier.code}/BC-OCOP` : '......./BC-OCOP'}
               </p>
             </td>
             <td className="w-[55%] align-top text-center p-0">
@@ -496,11 +496,7 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
                   (Ký, họ tên, đóng dấu)
                 </p>
                 <div className="h-20 flex items-center justify-center">
-                  <div className="w-24 h-24 border-2 border-red-600/40 rounded-full flex flex-col items-center justify-center text-red-600/60 text-[8.5pt] font-bold select-none rotate-[-8deg]">
-                    <span className="text-[8pt]">{dossier.subjectName?.substring(0, 20) || 'HTX NÔNG NGHIỆP'}</span>
-                    <span className="text-[7pt]">ĐÃ KÝ SỐ</span>
-                    <span>{`${day}/${month}/${year}`}</span>
-                  </div>
+                  
                 </div>
                 <p className="font-bold text-[13pt] uppercase text-black">
                   {dossier.representative || 'NGƯỜI ĐẠI DIỆN THEO PHÁP LUẬT'}

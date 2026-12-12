@@ -5,6 +5,7 @@ import { CropSeason } from '@/services/cropSeasonApi';
 import { openInteractivePrintWindow } from '@/utils/pdfExportUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { escapeHtml, formatDate, getVietnamDateString } from '@/utils/formatters';
 
 interface CropVietgapReportTabProps {
   metrics: DashboardMetrics | undefined;
@@ -30,12 +31,13 @@ export const CropVietgapReportTab: React.FC<CropVietgapReportTabProps> = ({
   const totalHarvestKg = metrics?.agriculture?.total_harvest_kg ?? metrics?.totalHarvestKg ?? 0;
 
   const handlePrint = () => {
+    const vnDate = getVietnamDateString();
     const tableRows = seasons.map((s, idx) => `
       <tr>
         <td style="text-align:center;">${idx + 1}</td>
-        <td style="font-family:monospace; font-weight:bold;">${s.id.slice(0, 8).toUpperCase()}</td>
-        <td style="font-weight:bold;">${s.name} (${s.crop})</td>
-        <td>${s.start_date || '—'} đến ${s.expected_end_date || '—'}</td>
+        <td style="font-family:monospace; font-weight:bold;">${escapeHtml(s.id.slice(0, 8).toUpperCase())}</td>
+        <td style="font-weight:bold;">${escapeHtml(s.name)} (${escapeHtml(s.crop)})</td>
+        <td>${escapeHtml(s.start_date || '—')} đến ${escapeHtml(s.expected_end_date || '—')}</td>
         <td style="text-align:right;">${(s.plan_information?.target_yield_kg || 0).toLocaleString('vi-VN')} kg</td>
         <td style="text-align:center;"><span style="color:#0f766e; font-weight:bold;">TCVN 11892-1:2017</span></td>
         <td style="text-align:center;">${s.status === 'ACTIVE' ? 'Đang canh tác' : 'Hoàn tất'}</td>
@@ -45,9 +47,9 @@ export const CropVietgapReportTab: React.FC<CropVietgapReportTabProps> = ({
     const html = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 20px; color: #1e293b;">
         <div style="border-bottom: 2px solid #0f766e; padding-bottom: 12px; margin-bottom: 20px;">
-          <h2 style="margin: 0; color: #0f766e; font-size: 20px; text-transform: uppercase;">${coopName}</h2>
+          <h2 style="margin: 0; color: #0f766e; font-size: 20px; text-transform: uppercase;">${escapeHtml(coopName)}</h2>
           <h1 style="margin: 6px 0 0 0; color: #0f172a; font-size: 16px;">BÁO CÁO MÙA VỤ & QUY TRÌNH AN TOÀN VIETGAP</h1>
-          <div style="font-size: 12px; color: #64748b; margin-top: 4px;">Tuân thủ TCVN 11892-1:2017 & TCVN 12850:2019 • Ngày trích xuất: ${new Date().toLocaleDateString('vi-VN')}</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 4px;">Tuân thủ TCVN 11892-1:2017 & TCVN 12850:2019 • Ngày trích xuất: ${escapeHtml(formatDate(vnDate))}</div>
         </div>
 
         <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px;">
@@ -105,7 +107,7 @@ export const CropVietgapReportTab: React.FC<CropVietgapReportTabProps> = ({
 
     openInteractivePrintWindow({
       title: `Báo Cáo Mùa Vụ VietGAP - ${coopName}`,
-      filename: `bao_cao_mua_vu_vietgap_${new Date().toISOString().slice(0, 10)}.html`,
+      filename: `bao_cao_mua_vu_vietgap_${vnDate}.html`,
       contentHtml: html,
       orientation: 'landscape',
     });

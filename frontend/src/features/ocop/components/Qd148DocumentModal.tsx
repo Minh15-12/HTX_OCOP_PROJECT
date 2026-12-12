@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
+import { safeAoaToSheet } from '@/utils/exportUtils';
 import { X, Printer, FileText, Download, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { OcopDossier, EvidenceItem } from '../../../services/ocopService';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
@@ -96,7 +97,7 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
         ['Mục tiêu phân hạng', `${dossier.targetStar || 4} sao OCOP`],
         ['Ngày lập hồ sơ', new Date().toLocaleDateString('vi-VN')],
       ];
-      const ws1 = XLSX.utils.aoa_to_sheet(s1);
+      const ws1 = safeAoaToSheet(s1);
       ws1['!cols'] = [{ wch: 25 }, { wch: 60 }];
       XLSX.utils.book_append_sheet(wb, ws1, '01_DANG_KY');
 
@@ -108,37 +109,37 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
         ['Tổng điểm tự chấm', `${dossier.totalScore ?? 0} / 100 điểm`],
         [],
         ['Mã tiêu chí', 'Nội dung chỉ tiêu', 'Điểm tự chấm', 'Căn cứ giải trình'],
-        ['TC-A.1.1', 'Nguồn nguyên liệu địa phương', scores['TC-A.1.1'] ?? 10.0, explanations['TC-A.1.1'] || '100% nguyên liệu địa phương'],
-        ['TC-A.2.1', 'Quy mô sản xuất & lao động', scores['TC-A.2.1'] ?? 5.0, explanations['TC-A.2.1'] || 'Tỷ lệ lao động địa phương đạt chuẩn'],
-        ['TC-A.3.1', 'Liên kết chuỗi giá trị', scores['TC-A.3.1'] ?? 10.0, explanations['TC-A.3.1'] || 'Hợp đồng liên kết bao tiêu xã viên'],
-        ['TC-A.4.1', 'Bảo vệ môi trường', scores['TC-A.4.1'] ?? 15.0, explanations['TC-A.4.1'] || 'Xử lý chất thải đạt chuẩn'],
-        ['TC-B.1.1', 'Câu chuyện sản phẩm', scores['TC-B.1.1'] ?? 8.0, explanations['TC-B.1.1'] || 'Bản sắc văn hóa đặc trưng'],
-        ['TC-B.1.2', 'Bao bì, nhãn mác', scores['TC-B.1.2'] ?? 7.0, explanations['TC-B.1.2'] || 'Mã vạch GS1 và tem QR truy xuất'],
-        ['TC-B.2.1', 'Xúc tiến thương mại', scores['TC-B.2.1'] ?? 8.5, explanations['TC-B.2.1'] || 'Kênh phân phối hiện đại'],
-        ['TC-C.1.1', 'Chất lượng cảm quan & dinh dưỡng', scores['TC-C.1.1'] ?? 10.0, explanations['TC-C.1.1'] || 'Tiêu chuẩn VietGAP TCVN 11892-1'],
-        ['TC-C.2.1', 'An toàn thực phẩm', scores['TC-C.2.1'] ?? 10.0, explanations['TC-C.2.1'] || 'Chứng nhận an toàn thực phẩm'],
-        ['TC-C.2.2', 'Kiểm nghiệm định kỳ & cách ly PHI', scores['TC-C.2.2'] ?? 5.0, explanations['TC-C.2.2'] || 'Sổ nhật ký điện tử và an toàn PHI'],
-        ['TC-C.3.1', 'Tính độc đáo sản phẩm', scores['TC-C.3.1'] ?? 10.0, explanations['TC-C.3.1'] || 'Đặc sản thế mạnh địa phương'],
+        ['TC-A.1.1', 'Nguồn nguyên liệu địa phương', scores['TC-A.1.1'] ?? 0, explanations['TC-A.1.1'] || ''],
+        ['TC-A.2.1', 'Quy mô sản xuất & lao động', scores['TC-A.2.1'] ?? 0, explanations['TC-A.2.1'] || ''],
+        ['TC-A.3.1', 'Liên kết chuỗi giá trị', scores['TC-A.3.1'] ?? 0, explanations['TC-A.3.1'] || ''],
+        ['TC-A.4.1', 'Bảo vệ môi trường', scores['TC-A.4.1'] ?? 0, explanations['TC-A.4.1'] || ''],
+        ['TC-B.1.1', 'Câu chuyện sản phẩm', scores['TC-B.1.1'] ?? 0, explanations['TC-B.1.1'] || ''],
+        ['TC-B.1.2', 'Bao bì, nhãn mác', scores['TC-B.1.2'] ?? 0, explanations['TC-B.1.2'] || ''],
+        ['TC-B.2.1', 'Xúc tiến thương mại', scores['TC-B.2.1'] ?? 0, explanations['TC-B.2.1'] || ''],
+        ['TC-C.1.1', 'Chất lượng cảm quan & dinh dưỡng', scores['TC-C.1.1'] ?? 0, explanations['TC-C.1.1'] || ''],
+        ['TC-C.2.1', 'An toàn thực phẩm', scores['TC-C.2.1'] ?? 0, explanations['TC-C.2.1'] || ''],
+        ['TC-C.2.2', 'Kiểm nghiệm định kỳ & cách ly PHI', scores['TC-C.2.2'] ?? 0, explanations['TC-C.2.2'] || ''],
+        ['TC-C.3.1', 'Tính độc đáo sản phẩm', scores['TC-C.3.1'] ?? 0, explanations['TC-C.3.1'] || ''],
       ];
-      const ws2 = XLSX.utils.aoa_to_sheet(s2);
+      const ws2 = safeAoaToSheet(s2);
       ws2['!cols'] = [{ wch: 15 }, { wch: 40 }, { wch: 18 }, { wch: 50 }];
       XLSX.utils.book_append_sheet(wb, ws2, '02_TU_DANH_GIA');
 
       // Sheet 3: BIỂU 03 - XÁC NHẬN UBND XÃ
       const s3: any[][] = [
         ['BIỂU SỐ 03: BÁO CÁO ĐÁNH GIÁ CỦA ỦY BAN NHÂN DÂN CẤP XÃ'],
-        ['UBND Cấp Xã', activeCooperative?.commune || 'Xã Cơ Sở'],
+        ['UBND Cấp Xã', activeCooperative?.commune || '—'],
         ['Cơ quan tiếp nhận (QĐ 1489/QĐ-TTg)', `Hội đồng OCOP ${activeCooperative?.province || 'Cấp Tỉnh'}`],
         ['Chủ thể OCOP', dossier.subjectName],
         ['Sản phẩm đánh giá', dossier.productName],
         [],
         ['STT', 'Nội dung đánh giá của UBND Cấp Xã', 'Kết quả xác nhận'],
-        [1, 'Về sử dụng nguồn nguyên liệu địa phương', 'Xác nhận 100% diện tích và sản lượng canh tác trên địa bàn xã, nguồn gốc tại chỗ rõ ràng.'],
-        [2, 'Về sử dụng lao động địa phương', 'Tạo việc làm và thu nhập ổn định cho xã viên và người lao động thường trú tại địa phương.'],
-        [3, 'Nguồn gốc ý tưởng sản phẩm', 'Sản phẩm nông nghiệp chủ lực phát huy tiềm năng thế mạnh thổ nhưỡng và quy trình canh tác địa phương.'],
-        [4, 'Bản sắc và trí tuệ địa phương', 'Kết hợp hài hòa kỹ thuật truyền thống với quản lý VietGAP, nhật ký số và tem QR GS1.'],
+        [1, 'Về sử dụng nguồn nguyên liệu địa phương', ''],
+        [2, 'Về sử dụng lao động địa phương', ''],
+        [3, 'Nguồn gốc ý tưởng sản phẩm', ''],
+        [4, 'Bản sắc và trí tuệ địa phương', ''],
       ];
-      const ws3 = XLSX.utils.aoa_to_sheet(s3);
+      const ws3 = safeAoaToSheet(s3);
       ws3['!cols'] = [{ wch: 8 }, { wch: 45 }, { wch: 70 }];
       XLSX.utils.book_append_sheet(wb, ws3, '03_UBND_XA');
 
@@ -158,11 +159,11 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
           ev.categoryLabel || ev.category,
           ev.criterionCode || '-',
           ev.fileName || '-',
-          ev.fileHashSha256 || 'Đã ký số SHA-256',
+          ev.fileHashSha256 || '-',
           ev.status === 'VALID' ? 'Hợp lệ' : 'Chờ duyệt',
         ]);
       });
-      const ws4 = XLSX.utils.aoa_to_sheet(s4);
+      const ws4 = safeAoaToSheet(s4);
       ws4['!cols'] = [{ wch: 6 }, { wch: 40 }, { wch: 20 }, { wch: 15 }, { wch: 30 }, { wch: 68 }, { wch: 12 }];
       XLSX.utils.book_append_sheet(wb, ws4, '04_MINH_CHUNG_SHA256');
 
@@ -191,36 +192,30 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
 
     if (activeForm === 'bieu02' || activeForm === 'phieucham') {
       rows.push(['Mã tiêu chí', 'Nội dung chỉ tiêu', 'Điểm tự chấm / Điểm HĐ', 'Ghi chú']);
-      rows.push(['TC-A.1.1', 'Nguồn nguyên liệu địa phương', scores['TC-A.1.1'] ?? 10.0, '100% nguyên liệu liên kết thành viên HTX']);
-      rows.push(['TC-A.2.1', 'Quy mô sản xuất', scores['TC-A.2.1'] ?? 5.0, 'Đạt công suất vùng']);
-      rows.push(['TC-A.3.1', 'Liên kết chuỗi giá trị', scores['TC-A.3.1'] ?? 10.0, 'Hợp đồng liên kết bao tiêu xã viên']);
-      rows.push(['TC-A.4.1', 'Bảo vệ môi trường', scores['TC-A.4.1'] ?? 15.0, 'Xử lý chất thải đạt chuẩn']);
-      rows.push(['TC-B.1.1', 'Câu chuyện sản phẩm', scores['TC-B.1.1'] ?? 8.0, 'Bản sắc văn hóa đặc trưng địa phương']);
-      rows.push(['TC-B.1.2', 'Bao bì, nhãn mác', scores['TC-B.1.2'] ?? 7.0, 'Mã vạch GS1 và truy xuất QR code']);
-      rows.push(['TC-B.2.1', 'Xúc tiến thương mại', scores['TC-B.2.1'] ?? 8.5, 'Kênh phân phối hiện đại và sàn TMĐT']);
-      rows.push(['TC-C.1.1', 'Chất lượng cảm quan & dinh dưỡng', scores['TC-C.1.1'] ?? 10.0, 'Tiêu chuẩn VietGAP TCVN 11892-1']);
-      rows.push(['TC-C.2.1', 'An toàn thực phẩm', scores['TC-C.2.1'] ?? 10.0, 'Chứng nhận ISO/HACCP/VietGAP']);
-      rows.push(['TC-C.2.2', 'Kiểm nghiệm định kỳ', scores['TC-C.2.2'] ?? 5.0, 'Phiếu kiểm nghiệm đạt chuẩn']);
-      rows.push(['TC-C.3.1', 'Tính độc đáo sản phẩm', scores['TC-C.3.1'] ?? 10.0, 'Giống đặc sản vùng cao']);
+      rows.push(['TC-A.1.1', 'Nguồn nguyên liệu địa phương', scores['TC-A.1.1'] ?? 0, '']);
+      rows.push(['TC-A.2.1', 'Quy mô sản xuất', scores['TC-A.2.1'] ?? 0, '']);
+      rows.push(['TC-A.3.1', 'Liên kết chuỗi giá trị', scores['TC-A.3.1'] ?? 0, '']);
+      rows.push(['TC-A.4.1', 'Bảo vệ môi trường', scores['TC-A.4.1'] ?? 0, '']);
+      rows.push(['TC-B.1.1', 'Câu chuyện sản phẩm', scores['TC-B.1.1'] ?? 0, '']);
+      rows.push(['TC-B.1.2', 'Bao bì, nhãn mác', scores['TC-B.1.2'] ?? 0, '']);
+      rows.push(['TC-B.2.1', 'Xúc tiến thương mại', scores['TC-B.2.1'] ?? 0, '']);
+      rows.push(['TC-C.1.1', 'Chất lượng cảm quan & dinh dưỡng', scores['TC-C.1.1'] ?? 0, '']);
+      rows.push(['TC-C.2.1', 'An toàn thực phẩm', scores['TC-C.2.1'] ?? 0, '']);
+      rows.push(['TC-C.2.2', 'Kiểm nghiệm định kỳ', scores['TC-C.2.2'] ?? 0, '']);
+      rows.push(['TC-C.3.1', 'Tính độc đáo sản phẩm', scores['TC-C.3.1'] ?? 0, '']);
     } else if (activeForm === 'bangtonghop') {
       rows.push(['STT', 'Họ tên thành viên Hội đồng', 'Chức vụ', 'Điểm chấm', 'Đề xuất phân hạng']);
-      rows.push([1, 'TS. Nguyễn Văn Hùng', 'Phó GĐ Sở NN&PTNT - Phó CT Hội đồng', 98.5, 'Đồng ý 4 sao']);
-      rows.push([2, 'ThS. Lê Hoàng Yến', 'Chi cục trưởng Chi cục QLCL NLS & Thủy sản', 98.0, 'Đồng ý 4 sao']);
-      rows.push([3, 'KS. Trần Minh Tuấn', 'Trưởng phòng Kỹ thuật - Sở Khoa học & Công nghệ', 99.0, 'Đồng ý 4 sao']);
-      rows.push([4, 'ThS. Phạm Quốc Bảo', 'Phó Phòng Xúc tiến Thương mại - Sở Công Thương', 98.5, 'Đồng ý 4 sao']);
-      rows.push([5, 'Bà Đặng Thị Mai', 'Chuyên viên Chi cục Bảo vệ Môi trường - Sở TN&MT', 98.0, 'Đồng ý 4 sao']);
-      rows.push([6, 'Ông Vũ Đình Nam', 'Phó Trưởng phòng NN&PTNT Huyện', 99.0, 'Đồng ý 4 sao']);
-      rows.push([7, 'TS. Trịnh Xuân Hòa', 'Viện Nghiên cứu Nông nghiệp', 98.5, 'Đồng ý 4 sao']);
+      for (let i = 1; i <= 7; i++) rows.push([i, '', '', '', '']);
     } else {
       rows.push(['Nội dung hồ sơ', 'Chi tiết']);
       rows.push(['Tên sản phẩm', dossier.productName]);
       rows.push(['Mục tiêu phân hạng', `${dossier.targetStar || 4} sao`]);
-      rows.push(['Điểm tự đánh giá', `${dossier.totalScore || 98.5} / 100 điểm`]);
-      rows.push(['Tiến độ hoàn thiện', `${dossier.progressPercent || 100}%`]);
-      rows.push(['Tình trạng xác nhận', 'Đã thẩm tra đủ điều kiện theo QĐ 148 & QĐ 1489']);
+      rows.push(['Điểm tự đánh giá', `${dossier.totalScore ?? 0} / 100 điểm`]);
+      rows.push(['Tiến độ hoàn thiện', `${dossier.progressPercent ?? 0}%`]);
+      rows.push(['Tình trạng xác nhận', 'Chưa có xác nhận của cấp có thẩm quyền']);
     }
 
-    const ws = XLSX.utils.aoa_to_sheet(rows);
+    const ws = safeAoaToSheet(rows);
     ws['!cols'] = [{ wch: 18 }, { wch: 45 }, { wch: 30 }, { wch: 35 }];
     XLSX.utils.book_append_sheet(wb, ws, activeForm.toUpperCase());
     XLSX.writeFile(wb, `${filePrefixMap[activeForm]}_${cleanProd}.xlsx`);

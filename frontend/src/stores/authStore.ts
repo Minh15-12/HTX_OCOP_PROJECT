@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { User } from '@/types/auth';
 import { tokenStorage } from '@/services/tokenStorage';
 
@@ -13,40 +13,46 @@ export function useAuthStore() {
       setTokenState(tokenStorage.getToken());
     };
     window.addEventListener('auth-user-updated', handleSync);
-    return () => window.removeEventListener('auth-user-updated', handleSync);
+    window.addEventListener('storage', handleSync);
+    return () => {
+      window.removeEventListener('auth-user-updated', handleSync);
+      window.removeEventListener('storage', handleSync);
+    };
   }, []);
 
-  const setAuth = (newUser: User, newToken: string) => {
+  const setAuth = useCallback((newUser: User, newToken: string) => {
     tokenStorage.setUser(newUser);
     tokenStorage.setToken(newToken);
     setUserState(newUser);
     setTokenState(newToken);
     window.dispatchEvent(new CustomEvent('auth-user-updated'));
-  };
+  }, []);
 
-  const updateUser = (updatedUser: User) => {
+  const updateUser = useCallback((updatedUser: User) => {
     tokenStorage.setUser(updatedUser);
     setUserState(updatedUser);
     window.dispatchEvent(new CustomEvent('auth-user-updated'));
-  };
+  }, []);
 
-  const logout = () => {
+  const logout = useCallback(() => {
     tokenStorage.clearAll();
     setUserState(null);
     setTokenState(null);
     window.dispatchEvent(new CustomEvent('auth-user-updated'));
-  };
+    window.dispatchEvent(new CustomEvent('tenant-context-updated', { detail: null }));
+  }, []);
 
-  const hasRole = (roles: string[]): boolean => {
+  const hasRole = useCallback((roles: string[]): boolean => {
     if (!user?.roles || !Array.isArray(user.roles)) {
       return false;
     }
     const userRoleCodes = user.roles
       .map((r: unknown) => (typeof r === 'string' ? r : (r as { code?: string })?.code))
-      .filter((code): code is string => Boolean(code));
+      .filter((code): code is string => Boolean(code))
+      .map((code) => code.toUpperCase());
 
-    return roles.some((role) => userRoleCodes.includes(role));
-  };
+    return roles.some((role) => userRoleCodes.includes(role.toUpperCase()));
+  }, [user]);
 
   return {
     user,

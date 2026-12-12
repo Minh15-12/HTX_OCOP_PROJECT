@@ -12,7 +12,7 @@ export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier 
   const day = currentDate.getDate().toString().padStart(2, '0');
   const month = (currentDate.getMonth() + 1).toString().padStart(2, '0');
   const year = currentDate.getFullYear();
-  const communeName = activeCooperative?.commune || 'Xã Cơ Sở';
+  const communeName = activeCooperative?.commune || '..................';
   const districtName = activeCooperative?.district || 'Huyện';
 
   return (
@@ -32,7 +32,7 @@ export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier 
               <p className="text-[12pt] uppercase tracking-tight">ỦY BAN NHÂN DÂN</p>
               <p className="text-[12pt] font-bold uppercase tracking-tight">{communeName.toUpperCase()}</p>
               <div className="w-24 border-b border-black mx-auto mt-1 mb-1"></div>
-              <p className="text-[12pt] text-slate-800">Số: 88/BC-UBND</p>
+              <p className="text-[12pt] text-slate-800">Số: ......./BC-UBND</p>
             </td>
             <td className="w-[55%] align-top text-center p-0">
               <p className="text-[12pt] font-bold uppercase tracking-tight">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</p>
@@ -167,13 +167,9 @@ export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier 
               <p className="font-bold text-[13pt] uppercase text-slate-800">CHỦ TỊCH</p>
               <p className="italic text-[12pt]">(Ký tên và đóng dấu)</p>
               <div className="h-20 flex items-center justify-center">
-                <div className="w-24 h-24 border-2 border-red-600/40 rounded-full flex flex-col items-center justify-center text-red-600/60 text-[8.5pt] font-bold select-none rotate-[-6deg]">
-                  <span>UBND {communeName.toUpperCase()}</span>
-                  <span className="text-[7pt]">ĐÃ ĐÓNG DẤU ĐỎ</span>
-                  <span>{`${day}/${month}/${year}`}</span>
-                </div>
+                
               </div>
-              <p className="font-bold text-[13pt] uppercase text-black">(Đã ký, đóng dấu)</p>
+              <p className="font-bold text-[13pt] uppercase text-black">(Ký, đóng dấu)</p>
             </td>
           </tr>
         </tbody>

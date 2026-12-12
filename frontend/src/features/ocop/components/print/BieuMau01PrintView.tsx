@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { OcopDossier } from '../../../../services/ocopService';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 
@@ -163,11 +163,7 @@ export const BieuMau01PrintView: React.FC<BieuMau01PrintViewProps> = ({ dossier 
                 (Ký, đóng dấu, ghi rõ họ tên)
               </p>
               <div className="h-20 flex items-center justify-center">
-                <div className="w-24 h-24 border-2 border-red-600/40 rounded-full flex flex-col items-center justify-center text-red-600/60 text-[8.5pt] font-bold select-none rotate-[-8deg]">
-                  <span className="text-[8pt]">{dossier.subjectName?.substring(0, 20) || 'HTX NÔNG NGHIỆP'}</span>
-                  <span className="text-[7pt]">ĐÃ KÝ SỐ</span>
-                  <span>{`${day}/${month}/${year}`}</span>
-                </div>
+                
               </div>
               <p className="font-bold text-[13pt] uppercase text-black">
                 {dossier.representative || 'NGƯỜI ĐẠI DIỆN THEO PHÁP LUẬT'}
@@ -192,10 +188,10 @@ export const BieuMau01PrintView: React.FC<BieuMau01PrintViewProps> = ({ dossier 
                   DÀNH CHO CƠ QUAN QUẢN LÝ CHƯƠNG TRÌNH OCOP CẤP HUYỆN
                 </p>
                 <div className="space-y-1.5 text-[11.5pt]">
-                  <p>Phiếu số: 04 - {year}/PĐK-58-01-{year}</p>
-                  <p>Ngày nhận: 18/05/{year}</p>
-                  <p>Người tiếp nhận: Lê Minh Tuấn</p>
-                  <p>Chữ ký: <em>(Đã ký nhận)</em></p>
+                  <p>Phiếu số: ....................</p>
+                  <p>Ngày nhận: ..../..../........</p>
+                  <p>Người tiếp nhận: ....................</p>
+                  <p>Chữ ký: <em>(Ký nhận)</em></p>
                 </div>
                 <div className="text-center mt-4">
                   <p className="font-bold uppercase text-[11.5pt]">CƠ QUAN TIẾP NHẬN</p>
@@ -209,10 +205,10 @@ export const BieuMau01PrintView: React.FC<BieuMau01PrintViewProps> = ({ dossier 
                   DÀNH CHO CƠ QUAN QUẢN LÝ CHƯƠNG TRÌNH OCOP CẤP TỈNH
                 </p>
                 <div className="space-y-1.5 text-[11.5pt]">
-                  <p>Phiếu số: 02 - {year}/PĐK-58-00-{year}</p>
-                  <p>Ngày nhận: 22/05/{year}</p>
-                  <p>Người tiếp nhận: Trần Quốc Bảo</p>
-                  <p>Chữ ký: <em>(Đã ký nhận)</em></p>
+                  <p>Phiếu số: ....................</p>
+                  <p>Ngày nhận: ..../..../........</p>
+                  <p>Người tiếp nhận: ....................</p>
+                  <p>Chữ ký: <em>(Ký nhận)</em></p>
                 </div>
                 <div className="text-center mt-4">
                   <p className="font-bold uppercase text-[11.5pt]">CƠ QUAN TIẾP NHẬN</p>

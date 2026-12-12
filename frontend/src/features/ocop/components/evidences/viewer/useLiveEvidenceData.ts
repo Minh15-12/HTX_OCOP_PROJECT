@@ -80,9 +80,7 @@ export function useLiveEvidenceData(evidence: LiveEvidenceInput) {
         window.open(signedUrl, '_blank');
         return;
       }
-      if (evidence.downloadUrl) {
-        window.open(evidence.downloadUrl, '_blank');
-      }
+      throw new Error('Không nhận được liên kết tải có chữ ký từ máy chủ.');
     } finally {
       setIsDownloadingPdf(false);
     }

@@ -1,5 +1,6 @@
 import { FarmingLogPayload, AgrochemicalIngredient, TankMixRule, CatalogVersion, IcsPolicyConfig } from '@/types/agriculture';
 import { batchSyncFarmingLogs } from '@/services/farmingLogApi';
+import { tokenStorage } from '@/services/tokenStorage';
 
 const DB_NAME = 'htx_ocop_offline_db';
 const DB_VERSION = 2;
@@ -17,6 +18,18 @@ export interface CachedAgrochemCatalog {
   ingredients: AgrochemicalIngredient[];
   rules: TankMixRule[];
   updated_at: string;
+}
+
+type TenantTaggedPayload = FarmingLogPayload & { offline_cooperative_id?: string | null };
+
+function currentCooperativeId(): string | null {
+  return tokenStorage.getCooperative()?.id ?? null;
+}
+
+// Chỉ hiển thị/đồng bộ các bản ghi offline thuộc HTX đang đăng nhập (bản ghi cũ chưa gắn tenant được giữ lại để không mất dữ liệu)
+function belongsToCurrentTenant(item: TenantTaggedPayload): boolean {
+  const tag = item.offline_cooperative_id;
+  return !tag || tag === currentCooperativeId();
 }
 
 let memoryMirror: FarmingLogPayload[] = [];
@@ -91,7 +104,8 @@ export async function getOfflineQueueAsync(): Promise<FarmingLogPayload[]> {
     const items = await new Promise<FarmingLogPayload[]>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const req = tx.objectStore(STORE_NAME).getAll();
-      req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+      req.onsuccess = () =>
+        resolve(Array.isArray(req.result) ? (req.result as TenantTaggedPayload[]).filter(belongsToCurrentTenant) : []);
       req.onerror = () => reject(req.error);
     });
     memoryMirror = items;
@@ -110,9 +124,10 @@ export function getOfflineQueue(): FarmingLogPayload[] {
 }
 
 export async function saveOfflineLogAsync(payload: FarmingLogPayload): Promise<FarmingLogPayload> {
-  const item: FarmingLogPayload = {
+  const item: TenantTaggedPayload = {
     ...payload,
     client_uuid: payload.client_uuid || `client-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+    offline_cooperative_id: currentCooperativeId(),
   };
 
   memoryMirror = [...memoryMirror.filter((x) => x.client_uuid !== item.client_uuid), item];
@@ -187,7 +202,13 @@ export async function syncOfflineQueue(
   if (queue.length === 0) return 0;
 
   try {
-    const results = await batchSyncFarmingLogs(queue);
+    const results = await batchSyncFarmingLogs(
+      queue.map((q) => {
+        const copy = { ...(q as TenantTaggedPayload) };
+        delete copy.offline_cooperative_id;
+        return copy as FarmingLogPayload;
+      })
+    );
     if (Array.isArray(results) && results.length > 0) {
       let syncedCount = 0;
       for (const r of results) {
@@ -196,16 +217,12 @@ export async function syncOfflineQueue(
           syncedCount++;
         }
       }
-      if (syncedCount === queue.length) {
-        await clearOfflineQueue();
-      }
       if (onSuccess) onSuccess(syncedCount);
       return syncedCount;
     }
 
-    await clearOfflineQueue();
-    if (onSuccess) onSuccess(queue.length);
-    return queue.length;
+    // Không xóa hàng đợi khi server không trả kết quả từng bản ghi: tránh mất dữ liệu nhật ký chưa đồng bộ
+    return 0;
   } catch (err) {
     if (onError) onError(err);
     throw err;

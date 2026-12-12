@@ -17,8 +17,8 @@ export const EditSectionCapital: React.FC<EditSectionCapitalProps> = ({
     area_ha: number;
     isLoading: boolean;
   }>({
-    suggested_limit: 15000000,
-    area_ha: 1.0,
+    suggested_limit: 0,
+    area_ha: 0,
     isLoading: false,
   });
 
@@ -28,8 +28,8 @@ export const EditSectionCapital: React.FC<EditSectionCapitalProps> = ({
       getSuggestedCreditLimitApi(editingMember.id)
         .then((res) => {
           setSuggestedData({
-            suggested_limit: res.suggested_credit_limit || 15000000,
-            area_ha: res.total_area_ha || 1.0,
+            suggested_limit: res.suggested_credit_limit ?? 0,
+            area_ha: res.total_area_ha ?? 0,
             isLoading: false,
           });
         })

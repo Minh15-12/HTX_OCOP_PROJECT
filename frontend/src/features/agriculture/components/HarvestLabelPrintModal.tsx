@@ -5,6 +5,7 @@ import type { HarvestItem } from '@/types/agriculture';
 import { QrCodeSvg } from './QrCodeSvg';
 import { Gs1BarcodeSvg } from './Gs1BarcodeSvg';
 import { downloadDocumentHtml, openInteractivePrintWindow, exportPdfFromElement } from '@/utils/pdfExportUtils';
+import { safeAoaToSheet } from '@/utils/exportUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 
 interface HarvestLabelPrintModalProps {
@@ -98,7 +99,7 @@ export const HarvestLabelPrintModal: React.FC<HarvestLabelPrintModalProps> = ({
       ],
     ];
 
-    const ws = XLSX.utils.aoa_to_sheet(dataRows);
+    const ws = safeAoaToSheet(dataRows);
     ws['!cols'] = [
       { wch: 22 },
       { wch: 32 },

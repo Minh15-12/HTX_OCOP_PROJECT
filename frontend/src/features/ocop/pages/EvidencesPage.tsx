@@ -168,12 +168,14 @@ export const EvidencesPage: React.FC = () => {
       const res: any = await apiClient.get(`/ocop/evidences/${item.id}/download`);
       const downloadUrl = res.data?.data?.signed_url || res.data?.signed_url || res.data?.data?.url || res.data?.url;
       if (downloadUrl) {
-        window.open(downloadUrl, '_blank');
+        window.open(downloadUrl, '_blank', 'noopener,noreferrer');
       } else {
-        window.open(`/api/v1/ocop/evidences/${item.id}/file-stream`, '_blank');
+        showToast('Máy chủ không trả về liên kết tải có chữ ký. Vui lòng thử lại.', 'error');
       }
     } catch (err: any) {
-      window.open(`/api/v1/ocop/evidences/${item.id}/file-stream`, '_blank');
+      const status = err?.response?.status;
+      const detail = err?.response?.data?.message || err?.message || 'lỗi không xác định';
+      showToast(`Không thể tải tài liệu${status ? ` (HTTP ${status})` : ''}: ${detail}`, 'error');
     }
   };
 

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import {
   ShieldCheck,
@@ -11,8 +11,13 @@ import {
   Lock,
   FileSpreadsheet,
   Printer,
+  Download,
+  Loader2,
 } from 'lucide-react';
 import { AuditLogItem, auditApi, HashChainVerificationResult } from '@/services/auditApi';
+import { safeAoaToSheet } from '@/utils/exportUtils';
+import { exportPdfFromElement } from '@/utils/pdfExportUtils';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface VerifyChainModalProps {
   isOpen: boolean;
@@ -25,7 +30,9 @@ export const VerifyChainModal: React.FC<VerifyChainModalProps> = ({
   onClose,
   logs,
 }) => {
+  const reportRef = useRef<HTMLDivElement>(null);
   const [isVerifying, setIsVerifying] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [verifiedResult, setVerifiedResult] = useState<HashChainVerificationResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -60,10 +67,26 @@ export const VerifyChainModal: React.FC<VerifyChainModalProps> = ({
         rows.push([i + 1, `Khối #${a.index}`, a.action, a.description]);
       });
     }
-    const ws = XLSX.utils.aoa_to_sheet(rows);
+    const ws = safeAoaToSheet(rows);
     ws['!cols'] = [{ wch: 25 }, { wch: 50 }, { wch: 25 }, { wch: 35 }];
     XLSX.utils.book_append_sheet(wb, ws, 'KetQuaDoiSoat');
-    XLSX.writeFile(wb, `bien_ban_doi_soat_sha256_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.writeFile(wb, `bien_ban_doi_soat_sha256_${getVietnamDateString()}.xlsx`);
+  };
+
+  const handleExportPdf = async () => {
+    if (!reportRef.current) return;
+    try {
+      setIsExportingPdf(true);
+      await exportPdfFromElement(
+        reportRef.current,
+        `bien_ban_doi_soat_sha256_${getVietnamDateString()}.pdf`,
+        { orientation: 'portrait' }
+      );
+    } catch (err) {
+      console.error('Lỗi xuất PDF biên bản SHA-256:', err);
+    } finally {
+      setIsExportingPdf(false);
+    }
   };
 
   const handleStartVerification = async () => {
@@ -83,10 +106,10 @@ export const VerifyChainModal: React.FC<VerifyChainModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden animate-scale-in">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4 print:bg-white print:p-0">
+      <div className="bg-white rounded-3xl shadow-2xl max-w-xl w-full border border-slate-200 overflow-hidden animate-scale-in print:shadow-none print:border-none print:max-w-none print:overflow-visible">
         {/* Modal Header */}
-        <div className="p-6 bg-slate-900 text-white flex items-center justify-between">
+        <div className="p-6 bg-slate-900 text-white flex items-center justify-between print:hidden">
           <div className="flex items-center gap-3">
             <div className="p-2.5 bg-emerald-500/20 text-emerald-400 rounded-2xl border border-emerald-500/30">
               <ShieldCheck className="w-6 h-6" />
@@ -166,7 +189,7 @@ export const VerifyChainModal: React.FC<VerifyChainModalProps> = ({
           )}
 
           {verifiedResult && (
-            <div data-pdf-container="true" className="space-y-4 animate-fade-in break-words">
+            <div ref={reportRef} data-pdf-container="true" className="space-y-4 animate-fade-in break-words">
               <div
                 className={`p-4 rounded-2xl border flex items-start gap-3.5 ${
                   verifiedResult.is_valid
@@ -258,15 +281,31 @@ export const VerifyChainModal: React.FC<VerifyChainModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+        <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 print:hidden">
           {verifiedResult ? (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleStartVerification}
                 className="text-xs font-bold text-slate-600 hover:text-slate-900 flex items-center gap-1.5 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" /> Quét lại
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl text-xs font-bold cursor-pointer transition-all"
+              >
+                <Printer className="w-3.5 h-3.5" /> In trực tiếp
+              </button>
+              <button
+                type="button"
+                onClick={handleExportPdf}
+                disabled={isExportingPdf}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-300 rounded-xl text-xs font-bold cursor-pointer transition-all disabled:opacity-50"
+              >
+                {isExportingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5 text-blue-700" />}
+                Tải PDF (.pdf)
               </button>
               <button
                 type="button"
@@ -293,3 +332,4 @@ export const VerifyChainModal: React.FC<VerifyChainModalProps> = ({
     </div>
   );
 };
+

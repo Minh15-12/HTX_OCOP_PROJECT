@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
+import { getVietnamDateString } from '@/utils/formatters';
 
-const sanitizeSpreadsheetCell = (value: unknown): unknown => {
+export const sanitizeSpreadsheetCell = (value: unknown): unknown => {
   if (typeof value !== 'string') return value;
   const trimmed = value.trimStart();
   if (/^[=+\-@\t\r]/.test(trimmed) && !/^-\d+(\.\d+)?$/.test(trimmed)) {
@@ -9,15 +10,17 @@ const sanitizeSpreadsheetCell = (value: unknown): unknown => {
   return value;
 };
 
+export const safeAoaToSheet = (rows: unknown[][]) =>
+  XLSX.utils.aoa_to_sheet(rows.map((row) => row.map(sanitizeSpreadsheetCell)));
+
 /**
  * Export data array to Excel (.xlsx) file
  * @param data Array of objects to export
  * @param filename File name without extension
- * @param sheetName Sheet name (default: 'Data')
+ * @param sheetName Sheet name (default: 'DuLieu')
  */
 export const exportToExcel = (data: Record<string, any>[], filename: string, sheetName: string = 'DuLieu') => {
   if (!data || data.length === 0) {
-    alert('Không có dữ liệu để xuất!');
     return;
   }
 
@@ -43,7 +46,7 @@ export const exportToExcel = (data: Record<string, any>[], filename: string, she
   });
   worksheet['!cols'] = maxWidths;
 
-  const dateStr = new Date().toISOString().slice(0, 10);
+  const dateStr = getVietnamDateString();
   XLSX.writeFile(workbook, `${filename}_${dateStr}.xlsx`);
 };
 
@@ -52,7 +55,6 @@ export const exportToExcel = (data: Record<string, any>[], filename: string, she
  */
 export const exportToCSV = (data: Record<string, any>[], filename: string) => {
   if (!data || data.length === 0) {
-    alert('Không có dữ liệu để xuất!');
     return;
   }
 
@@ -73,11 +75,12 @@ export const exportToCSV = (data: Record<string, any>[], filename: string) => {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.setAttribute('href', url);
-  const dateStr = new Date().toISOString().slice(0, 10);
+  const dateStr = getVietnamDateString();
   link.setAttribute('download', `${filename}_${dateStr}.csv`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
+  URL.revokeObjectURL(url);
 };
 
 /**
@@ -97,9 +100,13 @@ export const downloadServerReportXlsx = async (
     responseType: 'blob',
   });
 
-  const blob = new Blob([response.data || response], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  });
+  const rawData = response instanceof Blob ? response : (response?.data ?? response);
+  const blob =
+    rawData instanceof Blob
+      ? rawData
+      : new Blob([rawData], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        });
 
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');

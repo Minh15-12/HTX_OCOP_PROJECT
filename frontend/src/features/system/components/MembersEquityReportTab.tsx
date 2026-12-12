@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Users, FileSpreadsheet, Printer, ShieldCheck, AlertTriangle, TrendingUp, CheckCircle2 } from 'lucide-react';
 import { DashboardMetrics } from '@/services/reportApi';
 import { Member } from '@/types/memberTypes';
 import { openInteractivePrintWindow } from '@/utils/pdfExportUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { escapeHtml, formatDate, getVietnamDateString } from '@/utils/formatters';
 
 interface MembersEquityReportTabProps {
   metrics: DashboardMetrics | undefined;
@@ -28,19 +29,26 @@ export const MembersEquityReportTab: React.FC<MembersEquityReportTabProps> = ({
   const totalContributed = metrics?.members?.total_capital_contribution ?? members.reduce((sum, m) => sum + (m.contributed_capital || 0), 0);
   const completionPct = totalCommitted > 0 ? Math.min(100, Math.round((totalContributed / totalCommitted) * 100)) : 100;
 
-  const associateMembers = members.filter((m) => m.member_type === 'LIEN_KET_GOP_VON' || m.member_type === 'LIEN_KET_KHONG_GOP_VON');
-  const associateCapital = members.filter((m) => m.member_type === 'LIEN_KET_GOP_VON').reduce((sum, m) => sum + (m.contributed_capital || 0), 0);
+  const isAssociateMember = (m: Member) =>
+    m.member_type === 'LIEN_KET' ||
+    m.member_type === 'LIEN_KET_GOP_VON' ||
+    m.member_type === 'LIEN_KET_KHONG_GOP_VON';
+  const associateMembers = members.filter(isAssociateMember);
+  const associateCapital = members
+    .filter((m) => m.member_type === 'LIEN_KET_GOP_VON' || m.member_type === 'LIEN_KET')
+    .reduce((sum, m) => sum + (m.contributed_capital || 0), 0);
   const associatePct = totalContributed > 0 ? Math.round((associateCapital / totalContributed) * 100) : 0;
   const isOverLimit = associatePct > 30;
 
   const handlePrint = () => {
+    const vnDate = getVietnamDateString();
     const tableRows = members.map((m, idx) => `
       <tr>
         <td style="text-align:center;">${idx + 1}</td>
-        <td style="font-family:monospace; font-weight:bold;">${m.member_code}</td>
-        <td style="font-weight:bold;">${m.full_name}</td>
-        <td>${m.cccd || '—'}</td>
-        <td>${m.phone || '—'}</td>
+        <td style="font-family:monospace; font-weight:bold;">${escapeHtml(m.member_code)}</td>
+        <td style="font-weight:bold;">${escapeHtml(m.full_name)}</td>
+        <td>${escapeHtml(m.cccd || '—')}</td>
+        <td>${escapeHtml(m.phone || '—')}</td>
         <td>${m.member_type === 'CHINH_THUC' ? 'Xã viên chính thức' : 'Xã viên liên kết'}</td>
         <td style="text-align:right; font-family:monospace;">${(m.contributed_capital || 0).toLocaleString('vi-VN')} ₫</td>
         <td style="text-align:center;">${m.status === 'ACTIVE' ? 'Đang hoạt động' : 'Tạm ngưng'}</td>
@@ -50,9 +58,9 @@ export const MembersEquityReportTab: React.FC<MembersEquityReportTabProps> = ({
     const html = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 20px; color: #1e293b;">
         <div style="border-bottom: 2px solid #0f766e; padding-bottom: 12px; margin-bottom: 20px;">
-          <h2 style="margin: 0; color: #0f766e; font-size: 20px; text-transform: uppercase;">${coopName}</h2>
+          <h2 style="margin: 0; color: #0f766e; font-size: 20px; text-transform: uppercase;">${escapeHtml(coopName)}</h2>
           <h1 style="margin: 6px 0 0 0; color: #0f172a; font-size: 16px;">BÁO CÁO CƠ CẤU XÃ VIÊN & VỐN GÓP ĐIỀU LỆ</h1>
-          <div style="font-size: 12px; color: #64748b; margin-top: 4px;">Căn cứ Luật Hợp tác xã số 17/2023/QH15 • Ngày trích xuất: ${new Date().toLocaleDateString('vi-VN')}</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 4px;">Căn cứ Luật Hợp tác xã số 17/2023/QH15 • Ngày trích xuất: ${escapeHtml(formatDate(vnDate))}</div>
         </div>
 
         <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px;">
@@ -112,7 +120,7 @@ export const MembersEquityReportTab: React.FC<MembersEquityReportTabProps> = ({
 
     openInteractivePrintWindow({
       title: `Báo Cáo Sổ Xã Viên - ${coopName}`,
-      filename: `bao_cao_xa_vien_${new Date().toISOString().slice(0, 10)}.html`,
+      filename: `bao_cao_xa_vien_${vnDate}.html`,
       contentHtml: html,
       orientation: 'landscape',
     });

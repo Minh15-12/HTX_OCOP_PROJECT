@@ -3,6 +3,7 @@ import L from 'leaflet';
 import { ProductionUnit, FarmPlot, updatePlot } from '@/services/farmPlotApi';
 import { calculatePolygonAreaM2, calculatePolygonCentroid, Vn2000Point } from '../../utils/geoUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { escapeHtml } from '@/utils/formatters';
 
 export type PlotFilterStatus = 'ALL' | 'ACTIVE' | 'PHI_QUARANTINE' | 'FALLOW';
 export type FarmMapMode = 'GOOGLE_SATELLITE' | 'SATELLITE_RGB' | 'SENTINEL_NDVI' | 'GIS_VECTOR';
@@ -159,7 +160,7 @@ export function useFarmPlotMapState({
       }).addTo(group);
 
       unitPoly.bindTooltip(
-        `<div class="font-bold text-xs text-amber-900">Ranh Giới Vùng Vực PUC: ${selectedUnit.puc_code || selectedUnit.unit_code} (${selectedUnit.area} ha)</div>`,
+        `<div class="font-bold text-xs text-amber-900">Ranh Giới Vùng Vực PUC: ${escapeHtml(selectedUnit.puc_code || selectedUnit.unit_code)} (${escapeHtml(selectedUnit.area)} ha)</div>`,
         { sticky: true }
       );
     }
@@ -220,7 +221,7 @@ export function useFarmPlotMapState({
 
       polygon.bindTooltip(
         `<div class="p-1 font-sans text-xs">
-          <div class="font-black text-slate-900">${plot.plot_code}</div>
+          <div class="font-black text-slate-900">${escapeHtml(plot.plot_code)}</div>
           <div class="text-[11px] text-slate-600">Diện tích: ${Number(plot.area || 0).toLocaleString('vi-VN')} ha</div>
           <div class="text-[10px] font-bold ${isPhi ? 'text-rose-600' : isFallow ? 'text-slate-600' : 'text-emerald-700'}">
             ${isPhi ? '🛑 Đang cách ly PHI' : isFallow ? '⚪ Nghỉ vụ' : '✅ An toàn thu hoạch'}
@@ -241,7 +242,7 @@ export function useFarmPlotMapState({
               : isFallow
                 ? 'bg-slate-700 text-white border-slate-500'
                 : 'bg-white/90 text-emerald-900 border-emerald-300'
-        }">${plot.plot_code.replace('PLOT-TT-', '')}</div>`,
+        }">${escapeHtml((plot.plot_code || '').replace('PLOT-TT-', ''))}</div>`,
         iconSize: [60, 20],
         iconAnchor: [30, 10],
       });

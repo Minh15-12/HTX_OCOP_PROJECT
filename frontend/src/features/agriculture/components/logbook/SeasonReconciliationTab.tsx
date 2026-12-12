@@ -217,7 +217,7 @@ export const SeasonReconciliationTab: React.FC<SeasonReconciliationTabProps> = (
       )}
 
       {/* Bảng Đối Soát Cân Bằng Vật Tư */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" ref={printRef}>
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden print:overflow-visible" ref={printRef}>
         <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <FileCheck className="w-5 h-5 text-emerald-600" />
@@ -256,9 +256,9 @@ export const SeasonReconciliationTab: React.FC<SeasonReconciliationTabProps> = (
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto print:overflow-visible">
           <table className="w-full text-left text-xs border-collapse">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider print:[display:table-header-group]">
               <tr>
                 <th className="py-3 px-4 min-w-[160px]">Tên vật tư</th>
                 <th className="py-3 px-3 text-center">ĐVT</th>

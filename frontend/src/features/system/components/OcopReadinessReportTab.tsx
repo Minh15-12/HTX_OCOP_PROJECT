@@ -1,10 +1,12 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Award, Star, FileText, CheckCircle2, Printer, ExternalLink, ShieldCheck } from 'lucide-react';
+import { Award, Star, FileText, CheckCircle2, Printer, ExternalLink, FileSpreadsheet } from 'lucide-react';
 import { DashboardMetrics } from '@/services/reportApi';
 import { openInteractivePrintWindow } from '@/utils/pdfExportUtils';
+import { exportToExcel } from '@/utils/exportUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { escapeHtml, formatDate, getVietnamDateString } from '@/utils/formatters';
 
 interface OcopReadinessReportTabProps {
   metrics: DashboardMetrics | undefined;
@@ -23,13 +25,33 @@ export const OcopReadinessReportTab: React.FC<OcopReadinessReportTabProps> = ({
   const statusCounts = metrics?.ocopApplications?.status_breakdown ?? metrics?.ocopStatusCounts ?? {};
   const totalApps = metrics?.ocopApplications?.total_applications ?? 0;
 
+  const handleExportExcel = () => {
+    exportToExcel(
+      [
+        {
+          'Đơn vị HTX': coopName,
+          'Tổng sản phẩm OCOP': totalProducts,
+          'Tổng hồ sơ đánh giá': totalApps,
+          'Đang tự đánh giá': statusCounts['DRAFT'] || statusCounts['IN_PROGRESS'] || 0,
+          'Đã nộp hội đồng (Tỉnh/TW)': statusCounts['SUBMITTED'] || 0,
+          'Đã có QĐ công nhận': statusCounts['APPROVED'] || statusCounts['COUNCIL_REVIEW'] || 0,
+          'Căn cứ pháp lý': 'QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg',
+          'Ngày trích xuất': formatDate(getVietnamDateString()),
+        },
+      ],
+      'bao_cao_tien_do_ocop',
+      'TienDo_OCOP'
+    );
+  };
+
   const handlePrint = () => {
+    const vnDate = getVietnamDateString();
     const html = `
       <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 20px; color: #1e293b;">
         <div style="border-bottom: 2px solid #0f766e; padding-bottom: 12px; margin-bottom: 20px;">
-          <h2 style="margin: 0; color: #0f766e; font-size: 20px; text-transform: uppercase;">${coopName}</h2>
+          <h2 style="margin: 0; color: #0f766e; font-size: 20px; text-transform: uppercase;">${escapeHtml(coopName)}</h2>
           <h1 style="margin: 6px 0 0 0; color: #0f172a; font-size: 16px;">BÁO CÁO TIẾN ĐỘ & PHÂN HẠNG SẢN PHẨM OCOP</h1>
-          <div style="font-size: 12px; color: #64748b; margin-top: 4px;">Quyết định 148/QĐ-TTg & QĐ 1489/QĐ-TTg • Ngày trích xuất: ${new Date().toLocaleDateString('vi-VN')}</div>
+          <div style="font-size: 12px; color: #64748b; margin-top: 4px;">Quyết định 148/QĐ-TTg & QĐ 1489/QĐ-TTg • Ngày trích xuất: ${escapeHtml(formatDate(vnDate))}</div>
         </div>
 
         <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px;">
@@ -52,11 +74,11 @@ export const OcopReadinessReportTab: React.FC<OcopReadinessReportTabProps> = ({
         </div>
 
         <div style="margin-top: 25px; padding: 15px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc;">
-          <h3 style="margin: 0 0 10px 0; font-size: 14px; color: #0f172a;">QUY CHUẨN ĐÁNH GIÁ PHÂN HẠNG SAO THEO BỘ TIÊU CHÍ QUỐC GIA:</h3>
+          <h3 style="margin: 0 0 10px 0; font-size: 14px; color: #0f172a;">QUY CHUẨN ĐÁNH GIÁ PHÂN HẠNG SAO THEO QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg:</h3>
           <ul style="font-size: 12px; line-height: 1.6; margin: 0; padding-left: 20px; color: #334155;">
-            <li><strong>Sản phẩm OCOP 5 sao (90 - 100 điểm):</strong> Sản phẩm đặc trưng tiêu biểu, chất lượng cao, có tiềm năng xuất khẩu thương mại quốc tế. Thẩm quyền: Hội đồng OCOP Trung ương (Bộ Nông nghiệp & PTNT).</li>
+            <li><strong>Sản phẩm OCOP 5 sao (90 - 100 điểm):</strong> Sản phẩm đặc trưng tiêu biểu, chất lượng cao, có tiềm năng xuất khẩu thương mại quốc tế. Thẩm quyền: Hội đồng OCOP Trung ương.</li>
             <li><strong>Sản phẩm OCOP 4 sao (70 - 89 điểm):</strong> Sản phẩm đạt tiêu chuẩn chất lượng cao, bao bì nhãn mác hoàn thiện, có năng lực vươn ra thị trường toàn quốc. Thẩm quyền: UBND Cấp Tỉnh / TP trực thuộc Trung ương.</li>
-            <li><strong>Sản phẩm OCOP 3 sao (50 - 69 điểm):</strong> Sản phẩm mang bản sắc địa phương, hoàn thiện các quy định an toàn vệ sinh thực phẩm và truy xuất nguồn gốc. Thẩm quyền: UBND Cấp Huyện / TP thuộc Tỉnh.</li>
+            <li><strong>Sản phẩm OCOP 3 sao (50 - 69 điểm):</strong> Sản phẩm mang bản sắc địa phương, hoàn thiện các quy định an toàn vệ sinh thực phẩm và truy xuất nguồn gốc. Thẩm quyền: UBND Cấp Tỉnh / TP trực thuộc Trung ương (theo QĐ 1489/QĐ-TTg).</li>
           </ul>
         </div>
 
@@ -79,7 +101,7 @@ export const OcopReadinessReportTab: React.FC<OcopReadinessReportTabProps> = ({
 
     openInteractivePrintWindow({
       title: `Báo Cáo Tiến Độ OCOP - ${coopName}`,
-      filename: `bao_cao_tien_do_ocop_${new Date().toISOString().slice(0, 10)}.html`,
+      filename: `bao_cao_tien_do_ocop_${vnDate}.html`,
       contentHtml: html,
       orientation: 'landscape',
     });
@@ -136,7 +158,7 @@ export const OcopReadinessReportTab: React.FC<OcopReadinessReportTabProps> = ({
             </div>
           )}
           <div className="text-[11px] text-slate-400 mt-1 font-medium">
-            Đang chờ chấm điểm cấp Huyện/Tỉnh
+            Đang chờ chấm điểm cấp Tỉnh / Trung ương
           </div>
         </div>
 
@@ -150,7 +172,7 @@ export const OcopReadinessReportTab: React.FC<OcopReadinessReportTabProps> = ({
             <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-bold text-xs">3 Sao</span>
           </div>
           <div className="text-[11px] text-slate-400 mt-1 font-medium">
-            Phân hạng theo tiêu chuẩn QĐ 148
+            Phân hạng theo tiêu chuẩn QĐ 148 & 1489
           </div>
         </div>
       </div>
@@ -166,13 +188,19 @@ export const OcopReadinessReportTab: React.FC<OcopReadinessReportTabProps> = ({
               Áp dụng Quyết định số 148/QĐ-TTg ngày 24/02/2023 và Quyết định số 1489/QĐ-TTg ngày 06/07/2025 của Thủ tướng Chính phủ.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => navigate('/ocop/reports')}
               className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs inline-flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
             >
               <ExternalLink className="w-4 h-4 text-emerald-600" />
               <span>Biểu đồ Radar & Doanh thu OCOP</span>
+            </button>
+            <button
+              onClick={handleExportExcel}
+              className="px-3.5 py-1.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 font-bold text-xs inline-flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Xuất Excel (.xlsx)
             </button>
             <button
               onClick={handlePrint}
@@ -193,7 +221,7 @@ export const OcopReadinessReportTab: React.FC<OcopReadinessReportTabProps> = ({
               Sản phẩm có bản sắc địa phương, hoàn thiện điều kiện cơ sở pháp lý, nguồn gốc nguyên liệu và an toàn thực phẩm.
             </p>
             <div className="text-[11px] font-bold text-sky-900 pt-1 border-t border-sky-200/60">
-              Thẩm quyền: UBND Cấp Huyện
+              Thẩm quyền: UBND Cấp Tỉnh (QĐ 1489/QĐ-TTg)
             </div>
           </div>
 
@@ -227,3 +255,4 @@ export const OcopReadinessReportTab: React.FC<OcopReadinessReportTabProps> = ({
     </div>
   );
 };
+

@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { tokenStorage } from './tokenStorage';
 
 export type OcopProductStatus = 'CANDIDATE' | 'IN_EVALUATION' | 'CERTIFIED' | 'EXPIRED_RENEWAL';
 
@@ -111,7 +112,8 @@ const PRODUCTS_STORAGE_KEY = 'htx_ocop_products_db';
 
 export function getStoredProducts(): ProductItem[] {
   try {
-    const raw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
+    localStorage.removeItem(PRODUCTS_STORAGE_KEY);
+    const raw = localStorage.getItem(tokenStorage.getTenantScopedKey(PRODUCTS_STORAGE_KEY));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
@@ -124,7 +126,8 @@ export function getStoredProducts(): ProductItem[] {
 
 export function saveProductsToStorage(products: ProductItem[]): void {
   try {
-    localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(products));
+    localStorage.removeItem(PRODUCTS_STORAGE_KEY);
+    localStorage.setItem(tokenStorage.getTenantScopedKey(PRODUCTS_STORAGE_KEY), JSON.stringify(products));
   } catch (e) {
     console.error('Error saving products to storage', e);
   }

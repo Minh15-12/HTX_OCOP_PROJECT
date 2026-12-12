@@ -9,13 +9,13 @@ interface VietgapCertDocumentProps {
 }
 
 export const VietgapCertDocument: React.FC<VietgapCertDocumentProps> = ({
-  cooperativeName = 'HỢP TÁC XÃ NÔNG NGHIỆP TÂN TIẾN',
-  taxCode = '5801452899',
-  address = 'Thôn Đạ Sar, Xã Đạ Sar, Huyện Lạc Dương & Phường 12, TP. Đà Lạt, Tỉnh Lâm Đồng',
-  sha256 = 'c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1',
+  cooperativeName = 'HỢP TÁC XÃ NÔNG NGHIỆP',
+  taxCode = '—',
+  address = '—',
+  sha256 = '—',
 }) => {
   return (
-    <div className="bg-white border-4 border-double border-amber-600/60 p-6 sm:p-10 rounded-2xl shadow-lg space-y-6 text-slate-800 relative overflow-hidden print:border-2 print:p-6 print:shadow-none">
+    <div className="bg-white border-4 border-double border-amber-600/60 p-6 sm:p-10 rounded-2xl shadow-lg space-y-6 text-slate-800 relative overflow-hidden print:overflow-visible break-words print:border-2 print:p-6 print:shadow-none">
       {/* Decorative Guilloche Border & Watermark */}
       <div className="absolute inset-0 pointer-events-none opacity-[0.03] flex items-center justify-center">
         <Award className="w-[500px] h-[500px] text-emerald-900" />

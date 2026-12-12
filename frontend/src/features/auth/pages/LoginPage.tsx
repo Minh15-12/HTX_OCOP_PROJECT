@@ -15,8 +15,8 @@ export const LoginPage: React.FC = () => {
   const { setCooperative } = useTenantContextStore();
   const { showToast } = useToast();
 
-  const [username, setUsername] = useState('admin_htx');
-  const [password, setPassword] = useState('password123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 

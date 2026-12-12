@@ -1,17 +1,6 @@
 import * as XLSX from 'xlsx';
 import { Member, CapitalTransaction } from '@/types/memberTypes';
-
-const sanitizeExcelCell = (val: unknown): unknown => {
-  if (typeof val !== 'string') return val;
-  const trimmed = val.trimStart();
-  if (/^[=+\-@\t\r]/.test(trimmed) && !/^-\d+(\.\d+)?$/.test(trimmed)) {
-    return `'${val}`;
-  }
-  return val;
-};
-
-const safeAoaToSheet = (rows: any[][]) =>
-  XLSX.utils.aoa_to_sheet(rows.map((row) => row.map(sanitizeExcelCell)));
+import { safeAoaToSheet } from '@/utils/exportUtils';
 
 export interface CapitalSummaryData {
   total_committed_capital?: number;

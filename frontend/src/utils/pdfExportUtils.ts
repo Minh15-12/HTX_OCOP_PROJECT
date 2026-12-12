@@ -5,6 +5,7 @@
  */
 
 import html2pdf from 'html2pdf.js';
+import { escapeHtml } from '@/utils/formatters';
 
 export interface ExportDocumentOptions {
   title: string;
@@ -22,12 +23,19 @@ export interface PdfExportOptions {
   orientation?: 'portrait' | 'landscape';
 }
 
+const PRINT_WINDOW_CSP_META = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:;">`;
 
 /**
  * Injects a floating action toolbar into an HTML document for print/download options.
- * The toolbar is hidden during actual printing via @media print.
+ * Uses parent-bound DOM listeners instead of inline scripts so strict CSP remains enforced.
  */
-export const injectPrintToolbar = (html: string, docTitle: string, filename = 'chung_tu_htx.html'): string => {
+export const injectPrintToolbar = (
+  html: string,
+  docTitle: string,
+  _filename = 'chung_tu_htx.html',
+  orientation: 'portrait' | 'landscape' = 'portrait'
+): string => {
+  const safeTitle = escapeHtml(docTitle);
   const toolbarHtml = `
   <div id="htx-print-toolbar" class="no-print" style="
     position: sticky;
@@ -48,14 +56,11 @@ export const injectPrintToolbar = (html: string, docTitle: string, filename = 'c
     <div style="display: flex; align-items: center; gap: 10px;">
       <span style="font-weight: 700; color: #10b981;">HỆ THỐNG QUẢN TRỊ HTX-OCOP</span>
       <span style="color: #64748b;">|</span>
-      <span style="color: #cbd5e1;">${docTitle}</span>
+      <span style="color: #cbd5e1;">${safeTitle}</span>
     </div>
-    
+
     <div style="display: flex; align-items: center; gap: 8px;">
-      <div style="color: #94a3b8; font-size: 11px; margin-right: 8px;">
-        💡 <em>Dùng Laptop: Tại mục Máy in, chọn <strong>"Lưu dưới dạng PDF" (Save as PDF)</strong> để tải file PDF về máy.</em>
-      </div>
-      <button onclick="window.print()" style="
+      <button id="htx-print-btn-print" type="button" style="
         background: #059669;
         color: white;
         border: none;
@@ -67,9 +72,9 @@ export const injectPrintToolbar = (html: string, docTitle: string, filename = 'c
         align-items: center;
         gap: 6px;
       ">
-        🖨️ In / Lưu PDF
+        In / Lưu PDF
       </button>
-      <button onclick="downloadPdfFile()" style="
+      <button id="htx-print-btn-pdf" type="button" style="
         background: #047857;
         color: white;
         border: none;
@@ -81,25 +86,19 @@ export const injectPrintToolbar = (html: string, docTitle: string, filename = 'c
         align-items: center;
         gap: 6px;
       ">
-        📥 Tải File PDF (.pdf)
+        Tải File PDF (.pdf)
       </button>
-      <button onclick="window.close()" style="
+      <button id="htx-print-btn-close" type="button" style="
         background: transparent;
         color: #94a3b8;
         border: none;
         padding: 6px 10px;
         cursor: pointer;
       ">
-        ✕ Đóng
+        Đóng
       </button>
     </div>
   </div>
-
-  <script>
-    function downloadPdfFile() {
-      window.print();
-    }
-  </script>
   `;
 
   const printStyles = `
@@ -115,7 +114,7 @@ export const injectPrintToolbar = (html: string, docTitle: string, filename = 'c
         print-color-adjust: exact !important;
       }
       @page {
-        size: A4 portrait;
+        size: A4 ${orientation};
         margin: 10mm;
       }
     }
@@ -141,12 +140,16 @@ export const injectPrintToolbar = (html: string, docTitle: string, filename = 'c
   </style>
   `;
 
-  // Insert styles inside <head> and toolbar right after <body>
   let updatedHtml = html;
+  const hasCsp = /http-equiv=["']Content-Security-Policy["']/i.test(updatedHtml);
+  const headAdditions = `${hasCsp ? '' : PRINT_WINDOW_CSP_META}${printStyles}`;
+
   if (updatedHtml.includes('</head>')) {
-    updatedHtml = updatedHtml.replace('</head>', `${printStyles}</head>`);
+    updatedHtml = updatedHtml.replace('</head>', `${headAdditions}</head>`);
+  } else if (updatedHtml.includes('<body')) {
+    updatedHtml = `<head>${headAdditions}</head>${updatedHtml}`;
   } else {
-    updatedHtml = `${printStyles}${updatedHtml}`;
+    updatedHtml = `<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8">${headAdditions}<title>${safeTitle}</title></head><body>${updatedHtml}</body></html>`;
   }
 
   if (updatedHtml.includes('<body')) {
@@ -185,20 +188,24 @@ export const openInteractivePrintWindow = (
   let contentHtml = '';
   let finalTitle = '';
   let finalFilename = '';
+  let orientation: 'portrait' | 'landscape' = 'portrait';
 
   if (typeof htmlOrOptions === 'object') {
     contentHtml = htmlOrOptions.contentHtml;
     finalTitle = htmlOrOptions.title;
     finalFilename = htmlOrOptions.filename || `${finalTitle.toLowerCase().replace(/[^a-z0-9]/g, '_')}.html`;
+    orientation = htmlOrOptions.orientation || 'portrait';
   } else {
     contentHtml = htmlOrOptions;
     finalTitle = title || 'Tài liệu HTX';
     finalFilename = filename || `${finalTitle.toLowerCase().replace(/[^a-z0-9]/g, '_')}.html`;
   }
 
-  const enrichedHtml = injectPrintToolbar(contentHtml, finalTitle, finalFilename);
+  const enrichedHtml = injectPrintToolbar(contentHtml, finalTitle, finalFilename, orientation);
+  const pdfFilename = finalFilename.replace(/\.html?$/i, '') + '.pdf';
 
-  const printWin = window.open('', '_blank', 'width=920,height=1000,noopener=yes');
+  // Omit `noopener=yes` so `window.open` returns a writable handle, then sever opener right away.
+  const printWin = window.open('', '_blank', 'width=920,height=1000');
   if (printWin) {
     try {
       printWin.opener = null;
@@ -208,9 +215,32 @@ export const openInteractivePrintWindow = (
     printWin.document.open();
     printWin.document.write(enrichedHtml);
     printWin.document.close();
+
+    const doc = printWin.document;
+    doc.getElementById('htx-print-btn-print')?.addEventListener('click', () => {
+      printWin.print();
+    });
+    doc.getElementById('htx-print-btn-pdf')?.addEventListener('click', async () => {
+      const btn = doc.getElementById('htx-print-btn-pdf') as HTMLButtonElement | null;
+      const toolbar = doc.getElementById('htx-print-toolbar');
+      if (btn) btn.disabled = true;
+      if (toolbar) toolbar.style.display = 'none';
+      try {
+        await exportPdfFromElement(doc.body, pdfFilename, { orientation });
+      } catch (err) {
+        console.error('Lỗi xuất PDF từ cửa sổ xem trước:', err);
+        printWin.print();
+      } finally {
+        if (toolbar) toolbar.style.display = 'flex';
+        if (btn) btn.disabled = false;
+      }
+    });
+    doc.getElementById('htx-print-btn-close')?.addEventListener('click', () => {
+      printWin.close();
+    });
+
     printWin.focus();
   } else {
-    // If popups are blocked, download the file directly so the user never loses it
     downloadDocumentHtml(enrichedHtml, finalFilename);
   }
 };
@@ -248,6 +278,8 @@ export const exportPdfFromElement = async (
       scrollY: 0,
       scrollX: 0,
       onclone: (clonedDoc: Document) => {
+        clonedDoc.getElementById('htx-print-toolbar')?.remove();
+
         // Ensure all overflow containers in the clone are visible and non-clipping
         clonedDoc.querySelectorAll('.overflow-x-auto, .overflow-y-auto, [class*="overflow-"]').forEach((el) => {
           const htmlEl = el as HTMLElement;

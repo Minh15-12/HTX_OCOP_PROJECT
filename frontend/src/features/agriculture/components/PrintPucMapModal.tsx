@@ -2,6 +2,8 @@ import React, { useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import html2pdf from 'html2pdf.js';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { safeAoaToSheet } from '@/utils/exportUtils';
+import { formatDate, getVietnamDateString } from '@/utils/formatters';
 import { exportFarmPlotsToGeoJson } from '../utils/geoUtils';
 
 interface PrintPucMapModalProps {
@@ -30,7 +32,7 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
     'HỢP TÁC XÃ NÔNG NGHIỆP';
   const unitCode = productionUnit?.unit_code || 'PUC-CHUA-CAP';
   const unitName = productionUnit?.name || 'Vùng sản xuất HTX';
-  const unitAddress = productionUnit?.address || activeCooperative?.address || 'Lâm Đồng, Việt Nam';
+  const unitAddress = productionUnit?.address || activeCooperative?.address || '—';
 
   const totalAreaM2 = plots.reduce((acc, p) => {
     const a = parseFloat(p.area) || 0;
@@ -64,7 +66,6 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
       await html2pdf().set(opt).from(printAreaRef.current).save();
     } catch (err) {
       console.error('Lỗi xuất PDF:', err);
-      alert('Không thể tạo file PDF. Vui lòng thử chức năng In Trực Tiếp hoặc Tải Excel.');
     } finally {
       setIsExportingPdf(false);
     }
@@ -87,9 +88,9 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
       ['Tổng diện tích vùng trồng (m²):', totalAreaM2],
       ['Tổng diện tích quy đổi (ha):', totalAreaHa],
       ['Định mức sản lượng trần sinh thái (kg/vụ):', totalQuotaKg],
-      ['Ngày kết xuất dữ liệu:', new Date().toLocaleDateString('vi-VN')],
+      ['Ngày kết xuất dữ liệu:', formatDate(getVietnamDateString())],
     ];
-    const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
+    const wsSummary = safeAoaToSheet(summaryData);
     XLSX.utils.book_append_sheet(wb, wsSummary, 'Thong_Tin_Vung_Trong');
 
     // Sheet 2: Danh sách chi tiết thửa đất
@@ -110,10 +111,17 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
     ];
 
     const plotRows = plots.map((p, index) => {
+      const firstMember = p.assignments?.[0]?.member;
+      const resolvedMemberName = firstMember?.full_name || firstMember?.name || p.member_name;
+      const resolvedMemberCode = firstMember?.member_code || firstMember?.code || p.member_code || '';
       const assignedMember =
         p.assignments && p.assignments.length > 0
-          ? `${p.assignments[0]?.member?.name || 'Xã viên'} (${p.assignments[0]?.member?.code || ''})`
-          : 'Chưa phân công';
+          ? resolvedMemberName
+            ? resolvedMemberCode
+              ? `${resolvedMemberName} (${resolvedMemberCode})`
+              : resolvedMemberName
+            : 'Chưa cập nhật tên'
+          : resolvedMemberName || 'Chưa phân công';
 
       const aNum = parseFloat(p.area) || 0;
       const ha = aNum < 100 ? aNum : aNum / 10000;
@@ -137,7 +145,7 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
       ];
     });
 
-    const wsPlots = XLSX.utils.aoa_to_sheet([plotHeaders, ...plotRows]);
+    const wsPlots = safeAoaToSheet([plotHeaders, ...plotRows]);
     XLSX.utils.book_append_sheet(wb, wsPlots, 'Danh_Muc_Thua_Dat');
 
     XLSX.writeFile(wb, `Ho_So_Thua_Dat_Vung_Trong_${unitCode}.xlsx`);

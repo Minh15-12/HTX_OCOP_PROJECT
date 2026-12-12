@@ -1,8 +1,10 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { Printer, Download, FileSpreadsheet, X, Building2, CheckCircle2 } from 'lucide-react';
+import { Printer, Download, FileSpreadsheet, X, Building2 } from 'lucide-react';
 import { SurplusDistributionItem, SurplusDistributionPlan } from '@/types/memberTypes';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
+import { safeAoaToSheet } from '@/utils/exportUtils';
+import { formatDate, getVietnamDateString } from '@/utils/formatters';
 import * as XLSX from 'xlsx';
 
 interface SurplusVoucherPrintModalProps {
@@ -34,9 +36,9 @@ export const SurplusVoucherPrintModal: React.FC<SurplusVoucherPrintModalProps> =
 
   if (!isOpen || !selectedSurplusItem) return null;
 
-  const coopName = activeCooperative?.legal_name || 'HỢP TÁC XÃ NÔNG NGHIỆP TÂN TIẾN';
-  const coopAddress = activeCooperative?.address || 'Ấp Tân Hưng, Xã Tân Hòa, Huyện Lai Vung, Đồng Tháp';
-  const coopTax = activeCooperative?.tax_code || '1402158899';
+  const coopName = activeCooperative?.legal_name || activeCooperative?.display_name || 'HỢP TÁC XÃ NÔNG NGHIỆP';
+  const coopAddress = activeCooperative?.address || '—';
+  const coopTax = activeCooperative?.tax_code || activeCooperative?.cooperative_code || '—';
 
   // Dynamic calculations based on legal plan parameters (Điều 85 Luật HTX 2023)
   const servicePct = surplusPlan.patronage_rebate_rate || 70;
@@ -81,11 +83,11 @@ export const SurplusVoucherPrintModal: React.FC<SurplusVoucherPrintModalProps> =
         ['HỢP TÁC XÃ', coopName],
         ['MÃ SỐ THUẾ', coopTax],
         ['ĐỊA CHỈ', coopAddress],
-        ['CĂN CỨ PHÁP LÝ', 'Điều 83, 84, 85 Luật Hợp tác xã số 17/2023/QH15 & Nghị định 113/2024/NĐ-CP'],
+        ['CĂN CỨ PHÁP LÝ', 'Điều 83, 84, 85 Luật Hợp tác xã số 17/2023/QH15'],
         [],
         ['BIÊN LAI CHI TRẢ THẶNG DƯ NIÊN ĐỘ', surplusPlan.fiscal_year],
         ['SỐ HIỆU CHỨNG TỪ', voucherCode],
-        ['NGÀY LẬP CHỨNG TỪ', new Date().toLocaleDateString('vi-VN')],
+        ['NGÀY LẬP CHỨNG TỪ', formatDate(getVietnamDateString())],
         [],
         ['THÔNG TIN XÃ VIÊN THỤ HƯỞNG'],
         ['Họ và tên xã viên', selectedSurplusItem.member_name],
@@ -95,7 +97,7 @@ export const SurplusVoucherPrintModal: React.FC<SurplusVoucherPrintModalProps> =
         ['Tổng vốn đã góp (VNĐ)', selectedSurplusItem.capital_contributed || 0],
         [],
         ['CHI TIẾT PHÂN BỔ THẶNG DƯ', 'TỶ LỆ (%)', 'SỐ TIỀN (VNĐ)'],
-        [`Thưởng theo Mức độ Sử dụng Dịch vụ (Min 51% theo Luật HTX 2023)`, `${servicePct}%`, serviceAmount],
+        [`Thưởng theo Mức độ Sử dụng Dịch vụ (Luật HTX 2023)`, `${servicePct}%`, serviceAmount],
         [`Chia thặng dư theo Tỷ lệ Vốn góp`, `${capitalPct}%`, capitalAmount],
         ['Tổng thặng dư được phân phối', '100%', totalAmount],
         ['Cấn trừ công nợ vật tư đầu vụ', '', -debtDeduction],
@@ -105,7 +107,7 @@ export const SurplusVoucherPrintModal: React.FC<SurplusVoucherPrintModalProps> =
         ['Ghi chú', `Quyết toán thặng dư năm tài chính ${surplusPlan.fiscal_year}`],
       ];
 
-      const ws = XLSX.utils.aoa_to_sheet(data);
+      const ws = safeAoaToSheet(data);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'BienLaiThangDu');
       XLSX.writeFile(wb, `bien_lai_thang_du_${selectedSurplusItem.member_code}_${surplusPlan.fiscal_year}.xlsx`);
@@ -118,22 +120,22 @@ export const SurplusVoucherPrintModal: React.FC<SurplusVoucherPrintModalProps> =
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs overflow-y-auto print:p-0 print:bg-white"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-2xl overflow-hidden rounded-3xl border border-white/40 bg-white shadow-2xl animate-fade-in p-6 space-y-4 my-8"
+        className="relative w-full max-w-2xl overflow-hidden print:overflow-visible rounded-3xl border border-white/40 bg-white shadow-2xl animate-fade-in p-6 space-y-4 my-8 print:shadow-none print:border-none print:max-w-none print:my-0"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header with Title and Close Button */}
-        <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+        <div className="flex justify-between items-center border-b border-slate-100 pb-3 print:hidden">
           <div>
             <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
               <Building2 className="w-5 h-5 text-emerald-600" />
               Biên Lai Chi Trả Thặng Dư &amp; Lợi Nhuận
             </h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Căn cứ Điều 83, 84, 85 Luật Hợp tác xã số 17/2023/QH15 &amp; Nghị định 113/2024/NĐ-CP
+              Căn cứ Điều 83, 84, 85 Luật Hợp tác xã số 17/2023/QH15
             </p>
           </div>
           <button
@@ -146,7 +148,7 @@ export const SurplusVoucherPrintModal: React.FC<SurplusVoucherPrintModalProps> =
         </div>
 
         {/* Action Toolbar - Trio Buttons */}
-        <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 rounded-2xl border border-slate-200/80">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 rounded-2xl border border-slate-200/80 print:hidden">
           <span className="text-xs font-bold text-slate-600">Đa phương thức In &amp; Tải chứng từ:</span>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -178,7 +180,7 @@ export const SurplusVoucherPrintModal: React.FC<SurplusVoucherPrintModalProps> =
         <div
           ref={printContainerRef}
           data-pdf-container="true"
-          className="p-6 border border-slate-200 rounded-2xl bg-white space-y-4 text-xs font-sans text-slate-800 break-words"
+          className="p-6 border border-slate-200 rounded-2xl bg-white space-y-4 text-xs font-sans text-slate-800 break-words whitespace-normal"
           style={{ minHeight: '380px' }}
         >
           {/* Header Section */}
@@ -221,7 +223,7 @@ export const SurplusVoucherPrintModal: React.FC<SurplusVoucherPrintModalProps> =
           </div>
 
           {/* Breakdown Table */}
-          <table className="w-full text-left text-xs border border-slate-200 rounded-lg overflow-hidden">
+          <table className="w-full text-left text-xs border border-slate-200 rounded-lg print:overflow-visible">
             <thead className="bg-slate-50 border-b border-slate-200 font-bold text-slate-700 text-[11px]">
               <tr>
                 <th className="py-2 px-3">Khoản mục phân bổ</th>

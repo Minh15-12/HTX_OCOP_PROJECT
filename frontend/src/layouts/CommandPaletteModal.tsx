@@ -40,7 +40,7 @@ const SEARCH_DIRECTORY: SearchItem[] = [
     id: 'nav-logs',
     title: 'Nhật ký canh tác điện tử & Cảnh báo PHI',
     category: 'CHỨC NĂNG',
-    subtitle: 'Theo dõi 10 trường Thông tư 02, cách ly thuốc BVTV',
+    subtitle: 'Theo dõi nhật ký theo TCVN 12850:2019, TT 17/2021/TT-BNNPTNT, VietGAP TCVN 11892-1:2017; cách ly thuốc BVTV',
     path: '/agriculture/logs',
     icon: <Sprout className="w-4 h-4 text-emerald-600" />,
   },

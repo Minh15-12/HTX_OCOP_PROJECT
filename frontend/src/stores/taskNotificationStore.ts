@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { tokenStorage } from '@/services/tokenStorage';
 
 export type TaskPriority = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'INFO';
 export type TaskStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'SNOOZED';
@@ -448,9 +449,14 @@ export function deriveActionableTasks(
   return generated;
 }
 
+function getTasksStorageKey(): string {
+  return tokenStorage.getTenantScopedKey(STORAGE_KEY);
+}
+
 function getStoredTasks(): TaskItem[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    localStorage.removeItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getTasksStorageKey());
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
@@ -465,7 +471,8 @@ function getStoredTasks(): TaskItem[] {
 
 function saveTasks(tasks: TaskItem[]) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.setItem(getTasksStorageKey(), JSON.stringify(tasks));
     window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: tasks }));
   } catch (e) {
     console.error('Failed to save tasks:', e);
@@ -481,9 +488,11 @@ export function useTaskNotificationStore() {
     };
 
     window.addEventListener(EVENT_NAME, handleUpdate);
+    window.addEventListener('tenant-context-updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
     return () => {
       window.removeEventListener(EVENT_NAME, handleUpdate);
+      window.removeEventListener('tenant-context-updated', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
     };
   }, []);
@@ -567,6 +576,10 @@ export function useTaskNotificationStore() {
       return live;
     });
 
+    // CRIT-26: bỏ qua khi nội dung không đổi để tránh vòng lặp render vô hạn
+    if (JSON.stringify(merged) === JSON.stringify(existing)) {
+      return;
+    }
     saveTasks(merged);
     setTasks(merged);
   };

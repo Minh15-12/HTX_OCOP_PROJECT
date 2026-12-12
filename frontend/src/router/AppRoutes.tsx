@@ -73,15 +73,19 @@ export const AppRoutes: React.FC = () => {
             <Route path="/dashboard" element={<DashboardPage />} />
 
             {/* QUẢN LÝ HTX Module */}
-            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_BOARD_MEMBER']} />}>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_BOARD_MEMBER', 'HTX_SUPERVISOR', 'ACCOUNTANT', 'AGRICULTURE_OFFICER', 'STOREKEEPER', 'HTX_STAFF', 'OCOP_PREPARER', 'AUDITOR']} />}>
               <Route path="/cooperative" element={<CoopProfilePage />} />
+            </Route>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_BOARD_MEMBER', 'HTX_SUPERVISOR', 'HTX_MEMBER']} />}>
               <Route path="/meetings" element={<MeetingsPage />} />
             </Route>
-            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_STAFF', 'ACCOUNTANT']} />}>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'HTX_STAFF', 'ACCOUNTANT', 'STOREKEEPER', 'AGRICULTURE_OFFICER', 'AUDITOR']} />}>
               <Route path="/members" element={<MembersPage />} />
             </Route>
-            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'ACCOUNTANT']} />}>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'ACCOUNTANT']} />}>
               <Route path="/capital" element={<CapitalPage />} />
+            </Route>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'ACCOUNTANT', 'AUDITOR']} />}>
               <Route path="/profit-distribution" element={<ProfitPage />} />
               <Route path="/profit" element={<ProfitPage />} />
               <Route path="/finance" element={<FinancePage />} />
@@ -89,7 +93,7 @@ export const AppRoutes: React.FC = () => {
             </Route>
 
             {/* Agriculture Production Module */}
-            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_STAFF', 'AGRICULTURE_OFFICER', 'HTX_MEMBER', 'OCOP_PREPARER']} />}>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'HTX_STAFF', 'AGRICULTURE_OFFICER', 'HTX_MEMBER', 'OCOP_PREPARER']} />}>
               <Route path="/agriculture/plots" element={<FarmPlotsPage />} />
               <Route path="/agriculture/seasons" element={<CropSeasonsPage />} />
               <Route path="/agriculture/logs" element={<FarmingLogsPage />} />
@@ -100,27 +104,39 @@ export const AppRoutes: React.FC = () => {
             </Route>
 
             {/* Inventory & Products Module */}
-            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_STAFF', 'STOREKEEPER', 'ACCOUNTANT', 'AGRICULTURE_OFFICER']} />}>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'HTX_STAFF', 'STOREKEEPER', 'ACCOUNTANT', 'AGRICULTURE_OFFICER', 'AUDITOR']} />}>
               <Route path="/inventory/materials" element={<MaterialsPage />} />
               <Route path="/tools/:serial" element={<ToolDetailPage />} />
             </Route>
-            <Route path="/inventory/products" element={<ProductsPage />} />
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'STOREKEEPER', 'AGRICULTURE_OFFICER', 'HTX_STAFF', 'HTX_MEMBER', 'OCOP_PREPARER']} />}>
+              <Route path="/inventory/products" element={<ProductsPage />} />
+            </Route>
 
             {/* OCOP Digital Suite Module */}
-            <Route path="/ocop/criteria" element={<CriteriaPage />} />
-            <Route path="/ocop/dossiers" element={<DossiersPage />} />
-            <Route path="/ocop/dossiers/new" element={<CreateDossierWizardPage />} />
-            <Route path="/ocop/dossiers/create" element={<CreateDossierWizardPage />} />
-            <Route path="/ocop/dossiers/:id" element={<DossierDetailPage />} />
-            <Route path="/ocop/evidences" element={<EvidencesPage />} />
-            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'CHAIRMAN', 'COUNCIL_CHAIR', 'COUNCIL_MEMBER', 'EVALUATOR']} />}>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'AGRICULTURE_OFFICER', 'HTX_STAFF', 'HTX_MEMBER', 'OCOP_PREPARER', 'RECEIVING_REVIEWER', 'EVIDENCE_REVIEWER', 'EVALUATOR', 'COUNCIL_CHAIR', 'COUNCIL_MEMBER', 'COUNCIL_SECRETARY', 'AUTHORITY', 'CRITERIA_ADMIN']} />}>
+              <Route path="/ocop/criteria" element={<CriteriaPage />} />
+            </Route>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'HTX_STAFF', 'OCOP_PREPARER', 'RECEIVING_REVIEWER', 'EVIDENCE_REVIEWER', 'EVALUATOR', 'COUNCIL_CHAIR', 'COUNCIL_MEMBER', 'COUNCIL_SECRETARY', 'AUTHORITY', 'AUDITOR']} />}>
+              <Route path="/ocop/dossiers" element={<DossiersPage />} />
+              <Route path="/ocop/dossiers/:id" element={<DossierDetailPage />} />
+              <Route path="/ocop/reports" element={<OcopReportsPage />} />
+            </Route>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'OCOP_PREPARER']} />}>
+              <Route path="/ocop/dossiers/new" element={<CreateDossierWizardPage />} />
+              <Route path="/ocop/dossiers/create" element={<CreateDossierWizardPage />} />
+            </Route>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'HTX_STAFF', 'OCOP_PREPARER', 'RECEIVING_REVIEWER', 'EVIDENCE_REVIEWER', 'EVALUATOR', 'COUNCIL_CHAIR', 'COUNCIL_MEMBER', 'COUNCIL_SECRETARY']} />}>
+              <Route path="/ocop/evidences" element={<EvidencesPage />} />
+            </Route>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'CHAIRMAN', 'COUNCIL_CHAIR', 'COUNCIL_MEMBER', 'COUNCIL_SECRETARY', 'EVALUATOR', 'AUTHORITY']} />}>
               <Route path="/ocop/evaluation" element={<EvaluationsPage />} />
               <Route path="/ocop/decisions" element={<DecisionsPage />} />
             </Route>
-            <Route path="/ocop/reports" element={<OcopReportsPage />} />
 
             {/* System & Audit Modules */}
-            <Route path="/reports" element={<ReportsPage />} />
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'ACCOUNTANT', 'AGRICULTURE_OFFICER', 'HTX_STAFF', 'OCOP_PREPARER', 'COUNCIL_CHAIR', 'COUNCIL_SECRETARY', 'AUTHORITY', 'CRITERIA_ADMIN', 'AUDITOR', 'REPORT_VIEWER']} />}>
+              <Route path="/reports" element={<ReportsPage />} />
+            </Route>
             <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_SUPERVISOR', 'AUDITOR']} />}>
               <Route path="/audit" element={<AuditPage />} />
               <Route path="/system/audit" element={<AuditPage />} />

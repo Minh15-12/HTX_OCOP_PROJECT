@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { tokenStorage } from './tokenStorage';
 
 export interface Role {
   id: string;
@@ -70,6 +71,9 @@ export interface SystemSettings {
 
 const SETTINGS_STORAGE_KEY = 'htx_ocop_system_settings';
 
+const getSettingsStorageKey = (coopId?: string | null) =>
+  tokenStorage.getTenantScopedKey(SETTINGS_STORAGE_KEY, coopId);
+
 const defaultSettings: SystemSettings = {
   system_name: 'Hệ thống Quản lý HTX-OCOP',
   managing_unit: 'Ban Quản trị Hợp tác xã',
@@ -88,37 +92,42 @@ const defaultSettings: SystemSettings = {
 };
 
 export const systemService = {
+  getCachedSettings(coopId?: string | null): SystemSettings | null {
+    if (typeof window === 'undefined' || typeof localStorage === 'undefined') return null;
+    try {
+      localStorage.removeItem(SETTINGS_STORAGE_KEY);
+      const local = localStorage.getItem(getSettingsStorageKey(coopId));
+      if (local) {
+        return { ...defaultSettings, ...JSON.parse(local) };
+      }
+    } catch {
+      // Ignore malformed cached settings
+    }
+    return null;
+  },
+
   async getSettings(): Promise<SystemSettings> {
     try {
       const res: any = await apiClient.get('/system-settings');
       const data = res.data || res;
       if (data && data.system_name) {
-        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(data));
+        localStorage.removeItem(SETTINGS_STORAGE_KEY);
+        localStorage.setItem(getSettingsStorageKey(), JSON.stringify(data));
         return data;
       }
     } catch (e) {
-      console.warn('API getSettings warning, fallback to local storage:', e);
+      console.warn('API getSettings warning, fallback to tenant-scoped local storage:', e);
     }
-    const local = localStorage.getItem(SETTINGS_STORAGE_KEY);
-    if (local) {
-      try {
-        return { ...defaultSettings, ...JSON.parse(local) };
-      } catch (e) {}
-    }
-    return defaultSettings;
+    return this.getCachedSettings() || defaultSettings;
   },
 
   async updateSettings(data: Partial<SystemSettings>): Promise<SystemSettings> {
-    let updated: any = null;
-    try {
-      const res: any = await apiClient.put('/system-settings', data);
-      updated = res.data || res;
-    } catch (e) {
-      console.warn('API updateSettings warning, fallback to local storage:', e);
-    }
-    const current = (await this.getSettings()) || defaultSettings;
+    const res: any = await apiClient.put('/system-settings', data);
+    const updated = res?.data || res;
+    const current = this.getCachedSettings() || defaultSettings;
     const merged: SystemSettings = { ...current, ...data, ...(updated || {}) };
-    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(merged));
+    localStorage.removeItem(SETTINGS_STORAGE_KEY);
+    localStorage.setItem(getSettingsStorageKey(), JSON.stringify(merged));
 
     // Dispatch event for real-time UI updates across components (e.g., Sidebar)
     if (typeof window !== 'undefined') {
