@@ -117,11 +117,13 @@ export function useFarmingLogsPageData() {
     if (paramSeasonId) {
       setSelectedSeasonId(paramSeasonId);
     } else if (seasons.length > 0 && selectedSeasonId === 'ALL') {
-      setSelectedSeasonId(seasons[0].id);
+      const preferredSeason = seasons.find((s) => s.status === 'ACTIVE') || seasons[0];
+      setSelectedSeasonId(preferredSeason.id);
     }
   }, [paramSeasonId, seasons, selectedSeasonId]);
 
-  const currentSeason = seasons.find((s) => s.id === selectedSeasonId) || seasons[0];
+  const currentSeason =
+    seasons.find((s) => s.id === selectedSeasonId) || seasons.find((s) => s.status === 'ACTIVE') || seasons[0];
   const isSeasonReadOnly = currentSeason?.status === 'COMPLETED' || currentSeason?.logbook_status === 'FROZEN_ARCHIVED';
 
   // Query Thửa Đất
@@ -161,6 +163,7 @@ export function useFarmingLogsPageData() {
     const greenPending = pendingLogs.filter((l) => (l.ics_risk_tier || 'GREEN') === 'GREEN').length;
     const yellowPending = pendingLogs.filter((l) => l.ics_risk_tier === 'YELLOW').length;
     const redPending = pendingLogs.filter((l) => l.ics_risk_tier === 'RED').length;
+    const rejectedCount = activeLogs.filter((l) => (l.status || '').toUpperCase() === 'REJECTED').length;
     const backdatedCount = activeLogs.filter((l) => l.is_backdated).length;
     const gpsUnverifiedCount = activeLogs.filter((l) => l.is_gps_verified === false).length;
     const anomalyCount = activeLogs.filter((l) => l.is_backdated || l.is_gps_verified === false).length;
@@ -169,6 +172,7 @@ export function useFarmingLogsPageData() {
       greenPending,
       yellowPending,
       redPending,
+      rejectedCount,
       backdatedCount,
       gpsUnverifiedCount,
       anomalyCount,
@@ -458,6 +462,50 @@ export function useFarmingLogsPageData() {
     setCurrentPage(1);
   };
 
+  const handleSelectRiskTier = (tier: 'ALL' | IcsRiskTier) => {
+    setRiskTierFilter(tier);
+    if (tier !== 'ALL') {
+      setIcsStatusFilter('SUBMITTED');
+    }
+    setCurrentPage(1);
+  };
+
+  const handleQuickFilterTier = (tier: 'RED' | 'YELLOW' | 'GREEN') => {
+    setActiveTab('all_logs');
+    setRiskTierFilter(tier);
+    setIcsStatusFilter('SUBMITTED');
+    setAnomalyFilter('ALL');
+    setSplitViewEnabled(false);
+    setCurrentPage(1);
+  };
+
+  const handleQuickFilterRejected = () => {
+    setActiveTab('all_logs');
+    setRiskTierFilter('ALL');
+    setIcsStatusFilter('REJECTED');
+    setAnomalyFilter('ALL');
+    setSplitViewEnabled(false);
+    setCurrentPage(1);
+  };
+
+  const handleOpenIcsSplitView = () => {
+    setActiveTab('all_logs');
+    setRiskTierFilter('ALL');
+    setIcsStatusFilter('SUBMITTED');
+    setAnomalyFilter('ALL');
+    setSplitViewEnabled(true);
+    setCurrentPage(1);
+  };
+
+  const handleOpenGreenBatchFromHeader = () => {
+    setActiveTab('all_logs');
+    setRiskTierFilter('GREEN');
+    setIcsStatusFilter('SUBMITTED');
+    setAnomalyFilter('ALL');
+    setBatchVerifyOpen(true);
+    setCurrentPage(1);
+  };
+
   return {
     currentUserId: user?.id,
     queryClient,
@@ -554,5 +602,10 @@ export function useFarmingLogsPageData() {
     handleOpenRejectModal,
     handleConfirmReject,
     clearAllFilters,
+    handleSelectRiskTier,
+    handleQuickFilterTier,
+    handleQuickFilterRejected,
+    handleOpenIcsSplitView,
+    handleOpenGreenBatchFromHeader,
   };
 }

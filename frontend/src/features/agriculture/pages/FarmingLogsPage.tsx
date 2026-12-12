@@ -42,22 +42,31 @@ export const FarmingLogsPage: React.FC = () => {
         onOpenDossierModal={() => data.setIsDossierModalOpen(true)}
         onExportExcel={data.handleExportExcel}
         isExporting={data.isExporting}
+        isSeasonReadOnly={!!data.isSeasonReadOnly}
         icsSummary={data.icsSummary}
         activeTab={data.activeTab}
         onSelectTab={data.setActiveTab}
         totalLogsCount={data.logsList.length}
         onQuickFilterPending={() => {
           data.setActiveTab('all_logs');
+          data.setRiskTierFilter('ALL');
           data.setIcsStatusFilter('SUBMITTED');
           data.setAnomalyFilter('ALL');
+          data.setSplitViewEnabled(false);
           data.setCurrentPage(1);
         }}
         onQuickFilterAnomalies={() => {
           data.setActiveTab('all_logs');
+          data.setRiskTierFilter('ALL');
           data.setIcsStatusFilter('ALL');
           data.setAnomalyFilter('ALL_FLAGS');
+          data.setSplitViewEnabled(false);
           data.setCurrentPage(1);
         }}
+        onQuickFilterTier={data.handleQuickFilterTier}
+        onQuickFilterRejected={data.handleQuickFilterRejected}
+        onOpenSplitView={data.handleOpenIcsSplitView}
+        onOpenGreenBatch={data.handleOpenGreenBatchFromHeader}
       />
 
       <FarmingLogsKpiStats stats={data.stats} />
@@ -131,7 +140,7 @@ export const FarmingLogsPage: React.FC = () => {
           icsStatusFilter={data.icsStatusFilter}
           onIcsStatusChange={data.setIcsStatusFilter}
           riskTierFilter={data.riskTierFilter}
-          onRiskTierChange={data.setRiskTierFilter}
+          onRiskTierChange={data.handleSelectRiskTier}
           splitViewEnabled={data.splitViewEnabled}
           onToggleSplitView={() => data.setSplitViewEnabled((prev) => !prev)}
           onOpenBatchVerify={() => data.setBatchVerifyOpen(true)}

@@ -186,9 +186,16 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
 
         <div className="p-5 overflow-y-auto space-y-4 text-xs">
           {log.rejection_reason && (
-            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900">
-              <strong className="block text-[11px] uppercase text-rose-700">Lý do ICS từ chối:</strong>
-              <p className="font-semibold mt-0.5 break-words">{log.rejection_reason}</p>
+            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 space-y-2">
+              <div>
+                <strong className="block text-[11px] uppercase text-rose-700">Lý do ICS từ chối:</strong>
+                <p className="font-semibold mt-0.5 break-words whitespace-normal">{log.rejection_reason}</p>
+              </div>
+              <div className="pt-2 border-t border-rose-200/80 text-[11px] text-rose-900 flex flex-wrap gap-x-4 gap-y-1">
+                <span><strong>Bước 1:</strong> Đọc kỹ lý do ở trên</span>
+                <span><strong>Bước 2:</strong> Sửa số/ngày/thuốc hoặc chọn tab <em>Đánh dấu Hủy</em> nếu bấm trùng</span>
+                <span><strong>Bước 3:</strong> Bấm chạm mẫu giải trình nhanh &amp; Gửi lại</span>
+              </div>
             </div>
           )}
 
@@ -261,14 +268,31 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
               )}
 
               <div>
-                <label className="block text-[11px] font-black text-emerald-900 mb-1">
+                <label className="block text-[11px] font-black text-emerald-900 mb-1.5">
                   Lý do chỉnh sửa &amp; Giải trình gửi Ban Kỹ thuật ICS *
                 </label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {[
+                    'Ghi nhầm liều lượng / đơn vị, đã chỉnh đúng theo vỏ bao',
+                    'Đã tách 2 thuốc thành 2 lần phun riêng biệt',
+                    'Ghi nhầm ngày thực hiện, đã chỉnh đúng ngày phun',
+                    'Đã bổ sung tên thuốc mua ngoài danh mục theo thực tế',
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setCorrectionReason(preset)}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-[11px] font-bold transition cursor-pointer text-left"
+                    >
+                      + {preset}
+                    </button>
+                  ))}
+                </div>
                 <textarea
                   rows={2}
                   value={correctionReason}
                   onChange={(e) => setCorrectionReason(e.target.value)}
-                  placeholder="VD: Nhập nhầm đơn vị ml sang lít, đã điều chỉnh đúng liều thực tế trên vỏ bao..."
+                  placeholder="Hoặc bấm chọn nhanh gợi ý phía trên rồi sửa lại theo thực tế..."
                   className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 text-xs font-medium"
                 />
               </div>
@@ -294,14 +318,30 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
                 <strong className="text-rose-700">ĐÃ HỦY (VOIDED)</strong> để phục vụ thanh tra, không tính vào ngày cách ly PHI hoặc đối soát vật tư.
               </div>
               <div>
-                <label className="block text-[11px] font-black text-rose-900 mb-1">
+                <label className="block text-[11px] font-black text-rose-900 mb-1.5">
                   Lý do đánh dấu hủy bản ghi (bắt buộc) *
                 </label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {[
+                    'Bấm gửi trùng 2 lần liên tiếp lúc mất sóng 4G',
+                    'Chọn nhầm thửa đất khác khi ghi chép',
+                    'Không có đợt phun/chăm sóc này trong thực tế',
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setVoidReason(preset)}
+                      className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-900 text-[11px] font-bold transition cursor-pointer text-left"
+                    >
+                      + {preset}
+                    </button>
+                  ))}
+                </div>
                 <textarea
                   rows={3}
                   value={voidReason}
                   onChange={(e) => setVoidReason(e.target.value)}
-                  placeholder="VD: Bấm gửi nhầm 2 lần liên tiếp lúc mất sóng 4G..."
+                  placeholder="Hoặc bấm chọn nhanh gợi ý phía trên..."
                   className="w-full rounded-xl border border-rose-300 bg-rose-50/30 px-3 py-2 text-xs font-medium"
                 />
               </div>

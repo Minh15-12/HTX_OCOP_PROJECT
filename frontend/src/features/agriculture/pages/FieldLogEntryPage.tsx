@@ -19,6 +19,7 @@ import {
 import { FieldPlotSelectorCard, FieldPlotItem } from '../components/field/FieldPlotSelectorCard';
 import { FieldLogQuickForm } from '../components/field/FieldLogQuickForm';
 import { CorrectRejectedLogModal } from '../components/field/CorrectRejectedLogModal';
+import { FieldRejectedAndGuideSection } from '../components/field/FieldRejectedAndGuideSection';
 import { fetchAllPlots, FarmPlot } from '@/services/farmPlotApi';
 import { fetchCropSeasons, CropSeason } from '@/services/cropSeasonApi';
 import { fetchFarmingLogs, createFarmingLog } from '@/services/farmingLogApi';
@@ -290,13 +291,11 @@ export const FieldLogEntryPage: React.FC = () => {
     return filtered.length > 0 ? filtered.slice(0, 5) : allLogs.slice(0, 5);
   }, [allLogs, selectedPlot]);
 
-  // Các nhật ký bị từ chối thẩm định ICS cần giải trình/sửa lại
+  // Các nhật ký bị từ chối thẩm định ICS cần giải trình/sửa lại trên toàn bộ thửa phụ trách
   const rejectedLogs = useMemo(() => {
     const plotIds = new Set(plots.map((p) => p.id));
-    return allLogs.filter(
-      (l) => l.status === 'REJECTED' && (selectedPlot ? l.plot_id === selectedPlot.id : plotIds.has(l.plot_id))
-    );
-  }, [allLogs, plots, selectedPlot]);
+    return allLogs.filter((l) => l.status === 'REJECTED' && (plotIds.size === 0 || plotIds.has(l.plot_id)));
+  }, [allLogs, plots]);
 
   const handleFormSubmit = async (payload: FarmingLogPayload) => {
     setIsSubmitting(true);
@@ -394,6 +393,20 @@ export const FieldLogEntryPage: React.FC = () => {
         </div>
       )}
 
+      {/* 1.5. Cảnh báo nhật ký bị trả về (toàn bộ thửa phụ trách) & Hướng dẫn 3 bước cho bà con */}
+      <FieldRejectedAndGuideSection
+        rejectedLogs={rejectedLogs}
+        isManagerOrOfficer={isManagerOrOfficer}
+        onStartCorrection={(rl) => {
+          const matchedPlot = plots.find((p) => p.id === rl.plot_id);
+          if (matchedPlot) {
+            setSelectedPlot(matchedPlot);
+          }
+          setEditingLogForCorrection(rl);
+        }}
+        onNavigateLogbook={() => navigate('/agriculture/logs')}
+      />
+
       {/* 2. Thửa đất canh tác (Assigned Plots) */}
       <section className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
@@ -462,50 +475,6 @@ export const FieldLogEntryPage: React.FC = () => {
         )}
       </section>
 
-      {/* 2.5. Cảnh báo Nhật ký bị từ chối thẩm định ICS */}
-      {rejectedLogs.length > 0 && (
-        <div className="rounded-2xl border-2 border-rose-300 bg-rose-50 p-4 space-y-2 text-xs text-rose-950 shadow-xs">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2 font-black text-rose-800">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>
-                Có {rejectedLogs.length} nhật ký bị từ chối thẩm định ICS — cần kiểm tra &amp; ghi lại/giải trình:
-              </span>
-            </div>
-            {isManagerOrOfficer && (
-              <button
-                type="button"
-                onClick={() => navigate('/agriculture/logs')}
-                className="px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold text-[11px] transition cursor-pointer"
-              >
-                Mở Sổ Hậu Kiểm để sửa
-              </button>
-            )}
-          </div>
-          <div className="space-y-1.5">
-            {rejectedLogs.slice(0, 3).map((rl) => (
-              <div key={rl.id} className="p-2.5 rounded-xl bg-white/90 border border-rose-200 flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <span className="font-mono font-bold text-rose-900">{rl.plot_code}</span>
-                  <span className="text-slate-500 mx-1.5">&bull; {rl.activity_date}</span>
-                  <span className="font-semibold text-rose-800 break-words">
-                    Lý do: {rl.rejection_reason || 'Cần bổ sung thông tin giải trình'}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setEditingLogForCorrection(rl)}
-                  className="px-3 py-1.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-black text-[11px] flex items-center gap-1.5 shrink-0 transition cursor-pointer"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Sửa &amp; Giải trình</span>
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* 3. Form Ghi nhật ký nhanh (Form tác nghiệp) */}
       <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-4">
         <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
@@ -543,6 +512,21 @@ export const FieldLogEntryPage: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {selectedPlot?.is_in_quarantine && (
+          <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3.5 text-xs text-amber-950 flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div className="space-y-0.5 break-words whitespace-normal">
+              <p className="font-black text-amber-900">
+                Cảnh báo cách ly PHI trên thửa {selectedPlot.plot_code}: Còn {selectedPlot.phi_days_remaining} ngày cách ly
+                {selectedPlot.safe_harvest_date ? ` (an toàn thu hoạch từ ${selectedPlot.safe_harvest_date})` : ''}.
+              </p>
+              <p className="text-[11.5px] text-amber-800 font-medium leading-relaxed">
+                Hệ thống sẽ <strong>khóa ghi nhận Thu hoạch</strong> cho đến hết thời gian cách ly thuốc BVTV. Bà con vẫn ghi bình thường các việc chăm sóc, tưới nước hoặc bón phân hữu cơ.
+              </p>
+            </div>
+          </div>
+        )}
 
         {selectedPlot ? (
           <FieldLogQuickForm
@@ -701,8 +685,12 @@ export const FieldLogEntryPage: React.FC = () => {
         onClose={() => setEditingLogForCorrection(null)}
         log={editingLogForCorrection}
         onSuccess={() => {
-          void queryClient.invalidateQueries({ queryKey: ['farmingLogs'] });
+          void queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+          void queryClient.invalidateQueries({ queryKey: ['farmingLogsPendingSummary'] });
+          void queryClient.invalidateQueries({ queryKey: ['pendingFarmingLogsDashboard'] });
+          void queryClient.invalidateQueries({ queryKey: ['notifications'] });
           void queryClient.invalidateQueries({ queryKey: ['farmPlots'] });
+          void refetchLogs();
         }}
       />
     </div>

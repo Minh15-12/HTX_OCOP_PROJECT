@@ -86,7 +86,7 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
         <div className="flex items-center gap-2 text-rose-950">
           <ShieldAlert className="w-4 h-4 text-rose-700" />
           <h4 className="text-xs font-black uppercase tracking-wider">
-            Thành phần Phối trộn Bình phun (Tank-Mix) &bull; Poka-Yoke
+            Thành phần Phối trộn Bình phun (Tank-Mix) &bull; Tự kiểm tra thuốc cấm &amp; xung đột
           </h4>
         </div>
         <button
@@ -451,7 +451,7 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
           {compatibilityResult?.warnings && compatibilityResult.warnings.length > 0 && (
             <ul className="space-y-1.5 text-[11px]">
               {compatibilityResult.warnings.map((w, i) => (
-                <li key={i} className="p-2 rounded-xl bg-white/85 border border-current/15 break-words">
+                <li key={i} className="p-2 rounded-xl bg-white/85 border border-current/15 break-words whitespace-normal">
                   <strong className="font-bold">[{w.pair.join(' × ')}]</strong> {w.reason}
                   {w.recommendation && <div className="text-slate-600 mt-0.5">→ {w.recommendation}</div>}
                 </li>
@@ -459,14 +459,43 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
             </ul>
           )}
 
+          {compatibilityResult &&
+            (compatibilityResult.overall_severity === 'PROHIBITED' ||
+              compatibilityResult.overall_severity === 'CRITICAL_CONFLICT' ||
+              compatibilityResult.overall_severity === 'CAUTION') && (
+              <div className="p-2.5 rounded-xl bg-white/95 border border-current/25 text-[11px] leading-relaxed break-words whitespace-normal">
+                <strong className="font-black block mb-0.5">Hướng dẫn xử lý cho bà con:</strong>
+                {compatibilityResult.overall_severity === 'PROHIBITED' && (
+                  <span>
+                    Bấm nút xóa <strong>(×)</strong> ở dòng thuốc bị cấm hoặc chọn lại đúng thuốc được phép trong danh mục HTX trước khi gửi nhật ký.
+                  </span>
+                )}
+                {compatibilityResult.overall_severity === 'CRITICAL_CONFLICT' && (
+                  <span>
+                    Không trộn chung 2 thuốc này vào cùng một bình. Hãy <strong>tách ra phun làm 2 lần/2 ngày riêng</strong>, hoặc bấm nút xóa để chọn thuốc thay thế an toàn.
+                  </span>
+                )}
+                {compatibilityResult.overall_severity === 'CAUTION' && (
+                  <span>
+                    Nên pha thử lượng nhỏ trong cốc nước (<strong>Jar Test</strong>) 1–2 phút xem có kết tủa/vón cục không, sau đó pha lần lượt theo đúng thứ tự bên dưới.
+                  </span>
+                )}
+              </div>
+            )}
+
           {compatibilityResult?.wales_order && compatibilityResult.wales_order.length >= 2 && (
-            <div className="pt-1.5 border-t border-current/15 text-[11px]">
-              <strong className="block mb-1">Thứ tự hòa thuốc chuẩn W-A-L-E-S (từ trái qua phải):</strong>
+            <div className="pt-1.5 border-t border-current/15 text-[11px] space-y-1.5">
+              <div>
+                <strong className="block">Thứ tự hòa thuốc chuẩn W-A-L-E-S (từ trái qua phải):</strong>
+                <span className="text-[10.5px] opacity-85 block">
+                  W: Cốm hòa nước &bull; A: Bột thấm nước &bull; L: Sữa/Lỏng &bull; E: Nhũ dầu &bull; S: Bám dính
+                </span>
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 {compatibilityResult.wales_order.map((step, i) => (
                   <span
                     key={i}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white font-bold border border-slate-200 text-slate-800"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white font-bold border border-slate-200 text-slate-800 break-words whitespace-normal"
                   >
                     <span className="px-1 rounded bg-slate-800 text-white font-mono text-[10px]">{step.code}</span>
                     <span>{step.material_name}</span>

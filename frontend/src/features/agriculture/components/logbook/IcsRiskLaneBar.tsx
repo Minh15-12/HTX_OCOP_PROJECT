@@ -66,7 +66,7 @@ export const IcsRiskLaneBar: React.FC<IcsRiskLaneBarProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
         <button
           type="button"
           onClick={() => onSelectTier('ALL')}
@@ -78,6 +78,9 @@ export const IcsRiskLaneBar: React.FC<IcsRiskLaneBarProps> = ({
         >
           <div className="text-[10.5px] font-bold uppercase text-slate-500">Tất cả Luồng chờ duyệt</div>
           <div className="text-lg font-black text-slate-900 mt-0.5">{counts.allPending}</div>
+          <div className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">
+            Hiển thị toàn bộ phiếu chờ (chọn trạng thái bên dưới nếu cần xem Đã duyệt/Từ chối)
+          </div>
         </button>
 
         <button
@@ -93,6 +96,9 @@ export const IcsRiskLaneBar: React.FC<IcsRiskLaneBarProps> = ({
             <ShieldAlert className="w-3.5 h-3.5" /> Luồng Đỏ (Ưu tiên khẩn)
           </div>
           <div className="text-lg font-black text-rose-800 mt-0.5">{counts.redPending}</div>
+          <div className="text-[10.5px] text-rose-700 mt-0.5 leading-snug">
+            Trùng ảnh SHA / Lệch GPS &gt;50m / Xung đột thuốc &rarr; Soát kỹ &amp; Từ chối
+          </div>
         </button>
 
         <button
@@ -108,6 +114,9 @@ export const IcsRiskLaneBar: React.FC<IcsRiskLaneBarProps> = ({
             <AlertTriangle className="w-3.5 h-3.5" /> Luồng Vàng (Cần rà soát)
           </div>
           <div className="text-lg font-black text-amber-800 mt-0.5">{counts.yellowPending}</div>
+          <div className="text-[10.5px] text-amber-800 mt-0.5 leading-snug">
+            Phun BVTV / Thuốc mua ngoài danh mục &rarr; Đối chiếu 2 cột &amp; Chuẩn hóa
+          </div>
         </button>
 
         <button
@@ -123,6 +132,9 @@ export const IcsRiskLaneBar: React.FC<IcsRiskLaneBarProps> = ({
             <CheckCircle2 className="w-3.5 h-3.5" /> Luồng Xanh (Chuẩn duyệt lô)
           </div>
           <div className="text-lg font-black text-emerald-800 mt-0.5">{counts.greenPending}</div>
+          <div className="text-[10.5px] text-emerald-700 mt-0.5 leading-snug">
+            Đủ GPS + Ảnh thật hợp lệ &rarr; Duyệt lô hàng loạt trong 1 bấm
+          </div>
         </button>
       </div>
     </div>

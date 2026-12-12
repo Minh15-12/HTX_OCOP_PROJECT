@@ -97,6 +97,8 @@ class FarmingLogService
             'material',
             'items.material',
             'attachments',
+            'revisions.corrector',
+            'amendments',
             'materialUsages',
             'phiCalculations',
         ]);

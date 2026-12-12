@@ -255,13 +255,14 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                           )}
                         </td>
                         {/* ICS Audit Column */}
-                        <td className="py-3 px-4 whitespace-nowrap">
+                        <td className="py-3 px-4 align-top">
                           {(() => {
                             const statusUpper = (log.status || 'SUBMITTED').toUpperCase();
                             const riskTier = log.ics_risk_tier || 'GREEN';
                             const isDupPhoto = Array.isArray(log.attachments) && log.attachments.some((a) => a.is_duplicate_hash);
                             const revCount = log.revision_count ?? log.revisions?.length ?? 0;
                             const amendCount = log.amendments?.length ?? 0;
+                            const summaryFlags = log.precheck_results?.summary_flags ?? [];
 
                             return (
                               <>
@@ -274,7 +275,7 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                                       <Ban className="w-3 h-3 text-slate-600" /> Đã hủy (VOIDED)
                                     </span>
                                     {log.void_reason && (
-                                      <span className="block text-[9.5px] text-slate-600 max-w-[140px] truncate" title={log.void_reason}>
+                                      <span className="block text-[9.5px] text-slate-600 max-w-[200px] whitespace-normal break-words" title={log.void_reason}>
                                         {log.void_reason}
                                       </span>
                                     )}
@@ -299,7 +300,7 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                                       <AlertTriangle className="w-3 h-3 text-rose-600" /> Từ chối
                                     </span>
                                     {log.rejection_reason && (
-                                      <span className="block text-[9.5px] text-rose-700 max-w-[120px] truncate" title={log.rejection_reason}>
+                                      <span className="block text-[9.5px] text-rose-700 max-w-[220px] whitespace-normal break-words" title={log.rejection_reason}>
                                         {log.rejection_reason}
                                       </span>
                                     )}
@@ -310,7 +311,7 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                                   </span>
                                 )}
 
-                                <div className="flex flex-wrap items-center gap-1 mt-1">
+                                <div className="flex flex-wrap items-center gap-1 mt-1 max-w-[240px]">
                                   {statusUpper !== 'VOIDED' && (
                                     <span
                                       className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-black border ${
@@ -344,6 +345,18 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                                       Lùi &gt;48h
                                     </span>
                                   )}
+                                  {summaryFlags.map((flag, idx) => (
+                                    <span
+                                      key={idx}
+                                      className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-bold border whitespace-normal break-words ${
+                                        riskTier === 'RED'
+                                          ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                          : 'bg-amber-50 text-amber-900 border-amber-200'
+                                      }`}
+                                    >
+                                      {flag}
+                                    </span>
+                                  ))}
                                 </div>
                                 {log.hash_sha256 && (
                                   <span className="block text-[9px] font-mono text-emerald-800 mt-0.5" title={`SHA-256: ${log.hash_sha256}`}>

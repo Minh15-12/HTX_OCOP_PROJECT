@@ -67,13 +67,13 @@ class FarmingLogResource extends JsonResource
             'attachments' => $this->whenLoaded('attachments', function () {
                 return $this->attachments->map(fn ($att) => [
                     'id' => $att->id,
-                    'role' => $att->role,
-                    'file_name' => $att->file_name,
+                    'role' => $att->attachment_role ?? $att->role,
+                    'file_name' => $att->file_name ?? ($att->storage_path ? basename((string) $att->storage_path) : null),
                     'mime_type' => $att->mime_type,
                     'sha256_hash' => $att->sha256_hash,
                     'is_duplicate_hash' => (bool) $att->is_duplicate_hash,
                     'duplicate_of_log_id' => $att->duplicate_of_log_id,
-                    'captured_at' => $att->captured_at?->toIso8601String(),
+                    'captured_at' => ($att->captured_at ?? $att->created_at)?->toIso8601String(),
                 ])->values();
             }),
             'material_id' => $this->material_id,
