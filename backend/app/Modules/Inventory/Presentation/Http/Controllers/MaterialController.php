@@ -20,7 +20,7 @@ class MaterialController extends BaseController
 
     public function index(Request $request): JsonResponse
     {
-        if (!Gate::allows('INVENTORY.READ')) {
+        if (!Gate::allows('INVENTORY.READ') && !Gate::allows('AGRICULTURE.READ') && !Gate::allows('FARMING_LOG.CREATE')) {
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem danh mục vật tư', status: 403);
         }
 
@@ -44,7 +44,7 @@ class MaterialController extends BaseController
 
     public function show(string $id): JsonResponse
     {
-        if (!Gate::allows('INVENTORY.READ')) {
+        if (!Gate::allows('INVENTORY.READ') && !Gate::allows('AGRICULTURE.READ') && !Gate::allows('FARMING_LOG.CREATE')) {
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem chi tiết vật tư', status: 403);
         }
 

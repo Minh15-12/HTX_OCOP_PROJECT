@@ -167,6 +167,9 @@ class FarmingLogService
         } else {
             $query->orderBy('activity_date', 'desc');
         }
+        if ($sortField !== 'created_at') {
+            $query->orderBy('created_at', 'desc');
+        }
 
         return $query->paginate(min(max($perPage, 1), 100));
     }

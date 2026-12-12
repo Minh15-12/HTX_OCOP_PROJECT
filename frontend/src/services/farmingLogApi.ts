@@ -75,8 +75,25 @@ export function calculateSafeHarvestDate(activityDateStr: string, phiDays: numbe
   return date.toISOString().split('T')[0];
 }
 
+function normalizeFarmingLogItem(log: any): FarmingLog {
+  return {
+    ...log,
+    plot_name: log.plot_name || (log.plot_code ? `Thửa ${log.plot_code}` : 'Thửa đất'),
+    safe_harvest_date: log.safe_harvest_date || calculateSafeHarvestDate(log.activity_date, log.phi_days || 0),
+    performer_name: log.performer_name || log.performed_by_name || 'Xã viên / Kỹ thuật viên',
+  };
+}
+
+function extractPagedRows(res: any): { rows: any[]; lastPage: number } {
+  const rows = Array.isArray(res?.data) ? res.data : Array.isArray(res?.data?.data) ? res.data.data : [];
+  const lastPage = Number(res?.meta?.last_page ?? res?.data?.meta?.last_page ?? 1);
+  return { rows, lastPage: Number.isFinite(lastPage) && lastPage > 0 ? lastPage : 1 };
+}
+
 /**
  * Fetch all farming logs with search and filter.
+ * When `page` is not explicitly specified, automatically fetches remaining pages
+ * so cooperatives with >100 logs still load complete ICS triage and logbook data.
  */
 export async function fetchFarmingLogs(params?: {
   search?: string;
@@ -93,16 +110,30 @@ export async function fetchFarmingLogs(params?: {
   date_from?: string;
   date_to?: string;
   per_page?: number;
+  page?: number;
 }): Promise<FarmingLog[]> {
   const queryParams = { per_page: 100, ...params };
-  const res: any = await apiClient.get('/farming-logs', { params: queryParams });
-  const remoteData = res?.data?.data ?? res?.data ?? [];
-  return (Array.isArray(remoteData) ? remoteData : []).map((log: any) => ({
-    ...log,
-    plot_name: log.plot_name || (log.plot_code ? `Thửa ${log.plot_code}` : 'Thửa đất'),
-    safe_harvest_date: log.safe_harvest_date || calculateSafeHarvestDate(log.activity_date, log.phi_days || 0),
-    performer_name: log.performer_name || log.performed_by_name || 'Xã viên / Kỹ thuật viên',
-  }));
+  const firstRes: any = await apiClient.get('/farming-logs', { params: queryParams });
+  const { rows: firstRows, lastPage } = extractPagedRows(firstRes);
+
+  if (params?.page || lastPage <= 1) {
+    return firstRows.map(normalizeFarmingLogItem);
+  }
+
+  const maxAutoPages = Math.min(lastPage, 25);
+  const pageRequests: Promise<any>[] = [];
+  for (let p = 2; p <= maxAutoPages; p += 1) {
+    pageRequests.push(apiClient.get('/farming-logs', { params: { ...queryParams, page: p } }));
+  }
+
+  const extraResponses = await Promise.all(pageRequests);
+  const combined = [...firstRows];
+  for (const extraRes of extraResponses) {
+    const { rows } = extractPagedRows(extraRes);
+    combined.push(...rows);
+  }
+
+  return combined.map(normalizeFarmingLogItem);
 }
 
 /**

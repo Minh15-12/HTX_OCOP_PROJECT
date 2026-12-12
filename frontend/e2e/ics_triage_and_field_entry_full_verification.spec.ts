@@ -1,0 +1,706 @@
+import { test, expect, Page, APIRequestContext } from '@playwright/test';
+import zlib from 'node:zlib';
+import { getE2EAuth, E2E_API_BASE } from './helpers/e2eAuthHelper';
+
+function makeUniquePngBuffer(seed = Date.now()): Buffer {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n += 1) {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c;
+  }
+  const crc32 = (buf: Buffer) => {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i += 1) c = table[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body), 0);
+    return Buffer.concat([len, body, crc]);
+  };
+  const width = 64;
+  const height = 64;
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const s = Math.abs(Math.floor(seed));
+  const raw = Buffer.alloc(height * (1 + width * 3));
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (1 + width * 3);
+    raw[rowStart] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const idx = rowStart + 1 + x * 3;
+      const band = ((Math.floor(x / 8) + Math.floor(y / 8) + s) % 5) * 48;
+      raw[idx] = (band + ((s * 13 + x * 3) % 40)) & 0xff;
+      raw[idx + 1] = (((s * 31 + y * 5 + band) % 255)) & 0xff;
+      raw[idx + 2] = (((s * 7 + (x ^ y) * 19) % 255)) & 0xff;
+    }
+  }
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', zlib.deflateSync(raw)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+async function setBrowserSession(page: Page, request: APIRequestContext, username: string) {
+  const auth = await getE2EAuth(request, username, 'password123');
+  const coopObj = {
+    id: auth.user.cooperative_id || 'a60ccf85-7301-43f7-b6d3-b25f72c75b78',
+    cooperative_code: auth.user.cooperative_code || 'HTX-TANTIEN-01',
+    legal_name: auth.user.cooperative_name || 'Hợp tác xã Nông nghiệp Tân Tiến',
+    status: 'ACTIVE',
+  };
+  await page.addInitScript(
+    ({ token, user, coop }) => {
+      if (!sessionStorage.getItem('e2e_session_locked')) {
+        localStorage.setItem('htx_ocop_token', token);
+        localStorage.setItem('htx_ocop_user', JSON.stringify(user));
+        localStorage.setItem('htx_ocop_cooperative', JSON.stringify(coop));
+        sessionStorage.setItem('e2e_session_locked', '1');
+      }
+    },
+    { token: auth.token, user: auth.user, coop: coopObj }
+  );
+  return auth;
+}
+
+test.describe.serial(
+  'Full Verification — Kiểm tra đầy đủ dữ liệu & Toàn bộ các trường hợp Tác nghiệp ngoài đồng + Hậu kiểm ICS 3 Luồng',
+  () => {
+    let server500s: string[] = [];
+    let apiPendingSummary: any = null;
+    let totalLogsCount = 0;
+    let mainActiveSeasonId = '';
+    let mainActiveSeasonLogsCount = 0;
+    let mainSeasonTierCounts = {
+      pending: 0,
+      greenPending: 0,
+      yellowPending: 0,
+      redPending: 0,
+      rejected: 0,
+    };
+
+    test.beforeEach(async ({ page }) => {
+      server500s = [];
+      page.on('response', (res) => {
+        if (res.status() >= 500) {
+          server500s.push(`${res.status()} ${res.request().method()} ${res.url()}`);
+        }
+      });
+    });
+
+    test.afterEach(() => {
+      expect(server500s, `Unexpected HTTP >= 500 responses: ${server500s.join('; ')}`).toEqual([]);
+    });
+
+    test('C1: Kiểm tra tính đầy đủ dữ liệu gốc trên API (nhiều trang >100 logs, 3 luồng ICS, REJECTED, PHI, Catalog 58 hoạt chất)', async ({
+      request,
+    }) => {
+      const auth = await getE2EAuth(request, 'admin_htx', 'password123');
+      const headers = { Authorization: `Bearer ${auth.token}` };
+
+      // 1. Check pending-summary
+      const summaryRes = await request.get(`${E2E_API_BASE}/farming-logs/pending-summary`, { headers });
+      expect(summaryRes.ok()).toBeTruthy();
+      apiPendingSummary = (await summaryRes.json()).data;
+
+      expect(apiPendingSummary.pending_count).toBeGreaterThanOrEqual(10);
+      expect(apiPendingSummary.green_pending_count).toBeGreaterThanOrEqual(4);
+      expect(apiPendingSummary.yellow_pending_count).toBeGreaterThanOrEqual(3);
+      expect(apiPendingSummary.red_pending_count).toBeGreaterThanOrEqual(3);
+      expect(apiPendingSummary.rejected_count).toBeGreaterThanOrEqual(2);
+      expect(apiPendingSummary.critical_conflict_count).toBeGreaterThanOrEqual(1);
+
+      // 2. Fetch ALL pages of /farming-logs to compare completeness with UI
+      const page1Res = await request.get(`${E2E_API_BASE}/farming-logs?per_page=100&page=1`, { headers });
+      expect(page1Res.ok()).toBeTruthy();
+      const page1Body = await page1Res.json();
+      const total = Number(page1Body.meta?.total ?? page1Body.data.length);
+      const lastPage = Number(page1Body.meta?.last_page ?? 1);
+      const allLogs: any[] = [...(page1Body.data || [])];
+      for (let p = 2; p <= lastPage; p += 1) {
+        const pRes = await request.get(`${E2E_API_BASE}/farming-logs?per_page=100&page=${p}`, { headers });
+        expect(pRes.ok()).toBeTruthy();
+        allLogs.push(...((await pRes.json()).data || []));
+      }
+      totalLogsCount = allLogs.length;
+      expect(totalLogsCount).toBe(total);
+      expect(totalLogsCount).toBeGreaterThan(100); // Docker DB currently has 102 logs -> exercises multi-page loading!
+
+      // 3. Identify the active season with most ICS items (same deterministic pick as UI)
+      const seasonsRes = await request.get(`${E2E_API_BASE}/crop-seasons`, { headers });
+      expect(seasonsRes.ok()).toBeTruthy();
+      const seasons = (await seasonsRes.json()).data || [];
+      const activeSeasons = seasons.filter((s: any) => s.status === 'ACTIVE');
+      expect(activeSeasons.length).toBeGreaterThanOrEqual(1);
+
+      let bestSeason = activeSeasons[0];
+      let bestScore = -1;
+      for (const s of activeSeasons) {
+        const sLogs = allLogs.filter((l) => l.crop_season_id === s.id);
+        const actionCnt = sLogs.filter((l) => ['SUBMITTED', 'REJECTED'].includes((l.status || '').toUpperCase())).length;
+        const score = actionCnt * 10000 + sLogs.length;
+        if (score > bestScore) {
+          bestScore = score;
+          bestSeason = s;
+        }
+      }
+      mainActiveSeasonId = bestSeason.id;
+      const seasonLogs = allLogs.filter((l) => l.crop_season_id === mainActiveSeasonId && l.status !== 'VOIDED');
+      mainActiveSeasonLogsCount = allLogs.filter((l) => l.crop_season_id === mainActiveSeasonId).length;
+      const seasonPending = seasonLogs.filter((l) => (l.status || 'SUBMITTED').toUpperCase() === 'SUBMITTED');
+      mainSeasonTierCounts = {
+        pending: seasonPending.length,
+        greenPending: seasonPending.filter((l) => (l.ics_risk_tier || 'GREEN') === 'GREEN').length,
+        yellowPending: seasonPending.filter((l) => l.ics_risk_tier === 'YELLOW').length,
+        redPending: seasonPending.filter((l) => l.ics_risk_tier === 'RED').length,
+        rejected: seasonLogs.filter((l) => (l.status || '').toUpperCase() === 'REJECTED').length,
+      };
+      expect(mainSeasonTierCounts.redPending).toBeGreaterThanOrEqual(3);
+      expect(mainSeasonTierCounts.yellowPending).toBeGreaterThanOrEqual(3);
+      expect(mainSeasonTierCounts.greenPending).toBeGreaterThanOrEqual(4);
+      expect(mainSeasonTierCounts.rejected).toBeGreaterThanOrEqual(2);
+
+      // 4. Verify Agrochemical Catalog has >= 50 active ingredients including banned Chlorpyrifos Ethyl
+      const catRes = await request.get(`${E2E_API_BASE}/agrochemical-catalog/ingredients`, { headers });
+      expect(catRes.ok()).toBeTruthy();
+      const catBody = await catRes.json();
+      const ingredients = catBody.data || [];
+      expect(ingredients.length).toBeGreaterThanOrEqual(50);
+      expect(ingredients.some((i: any) => i.canonical_name === 'Chlorpyrifos Ethyl' && i.regulatory_status === 'BANNED')).toBeTruthy();
+
+      // 5. Verify quarantine plot exists
+      const plotsRes = await request.get(`${E2E_API_BASE}/farm-plots?per_page=100`, { headers });
+      expect(plotsRes.ok()).toBeTruthy();
+      const plots = (await plotsRes.json()).data || [];
+      expect(plots.some((p: any) => p.status === 'IN_QUARANTINE')).toBeTruthy();
+    });
+
+    test('C2: Nông dân (/agriculture/field-entry) — Đầy đủ phiếu trả về đầu trang, cảnh báo PHI, hướng dẫn 3 bước, Tank-Mix Đỏ/Vàng/Cấm & W-A-L-E-S, Modal sửa/hủy', async ({
+      page,
+      request,
+    }) => {
+      await setBrowserSession(page, request, 'xavien01');
+
+      // Monitor all /farming-logs page calls to verify page 1 & page 2 both load
+      const farmingLogPagesCalled: string[] = [];
+      page.on('response', (res) => {
+        if (res.url().includes('/api/v1/farming-logs?') && res.status() === 200) {
+          farmingLogPagesCalled.push(res.url());
+        }
+      });
+
+      await page.goto('/agriculture/field-entry');
+
+      // 1. Banner cảnh báo đỏ ngay đầu trang phải hiển thị ĐỦ các phiếu REJECTED + hướng dẫn 3 bước
+      const rejectedBanner = page.getByLabel('Cảnh báo nhật ký cần sửa lại');
+      await expect(rejectedBanner).toBeVisible({ timeout: 15000 });
+      await expect(rejectedBanner).toContainText(/Cần Sửa \/ Ghi Lại Ngay/i);
+      await expect(rejectedBanner).toContainText('Xem lý do trả về');
+      await expect(rejectedBanner).toContainText('Chọn đúng cách xử lý');
+      await expect(rejectedBanner).toContainText('Giữ chuẩn VietGAP');
+
+      // Verify multi-page loading completed and all rejected items appeared
+      expect(farmingLogPagesCalled.some((u) => u.includes('page=2'))).toBeTruthy();
+      await expect(rejectedBanner.getByRole('button', { name: /Sửa & Gửi lại ngay/i }).first()).toBeVisible();
+      const rejectedButtonsCount = await rejectedBanner.getByRole('button', { name: /Sửa & Gửi lại ngay/i }).count();
+      expect(rejectedButtonsCount).toBeGreaterThanOrEqual(2);
+
+      // 2. Thanh Hướng dẫn nhanh 3 bước ghi mới ngoài đồng
+      const guideBtn = page.getByRole('button', { name: /Hướng dẫn nhanh 3 bước ghi Nhật ký An toàn/i });
+      await expect(guideBtn).toBeVisible();
+      await guideBtn.click();
+      await expect(page.getByText('Bước 1: Chọn đúng thửa đất')).toBeVisible();
+      await expect(page.getByText('Bước 2: Chọn thuốc & kiểm tra bình pha')).toBeVisible();
+      await expect(page.getByText('Bước 3: Chụp ảnh nhãn & Bấm Gửi')).toBeVisible();
+
+      // 3. Chọn thửa đang cách ly PHI (PLOT-TT-XV001-01) -> kiểm tra cảnh báo PHI cam hiện ra rõ ràng
+      const quarantinePlotBtn = page.getByRole('button', { name: /PLOT-TT-XV001-01/i }).first();
+      await expect(quarantinePlotBtn).toBeVisible();
+      await quarantinePlotBtn.click();
+      await expect(page.getByText(/Cảnh báo cách ly PHI trên thửa PLOT-TT-XV001-01/i)).toBeVisible();
+      await expect(page.getByText(/khóa ghi nhận Thu hoạch/i)).toBeVisible();
+
+      // 4. Mở Modal Sửa & Gửi lại từ banner đầu trang -> kiểm tra chip lý do nhanh ở cả 2 tab CORRECT & VOID
+      await rejectedBanner.getByRole('button', { name: /Sửa & Gửi lại ngay/i }).first().click();
+      await expect(page.getByText(/Lý do ICS từ chối:/i)).toBeVisible();
+      await expect(page.getByText(/Đọc kỹ lý do ở trên/)).toBeVisible();
+      await expect(page.getByText(/\+ Ghi nhầm liều lượng \/ đơn vị/)).toBeVisible();
+
+      // Switch to tab VOID -> check chip + nguyên tắc Không tẩy xóa
+      await page.getByRole('button', { name: /Đánh dấu Hủy \(Ghi nhầm \/ Trùng\)/i }).click();
+      await expect(page.getByText(/Nguyên tắc VietGAP/i)).toBeVisible();
+      const voidChip = page.getByRole('button', { name: /\+ Bấm gửi trùng 2 lần liên tiếp/i });
+      await expect(voidChip).toBeVisible();
+      await voidChip.click();
+      await expect(page.locator('textarea[placeholder*="gợi ý"]').last()).toHaveValue(/Bấm gửi trùng 2 lần/);
+      await page.getByRole('button', { name: 'Đóng' }).first().click();
+      await expect(page.getByText(/Nguyên tắc VietGAP/i)).toBeHidden();
+
+      // 5. Form Tank-Mix ngoài đồng: kiểm tra ĐỎ (CRITICAL_CONFLICT), VÀNG (CAUTION + W-A-L-E-S), CẤM (PROHIBITED)
+      await page.getByRole('button', { name: /Thuốc BVTV/i }).first().click();
+      await expect(page.getByText(/Thành phần Phối trộn Bình phun \(Tank-Mix\) • Tự kiểm tra thuốc cấm & xung đột/i)).toBeVisible();
+
+      // Thêm dòng thứ 2 để phối trộn 2 hoạt chất
+      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
+      const activeIngredientInputs = page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]');
+      expect(await activeIngredientInputs.count()).toBeGreaterThanOrEqual(2);
+
+      // 5a: Xung đột MỨC ĐỎ (Copper Hydroxide + Trichoderma) + kiểm tra mở TankMixConflictModal
+      const materialNameInputs = page.locator('input[placeholder*="Tên thuốc thương mại"]');
+      await materialNameInputs.nth(0).fill('Norshield 86.2WG');
+      await materialNameInputs.nth(1).fill('Trichoderma Bio-VT');
+      await activeIngredientInputs.nth(0).fill('Copper Hydroxide');
+      await activeIngredientInputs.nth(1).fill('Trichoderma');
+      await expect(page.getByText(/XUNG ĐỘT NGHIÊM TRỌNG \(MỨC ĐỎ\)/i)).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText('Hướng dẫn xử lý cho bà con:')).toBeVisible();
+      await expect(page.getByText(/tách ra phun làm 2 lần\/2 ngày riêng/i)).toBeVisible();
+
+      await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
+      await page.locator('input[type="file"]').first().setInputFiles({
+        name: `e2e_red_${Date.now()}.png`,
+        mimeType: 'image/png',
+        buffer: makeUniquePngBuffer(Date.now() + 101),
+      });
+      await page.getByRole('button', { name: /Kiểm tra & Nộp Nhật Ký/i }).click();
+      await expect(page.getByText(/Cảnh báo Tương kỵ Nghiêm trọng \(Mức Đỏ\)/i)).toBeVisible({ timeout: 8000 });
+      await expect(page.getByRole('button', { name: /Chưa pha \/ Tách bình riêng/i })).toBeVisible();
+      await page.getByRole('button', { name: /Đã lỡ pha & phun mất rồi/i }).click();
+      await expect(page.getByRole('button', { name: /Xác nhận Đã Phun & Mở Test KCS/i })).toBeVisible();
+      await page.getByRole('button', { name: 'Đóng', exact: true }).first().click();
+
+      // 5b: Lưu ý MỨC VÀNG + Thứ tự W-A-L-E-S (Emamectin benzoate WG + Petroleum Oil EC)
+      await activeIngredientInputs.nth(0).fill('Emamectin benzoate');
+      await activeIngredientInputs.nth(1).fill('Petroleum Oil');
+      await expect(page.getByText(/LƯU Ý PHỐI TRỘN \(MỨC VÀNG\)/i)).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText(/Jar Test/i).first()).toBeVisible();
+      await expect(page.getByText(/Thứ tự hòa thuốc chuẩn W-A-L-E-S/i)).toBeVisible();
+      await expect(page.getByText(/W: Cốm hòa nước • A: Bột thấm nước • L: Sữa\/Lỏng • E: Nhũ dầu • S: Bám dính/)).toBeVisible();
+
+      // 5c: Thuốc CẤM SỬ DỤNG (Chlorpyrifos Ethyl) -> hiện cảnh báo CẤM + nút hướng dẫn + khóa submit
+      await activeIngredientInputs.nth(0).fill('Chlorpyrifos Ethyl');
+      await expect(page.getByText(/CẤM SỬ DỤNG \/ HOẠT CHẤT BỊ ĐÌNH CHỈ/i)).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText(/Bấm nút xóa \(×\) ở dòng thuốc bị cấm/i)).toBeVisible();
+      const disabledSubmitBtn = page.getByRole('button', { name: /Không thể lưu \(Chứa hoạt chất CẤM/i });
+      await expect(disabledSubmitBtn).toBeDisabled();
+
+      // 6. Test tạo mới + Hủy mềm thực tế bằng tài khoản xavien01 rồi kiểm tra cache tự refresh (không chạm 12 demo logs)
+      await page.getByRole('button', { name: /Dinh dưỡng & Tưới Fertigation/i }).first().click();
+      await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
+      const uniqueDesc = `E2E Kiểm thử tạo & hủy nhanh ${Date.now()}`;
+      await page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(uniqueDesc);
+
+      // Attach unique valid image via file input
+      const fileInput = page.locator('input[type="file"]').first();
+      await fileInput.setInputFiles({
+        name: `e2e_field_${Date.now()}.png`,
+        mimeType: 'image/png',
+        buffer: makeUniquePngBuffer(Date.now() + 202),
+      });
+
+      const submitBtn = page.getByRole('button', { name: /Kiểm tra & Nộp Nhật Ký/i });
+      await expect(submitBtn).toBeEnabled();
+      await submitBtn.click();
+
+      // Confirm inside FieldLogReviewModal
+      const confirmSendBtn = page.getByRole('button', { name: /Xác nhận Gửi Nhật Ký/i });
+      await expect(confirmSendBtn).toBeVisible({ timeout: 8000 });
+      const createRespPromise = page.waitForResponse(
+        (r) => r.url().includes('/api/v1/farming-logs') && r.request().method() === 'POST'
+      );
+      await confirmSendBtn.click();
+      const createResp = await createRespPromise;
+      expect(createResp.ok()).toBeTruthy();
+
+      // Verify timeline refreshes automatically and displays newly created item
+      await expect(page.getByText(uniqueDesc)).toBeVisible({ timeout: 10000 });
+
+      // Open Sửa / Hủy on that exact new timeline row and soft-void it to keep DB clean
+      const newLogRow = page
+        .locator('div', { hasText: uniqueDesc })
+        .filter({ has: page.getByRole('button', { name: /Sửa \/ Hủy/i }) })
+        .last();
+      await newLogRow.getByRole('button', { name: /Sửa \/ Hủy/i }).click();
+      await page.getByRole('button', { name: /Đánh dấu Hủy \(Ghi nhầm \/ Trùng\)/i }).click();
+      await page.getByRole('button', { name: /\+ Không có đợt phun\/chăm sóc này/i }).click();
+      const voidRespPromise = page.waitForResponse((r) => r.url().includes('/void') && r.request().method() === 'POST');
+      await page.getByRole('button', { name: /Xác Nhận Hủy Bản Ghi \(VOIDED\)/i }).click();
+      const voidResp = await voidRespPromise;
+      expect(voidResp.ok()).toBeTruthy();
+
+      // Verify ['farming-logs'] cache invalidation updates status badge to Đã hủy (VOIDED) without page reload!
+      await expect(page.getByText('Đã hủy (VOIDED)').first()).toBeVisible({ timeout: 10000 });
+    });
+
+    test('C3: Kỹ sư / Quản trị ICS (/agriculture/logs) — Tự chọn vụ ACTIVE có dữ liệu, Phễu 3 Luồng khớp 100% số lượng, Soát Nhanh 2 cột, Chuẩn hóa thuốc mới, Duyệt lô Luồng Xanh', async ({
+      page,
+      request,
+    }) => {
+      // Refresh live ground-truth counts for the target ACTIVE season right before C3 runs
+      const adminAuth = await getE2EAuth(request, 'admin_htx', 'password123');
+      const headers = { Authorization: `Bearer ${adminAuth.token}` };
+      const firstPageRes = await request.get(`${E2E_API_BASE}/farming-logs?per_page=100&page=1`, { headers });
+      const firstPageJson = await firstPageRes.json();
+      const liveLogs: any[] = [...(firstPageJson.data || [])];
+      const lp = Number(firstPageJson.meta?.last_page ?? 1);
+      for (let p = 2; p <= lp; p += 1) {
+        const pRes = await request.get(`${E2E_API_BASE}/farming-logs?per_page=100&page=${p}`, { headers });
+        liveLogs.push(...((await pRes.json()).data || []));
+      }
+      const liveSeasonLogsAll = liveLogs.filter((l) => l.crop_season_id === mainActiveSeasonId);
+      const liveSeasonActive = liveSeasonLogsAll.filter((l) => (l.status || '').toUpperCase() !== 'VOIDED');
+      const liveSeasonPending = liveSeasonActive.filter((l) => (l.status || 'SUBMITTED').toUpperCase() === 'SUBMITTED');
+      mainActiveSeasonLogsCount = liveSeasonLogsAll.length;
+      mainSeasonTierCounts = {
+        pending: liveSeasonPending.length,
+        greenPending: liveSeasonPending.filter((l) => (l.ics_risk_tier || 'GREEN') === 'GREEN').length,
+        yellowPending: liveSeasonPending.filter((l) => l.ics_risk_tier === 'YELLOW').length,
+        redPending: liveSeasonPending.filter((l) => l.ics_risk_tier === 'RED').length,
+        rejected: liveSeasonActive.filter((l) => (l.status || '').toUpperCase() === 'REJECTED').length,
+      };
+
+      await setBrowserSession(page, request, 'canbo_nongnghiep01');
+
+      const logPagesCalled: string[] = [];
+      page.on('response', (res) => {
+        if (res.url().includes('/api/v1/farming-logs?') && res.status() === 200) {
+          logPagesCalled.push(res.url());
+        }
+      });
+
+      // Navigate WITHOUT ?season_id= to verify smart default ACTIVE season selection!
+      await page.goto('/agriculture/logs');
+
+      // 1. Verify header automatically selected the ACTIVE season containing our ICS workload
+      const seasonSelect = page.locator('main select').first();
+      await expect(seasonSelect).toHaveValue(mainActiveSeasonId, { timeout: 15000 });
+      expect(logPagesCalled.some((u) => u.includes('page=2'))).toBeTruthy();
+
+      // 2. Verify top ICS HeaderBar shows exact live counts matching API/DB
+      await expect(page.getByText(/Bàn Hậu kiểm Nội bộ ICS \(Phễu 3 Luồng\)/i)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Ghi Nhật Ký Ngoài Đồng' })).toBeVisible();
+
+      const redHeaderPill = page.getByRole('button', { name: new RegExp(`🔴\\s*${mainSeasonTierCounts.redPending}\\s*Luồng Đỏ`, 'i') });
+      const yellowHeaderPill = page.getByRole('button', { name: new RegExp(`🟡\\s*${mainSeasonTierCounts.yellowPending}\\s*Luồng Vàng`, 'i') });
+      const greenHeaderPill = page.getByRole('button', { name: new RegExp(`🟢\\s*${mainSeasonTierCounts.greenPending}\\s*Luồng Xanh`, 'i') });
+      const rejectedHeaderPill = page.getByRole('button', { name: new RegExp(`❌\\s*${mainSeasonTierCounts.rejected}\\s*Đã trả về`, 'i') });
+
+      await expect(redHeaderPill).toBeVisible();
+      await expect(yellowHeaderPill).toBeVisible();
+      await expect(greenHeaderPill).toBeVisible();
+      await expect(rejectedHeaderPill).toBeVisible();
+
+      // Verify Tab VII keeps Playwright-compatible text AND indicates Hậu kiểm ICS
+      await expect(
+        page.getByRole('button', { name: new RegExp(`Hậu kiểm ICS.*Tất Cả Nhật Ký \\(${mainActiveSeasonLogsCount}\\)`, 'i') })
+      ).toBeVisible();
+
+      // 3. Click 🔴 Luồng Đỏ -> must jump to Tab VII, sync Status = SUBMITTED, and render EXACT redPending rows!
+      await redHeaderPill.click();
+      await expect(page.getByText(/Phễu Phân Luồng Hậu Kiểm ICS/i)).toBeVisible();
+      await expect(page.getByLabel('Lọc theo trạng thái ICS')).toHaveValue('SUBMITTED');
+      await expect(page.getByText(new RegExp(`Đang hiển thị\\s*${mainSeasonTierCounts.redPending}\\s*/\\s*${mainActiveSeasonLogsCount}`, 'i'))).toBeVisible();
+      const redTableRows = page.locator('tbody tr');
+      expect(await redTableRows.count()).toBe(mainSeasonTierCounts.redPending);
+      await expect(page.getByText('Ảnh trùng SHA').first()).toBeVisible();
+
+      // 4. Click 🟡 Luồng Vàng inside IcsRiskLaneBar -> must render EXACT yellowPending rows!
+      await page.getByRole('button', { name: /Luồng Vàng \(Cần rà soát\)/i }).click();
+      await expect(page.getByLabel('Lọc theo trạng thái ICS')).toHaveValue('SUBMITTED');
+      await expect(page.getByText(new RegExp(`Đang hiển thị\\s*${mainSeasonTierCounts.yellowPending}\\s*/\\s*${mainActiveSeasonLogsCount}`, 'i'))).toBeVisible();
+      expect(await page.locator('tbody tr').count()).toBe(mainSeasonTierCounts.yellowPending);
+
+      // 5. Click 🟢 Luồng Xanh inside IcsRiskLaneBar -> count matches 100%!
+      await page.getByRole('button', { name: /Luồng Xanh \(Chuẩn duyệt lô\)/i }).click();
+      await expect(page.getByLabel('Lọc theo trạng thái ICS')).toHaveValue('SUBMITTED');
+      await expect(page.getByText(new RegExp(`Đang hiển thị\\s*${mainSeasonTierCounts.greenPending}\\s*/\\s*${mainActiveSeasonLogsCount}`, 'i'))).toBeVisible();
+
+      // 6. Click ❌ Đã trả về in HeaderBar -> shows ALL REJECTED rows with full non-truncated text!
+      await rejectedHeaderPill.click();
+      await expect(page.getByLabel('Lọc theo trạng thái ICS')).toHaveValue('REJECTED');
+      expect(await page.locator('tbody tr').count()).toBe(mainSeasonTierCounts.rejected);
+
+      // 7. Click "Mở Soát Nhanh 2 Cột (Đỏ → Vàng)" -> inspect Red & Yellow cases in Split-View
+      await page.getByRole('button', { name: /Mở Soát Nhanh 2 Cột/i }).click();
+      await expect(page.getByText(new RegExp(`Hàng đợi Hậu kiểm \\(${mainSeasonTierCounts.pending}\\)`))).toBeVisible();
+
+      // Verify first queue item is RED (priority sorting: RED -> YELLOW -> GREEN)
+      const firstQueueBadge = page.locator('button', { hasText: 'RED' }).first();
+      await expect(firstQueueBadge).toBeVisible();
+
+      // Inspect RED queue items and verify duplicate SHA-256 photo warning appears
+      const redQueueCount = await page.locator('button', { hasText: 'RED' }).count();
+      expect(redQueueCount).toBeGreaterThanOrEqual(3);
+      let foundDupPhotoWarning = false;
+      for (let idx = 0; idx < redQueueCount; idx += 1) {
+        await page.locator('button', { hasText: 'RED' }).nth(idx).click();
+        await page.waitForTimeout(300);
+        if ((await page.getByText(/CẢNH BÁO TRÙNG MÃ BĂM SHA-256/i).count()) > 0) {
+          foundDupPhotoWarning = true;
+          await expect(page.getByText(/CẢNH BÁO TRÙNG MÃ BĂM SHA-256/i)).toBeVisible();
+          break;
+        }
+      }
+      expect(foundDupPhotoWarning).toBeTruthy();
+
+      // Inspect queue item with unknown external pesticide GoldMancozeb 80WP (seeded on plotB: PLOT-TT-XV001-02 or similar YELLOW)
+      const extQueueItem = page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i }).first();
+      await expect(extQueueItem).toBeVisible();
+      const extCount = await page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i }).count();
+      let foundUnknownPromo = false;
+      for (let idx = 0; idx < extCount; idx += 1) {
+        await page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i }).nth(idx).click();
+        await page.waitForTimeout(400);
+        if ((await page.getByText(/GoldMancozeb 80WP/i).count()) > 0) {
+          foundUnknownPromo = true;
+          await expect(page.getByText(/Phát hiện thuốc mới \/ tự mua ngoài danh mục chuẩn HTX/i)).toBeVisible();
+          break;
+        }
+      }
+      expect(foundUnknownPromo).toBeTruthy();
+
+      // 8. Click "Duyệt Lô Luồng Xanh" in HeaderBar -> verify Batch Verify modal opens cleanly with eligible Green logs
+      await page.getByRole('button', { name: new RegExp(`Duyệt Lô Luồng Xanh \\(${mainSeasonTierCounts.greenPending}\\)`, 'i') }).click();
+      await expect(page.getByText(/Duyệt Nhanh Có Kiểm Soát \(Luồng Xanh\)/i)).toBeVisible({ timeout: 10000 });
+      await expect(page.getByRole('button', { name: /Ký Duyệt Lô \(\d+ bản ghi\)/i })).toBeVisible();
+      await page.getByRole('button', { name: 'Hủy', exact: true }).click();
+      await expect(page.getByText(/Duyệt Nhanh Có Kiểm Soát \(Luồng Xanh\)/i)).toBeHidden();
+    });
+
+    test('C4: Vòng đời Thực chiến khép kín (SoD admin_htx → Nông dân gửi Xanh + Thuốc ngoài DM Vàng → ICS Từ chối → Nông dân Sửa & Gửi lại v1 → ICS Duyệt đơn + Duyệt Lô khóa Spot-Check)', async ({
+      browser,
+      request,
+    }) => {
+      const uid = Date.now().toString().slice(-6);
+      const descGreen = `E2E-C4-GREEN Chăm sóc cây ${uid}`;
+      const extDrugName = `ThuocNgoaiE2E_${uid} 50WP`;
+      const descYellow = `E2E-C4-YELLOW Phun ngoài danh mục ${uid}`;
+
+      const openAs = async (username: string) => {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const page = await context.newPage();
+        page.on('response', (res) => {
+          if (res.status() >= 500) {
+            server500s.push(`${res.status()} ${res.request().method()} ${res.url()}`);
+          }
+        });
+        await setBrowserSession(page, request, username);
+        return { context, page };
+      };
+
+      // Step 1: Nông dân xavien01 tạo 2 phiếu mới (1 Xanh CARE trên XV003 + 1 Vàng SPRAYING thuốc mua ngoài trên XV004) ở đúng mùa ACTIVE
+      const s1 = await openAs('xavien01');
+      try {
+        await s1.page.goto('/agriculture/field-entry');
+        const plotCardA = s1.page.getByRole('button', { name: /PLOT-TT-XV003-01/i }).first();
+        await expect(plotCardA).toBeVisible({ timeout: 15000 });
+        await plotCardA.click();
+
+        // Đảm bảo chọn đúng mùa vụ ACTIVE chính
+        const seasonDropdown = s1.page.locator('main select').first();
+        if ((await seasonDropdown.count()) > 0) {
+          await seasonDropdown.selectOption(mainActiveSeasonId).catch(() => {});
+        }
+
+        // 1a. Phiếu A (CARE - Luồng Xanh)
+        await s1.page.getByRole('button', { name: /Chăm sóc & Tỉa cành/i }).first().click();
+        await s1.page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
+        await s1.page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(descGreen);
+        await s1.page.locator('input[type="file"]').first().setInputFiles({
+          name: `c4_green_${uid}.png`,
+          mimeType: 'image/png',
+          buffer: makeUniquePngBuffer(Number(uid) + 11),
+        });
+        await s1.page.getByRole('button', { name: /Kiểm tra & Nộp Nhật Ký/i }).click();
+        const postGreen = s1.page.waitForResponse(
+          (r) => r.url().includes('/api/v1/farming-logs') && r.request().method() === 'POST'
+        );
+        await s1.page.getByRole('button', { name: /Xác nhận Gửi Nhật Ký/i }).click();
+        expect((await postGreen).ok()).toBeTruthy();
+        await expect(s1.page.getByText(descGreen)).toBeVisible({ timeout: 10000 });
+
+        // 1b. Phiếu B (SPRAYING thuốc tự mua ngoài danh mục - Luồng Vàng trên thửa PLOT-TT-XV017-01 cùng vụ ACTIVE chính)
+        const plotCardB = s1.page.getByRole('button', { name: /PLOT-TT-XV017-01/i }).first();
+        await expect(plotCardB).toBeVisible({ timeout: 10000 });
+        await plotCardB.click();
+        if ((await seasonDropdown.count()) > 0) {
+          await seasonDropdown.selectOption(mainActiveSeasonId).catch(() => {});
+        }
+        await s1.page.getByRole('button', { name: /Thuốc BVTV/i }).first().click();
+        await s1.page.locator('input[placeholder*="Tên thuốc thương mại"]').first().fill(extDrugName);
+        await s1.page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').first().fill(`HoatChatLa_${uid}`);
+        await s1.page.getByLabel(/Thuốc tự mua ngoài HTX/i).check();
+        await s1.page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
+        await s1.page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(descYellow);
+        await s1.page.locator('input[type="file"]').first().setInputFiles({
+          name: `c4_yellow_${uid}.png`,
+          mimeType: 'image/png',
+          buffer: makeUniquePngBuffer(Number(uid) + 22),
+        });
+        await s1.page.getByRole('button', { name: /Kiểm tra & Nộp Nhật Ký/i }).click();
+        const postYellow = s1.page.waitForResponse(
+          (r) => r.url().includes('/api/v1/farming-logs') && r.request().method() === 'POST'
+        );
+        await s1.page.getByRole('button', { name: /Xác nhận Gửi Nhật Ký/i }).click();
+        expect((await postYellow).ok()).toBeTruthy();
+        await expect(s1.page.getByText(descYellow)).toBeVisible({ timeout: 10000 });
+      } finally {
+        await s1.context.close();
+      }
+
+      // Step 2: admin_htx kiểm tra SoD trong Duyệt Lô Luồng Xanh (không hiện phiếu do chính Nguyễn Văn Phú tự tạo!)
+      const s2 = await openAs('admin_htx');
+      try {
+        await s2.page.goto('/agriculture/logs');
+        await expect(s2.page.locator('main select').first()).toHaveValue(mainActiveSeasonId, { timeout: 15000 });
+        await s2.page.getByRole('button', { name: /Duyệt Lô Luồng Xanh/i }).click();
+        const modal = s2.page
+          .locator('div.fixed.inset-0')
+          .filter({ hasText: 'Duyệt Nhanh Có Kiểm Soát (Luồng Xanh)' })
+          .first();
+        await expect(modal).toBeVisible({ timeout: 10000 });
+        await expect(modal.getByText(descGreen)).toBeVisible();
+        await expect(modal.getByText('Nguyễn Văn Phú')).toHaveCount(0);
+        await s2.page.getByRole('button', { name: 'Hủy', exact: true }).click();
+      } finally {
+        await s2.context.close();
+      }
+
+      // Step 3: Kỹ sư canbo_nongnghiep01 mở Soát Nhanh 2 cột -> từ chối Phiếu B (thuốc ngoài DM)
+      const s3 = await openAs('canbo_nongnghiep01');
+      try {
+        await s3.page.goto('/agriculture/logs');
+        await expect(s3.page.locator('main select').first()).toHaveValue(mainActiveSeasonId, { timeout: 15000 });
+        await s3.page.getByRole('button', { name: /Mở Soát Nhanh 2 Cột/i }).click();
+
+        const yellowBtns = s3.page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i });
+        const countY = await yellowBtns.count();
+        let foundB = false;
+        for (let i = 0; i < countY; i += 1) {
+          await yellowBtns.nth(i).click();
+          await s3.page.waitForTimeout(350);
+          if ((await s3.page.getByText(extDrugName).count()) > 0) {
+            foundB = true;
+            await expect(s3.page.getByText(/Phát hiện thuốc mới \/ tự mua ngoài danh mục chuẩn HTX/i)).toBeVisible();
+            break;
+          }
+        }
+        expect(foundB).toBeTruthy();
+
+        await s3.page.getByRole('button', { name: /Sai đơn vị \/ liều lượng hoặc tên hoạt chất/i }).click();
+        const rejectResp = s3.page.waitForResponse((r) => r.url().includes('/reject') && r.request().method() === 'POST');
+        await s3.page.getByRole('button', { name: /Từ chối & Yêu cầu giải trình/i }).click();
+        expect((await rejectResp).ok()).toBeTruthy();
+      } finally {
+        await s3.context.close();
+      }
+
+      // Step 4: Nông dân xavien01 vào lại /agriculture/field-entry -> thấy ngay Phiếu B ở khung đỏ đầu trang -> Sửa & Gửi lại v1
+      const s4 = await openAs('xavien01');
+      try {
+        await s4.page.goto('/agriculture/field-entry');
+        const rejectedBanner = s4.page.getByLabel('Cảnh báo nhật ký cần sửa lại');
+        await expect(rejectedBanner).toBeVisible({ timeout: 15000 });
+        const cardB = rejectedBanner
+          .locator('div.rounded-2xl.bg-white')
+          .filter({ hasText: extDrugName })
+          .first();
+        await expect(cardB).toBeVisible({ timeout: 10000 });
+        await cardB.getByRole('button', { name: /Sửa & Gửi lại ngay/i }).click();
+
+        // Bấm chọn lý do mẫu và lưu phiên bản mới
+        await s4.page.getByRole('button', { name: /\+ Ghi nhầm liều lượng \/ đơn vị/i }).click();
+        const correctResp = s4.page.waitForResponse((r) => r.url().includes('/correct') && r.request().method() === 'POST');
+        await s4.page.getByRole('button', { name: /Lưu Phiên Bản Mới & Gửi Lại ICS/i }).click();
+        expect((await correctResp).ok()).toBeTruthy();
+
+        // Phiếu B đã quay lại SUBMITTED nên biến mất khỏi khung đỏ cần sửa
+        await expect(rejectedBanner.getByText(extDrugName)).toBeHidden({ timeout: 10000 });
+      } finally {
+        await s4.context.close();
+      }
+
+      // Step 5: Kỹ sư duyệt Phiếu B (v1) trong Split-View + Duyệt Lô Luồng Xanh Phiếu A với Spot-Check Guard
+      const s5 = await openAs('canbo_nongnghiep01');
+      try {
+        await s5.page.goto('/agriculture/logs');
+        await expect(s5.page.locator('main select').first()).toHaveValue(mainActiveSeasonId, { timeout: 15000 });
+
+        // 5a. Split-view duyệt Phiếu B (có Sửa lại v1 & lịch sử giải trình)
+        await s5.page.getByRole('button', { name: /Mở Soát Nhanh 2 Cột/i }).click();
+        const yellowBtns = s5.page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i });
+        const countY = await yellowBtns.count();
+        let foundResubmittedB = false;
+        for (let i = 0; i < countY; i += 1) {
+          await yellowBtns.nth(i).click();
+          await s5.page.waitForTimeout(350);
+          if ((await s5.page.getByText(extDrugName).count()) > 0) {
+            foundResubmittedB = true;
+            await expect(s5.page.getByText(/Sửa lại v1/i)).toBeVisible();
+            await expect(s5.page.getByText(/Lịch sử giải trình sửa sai \(1 lần\)/i)).toBeVisible();
+            break;
+          }
+        }
+        expect(foundResubmittedB).toBeTruthy();
+
+        const verifyBResp = s5.page.waitForResponse((r) => r.url().includes('/verify') && r.request().method() === 'POST');
+        await s5.page.getByRole('button', { name: /Phê chuẩn & Chuyển tiếp/i }).click();
+        expect((await verifyBResp).ok()).toBeTruthy();
+
+        // 5b. Duyệt Lô Luồng Xanh: Test Spot-Check guard + duyệt đúng 1 Phiếu A
+        await s5.page.getByRole('button', { name: /Duyệt Lô Luồng Xanh/i }).click();
+        const batchModal = s5.page
+          .locator('div.fixed.inset-0')
+          .filter({ hasText: 'Duyệt Nhanh Có Kiểm Soát (Luồng Xanh)' })
+          .first();
+        await expect(batchModal).toBeVisible({ timeout: 10000 });
+        await expect(batchModal.getByText(descGreen)).toBeVisible();
+
+        // Bỏ tick toàn bộ checkbox trừ dòng descGreen (chú ý keep descGreen checked!)
+        const rowItems = batchModal.locator('div.p-3.rounded-2xl');
+        const itemCount = await rowItems.count();
+        for (let i = 0; i < itemCount; i += 1) {
+          const row = rowItems.nth(i);
+          const isTarget = (await row.getByText(descGreen).count()) > 0;
+          const cb = row.locator('input[type="checkbox"]');
+          if (!isTarget && (await cb.isChecked())) {
+            await cb.uncheck();
+          }
+        }
+        // Tắt hết nút Đã kiểm mẫu đang enabled để chứng minh nút Ký Duyệt Lô bị khóa khi chưa đủ spot-check!
+        const spotActiveBtn = batchModal.locator('button:not([disabled]):has-text("Đã kiểm mẫu")');
+        while ((await spotActiveBtn.count()) > 0) {
+          await spotActiveBtn.first().click();
+        }
+        const batchSubmitBtn = batchModal.getByRole('button', { name: /Ký Duyệt Lô \(1 bản ghi\)/i });
+        await expect(batchSubmitBtn).toBeDisabled();
+
+        // Bật kiểm mẫu lại cho đúng dòng Phiếu A -> nút mở khóa và duyệt 1 bản ghi thành công!
+        const targetRow = rowItems.filter({ hasText: descGreen }).first();
+        await targetRow.getByRole('button', { name: 'Chọn kiểm mẫu' }).click();
+        await expect(batchSubmitBtn).toBeEnabled();
+
+        const batchResp = s5.page.waitForResponse(
+          (r) => r.url().includes('/farming-logs/batch-verify') && r.request().method() === 'POST'
+        );
+        await batchSubmitBtn.click();
+        const batchRes = await batchResp;
+        expect(batchRes.ok()).toBeTruthy();
+        await expect(s5.page.getByText(/Đã ký duyệt hàng loạt 1 nhật ký Luồng Xanh thành công/i)).toBeVisible({
+          timeout: 10000,
+        });
+      } finally {
+        await s5.context.close();
+      }
+    });
+  }
+);
+

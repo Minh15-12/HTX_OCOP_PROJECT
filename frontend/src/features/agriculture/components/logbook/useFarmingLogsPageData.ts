@@ -55,6 +55,11 @@ export function useFarmingLogsPageData() {
   const [search, setSearch] = useState('');
   const [selectedActivity, setSelectedActivity] = useState<string>('ALL');
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>(paramSeasonId || 'ALL');
+  const [hasUserPickedSeason, setHasUserPickedSeason] = useState<boolean>(false);
+  const handleUserSelectSeasonId = (id: string) => {
+    setHasUserPickedSeason(true);
+    setSelectedSeasonId(id);
+  };
   const [selectedPlotId, setSelectedPlotId] = useState<string>('');
   const [icsStatusFilter, setIcsStatusFilter] = useState<IcsStatusFilter>(
     paramIcs && ['ALL', 'SUBMITTED', 'VERIFIED', 'REJECTED', 'VOIDED'].includes(paramIcs) ? paramIcs : 'ALL'
@@ -113,19 +118,6 @@ export function useFarmingLogsPageData() {
   const { data: seasonsData } = useQuery({ queryKey: ['cropSeasons'], queryFn: () => fetchCropSeasons() });
   const seasons: CropSeason[] = Array.isArray(seasonsData) ? seasonsData : (seasonsData as any)?.data || [];
 
-  useEffect(() => {
-    if (paramSeasonId) {
-      setSelectedSeasonId(paramSeasonId);
-    } else if (seasons.length > 0 && selectedSeasonId === 'ALL') {
-      const preferredSeason = seasons.find((s) => s.status === 'ACTIVE') || seasons[0];
-      setSelectedSeasonId(preferredSeason.id);
-    }
-  }, [paramSeasonId, seasons, selectedSeasonId]);
-
-  const currentSeason =
-    seasons.find((s) => s.id === selectedSeasonId) || seasons.find((s) => s.status === 'ACTIVE') || seasons[0];
-  const isSeasonReadOnly = currentSeason?.status === 'COMPLETED' || currentSeason?.logbook_status === 'FROZEN_ARCHIVED';
-
   // Query Thửa Đất
   const { data: rawPlots = [] } = useQuery<FarmPlot[]>({
     queryKey: ['farmPlots'],
@@ -149,6 +141,43 @@ export function useFarmingLogsPageData() {
         activity_type: selectedActivity !== 'ALL' ? selectedActivity : undefined,
       }),
   });
+
+  useEffect(() => {
+    if (paramSeasonId) {
+      setSelectedSeasonId(paramSeasonId);
+      return;
+    }
+    if (seasons.length === 0 || hasUserPickedSeason) return;
+
+    const activeSeasons = seasons.filter((s) => s.status === 'ACTIVE');
+    const pool = activeSeasons.length > 0 ? activeSeasons : seasons;
+
+    if (!isLoading && rawLogsList.length > 0) {
+      let bestSeason = pool[0];
+      let bestScore = -1;
+      for (const season of pool) {
+        const seasonLogs = rawLogsList.filter((l) => l.crop_season_id === season.id);
+        const actionCount = seasonLogs.filter((l) => {
+          const st = (l.status || 'SUBMITTED').toUpperCase();
+          return st === 'SUBMITTED' || st === 'REJECTED';
+        }).length;
+        const score = actionCount * 10000 + seasonLogs.length;
+        if (score > bestScore) {
+          bestScore = score;
+          bestSeason = season;
+        }
+      }
+      if (bestSeason && bestSeason.id !== selectedSeasonId) {
+        setSelectedSeasonId(bestSeason.id);
+      }
+    } else if (selectedSeasonId === 'ALL' && pool[0]) {
+      setSelectedSeasonId(pool[0].id);
+    }
+  }, [paramSeasonId, seasons, rawLogsList, isLoading, hasUserPickedSeason, selectedSeasonId]);
+
+  const currentSeason =
+    seasons.find((s) => s.id === selectedSeasonId) || seasons.find((s) => s.status === 'ACTIVE') || seasons[0];
+  const isSeasonReadOnly = currentSeason?.status === 'COMPLETED' || currentSeason?.logbook_status === 'FROZEN_ARCHIVED';
 
   const logsList = useMemo(() => {
     if (selectedSeasonId === 'ALL') return rawLogsList;
@@ -517,7 +546,7 @@ export function useFarmingLogsPageData() {
     selectedActivity,
     setSelectedActivity,
     selectedSeasonId,
-    setSelectedSeasonId,
+    setSelectedSeasonId: handleUserSelectSeasonId,
     selectedPlotId,
     setSelectedPlotId,
     icsStatusFilter,

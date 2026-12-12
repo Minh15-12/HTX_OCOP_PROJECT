@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, CheckCheck, ShieldCheck, Camera, MapPin, Loader2, AlertTriangle } from 'lucide-react';
 import type { FarmingLog, IcsPolicyConfig } from '@/types/agriculture';
 import { batchVerifyFarmingLogs } from '@/services/farmingLogApi';
@@ -27,6 +27,7 @@ export const IcsBatchVerifyModal: React.FC<IcsBatchVerifyModalProps> = ({
   const [notes, setNotes] = useState('Đã kiểm tra mẫu đối chiếu Luồng Xanh hợp chuẩn VietGAP.');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const hasUserModifiedRef = useRef(false);
 
   const eligibleLogs = useMemo(() => {
     const maxBatch = policy?.batch_verify_max_size || 30;
@@ -36,13 +37,16 @@ export const IcsBatchVerifyModal: React.FC<IcsBatchVerifyModalProps> = ({
   }, [greenPendingLogs, currentUserId, policy?.batch_verify_max_size]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      hasUserModifiedRef.current = false;
+      return;
+    }
     setErrorMsg(null);
     void fetchIcsPolicy().then(setPolicy).catch(() => {});
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || hasUserModifiedRef.current) return;
     const allIds = eligibleLogs.map((l) => l.id);
     setSelectedIds(allIds);
 
@@ -60,10 +64,12 @@ export const IcsBatchVerifyModal: React.FC<IcsBatchVerifyModalProps> = ({
   const spotReady = validSpotCount >= requiredSpotCount && selectedIds.length > 0;
 
   const toggleSpotCheck = (id: string) => {
+    hasUserModifiedRef.current = true;
     setSpotCheckedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
   const toggleSelect = (id: string) => {
+    hasUserModifiedRef.current = true;
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 

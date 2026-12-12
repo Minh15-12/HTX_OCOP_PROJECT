@@ -97,7 +97,7 @@ class FarmingLogController extends BaseController
 
     public function store(CreateFarmingLogRequest $request): JsonResponse
     {
-        if (!Gate::allows('AGRICULTURE.CREATE')) {
+        if (!Gate::allows('AGRICULTURE.CREATE') && !Gate::allows('FARMING_LOG.CREATE')) {
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền ghi nhật ký canh tác mới', status: 403);
         }
 
@@ -256,7 +256,7 @@ class FarmingLogController extends BaseController
      */
     public function batchSync(Request $request): JsonResponse
     {
-        if (!Gate::allows('AGRICULTURE.CREATE')) {
+        if (!Gate::allows('AGRICULTURE.CREATE') && !Gate::allows('FARMING_LOG.CREATE')) {
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền ghi nhận đồng bộ nhật ký canh tác', status: 403);
         }
 

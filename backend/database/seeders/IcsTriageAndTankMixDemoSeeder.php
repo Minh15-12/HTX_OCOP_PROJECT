@@ -25,6 +25,9 @@ class IcsTriageAndTankMixDemoSeeder extends Seeder
     {
         $season = CropSeasonModel::with('productionUnit')
             ->where('status', 'ACTIVE')
+            ->withCount('farmingLogs')
+            ->orderByDesc('farming_logs_count')
+            ->orderByDesc('start_date')
             ->first()
             ?? CropSeasonModel::with('productionUnit')->first();
 

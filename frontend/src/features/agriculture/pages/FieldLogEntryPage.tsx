@@ -284,11 +284,15 @@ export const FieldLogEntryPage: React.FC = () => {
     return { plotGpsLat: lat, plotGpsLng: lng, plotBoundary: boundary };
   }, [activeRawPlot]);
 
-  // Filter recent logs for selected plot
+  // Filter recent logs for selected plot (newest created_at first so newly submitted logs appear immediately)
   const recentLogs = useMemo(() => {
-    if (!selectedPlot) return allLogs.slice(0, 5);
-    const filtered = allLogs.filter((l) => l.plot_id === selectedPlot.id || l.plot_code === selectedPlot.plot_code);
-    return filtered.length > 0 ? filtered.slice(0, 5) : allLogs.slice(0, 5);
+    const base = selectedPlot
+      ? allLogs.filter((l) => l.plot_id === selectedPlot.id || l.plot_code === selectedPlot.plot_code)
+      : allLogs;
+    const pool = base.length > 0 ? base : allLogs;
+    return [...pool]
+      .sort((a, b) => (b.created_at || b.activity_date || '').localeCompare(a.created_at || a.activity_date || ''))
+      .slice(0, 5);
   }, [allLogs, selectedPlot]);
 
   // Các nhật ký bị từ chối thẩm định ICS cần giải trình/sửa lại trên toàn bộ thửa phụ trách
@@ -604,6 +608,10 @@ export const FieldLogEntryPage: React.FC = () => {
                         ) : log.status === 'REJECTED' ? (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
                             ✕ Bị từ chối ICS
+                          </span>
+                        ) : log.status === 'VOIDED' ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700 border border-slate-300 line-through">
+                            🚫 Đã hủy (VOIDED)
                           </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
