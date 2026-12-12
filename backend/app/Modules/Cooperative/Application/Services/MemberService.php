@@ -16,6 +16,7 @@ use Modules\Cooperative\Domain\Entities\Member;
 use Modules\Cooperative\Infrastructure\Persistence\Models\LandContributionModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
+use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MemberToolTrackingModel;
 
 class MemberService
@@ -108,6 +109,10 @@ class MemberService
             throw new DomainException('Cần xác định Hợp tác xã trước khi thêm mới xã viên', 'TENANT_REQUIRED', null, 400);
         }
 
+        if (!empty($dto->userId)) {
+            $this->assertUserBelongsToCooperative($cooperativeId, $dto->userId);
+        }
+
         // Duplicate member_code check per cooperative
         $exists = MemberModel::where('cooperative_id', $cooperativeId)
             ->where('member_code', $dto->memberCode)
@@ -181,6 +186,9 @@ class MemberService
             $updates['member_type'] = $dto->memberType;
         }
         if ($dto->userId !== null) {
+            if ($dto->userId !== '') {
+                $this->assertUserBelongsToCooperative($member->cooperative_id, $dto->userId);
+            }
             $updates['user_id'] = $dto->userId;
         }
         if ($dto->admissionDate !== null) {
@@ -211,6 +219,17 @@ class MemberService
         }
 
         return $member->fresh(['cooperative', 'user']);
+    }
+
+    private function assertUserBelongsToCooperative(string $cooperativeId, string $userId): void
+    {
+        $user = UserModel::find($userId);
+        if (!$user) {
+            throw new DomainException('Tài khoản người dùng liên kết không tồn tại trong hệ thống', 'USER_NOT_FOUND', null, 404);
+        }
+        if ($user->cooperative_id !== $cooperativeId) {
+            throw new DomainException('Tài khoản người dùng liên kết không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+        }
     }
 
     private function extractCitizenId(?array $identityInfo): ?string

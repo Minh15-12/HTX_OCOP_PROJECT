@@ -22,14 +22,20 @@ class EvidenceVersionService
 
     public function getEvidenceById(string $id): EvidenceModel
     {
-        $evidence = EvidenceModel::withoutTenantScope()->with(['application', 'currentVersion', 'versions.uploader', 'indicators', 'verifiedUser'])->find($id);
+        $evidence = EvidenceModel::withoutTenantScope()->with([
+            'application' => fn ($q) => $q->withoutTenantScope(),
+            'currentVersion',
+            'versions.uploader',
+            'indicators',
+            'verifiedUser',
+        ])->find($id);
 
         if (!$evidence) {
             throw new DomainException('Minh chứng không tồn tại trong hệ thống', 'EVIDENCE_NOT_FOUND', null, 404);
         }
 
         $coopId = $evidence->cooperative_id ?: $evidence->application?->cooperative_id;
-        if ($this->tenantContext->hasTenant() && $coopId !== $this->tenantContext->getCooperativeId()) {
+        if ($this->tenantContext->hasTenant() && (!$coopId || $coopId !== $this->tenantContext->getCooperativeId())) {
             throw new DomainException('Bạn không có quyền truy cập minh chứng của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
         }
 
@@ -81,7 +87,9 @@ class EvidenceVersionService
 
         $checksum = hash_file('sha256', $file->getRealPath());
 
-        $extension = $file->getClientOriginalExtension() ?: 'bin';
+        $rawExtension = strtolower((string) $file->getClientOriginalExtension());
+        $extension = preg_replace('/[^a-z0-9]/', '', $rawExtension) ?: 'bin';
+        $safeOriginalName = preg_replace('/[\r\n\x00-\x1F]+/', '_', basename((string) $file->getClientOriginalName())) ?: "evidence.{$extension}";
         $folder = $app ? "evidences/{$app->id}" : "evidences/vault/{$coopId}";
         $storagePath = "{$folder}/".(string) Str::uuid().".{$extension}";
         $disk = config('filesystems.evidence_disk', 'local');
@@ -97,7 +105,7 @@ class EvidenceVersionService
             'evidence_id' => $evidence->id,
             'version_number' => $nextVersionNumber,
             'file_reference' => $storagePath,
-            'file_name' => $file->getClientOriginalName(),
+            'file_name' => $safeOriginalName,
             'checksum' => $checksum,
             'mime_type' => $mimeType,
             'file_size' => $fileSize,

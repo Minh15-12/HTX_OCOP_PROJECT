@@ -35,14 +35,24 @@ class HarvestSettlementService
         float $serviceFeeRate = 0.025,
         string $fundChannel = 'CASH_111'
     ): array {
-        $season = CropSeasonModel::with('productionUnit')->find($seasonId);
+        $season = CropSeasonModel::with([
+            'productionUnit' => fn ($q) => $q->withoutTenantScope(),
+        ])->find($seasonId);
         if (!$season) {
             throw new DomainException('Không tìm thấy thông tin mùa vụ canh tác', 'SEASON_NOT_FOUND', null, 404);
         }
 
-        $coopId = $season->productionUnit->cooperative_id;
-        if ($this->tenantContext->hasTenant() && $coopId !== $this->tenantContext->getCooperativeId()) {
+        $coopId = $season->productionUnit?->cooperative_id;
+        if (!$coopId || ($this->tenantContext->hasTenant() && $coopId !== $this->tenantContext->getCooperativeId())) {
             throw new DomainException('Bạn không có quyền quyết toán mùa vụ của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+        }
+
+        $member = MemberModel::withoutTenantScope()->find($memberId);
+        if (!$member) {
+            throw new DomainException('Xã viên không tồn tại trong hệ thống', 'MEMBER_NOT_FOUND', null, 404);
+        }
+        if ($member->cooperative_id !== $coopId) {
+            throw new DomainException('Xã viên không thuộc Hợp tác xã của mùa vụ này', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
         }
 
         // Identify plots assigned to the member in this production unit
@@ -242,13 +252,15 @@ class HarvestSettlementService
         ?float $gradeBPrice = null,
         float $serviceFeeRate = 0.025
     ): array {
-        $harvest = HarvestModel::with('cropSeason.productionUnit')->find($harvestId);
+        $harvest = HarvestModel::with([
+            'cropSeason.productionUnit' => fn ($q) => $q->withoutTenantScope(),
+        ])->find($harvestId);
         if (!$harvest) {
             throw new DomainException('Không tìm thấy đợt thu hoạch để quyết toán bổ sung', 'HARVEST_NOT_FOUND', null, 404);
         }
 
-        $coopId = $harvest->cropSeason->productionUnit->cooperative_id;
-        if ($this->tenantContext->hasTenant() && $coopId !== $this->tenantContext->getCooperativeId()) {
+        $coopId = $harvest->cropSeason?->productionUnit?->cooperative_id;
+        if (!$coopId || ($this->tenantContext->hasTenant() && $coopId !== $this->tenantContext->getCooperativeId())) {
             throw new DomainException('Bạn không có quyền quyết toán thu hoạch của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
         }
 
@@ -372,16 +384,21 @@ class HarvestSettlementService
         $txIds = $cashTxs->pluck('id')->all();
         $batchIds = $cashTxs->map(fn ($tx) => $tx->evidence_reference['settlement_batch_id'] ?? null)->filter()->all();
 
-        $linkedDebtSettlements = DebtSettlementModel::with('debt')
-            ->where(function ($q) use ($txIds, $batchIds) {
-                if (!empty($txIds)) {
-                    $q->whereIn('cash_transaction_id', $txIds);
-                }
-                if (!empty($batchIds)) {
-                    $q->orWhereIn('settlement_batch_id', $batchIds);
-                }
-            })
-            ->get();
+        if (empty($txIds) && empty($batchIds)) {
+            $linkedDebtSettlements = collect();
+        } else {
+            $linkedDebtSettlements = DebtSettlementModel::with('debt')
+                ->when($coopId, fn ($q) => $q->where('cooperative_id', $coopId))
+                ->where(function ($q) use ($txIds, $batchIds) {
+                    if (!empty($txIds)) {
+                        $q->whereIn('cash_transaction_id', $txIds);
+                    }
+                    if (!empty($batchIds)) {
+                        $q->orWhereIn('settlement_batch_id', $batchIds);
+                    }
+                })
+                ->get();
+        }
 
         $results = collect();
 

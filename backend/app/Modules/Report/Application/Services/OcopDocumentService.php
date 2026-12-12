@@ -185,13 +185,21 @@ class OcopDocumentService
         }
 
         $ownerCooperativeId = $this->resolveDocumentCooperativeId($document);
-        if ($ownerCooperativeId !== null) {
-            $this->assertTenantAccess($ownerCooperativeId);
+        $this->assertTenantAccess($ownerCooperativeId);
+
+        $ref = (string) $document->file_reference;
+        if ($ref === '' || str_contains($ref, '..') || str_starts_with($ref, '/') || str_starts_with($ref, '\\')) {
+            throw new DomainException(
+                'Đường dẫn tệp tài liệu không hợp lệ',
+                'INVALID_DOCUMENT_PATH',
+                null,
+                400
+            );
         }
 
         $disk = config('filesystems.evidence_disk', 'local');
-        if (!Storage::disk($disk)->exists($document->file_reference)) {
-            if (Storage::disk('local')->exists($document->file_reference)) {
+        if (!Storage::disk($disk)->exists($ref)) {
+            if (Storage::disk('local')->exists($ref)) {
                 $disk = 'local';
             } else {
                 throw new DomainException(
@@ -203,15 +211,27 @@ class OcopDocumentService
             }
         }
 
-        $fullPath = $disk === 'local' ? Storage::disk('local')->path($document->file_reference) : null;
-        $content = Storage::disk($disk)->get($document->file_reference);
+        $fullPath = $disk === 'local' ? Storage::disk('local')->path($ref) : null;
+        $content = Storage::disk($disk)->get($ref);
+
+        if (!empty($document->checksum) && preg_match('/^[a-f0-9]{64}$/i', (string) $document->checksum) === 1) {
+            $actualHash = hash('sha256', (string) $content);
+            if (!hash_equals(strtolower((string) $document->checksum), $actualHash)) {
+                throw new DomainException(
+                    'Tệp tài liệu không khớp mã băm SHA-256 toàn vẹn',
+                    'DOCUMENT_CHECKSUM_MISMATCH',
+                    null,
+                    409
+                );
+            }
+        }
 
         return [
             'document' => $document,
             'file_path' => $fullPath,
             'content' => $content,
             'mime_type' => 'text/html',
-            'file_name' => basename($document->file_reference),
+            'file_name' => basename($ref),
         ];
     }
 
@@ -1002,42 +1022,75 @@ HTML;
         $safeCode = preg_replace('/[^A-Za-z0-9_-]/', '_', $app->application_number ?: 'OCOP');
 
         if ($format === 'zip' || $type === 'FULL_BUNDLE') {
-            $tmpZip = tempnam(sys_get_temp_dir(), 'ocop_bundle_').'.zip';
+            $tmpBase = tempnam(sys_get_temp_dir(), 'ocop_bundle_');
+            $tmpZip = $tmpBase.'.zip';
+            if (is_string($tmpBase) && file_exists($tmpBase)) {
+                @unlink($tmpBase);
+            }
+
             $zip = new \ZipArchive;
             if ($zip->open($tmpZip, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
                 throw new DomainException('Không thể khởi tạo tệp nén ZIP', 'ZIP_CREATE_FAILED', null, 500);
             }
 
-            foreach (['FORM_01' => 'Bieu_01_Phieu_Dang_Ky', 'FORM_02' => 'Bieu_02_Bao_Cao_SXKD', 'FORM_03' => 'Bieu_03_Xac_Nhan_Xa'] as $fType => $fBase) {
-                $pdfExport = $this->renderSinglePdf($applicationId, $fType);
-                $zip->addFromString("{$fBase}.pdf", $pdfExport);
-                $docxExport = $this->renderSingleDocx($app, $fType);
-                $zip->addFromString("{$fBase}.docx", $docxExport);
-            }
+            try {
+                foreach (['FORM_01' => 'Bieu_01_Phieu_Dang_Ky', 'FORM_02' => 'Bieu_02_Bao_Cao_SXKD', 'FORM_03' => 'Bieu_03_Xac_Nhan_Xa'] as $fType => $fBase) {
+                    $pdfExport = $this->renderSinglePdf($applicationId, $fType);
+                    $zip->addFromString("{$fBase}.pdf", $pdfExport);
+                    $docxExport = $this->renderSingleDocx($app, $fType);
+                    $zip->addFromString("{$fBase}.docx", $docxExport);
+                }
 
-            $evidenceDisk = config('filesystems.evidence_disk', 'local');
-            foreach ($app->evidences as $ev) {
-                if ($ev->status === 'REJECTED' || $ev->status === 'SUPERSEDED') {
-                    continue;
+                $evidenceDisk = config('filesystems.evidence_disk', 'local');
+                $usedEntryNames = [];
+                foreach ($app->evidences as $ev) {
+                    if ($ev->status === 'REJECTED' || $ev->status === 'SUPERSEDED') {
+                        continue;
+                    }
+                    $ver = $ev->currentVersion;
+                    if (!$ver || !$ver->file_reference) {
+                        continue;
+                    }
+                    $ref = (string) $ver->file_reference;
+                    if (str_contains($ref, '..') || str_starts_with($ref, '/') || str_starts_with($ref, '\\')) {
+                        continue;
+                    }
+                    $diskToRead = Storage::disk($evidenceDisk)->exists($ref)
+                        ? $evidenceDisk
+                        : (Storage::disk('local')->exists($ref) ? 'local' : null);
+                    if ($diskToRead) {
+                        // Sanitize entry filename against ZIP Slip (../) and prevent silent overwrites
+                        $rawName = basename(str_replace('\\', '/', (string) ($ver->file_name ?: basename($ref))));
+                        $sanitizedName = preg_replace('/[^A-Za-z0-9._-]/', '_', $rawName) ?: 'evidence.bin';
+                        $sanitizedName = ltrim($sanitizedName, '.');
+                        if ($sanitizedName === '') {
+                            $sanitizedName = 'evidence.bin';
+                        }
+
+                        $entryName = $sanitizedName;
+                        $suffix = 1;
+                        while (isset($usedEntryNames[strtolower($entryName)])) {
+                            $ext = pathinfo($sanitizedName, PATHINFO_EXTENSION);
+                            $stem = pathinfo($sanitizedName, PATHINFO_FILENAME);
+                            $entryName = $ext !== '' ? "{$stem}_{$suffix}.{$ext}" : "{$stem}_{$suffix}";
+                            $suffix++;
+                        }
+                        $usedEntryNames[strtolower($entryName)] = true;
+
+                        $zip->addFromString(
+                            'Minh_Chung/'.$entryName,
+                            Storage::disk($diskToRead)->get($ref)
+                        );
+                    }
                 }
-                $ver = $ev->currentVersion;
-                if (!$ver || !$ver->file_reference) {
-                    continue;
-                }
-                $diskToRead = Storage::disk($evidenceDisk)->exists($ver->file_reference)
-                    ? $evidenceDisk
-                    : (Storage::disk('local')->exists($ver->file_reference) ? 'local' : null);
-                if ($diskToRead) {
-                    $zip->addFromString(
-                        'Minh_Chung/'.($ver->file_name ?: basename($ver->file_reference)),
-                        Storage::disk($diskToRead)->get($ver->file_reference)
-                    );
+
+                $zip->close();
+                $content = file_get_contents($tmpZip) ?: '';
+            } finally {
+                if (file_exists($tmpZip)) {
+                    @unlink($tmpZip);
                 }
             }
-
-            $zip->close();
-            $content = file_get_contents($tmpZip) ?: '';
-            @unlink($tmpZip);
 
             return [
                 'content' => $content,

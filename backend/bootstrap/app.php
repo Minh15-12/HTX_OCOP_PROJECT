@@ -20,6 +20,20 @@ return Application::configure(basePath: dirname(__DIR__))
         apiPrefix: 'api/v1',
     )
     ->withMiddleware(function (Middleware $middleware) {
+        $trustedProxiesEnv = env('TRUSTED_PROXIES', '*');
+        $trustedProxies = $trustedProxiesEnv === '*'
+            ? '*'
+            : array_values(array_filter(array_map('trim', explode(',', (string) $trustedProxiesEnv))));
+
+        $middleware->trustProxies(
+            at: $trustedProxies,
+            headers: Request::HEADER_X_FORWARDED_FOR
+                | Request::HEADER_X_FORWARDED_HOST
+                | Request::HEADER_X_FORWARDED_PORT
+                | Request::HEADER_X_FORWARDED_PROTO
+                | Request::HEADER_X_FORWARDED_AWS_ELB
+        );
+
         $middleware->append(RequestIdMiddleware::class);
         $middleware->append(SecurityHeadersMiddleware::class);
 

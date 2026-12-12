@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Ocop\Evaluation\Application\DTOs\ApproveFinalDecisionDTO;
 use Modules\Ocop\Evaluation\Application\DTOs\RejectApplicationDTO;
@@ -16,12 +17,13 @@ use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\FinalDecisionModel
 class FinalDecisionService
 {
     public function __construct(
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly TenantContext $tenantContext
     ) {}
 
     public function approve(string $applicationId, ApproveFinalDecisionDTO $dto): FinalDecisionModel
     {
-        $application = OcopApplicationModel::find($applicationId);
+        $application = OcopApplicationModel::withoutTenantScope()->find($applicationId);
         if (!$application) {
             throw new DomainException(
                 "Không tìm thấy hồ sơ OCOP với ID: {$applicationId}",
@@ -30,6 +32,8 @@ class FinalDecisionService
                 404
             );
         }
+
+        $this->assertApplicationTenantAccess($application->cooperative_id);
 
         // Validate via Domain Entity
         $domainDecision = new FinalDecision(
@@ -76,7 +80,7 @@ class FinalDecisionService
 
     public function reject(string $applicationId, RejectApplicationDTO $dto): FinalDecisionModel
     {
-        $application = OcopApplicationModel::find($applicationId);
+        $application = OcopApplicationModel::withoutTenantScope()->find($applicationId);
         if (!$application) {
             throw new DomainException(
                 "Không tìm thấy hồ sơ OCOP với ID: {$applicationId}",
@@ -85,6 +89,8 @@ class FinalDecisionService
                 404
             );
         }
+
+        $this->assertApplicationTenantAccess($application->cooperative_id);
 
         return DB::transaction(function () use ($applicationId, $application, $dto) {
             $decisionModel = FinalDecisionModel::create([
@@ -117,7 +123,9 @@ class FinalDecisionService
 
     public function getDecision(string $applicationId): FinalDecisionModel
     {
-        $decision = FinalDecisionModel::with('application')
+        $decision = FinalDecisionModel::with([
+            'application' => fn ($q) => $q->withoutTenantScope(),
+        ])
             ->where('application_id', $applicationId)
             ->latest('decision_date')
             ->first();
@@ -131,12 +139,19 @@ class FinalDecisionService
             );
         }
 
+        $this->assertApplicationTenantAccess($decision->application?->cooperative_id);
+
         return $decision;
     }
 
     public function listDecisions(array $filters = []): Collection
     {
         $query = FinalDecisionModel::with(['application.cooperative', 'application.product']);
+
+        if ($this->tenantContext->hasTenant()) {
+            $coopId = $this->tenantContext->getCooperativeId();
+            $query->whereHas('application', fn ($q) => $q->withoutTenantScope()->where('cooperative_id', $coopId));
+        }
 
         if (!empty($filters['status'])) {
             $query->where('status', $filters['status']);
@@ -147,5 +162,17 @@ class FinalDecisionService
         }
 
         return $query->orderBy('decision_date', 'desc')->get();
+    }
+
+    private function assertApplicationTenantAccess(?string $applicationCoopId): void
+    {
+        if ($this->tenantContext->hasTenant() && (!$applicationCoopId || $applicationCoopId !== $this->tenantContext->getCooperativeId())) {
+            throw new DomainException(
+                'Bạn không có quyền truy cập quyết định OCOP của Hợp tác xã khác',
+                'UNAUTHORIZED_TENANT_ACCESS',
+                null,
+                403
+            );
+        }
     }
 }

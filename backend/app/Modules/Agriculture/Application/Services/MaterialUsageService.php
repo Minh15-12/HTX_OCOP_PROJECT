@@ -31,13 +31,17 @@ class MaterialUsageService
 
     public function getUsageById(string $id): MaterialUsageModel
     {
-        $usage = MaterialUsageModel::with(['farmingLog.cropSeason.productionUnit.cooperative', 'material'])->find($id);
+        $usage = MaterialUsageModel::with([
+            'farmingLog.cropSeason.productionUnit' => fn ($q) => $q->withoutTenantScope()->with('cooperative'),
+            'material',
+        ])->find($id);
 
         if (!$usage) {
             throw new DomainException('Thông tin vật tư sử dụng không tồn tại', 'MATERIAL_USAGE_NOT_FOUND', null, 404);
         }
 
-        if ($this->tenantContext->hasTenant() && $usage->farmingLog->cropSeason->productionUnit->cooperative_id !== $this->tenantContext->getCooperativeId()) {
+        $ownerCoopId = $usage->farmingLog?->cropSeason?->productionUnit?->cooperative_id;
+        if ($this->tenantContext->hasTenant() && (!$ownerCoopId || $ownerCoopId !== $this->tenantContext->getCooperativeId())) {
             throw new DomainException('Bạn không có quyền truy cập dữ liệu của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
         }
 

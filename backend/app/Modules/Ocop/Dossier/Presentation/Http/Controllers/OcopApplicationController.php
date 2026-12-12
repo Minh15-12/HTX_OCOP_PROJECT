@@ -143,29 +143,13 @@ class OcopApplicationController extends BaseController
             return $this->error('UNAUTHENTICATED', 'Chưa đăng nhập', 401);
         }
 
-        // SoD Defense: legal dossier submission strictly belongs to HTX legal representatives / SYSTEM_ADMIN
-        $forbiddenRoles = ['STOREKEEPER', 'ACCOUNTANT', 'EVALUATOR', 'COUNCIL_MEMBER', 'COUNCIL_SECRETARY', 'AUDITOR', 'MEMBER', 'HTX_MEMBER', 'OCOP_PREPARER', 'HTX_STAFF'];
-        foreach ($forbiddenRoles as $forbiddenRole) {
-            if ($user->hasRole($forbiddenRole) && !$user->hasRole('HTX_OWNER') && !$user->hasRole('HTX_DIRECTOR') && !$user->hasRole('SYSTEM_ADMIN')) {
-                return $this->error(
-                    code: 'FORBIDDEN_ROLE',
-                    message: 'Vai trò của bạn không có thẩm quyền pháp lý nộp hồ sơ OCOP (chỉ Chủ tịch/Giám đốc HTX)',
-                    status: 403
-                );
-            }
-        }
-
-        // Permitted cooperative legal roles & explicit OCOP_APPLICATION.SUBMIT permission
-        $authorized = $user->hasPermission('OCOP_APPLICATION.SUBMIT')
-            || $user->hasRole('HTX_OWNER')
-            || $user->hasRole('HTX_DIRECTOR')
-            || $user->hasRole('COOP_ADMIN')
-            || $user->hasRole('SYSTEM_ADMIN');
-
-        if (!$authorized) {
+        // SoD & Legal Authority Defense (AGENTS.md §4.4):
+        // Strictly restrict official OCOP dossier submission to HTX_OWNER or SYSTEM_ADMIN.
+        $isLegalSubmitter = $user->hasRole('HTX_OWNER') || $user->hasRole('SYSTEM_ADMIN');
+        if (!$isLegalSubmitter) {
             return $this->error(
-                code: 'FORBIDDEN',
-                message: 'Chỉ Chủ tịch/Đại diện HTX hoặc tài khoản có quyền nộp hồ sơ OCOP mới có thể thực hiện thao tác này',
+                code: 'FORBIDDEN_ROLE',
+                message: 'Chỉ Chủ tịch HTX (HTX_OWNER) hoặc Quản trị viên hệ thống (SYSTEM_ADMIN) mới có thẩm quyền pháp lý nộp hồ sơ OCOP',
                 status: 403
             );
         }

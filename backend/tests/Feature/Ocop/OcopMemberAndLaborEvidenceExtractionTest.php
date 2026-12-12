@@ -32,8 +32,8 @@ class OcopMemberAndLaborEvidenceExtractionTest extends TestCase
         ]);
 
         $role = RoleModel::firstOrCreate(
-            ['name' => 'COOP_ADMIN'],
-            ['id' => (string) Str::uuid(), 'code' => 'COOP_ADMIN', 'display_name' => 'Admin HTX', 'description' => 'Admin']
+            ['name' => 'HTX_OWNER'],
+            ['id' => (string) Str::uuid(), 'code' => 'HTX_OWNER', 'display_name' => 'Chủ nhiệm HTX', 'description' => 'Admin']
         );
 
         $user = UserModel::create([

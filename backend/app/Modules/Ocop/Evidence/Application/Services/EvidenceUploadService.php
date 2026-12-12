@@ -3,6 +3,7 @@
 namespace Modules\Ocop\Evidence\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
@@ -81,8 +82,10 @@ class EvidenceUploadService
         // Calculate SHA-256 checksum
         $checksum = hash_file('sha256', $file->getRealPath());
 
-        // Store file in private storage disk
-        $extension = $file->getClientOriginalExtension() ?: 'bin';
+        // Store file in private storage disk with sanitized extension & filename
+        $rawExtension = strtolower((string) $file->getClientOriginalExtension());
+        $extension = preg_replace('/[^a-z0-9]/', '', $rawExtension) ?: 'bin';
+        $safeOriginalName = preg_replace('/[\r\n\x00-\x1F]+/', '_', basename((string) $file->getClientOriginalName())) ?: "evidence.{$extension}";
         $folder = $app ? "evidences/{$app->id}" : "evidences/vault/{$cooperativeId}";
         $storagePath = "{$folder}/".(string) Str::uuid().".{$extension}";
         $disk = config('filesystems.evidence_disk', 'local');
@@ -106,7 +109,7 @@ class EvidenceUploadService
             'evidence_id' => $evidenceModel->id,
             'version_number' => 1,
             'file_reference' => $storagePath,
-            'file_name' => $file->getClientOriginalName(),
+            'file_name' => $safeOriginalName,
             'checksum' => $checksum,
             'mime_type' => $mimeType,
             'file_size' => $fileSize,
@@ -153,13 +156,13 @@ class EvidenceUploadService
         );
         $domainApp->assertEditable();
 
-        $source = EvidenceModel::withoutTenantScope()->with(['currentVersion', 'indicators'])->find($sourceEvidenceId);
+        $source = EvidenceModel::withoutTenantScope()->with(['currentVersion', 'indicators', 'application' => fn ($q) => $q->withoutTenantScope()])->find($sourceEvidenceId);
         if (!$source) {
             throw new DomainException('Tài liệu nguồn trong Kho minh chứng không tồn tại', 'EVIDENCE_NOT_FOUND', null, 404);
         }
 
         $sourceCoopId = $source->cooperative_id ?: $source->application?->cooperative_id;
-        if ($sourceCoopId && $sourceCoopId !== $app->cooperative_id) {
+        if (!$sourceCoopId || $sourceCoopId !== $app->cooperative_id) {
             throw new DomainException('Bạn không có quyền sử dụng minh chứng của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
         }
 
@@ -227,7 +230,11 @@ class EvidenceUploadService
     public function deleteEvidence(string $evidenceId): void
     {
         $evidence = EvidenceModel::withoutTenantScope()
-            ->with(['application', 'versions', 'indicators'])
+            ->with([
+                'application' => fn ($q) => $q->withoutTenantScope(),
+                'versions',
+                'indicators',
+            ])
             ->find($evidenceId);
 
         if (!$evidence) {
@@ -235,7 +242,7 @@ class EvidenceUploadService
         }
 
         $coopId = $evidence->cooperative_id ?: $evidence->application?->cooperative_id;
-        if ($this->tenantContext->hasTenant() && $coopId && $coopId !== $this->tenantContext->getCooperativeId()) {
+        if ($this->tenantContext->hasTenant() && (!$coopId || $coopId !== $this->tenantContext->getCooperativeId())) {
             throw new DomainException('Bạn không có quyền xóa minh chứng của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
         }
 
@@ -268,31 +275,37 @@ class EvidenceUploadService
         }
 
         $before = $evidence->toArray();
+        $filesToDelete = [];
 
-        // Remove physical files if not referenced by any other evidence version
-        $disk = config('filesystems.evidence_disk', 'local');
-        foreach ($evidence->versions as $version) {
-            if (!empty($version->file_reference)) {
-                $stillReferenced = EvidenceVersionModel::where('file_reference', $version->file_reference)
-                    ->where('evidence_id', '!=', $evidence->id)
-                    ->exists();
-                if (!$stillReferenced) {
-                    Storage::disk($disk)->delete($version->file_reference);
+        DB::transaction(function () use ($evidence, $before, $coopId, &$filesToDelete): void {
+            foreach ($evidence->versions as $version) {
+                if (!empty($version->file_reference)) {
+                    $stillReferenced = EvidenceVersionModel::where('file_reference', $version->file_reference)
+                        ->where('evidence_id', '!=', $evidence->id)
+                        ->exists();
+                    if (!$stillReferenced) {
+                        $filesToDelete[] = $version->file_reference;
+                    }
                 }
             }
+
+            EvidenceLinkModel::where('evidence_id', $evidence->id)->delete();
+            $evidence->update(['current_version_id' => null]);
+            EvidenceVersionModel::where('evidence_id', $evidence->id)->delete();
+            $evidence->delete();
+
+            $this->auditService->log(
+                action: 'EVIDENCE_DELETED',
+                entityType: 'Evidence',
+                entityId: $evidence->id,
+                before: $before,
+                cooperativeId: $coopId
+            );
+        });
+
+        $disk = config('filesystems.evidence_disk', 'local');
+        foreach ($filesToDelete as $fileRef) {
+            Storage::disk($disk)->delete($fileRef);
         }
-
-        EvidenceLinkModel::where('evidence_id', $evidence->id)->delete();
-        $evidence->update(['current_version_id' => null]);
-        EvidenceVersionModel::where('evidence_id', $evidence->id)->delete();
-        $evidence->delete();
-
-        $this->auditService->log(
-            action: 'EVIDENCE_DELETED',
-            entityType: 'Evidence',
-            entityId: $evidence->id,
-            before: $before,
-            cooperativeId: $coopId
-        );
     }
 }

@@ -91,13 +91,17 @@ class FarmPlotService
 
     public function getPlotById(string $plotId): FarmPlotModel
     {
-        $plot = FarmPlotModel::with(['productionUnit.cooperative', 'assignments.member'])->find($plotId);
+        $plot = FarmPlotModel::with([
+            'productionUnit' => fn ($q) => $q->withoutTenantScope()->with('cooperative'),
+            'assignments.member',
+        ])->find($plotId);
 
         if (!$plot) {
             throw new DomainException('Thửa đất canh tác không tồn tại', 'PLOT_NOT_FOUND', null, 404);
         }
 
-        if ($this->tenantContext->hasTenant() && $plot->productionUnit->cooperative_id !== $this->tenantContext->getCooperativeId()) {
+        $ownerCoopId = $plot->productionUnit?->cooperative_id;
+        if ($this->tenantContext->hasTenant() && (!$ownerCoopId || $ownerCoopId !== $this->tenantContext->getCooperativeId())) {
             throw new DomainException('Bạn không có quyền truy cập thửa đất của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
         }
 

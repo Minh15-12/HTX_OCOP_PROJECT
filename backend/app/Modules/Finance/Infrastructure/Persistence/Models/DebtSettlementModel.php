@@ -5,11 +5,12 @@ namespace Modules\Finance\Infrastructure\Persistence\Models;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Modules\Cooperative\Application\Traits\BelongsToTenant;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 
 class DebtSettlementModel extends Model
 {
-    use HasUuids;
+    use BelongsToTenant, HasUuids;
 
     public $timestamps = false;
 

@@ -10,6 +10,24 @@ use Modules\Audit\Infrastructure\Persistence\Models\AuditEventModel;
 
 class AuditService
 {
+    private const CRITICAL_TRANSACTIONAL_ACTIONS = [
+        'STOCK_RECEIPT_APPROVED',
+        'STOCK_ISSUE_APPROVED',
+        'STOCK_COUNT_APPROVED',
+        'CASH_TRANSACTION_APPROVED',
+        'CASH_TRANSACTION_POSTED',
+        'CASH_TRANSACTION_REVERSED',
+        'ACCOUNTING_PERIOD_CLOSED',
+        'DEBT_SETTLEMENT_CREATED',
+        'SEASON_HARVEST_SETTLEMENT_COMPLETED',
+        'CAPITAL_CONTRIBUTION_CREATED',
+        'SURPLUS_DISTRIBUTION_EXECUTED',
+        'OCOP_APPLICATION_SUBMITTED',
+        'FINAL_DECISION_APPROVED',
+        'ROLE_PERMISSIONS_UPDATED',
+        'SYSTEM_BACKUP_RESTORED',
+    ];
+
     public function log(
         string $action,
         string $entityType,
@@ -23,7 +41,10 @@ class AuditService
             $user = auth()->user();
             $currentActorId = $actorId ?: ($user ? $user->id : null);
             $currentCoopId = $cooperativeId ?: ($user ? $user->cooperative_id : null);
-            $requestId = request()->header('X-Request-ID');
+            $rawRequestId = request()->header('X-Request-ID');
+            $requestId = is_string($rawRequestId) && $rawRequestId !== ''
+                ? substr($rawRequestId, 0, 100)
+                : null;
             $ipAddress = request()->ip();
 
             // Append-only audit record creation (scoped by cooperative_id or isolated GLOBAL chain, concurrency-locked)
@@ -94,14 +115,8 @@ class AuditService
             ]);
         } catch (\Throwable $e) {
             Log::error('AUDIT LOG ERROR: '.$e->getMessage(), ['exception' => $e]);
-            // If in active transaction for critical financial or approval actions, rethrow to prevent un-audited state mutation
-            if (DB::transactionLevel() > 0 && in_array($action, [
-                'STOCK_ISSUE_APPROVED',
-                'SEASON_HARVEST_SETTLEMENT_COMPLETED',
-                'SURPLUS_DISTRIBUTION_EXECUTED',
-                'OCOP_APPLICATION_SUBMITTED',
-                'FINAL_DECISION_APPROVED',
-            ], true)) {
+            // If in active transaction for critical financial/approval/RBAC actions, rethrow to prevent un-audited state mutation
+            if (DB::transactionLevel() > 0 && in_array($action, self::CRITICAL_TRANSACTIONAL_ACTIONS, true)) {
                 throw $e;
             }
         }

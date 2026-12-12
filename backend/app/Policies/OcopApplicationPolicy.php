@@ -61,11 +61,15 @@ class OcopApplicationPolicy
 
     /**
      * Determine if the user can submit the OCOP application.
+     * Legal authority strictly limited to HTX_OWNER (same cooperative) or SYSTEM_ADMIN.
      */
     public function submit(UserModel $user, OcopApplicationModel $application): bool
     {
-        return ($user->hasPermission('OCOP_APPLICATION.SUBMIT') || $user->hasPermission('OCOP.APPLICATION.SUBMIT')
-            || $user->hasRole('SYSTEM_ADMIN') || $user->hasRole('HTX_OWNER') || $user->hasRole('OCOP_PREPARER'))
+        if ($user->hasRole('SYSTEM_ADMIN')) {
+            return true;
+        }
+
+        return $user->hasRole('HTX_OWNER')
             && $user->cooperative_id === $application->cooperative_id;
     }
 

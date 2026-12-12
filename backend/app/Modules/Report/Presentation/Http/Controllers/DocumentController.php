@@ -110,7 +110,11 @@ class DocumentController extends BaseController
             );
         }
 
-        return response($html, 200, ['Content-Type' => 'text/html; charset=UTF-8']);
+        return response($html, 200, [
+            'Content-Type' => 'text/html; charset=UTF-8',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self' data:",
+        ]);
     }
 
     public function previewForm02(string $applicationId, Request $request)
@@ -128,7 +132,11 @@ class DocumentController extends BaseController
             );
         }
 
-        return response($html, 200, ['Content-Type' => 'text/html; charset=UTF-8']);
+        return response($html, 200, [
+            'Content-Type' => 'text/html; charset=UTF-8',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self' data:",
+        ]);
     }
 
     public function previewForm03(string $applicationId, Request $request)
@@ -146,7 +154,11 @@ class DocumentController extends BaseController
             );
         }
 
-        return response($html, 200, ['Content-Type' => 'text/html; charset=UTF-8']);
+        return response($html, 200, [
+            'Content-Type' => 'text/html; charset=UTF-8',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self' data:",
+        ]);
     }
 
     public function download(string $id)
@@ -156,10 +168,14 @@ class DocumentController extends BaseController
         }
 
         $fileInfo = $this->documentService->downloadDocument($id);
+        $safeFileName = preg_replace('/[\r\n\x00-\x1F"]+/', '_', basename((string) $fileInfo['file_name'])) ?: 'document.html';
 
         return response($fileInfo['content'], 200, [
             'Content-Type' => $fileInfo['mime_type'],
-            'Content-Disposition' => 'inline; filename="'.$fileInfo['file_name'].'"',
+            'Content-Disposition' => 'attachment; filename="'.$safeFileName.'"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+            'Cache-Control' => 'private, no-store, no-cache, must-revalidate',
         ]);
     }
 

@@ -28,15 +28,18 @@ class CheckLowStockInventoryJob implements ShouldQueue
             $currentStock = DB::table('material_batches')
                 ->where('cooperative_id', $material->cooperative_id)
                 ->where('material_id', $material->id)
-                ->where('status', 'AVAILABLE')
+                ->where('status', 'ACTIVE')
                 ->whereNull('deleted_at')
                 ->sum('quantity');
 
             if ($currentStock < $material->reorder_threshold) {
-                // Notify warehouse keepers, directors, and owners within exact tenant
+                // Notify active warehouse keepers, directors, and owners within exact tenant
                 $staff = UserModel::whereHas('roles', function ($q) {
                     $q->whereIn('code', ['HTX_OWNER', 'HTX_DIRECTOR', 'STOREKEEPER']);
-                })->where('cooperative_id', $material->cooperative_id)->get();
+                })
+                    ->where('cooperative_id', $material->cooperative_id)
+                    ->where('status', 'ACTIVE')
+                    ->get();
 
                 foreach ($staff as $user) {
                     $user->notify(new LowStockNotification($material, $currentStock));

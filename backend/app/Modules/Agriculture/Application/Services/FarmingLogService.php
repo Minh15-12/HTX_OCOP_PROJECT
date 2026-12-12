@@ -177,7 +177,7 @@ class FarmingLogService
     public function getLogById(string $id): FarmingLogModel
     {
         $log = FarmingLogModel::with([
-            'cropSeason.productionUnit.cooperative',
+            'cropSeason.productionUnit' => fn ($q) => $q->withoutTenantScope()->with('cooperative'),
             'plot',
             'performer',
             'verifier',
@@ -196,7 +196,8 @@ class FarmingLogService
             throw new DomainException('Nhật ký canh tác không tồn tại trong hệ thống', 'FARMING_LOG_NOT_FOUND', null, 404);
         }
 
-        if ($this->tenantContext->hasTenant() && $log->cropSeason->productionUnit->cooperative_id !== $this->tenantContext->getCooperativeId()) {
+        $ownerCoopId = $log->cropSeason?->productionUnit?->cooperative_id;
+        if ($this->tenantContext->hasTenant() && (!$ownerCoopId || $ownerCoopId !== $this->tenantContext->getCooperativeId())) {
             throw new DomainException('Bạn không có quyền truy cập nhật ký canh tác của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
         }
 

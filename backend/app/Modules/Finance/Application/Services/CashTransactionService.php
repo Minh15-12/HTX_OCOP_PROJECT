@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Finance\Application\DTOs\CreateCashTransactionDTO;
 use Modules\Finance\Domain\Entities\CashTransaction;
 use Modules\Finance\Infrastructure\Persistence\Models\AccountingPeriodModel;
@@ -179,6 +180,16 @@ class CashTransactionService
 
         if (empty($coopId)) {
             throw new DomainException('Cần xác định Hợp tác xã trước khi tạo phiếu thu/chi', 'TENANT_REQUIRED', null, 400);
+        }
+
+        if (!empty($dto->memberId)) {
+            $member = MemberModel::withoutTenantScope()->find($dto->memberId);
+            if (!$member) {
+                throw new DomainException('Xã viên liên kết giao dịch không tồn tại trong hệ thống', 'MEMBER_NOT_FOUND', null, 404);
+            }
+            if ($member->cooperative_id !== $coopId) {
+                throw new DomainException('Xã viên liên kết giao dịch không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
         }
 
         $this->accountingPeriodService->assertPostingDateOpen($coopId, $dto->transactionDate);

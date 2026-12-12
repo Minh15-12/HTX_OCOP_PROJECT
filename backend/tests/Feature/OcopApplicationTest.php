@@ -21,7 +21,7 @@ use Tests\TestCase;
 
 class OcopApplicationTest extends TestCase
 {
-    private function createAuthUser(?CooperativeModel $cooperative = null, string $roleName = 'COOP_ADMIN'): array
+    private function createAuthUser(?CooperativeModel $cooperative = null, string $roleName = 'HTX_OWNER'): array
     {
         $cooperative = $cooperative ?: CooperativeModel::create([
             'id' => (string) Str::uuid(),

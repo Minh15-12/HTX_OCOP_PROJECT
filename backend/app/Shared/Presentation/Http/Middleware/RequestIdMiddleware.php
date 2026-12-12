@@ -12,7 +12,10 @@ class RequestIdMiddleware
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $requestId = $request->header('X-Request-ID') ?: (string) Str::uuid();
+        $incoming = trim((string) $request->header('X-Request-ID', ''));
+        $requestId = ($incoming !== '' && preg_match('/^[A-Za-z0-9._:-]{1,64}$/', $incoming) === 1)
+            ? $incoming
+            : (string) Str::uuid();
 
         $request->headers->set('X-Request-ID', $requestId);
 

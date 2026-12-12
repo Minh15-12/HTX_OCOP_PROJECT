@@ -9,12 +9,16 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
 
 class RoleController extends BaseController
 {
-    public function __construct(private readonly AuditService $auditService) {}
+    public function __construct(
+        private readonly AuditService $auditService,
+        private readonly TenantContext $tenantContext
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -22,13 +26,26 @@ class RoleController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem danh sách vai trò', status: 403);
         }
 
-        $roles = RoleModel::with(['permissions'])->withCount('permissions')->get()->map(function ($role) {
+        $scopedCoopId = $this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null;
+
+        $userCountQuery = \DB::table('user_roles')
+            ->join('users', 'users.id', '=', 'user_roles.user_id')
+            ->selectRaw('user_roles.role_id, COUNT(*) as aggregate_count')
+            ->groupBy('user_roles.role_id');
+
+        if ($scopedCoopId !== null) {
+            $userCountQuery->where('users.cooperative_id', $scopedCoopId);
+        }
+
+        $userCounts = $userCountQuery->pluck('aggregate_count', 'role_id');
+
+        $roles = RoleModel::with(['permissions'])->withCount('permissions')->get()->map(function ($role) use ($userCounts) {
             return [
                 'id' => $role->id,
                 'code' => $role->code,
                 'name' => $role->name,
                 'description' => $role->description,
-                'user_count' => \DB::table('user_roles')->where('role_id', $role->id)->count(),
+                'user_count' => (int) ($userCounts[$role->id] ?? 0),
                 'status' => 'ACTIVE',
                 'permissions' => $role->permissions->pluck('code')->toArray(),
                 'created_at' => $role->created_at?->toIso8601String(),
@@ -71,7 +88,8 @@ class RoleController extends BaseController
             action: 'ROLE_CREATED',
             entityType: 'Role',
             entityId: $role->id,
-            after: ['code' => $role->code, 'name' => $role->name]
+            after: ['code' => $role->code, 'name' => $role->name],
+            cooperativeId: null
         );
 
         return ApiResponse::success(
@@ -126,7 +144,8 @@ class RoleController extends BaseController
             action: 'ROLE_UPDATED',
             entityType: 'Role',
             entityId: $role->id,
-            after: $validated
+            after: $validated,
+            cooperativeId: null
         );
 
         return ApiResponse::success(
@@ -151,6 +170,20 @@ class RoleController extends BaseController
             'permissions.*' => 'string|exists:permissions,code',
         ]);
 
+        if (strtoupper((string) $role->code) === 'SYSTEM_ADMIN') {
+            $forbidden = array_values(array_intersect(
+                $validated['permissions'],
+                RoleModel::SYSTEM_ADMIN_FORBIDDEN_BUSINESS_PERMISSIONS
+            ));
+            if (!empty($forbidden)) {
+                return ApiResponse::error(
+                    'FORBIDDEN_SOD_VIOLATION',
+                    'Không được gán quyền phê duyệt nghiệp vụ/chấm điểm OCOP cho vai trò SYSTEM_ADMIN: '.implode(', ', $forbidden),
+                    status: 422
+                );
+            }
+        }
+
         $permIds = PermissionModel::whereIn('code', $validated['permissions'])->pluck('id');
         $role->permissions()->sync($permIds);
 
@@ -158,7 +191,8 @@ class RoleController extends BaseController
             action: 'ROLE_PERMISSIONS_UPDATED',
             entityType: 'Role',
             entityId: $role->id,
-            after: ['permissions' => $validated['permissions']]
+            after: ['permissions' => $validated['permissions']],
+            cooperativeId: null
         );
 
         return ApiResponse::success(

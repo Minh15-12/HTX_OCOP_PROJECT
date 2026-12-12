@@ -216,6 +216,21 @@ class AuditQueryService
             foreach ($chainEvents->values() as $index => $event) {
                 $hasAnomaly = false;
 
+                if ($index === 0 && !empty($event->prev_hash) && $event->prev_hash !== str_repeat('0', 64)) {
+                    $brokenLinks[] = [
+                        'event_id' => $event->id,
+                        'action' => $event->action,
+                        'entity_type' => $event->entity_type,
+                        'index' => $index,
+                        'anomaly_type' => 'GENESIS_LINK_MISMATCH',
+                        'description' => 'Bản ghi kiểm toán đầu tiên có prev_hash trỏ tới khối trước không tồn tại (dấu hiệu bị xóa phần đầu chuỗi)',
+                        'expected' => str_repeat('0', 64),
+                        'actual' => $event->prev_hash,
+                        'timestamp' => $event->created_at?->toIso8601String(),
+                    ];
+                    $hasAnomaly = true;
+                }
+
                 if ($expectedPrevHash !== null && $event->prev_hash !== $expectedPrevHash) {
                     $brokenLinks[] = [
                         'event_id' => $event->id,
@@ -231,7 +246,20 @@ class AuditQueryService
                     $hasAnomaly = true;
                 }
 
-                if (!empty($event->current_hash)) {
+                if (empty($event->current_hash)) {
+                    $brokenLinks[] = [
+                        'event_id' => $event->id,
+                        'action' => $event->action,
+                        'entity_type' => $event->entity_type,
+                        'index' => $index,
+                        'anomaly_type' => 'MISSING_HASH',
+                        'description' => 'Bản ghi kiểm toán bị thiếu mã băm SHA-256 (current_hash rỗng)',
+                        'expected' => '64-hex SHA-256',
+                        'actual' => null,
+                        'timestamp' => $event->created_at?->toIso8601String(),
+                    ];
+                    $hasAnomaly = true;
+                } else {
                     $recomputedHash = AuditService::computeEventHash([
                         'action' => $event->action,
                         'entity_type' => $event->entity_type,

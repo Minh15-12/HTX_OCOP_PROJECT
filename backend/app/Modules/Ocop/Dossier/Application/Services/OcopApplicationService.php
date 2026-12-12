@@ -16,6 +16,7 @@ use Modules\Ocop\Dossier\Application\DTOs\CreateOcopApplicationDTO;
 use Modules\Ocop\Dossier\Application\DTOs\UpdateOcopApplicationDTO;
 use Modules\Ocop\Dossier\Domain\Entities\OcopApplication;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
+use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceModel;
 use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 
 class OcopApplicationService
@@ -260,7 +261,10 @@ class OcopApplicationService
             }
         }
         if ($dto->communeEvidenceId !== null) {
-            $updates['commune_evidence_id'] = $dto->communeEvidenceId;
+            if ($dto->communeEvidenceId !== '') {
+                $this->assertEvidenceBelongsToCooperative($dto->communeEvidenceId, $app->cooperative_id);
+            }
+            $updates['commune_evidence_id'] = $dto->communeEvidenceId ?: null;
         }
         if ($dto->rawMaterialInfo !== null) {
             $rawNormalized = $this->resolveAndNormalizeRawMaterialInfo($app->cooperative_id, $dto->rawMaterialInfo, $app->product);
@@ -584,9 +588,17 @@ class OcopApplicationService
             if (!isset($defaults[$code]) && !isset($state[$code])) {
                 continue;
             }
+            $linkedEvidenceId = array_key_exists('linked_evidence_id', $payload)
+                ? $payload['linked_evidence_id']
+                : ($state[$code]['linked_evidence_id'] ?? null);
+
+            if (!empty($linkedEvidenceId)) {
+                $this->assertEvidenceBelongsToCooperative((string) $linkedEvidenceId, $app->cooperative_id);
+            }
+
             $state[$code] = [
                 'status' => $payload['status'] ?? ($state[$code]['status'] ?? 'PENDING'),
-                'linked_evidence_id' => $payload['linked_evidence_id'] ?? $state[$code]['linked_evidence_id'] ?? null,
+                'linked_evidence_id' => $linkedEvidenceId ?: null,
                 'updated_at' => now()->toIso8601String(),
             ];
         }
@@ -603,6 +615,32 @@ class OcopApplicationService
         );
 
         return $this->getApplicationById($id);
+    }
+
+    private function assertEvidenceBelongsToCooperative(string $evidenceId, string $cooperativeId): void
+    {
+        $evidence = EvidenceModel::withoutTenantScope()
+            ->with(['application' => fn ($q) => $q->withoutTenantScope()])
+            ->find($evidenceId);
+
+        if (!$evidence) {
+            throw new DomainException(
+                'Minh chứng đính kèm không tồn tại trong hệ thống',
+                'EVIDENCE_NOT_FOUND',
+                null,
+                404
+            );
+        }
+
+        $ownerCoopId = $evidence->cooperative_id ?: $evidence->application?->cooperative_id;
+        if (!$ownerCoopId || $ownerCoopId !== $cooperativeId) {
+            throw new DomainException(
+                'Bạn không có quyền liên kết minh chứng thuộc Hợp tác xã khác',
+                'UNAUTHORIZED_TENANT_ACCESS',
+                null,
+                403
+            );
+        }
     }
 
     public function deleteApplication(string $id, ?string $actorId = null): void

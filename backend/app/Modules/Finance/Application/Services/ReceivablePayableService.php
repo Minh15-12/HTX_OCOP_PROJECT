@@ -8,6 +8,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
@@ -114,6 +115,16 @@ class ReceivablePayableService
 
         if (empty($coopId)) {
             throw new DomainException('Cần xác định Hợp tác xã trước khi tạo công nợ', 'TENANT_REQUIRED', null, 400);
+        }
+
+        if (strtoupper((string) $dto->counterpartyType) === 'MEMBER' && !empty($dto->counterpartyId)) {
+            $member = MemberModel::withoutTenantScope()->find($dto->counterpartyId);
+            if (!$member) {
+                throw new DomainException('Xã viên đối tác công nợ không tồn tại trong hệ thống', 'MEMBER_NOT_FOUND', null, 404);
+            }
+            if ($member->cooperative_id !== $coopId) {
+                throw new DomainException('Xã viên đối tác công nợ không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
         }
 
         $prefix = $dto->debtType === 'RECEIVABLE' ? 'CN-THU' : 'CN-TRA';
@@ -338,6 +349,23 @@ class ReceivablePayableService
         $batchId = $settlementBatchId ?: (string) Str::uuid();
         $postingDate = now()->toDateString();
         $requestedChannel = strtoupper(trim($fundChannel));
+
+        if ($coopId) {
+            $member = MemberModel::withoutTenantScope()->find($memberId);
+            if (!$member) {
+                throw new DomainException('Xã viên đối trừ công nợ không tồn tại trong hệ thống', 'MEMBER_NOT_FOUND', null, 404);
+            }
+            if ($member->cooperative_id !== $coopId) {
+                throw new DomainException('Xã viên đối trừ công nợ không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
+
+            if (!empty($cropSeasonId)) {
+                $season = CropSeasonModel::with(['productionUnit' => fn ($q) => $q->withoutTenantScope()])->find($cropSeasonId);
+                if (!$season || $season->productionUnit?->cooperative_id !== $coopId) {
+                    throw new DomainException('Mùa vụ đối trừ công nợ không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+                }
+            }
+        }
 
         return DB::transaction(function () use ($memberId, $serviceFee, $serviceFeeRate, $remainingAfterFee, $harvestProduceValue, $coopId, $batchId, $postingDate, $requestedChannel, $cropSeasonId, $seasonName, $strictCashCheck) {
             if ($coopId) {

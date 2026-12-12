@@ -21,6 +21,7 @@ use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockCountModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockReceiptLineModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockReceiptModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\WarehouseModel;
 
 class StockReceiptService
 {
@@ -92,6 +93,8 @@ class StockReceiptService
         if (empty($dto->lines)) {
             throw new DomainException('Phiếu nhập kho phải chứa ít nhất 1 dòng vật tư', 'EMPTY_RECEIPT_LINES', null, 400);
         }
+
+        $this->assertWarehouseBelongsToCooperative($coopId, $dto->warehouseId);
 
         $this->accountingPeriodService->assertPostingDateOpen($coopId, $dto->receiptDate);
 
@@ -373,6 +376,8 @@ class StockReceiptService
             throw new DomainException('Phiếu nhập kho phải chứa ít nhất 1 dòng vật tư', 'EMPTY_RECEIPT_LINES', null, 400);
         }
 
+        $this->assertWarehouseBelongsToCooperative($receipt->cooperative_id, $dto->warehouseId ?? $receipt->warehouse_id);
+
         return DB::transaction(function () use ($receipt, $dto) {
             $before = $receipt->toArray();
             $totalAmount = 0.0;
@@ -468,5 +473,20 @@ class StockReceiptService
         );
 
         return $receipt->fresh(['lines.material', 'warehouse', 'creator', 'approver']);
+    }
+
+    private function assertWarehouseBelongsToCooperative(string $coopId, ?string $warehouseId): void
+    {
+        if (empty($warehouseId)) {
+            return;
+        }
+
+        $warehouse = WarehouseModel::withoutTenantScope()->find($warehouseId);
+        if (!$warehouse) {
+            throw new DomainException('Kho vật tư không tồn tại trong hệ thống', 'WAREHOUSE_NOT_FOUND', null, 404);
+        }
+        if ($warehouse->cooperative_id !== $coopId) {
+            throw new DomainException('Kho vật tư không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+        }
     }
 }

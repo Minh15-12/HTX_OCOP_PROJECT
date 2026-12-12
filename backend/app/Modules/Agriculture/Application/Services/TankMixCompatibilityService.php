@@ -168,7 +168,7 @@ class TankMixCompatibilityService
             return null;
         }
 
-        if ($coopId && $plot->productionUnit && $plot->productionUnit->cooperative_id !== $coopId) {
+        if ($coopId && (!$plot->productionUnit || $plot->productionUnit->cooperative_id !== $coopId)) {
             throw new DomainException(
                 'Thửa đất không thuộc hợp tác xã hiện tại',
                 'ERR_TENANT_ACCESS_DENIED',

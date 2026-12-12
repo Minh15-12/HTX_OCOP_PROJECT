@@ -34,6 +34,14 @@ class EnforceTenantScope
         $user = $request->user();
 
         if ($user) {
+            if (isset($user->status) && $user->status !== 'ACTIVE') {
+                return ApiResponse::error(
+                    code: 'ACCOUNT_INACTIVE',
+                    message: 'Tài khoản người dùng đã bị khóa hoặc vô hiệu hóa',
+                    status: 403
+                );
+            }
+
             $userCoopId = $user->cooperative_id;
             $requestedTenantId = $request->header('X-Cooperative-ID');
 

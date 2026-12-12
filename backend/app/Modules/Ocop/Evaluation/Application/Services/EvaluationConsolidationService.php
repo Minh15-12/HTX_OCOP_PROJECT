@@ -6,6 +6,7 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
 use Modules\Ocop\Evaluation\Domain\Entities\ConsolidatedResult;
 use Modules\Ocop\Evaluation\Domain\Entities\ProposedClassification;
@@ -17,12 +18,16 @@ use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\ProposedClassifica
 class EvaluationConsolidationService
 {
     public function __construct(
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly TenantContext $tenantContext
     ) {}
 
     public function consolidate(string $sessionId): ConsolidatedResultModel
     {
-        $session = EvaluationSessionModel::with(['application', 'assignments'])->find($sessionId);
+        $session = EvaluationSessionModel::with([
+            'application' => fn ($q) => $q->withoutTenantScope(),
+            'assignments',
+        ])->find($sessionId);
         if (!$session) {
             throw new DomainException(
                 "Không tìm thấy phiên họp đánh giá với ID: {$sessionId}",
@@ -31,6 +36,8 @@ class EvaluationConsolidationService
                 404
             );
         }
+
+        $this->assertApplicationTenantAccess($session->application?->cooperative_id);
 
         $assignments = $session->assignments;
         if ($assignments->isEmpty()) {
@@ -193,7 +200,11 @@ class EvaluationConsolidationService
 
     public function getConsolidatedResult(string $sessionId): ConsolidatedResultModel
     {
-        $result = ConsolidatedResultModel::with(['application', 'proposedClassification', 'session'])
+        $result = ConsolidatedResultModel::with([
+            'application' => fn ($q) => $q->withoutTenantScope(),
+            'proposedClassification',
+            'session',
+        ])
             ->where('evaluation_session_id', $sessionId)
             ->first();
 
@@ -206,6 +217,20 @@ class EvaluationConsolidationService
             );
         }
 
+        $this->assertApplicationTenantAccess($result->application?->cooperative_id);
+
         return $result;
+    }
+
+    private function assertApplicationTenantAccess(?string $applicationCoopId): void
+    {
+        if ($this->tenantContext->hasTenant() && (!$applicationCoopId || $applicationCoopId !== $this->tenantContext->getCooperativeId())) {
+            throw new DomainException(
+                'Bạn không có quyền truy cập kết quả tổng hợp OCOP của Hợp tác xã khác',
+                'UNAUTHORIZED_TENANT_ACCESS',
+                null,
+                403
+            );
+        }
     }
 }

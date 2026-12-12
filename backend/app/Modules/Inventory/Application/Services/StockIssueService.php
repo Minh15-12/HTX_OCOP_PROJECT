@@ -26,6 +26,7 @@ use Modules\Inventory\Infrastructure\Persistence\Models\StockCountModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueLineModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockReceiptModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\WarehouseModel;
 
 class StockIssueService
 {
@@ -128,15 +129,7 @@ class StockIssueService
             throw new DomainException("Mã phiếu xuất kho [{$issueNumber}] đã tồn tại", 'DUPLICATE_ISSUE_NUMBER', null, 409);
         }
 
-        if (!empty($dto->cropSeasonId)) {
-            $cropSeason = CropSeasonModel::with('productionUnit')->find($dto->cropSeasonId);
-            if (!$cropSeason || $cropSeason->productionUnit?->cooperative_id !== $coopId) {
-                throw new DomainException('Mùa vụ liên kết không tồn tại hoặc không thuộc HTX hiện tại', 'CROP_SEASON_NOT_FOUND', null, 404);
-            }
-            if (in_array($cropSeason->status, ['COMPLETED', 'CANCELLED'], true)) {
-                throw new DomainException('Không thể lập phiếu xuất vật tư cho mùa vụ đã kết thúc hoặc đã hủy', 'SEASON_CLOSED', null, 400);
-            }
-        }
+        $this->assertForeignKeysBelongToCooperative($coopId, $dto->warehouseId, $dto->memberId, $dto->cropSeasonId);
 
         $issueModel = DB::transaction(function () use ($dto, $coopId, $issueNumber) {
             $totalAmount = 0.0;
@@ -672,6 +665,13 @@ class StockIssueService
             throw new DomainException('Phiếu xuất kho phải chứa ít nhất 1 dòng vật tư', 'EMPTY_ISSUE_LINES', null, 400);
         }
 
+        $this->assertForeignKeysBelongToCooperative(
+            $issue->cooperative_id,
+            $dto->warehouseId ?? $issue->warehouse_id,
+            $dto->memberId,
+            $dto->cropSeasonId
+        );
+
         return DB::transaction(function () use ($issue, $dto) {
             $before = $issue->toArray();
             $totalAmount = 0.0;
@@ -686,6 +686,14 @@ class StockIssueService
                     ->first();
                 if (!$material) {
                     throw new DomainException("Vật tư [{$lineDto->materialId}] không tồn tại trong HTX", 'MATERIAL_NOT_FOUND', null, 404);
+                }
+                if ($material->regulatory_status === 'REGULATORY_RESTRICTED') {
+                    throw new DomainException(
+                        "Vật tư [{$material->name}] đã bị đình chỉ xuất kho do chứa hoạt chất cấm lưu hành".($material->restricted_reason ? ": {$material->restricted_reason}" : '.'),
+                        'ERR_MATERIAL_REGULATORY_RESTRICTED',
+                        null,
+                        422
+                    );
                 }
                 $lineAmount = $lineDto->quantity * $lineDto->unitPrice;
                 $totalAmount += $lineAmount;
@@ -806,5 +814,46 @@ class StockIssueService
             'open_stock_counts_count' => $openStockCountsCount,
             'total_pending_actions' => $pendingIssuesCount + $pendingReceiptsCount,
         ];
+    }
+
+    private function assertForeignKeysBelongToCooperative(
+        string $coopId,
+        ?string $warehouseId,
+        ?string $memberId,
+        ?string $cropSeasonId
+    ): void {
+        if (!empty($warehouseId)) {
+            $warehouse = WarehouseModel::withoutTenantScope()->find($warehouseId);
+            if (!$warehouse) {
+                throw new DomainException('Kho vật tư không tồn tại trong hệ thống', 'WAREHOUSE_NOT_FOUND', null, 404);
+            }
+            if ($warehouse->cooperative_id !== $coopId) {
+                throw new DomainException('Kho vật tư không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
+        }
+
+        if (!empty($memberId)) {
+            $member = MemberModel::withoutTenantScope()->find($memberId);
+            if (!$member) {
+                throw new DomainException('Xã viên nhận vật tư không tồn tại trong hệ thống', 'MEMBER_NOT_FOUND', null, 404);
+            }
+            if ($member->cooperative_id !== $coopId) {
+                throw new DomainException('Xã viên nhận vật tư không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
+        }
+
+        if (!empty($cropSeasonId)) {
+            $cropSeason = CropSeasonModel::with(['productionUnit' => fn ($q) => $q->withoutTenantScope()])
+                ->find($cropSeasonId);
+            if (!$cropSeason) {
+                throw new DomainException('Mùa vụ liên kết không tồn tại trong hệ thống', 'CROP_SEASON_NOT_FOUND', null, 404);
+            }
+            if ($cropSeason->productionUnit?->cooperative_id !== $coopId) {
+                throw new DomainException('Mùa vụ liên kết không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
+            if (in_array($cropSeason->status, ['COMPLETED', 'CANCELLED'], true)) {
+                throw new DomainException('Không thể lập phiếu xuất vật tư cho mùa vụ đã kết thúc hoặc đã hủy', 'SEASON_CLOSED', null, 400);
+            }
+        }
     }
 }

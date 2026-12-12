@@ -21,8 +21,19 @@ class EvaluatorScoreController extends BaseController
 
     public function index(string $sessionId, Request $request): JsonResponse
     {
-        $userId = auth()->id() ?: '';
-        $isChairmanOrAdmin = auth()->user()?->hasRole(['CHAIRMAN', 'ADMIN', 'SYSTEM_ADMIN']) ?? false;
+        if (!Gate::allows('OCOP_EVALUATION.READ') && !Gate::allows('OCOP_EVALUATION.SCORE') && !Gate::allows('OCOP_EVALUATION.CONSOLIDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem phiếu chấm điểm đánh giá OCOP', status: 403);
+        }
+
+        $user = auth()->user();
+        $userId = (string) ($user?->id ?? '');
+        $isChairmanOrAdmin = $user !== null && (
+            $user->hasRole('COUNCIL_CHAIR')
+            || $user->hasRole('CHAIRMAN')
+            || $user->hasRole('ADMIN')
+            || $user->hasRole('SYSTEM_ADMIN')
+            || $user->hasRole('AUTHORITY')
+        );
 
         $assignments = $this->scoreService->getScoresBySession($sessionId, $userId, $isChairmanOrAdmin);
 

@@ -11,6 +11,7 @@ use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Identity\Infrastructure\Persistence\Models\PasswordResetRequestModel;
+use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Notification\Domain\Notifications\PasswordResetRequestNotification;
 use Modules\Notification\Domain\Notifications\ResetPasswordMailNotification;
@@ -364,9 +365,14 @@ class PasswordRecoveryService
             );
         }
 
-        if ($targetUser->hasRole('SYSTEM_ADMIN')) {
+        $targetUser->loadMissing('roles');
+        $targetHasPrivilegedRole = $targetUser->roles->contains(
+            fn ($r) => in_array(strtoupper((string) $r->code), RoleModel::PRIVILEGED_GLOBAL_OR_COUNCIL_ROLES, true)
+        );
+
+        if ($targetHasPrivilegedRole) {
             throw new DomainException(
-                'Bạn không có quyền đặt lại mật khẩu tài khoản Quản trị hệ thống.',
+                'Bạn không có quyền đặt lại mật khẩu tài khoản Quản trị hệ thống hoặc Hội đồng OCOP độc lập.',
                 'FORBIDDEN_PRIVILEGE_ESCALATION',
                 null,
                 403
