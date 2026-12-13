@@ -521,6 +521,7 @@ class SurplusDistributionService
                     $memberCurrentPaid = (float) CapitalContributionModel::where('member_id', $member->id)
                         ->where('status', 'PAID')
                         ->lockForUpdate()
+                        ->get(['amount'])
                         ->sum('amount');
                     $projectedMemberPaid = $memberCurrentPaid + $payoutAmount;
                     $projectedCoopPaid = $existingCoopPaidCapital + $reinvestTotal + $payoutAmount;
