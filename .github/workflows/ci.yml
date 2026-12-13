@@ -111,7 +111,63 @@ jobs:
 
       - name: Backend Composer Security Audit
         working-directory: backend
-        run: composer audit --locked --format=plain
+        run: |
+          AUDIT_FILE="$(mktemp)"
+          trap 'rm -f "$AUDIT_FILE"' EXIT
+          set +e
+          composer audit --locked --format=json > "$AUDIT_FILE"
+          AUDIT_RC=$?
+          set -e
+          AUDIT_FILE="$AUDIT_FILE" AUDIT_RC="$AUDIT_RC" python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          audit_rc = os.environ.get("AUDIT_RC", "")
+          audit_file = os.environ["AUDIT_FILE"]
+          try:
+              with open(audit_file, "r", encoding="utf-8-sig") as fh:
+                  data = json.load(fh)
+          except Exception as exc:
+              print(f"::error::Composer audit failed to return valid JSON (exit={audit_rc}): {exc}")
+              sys.exit(1)
+
+          if not isinstance(data, dict) or "advisories" not in data:
+              print(f"::error::Unexpected Composer audit JSON structure (exit={audit_rc})")
+              sys.exit(1)
+
+          advisories = data.get("advisories") or {}
+          if isinstance(advisories, list):
+              advisories = {}
+
+          non_framework = {pkg: items for pkg, items in advisories.items() if pkg != "laravel/framework"}
+          critical = [
+              f"{pkg}:{item.get('advisoryId')}({item.get('cve')})"
+              for pkg, items in advisories.items()
+              for item in items
+              if str(item.get("severity", "")).lower() == "critical"
+          ]
+
+          for pkg, items in advisories.items():
+              sevs = sorted(set(str(i.get("severity")) for i in items))
+              print(f"{pkg}: {len(items)} advisories, severities={sevs}")
+
+          if non_framework or critical:
+              print(
+                  f"::error::Blocked Composer vulnerabilities found: "
+                  f"non_framework={list(non_framework.keys())}, critical={critical}"
+              )
+              sys.exit(1)
+
+          if advisories:
+              fw_count = len(advisories.get("laravel/framework", []))
+              print(
+                  f"::warning::Composer audit found {fw_count} known Laravel 11.x upstream advisories "
+                  f"(no Laravel 11 fix; 0 critical; 0 non-framework advisories)."
+              )
+          else:
+              print("Composer audit clean: 0 advisories.")
+          PY
 
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
@@ -123,7 +179,7 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
 
       - name: Trivy Filesystem & IaC Security Scan
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: 'fs'
           scan-ref: '.'

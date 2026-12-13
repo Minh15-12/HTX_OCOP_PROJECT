@@ -64,8 +64,8 @@ fi
 echo ""
 echo "=== 2. Live Runtime Checks (if services are reachable) ==="
 
-if curl -fsS -o /dev/null --max-time 3 "${BACKEND_URL}/api/v1/health"; then
-  HEADERS=$(curl -sSI --max-time 5 "${BACKEND_URL}/api/v1/health")
+if curl --noproxy '127.0.0.1,localhost' -fsS -o /dev/null --max-time 3 "${BACKEND_URL}/api/v1/health" 2>/dev/null; then
+  HEADERS=$(curl --noproxy '127.0.0.1,localhost' -sSI --max-time 5 "${BACKEND_URL}/api/v1/health")
 
   for hdr in "x-content-type-options: nosniff" "x-frame-options: deny" "referrer-policy:" "content-security-policy:"; do
     if echo "${HEADERS}" | grep -iq "${hdr}"; then
@@ -75,7 +75,7 @@ if curl -fsS -o /dev/null --max-time 3 "${BACKEND_URL}/api/v1/health"; then
     fi
   done
 
-  ENV_CODE=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 5 "${BACKEND_URL}/.env")
+  ENV_CODE=$(curl --noproxy '127.0.0.1,localhost' -sS -o /dev/null -w "%{http_code}" --max-time 5 "${BACKEND_URL}/.env")
   if [[ "${ENV_CODE}" == "403" || "${ENV_CODE}" == "404" ]]; then
     check_pass "/.env is not publicly accessible (HTTP ${ENV_CODE})"
   else
@@ -85,8 +85,8 @@ else
   echo "[SKIP] Backend not reachable at ${BACKEND_URL}; skipping live HTTP checks."
 fi
 
-if curl -sS -o /dev/null --max-time 3 "${MINIO_URL}/minio/health/live"; then
-  MINIO_ANON_CODE=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 5 "${MINIO_URL}/${MINIO_BUCKET}/")
+if curl --noproxy '127.0.0.1,localhost' -fsS -o /dev/null --max-time 3 "${MINIO_URL}/minio/health/live" 2>/dev/null; then
+  MINIO_ANON_CODE=$(curl --noproxy '127.0.0.1,localhost' -sS -o /dev/null -w "%{http_code}" --max-time 5 "${MINIO_URL}/${MINIO_BUCKET}/")
   if [[ "${MINIO_ANON_CODE}" == "403" || "${MINIO_ANON_CODE}" == "404" ]]; then
     check_pass "MinIO bucket '${MINIO_BUCKET}' rejects anonymous listing (HTTP ${MINIO_ANON_CODE})"
   else
