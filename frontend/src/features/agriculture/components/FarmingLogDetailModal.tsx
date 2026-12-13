@@ -167,7 +167,7 @@ export const FarmingLogDetailModal: React.FC<FarmingLogDetailModalProps> = ({
               <div>
                 <span className="text-slate-400 block text-[11px]">Tên thửa đất:</span>
                 <span className="font-semibold text-slate-800">
-                  {log.plot_name || 'Vùng trồng ớt chuông Sweet Palermo'}
+                  {log.plot_name || '—'}
                 </span>
               </div>
               <div>
@@ -180,7 +180,7 @@ export const FarmingLogDetailModal: React.FC<FarmingLogDetailModalProps> = ({
               <div>
                 <span className="text-slate-400 block text-[11px]">Mùa vụ liên kết:</span>
                 <span className="font-medium text-slate-700">
-                  {log.crop_season_name || 'Vụ Ớt Chuông Sweet Palermo Thu Đông 2026'}
+                  {log.crop_season_name || '—'}
                 </span>
               </div>
             </div>
@@ -432,7 +432,7 @@ export const FarmingLogDetailModal: React.FC<FarmingLogDetailModalProps> = ({
               <div>
                 <span className="text-slate-400 block text-[11px]">Người thực hiện / Cán bộ kỹ thuật:</span>
                 <span className="font-bold text-slate-900 text-sm">
-                  {log.performer_name || log.performed_by || 'Xã viên HTX Tân Tiến'}
+                  {log.performer_name || log.performed_by || 'Xã viên / Kỹ thuật viên'}
                 </span>
               </div>
               <div>

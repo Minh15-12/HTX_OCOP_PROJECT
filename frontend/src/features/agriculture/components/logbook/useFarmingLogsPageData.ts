@@ -28,6 +28,8 @@ import type {
   IcsRiskTier,
 } from '@/types/agriculture';
 import { exportToExcel } from '@/utils/exportUtils';
+import { exportPdfFromElement } from '@/utils/pdfExportUtils';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useToast } from '@/components/ui/ToastNotification';
 import { useAuthStore } from '@/stores/authStore';
 import type { LogbookTabKey } from '../../pages/FarmingLogsPage';
@@ -39,6 +41,8 @@ export function useFarmingLogsPageData() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const { user } = useAuthStore();
+  const { activeCooperative } = useTenantContextStore();
+  const [isExportingCoverPdf, setIsExportingCoverPdf] = useState<boolean>(false);
   const [searchParams] = useSearchParams();
   const paramSeasonId = searchParams.get('season_id') || searchParams.get('seasonId');
   const paramTab = searchParams.get('tab') as LogbookTabKey | null;
@@ -244,7 +248,11 @@ export function useFarmingLogsPageData() {
   // Query Thu Hoạch
   const { data: rawHarvests = [] } = useQuery<HarvestItem[]>({
     queryKey: ['harvests', selectedSeasonId],
-    queryFn: () => fetchHarvests({ season_id: selectedSeasonId !== 'ALL' ? selectedSeasonId : undefined }),
+    queryFn: () =>
+      fetchHarvests({
+        crop_season_id: selectedSeasonId !== 'ALL' ? selectedSeasonId : undefined,
+        per_page: 200,
+      }),
   });
 
   const seasonHarvests = useMemo(() => (Array.isArray(rawHarvests) ? rawHarvests : []), [rawHarvests]);
@@ -264,6 +272,20 @@ export function useFarmingLogsPageData() {
   // Pagination cho Bảng Flat Logs
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    search,
+    selectedActivity,
+    selectedSeasonId,
+    icsStatusFilter,
+    riskTierFilter,
+    anomalyFilter,
+    tablePlotFilter,
+    dateFrom,
+    dateTo,
+  ]);
 
   const paginatedLogs = useMemo(() => {
     const start = (currentPage - 1) * pageSize;
@@ -359,6 +381,57 @@ export function useFarmingLogsPageData() {
 
   const handlePrintCover = () => {
     window.print();
+  };
+
+  const handleDownloadCoverPdf = async () => {
+    try {
+      setIsExportingCoverPdf(true);
+      const seasonSlug =
+        (currentSeason as any)?.season_code || currentSeason?.unit_code || 'HTX';
+      await exportPdfFromElement(
+        'printable-logbook-cover',
+        `Bia_So_Nhat_Ky_VietGAP_${seasonSlug}.pdf`,
+        { orientation: 'portrait' }
+      );
+      showToast('Đã tải file PDF Bìa sổ nhật ký VietGAP!', 'success');
+    } catch {
+      showToast('Không thể xuất file PDF, vui lòng thử In trực tiếp!', 'error');
+    } finally {
+      setIsExportingCoverPdf(false);
+    }
+  };
+
+  const handleExportCoverExcel = () => {
+    const plot = plots.find((p) => p.id === selectedPlotId) || plots[0];
+    const coopName =
+      activeCooperative?.legal_name || activeCooperative?.display_name || 'Hợp tác xã';
+    const seasonCode =
+      (currentSeason as any)?.season_code || currentSeason?.unit_code || '—';
+    exportToExcel(
+      [
+        {
+          'Đơn vị HTX': coopName,
+          'Mùa vụ': currentSeason?.name || '—',
+          'Mã mùa vụ': seasonCode,
+          'Ngày bắt đầu': currentSeason?.start_date || '—',
+          'Ngày dự kiến kết thúc': currentSeason?.expected_end_date || '—',
+          'Giống cây trồng': currentSeason?.crop || '—',
+          'Nhà cung cấp giống': currentSeason?.seed_supplier || '—',
+          'Mã vùng trồng PUC': (currentSeason as any)?.unit_code || plot?.unit_code || '—',
+          'Trần sản lượng PUC (kg)': currentSeason?.puc_quota_kg || 0,
+          'Đơn vị bao tiêu':
+            currentSeason?.buyer_contract_info?.buyer_name ||
+            currentSeason?.buyer_contract_info?.partner_name ||
+            '—',
+          'Thửa đất đang xem': plot?.plot_code || '—',
+          'Tên thửa đất / Vùng trồng': (plot as any)?.name || plot?.unit_name || plot?.plot_code || '—',
+          'Diện tích thửa': plot?.area ?? '—',
+        },
+      ],
+      `Bia_So_Nhat_Ky_VietGAP_${(currentSeason as any)?.season_code || currentSeason?.unit_code || 'HTX'}`,
+      'BiaSoVietGAP'
+    );
+    showToast('Xuất Excel thông tin Bìa sổ VietGAP thành công!', 'success');
   };
 
   const handleExportExcel = async () => {
@@ -628,6 +701,9 @@ export function useFarmingLogsPageData() {
     handleSaveReconciliation,
     handleFreezeLogbook,
     handlePrintCover,
+    handleDownloadCoverPdf,
+    handleExportCoverExcel,
+    isExportingCoverPdf,
     handleExportExcel,
     handleDeleteConfirm,
     handleVerifyLog,

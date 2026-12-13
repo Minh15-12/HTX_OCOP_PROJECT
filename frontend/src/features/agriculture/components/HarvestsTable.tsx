@@ -382,7 +382,7 @@ export const HarvestsTable: React.FC<HarvestsTableProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => navigate('/finance?tab=harvest-settlements')}
+                            onClick={() => navigate('/finance?tab=settlements')}
                             title="Quyết toán tiền nông sản & Cấn trừ nợ (Điều 74 Luật HTX)"
                             className="p-1.5 text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg transition-colors cursor-pointer"
                           >

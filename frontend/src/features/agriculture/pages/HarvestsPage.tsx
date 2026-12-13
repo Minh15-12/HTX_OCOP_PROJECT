@@ -216,7 +216,7 @@ export const HarvestsPage: React.FC = () => {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => navigate('/finance?tab=harvest-settlements')}
+            onClick={() => navigate('/finance?tab=settlements')}
             className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800 shadow-2xs transition hover:bg-emerald-100 active:scale-98 cursor-pointer shrink-0"
             title="Mở Bảng kê quyết toán & Cấn trừ nợ nông sản (Điều 74 Luật HTX)"
           >

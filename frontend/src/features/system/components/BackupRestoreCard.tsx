@@ -22,6 +22,7 @@ export const BackupRestoreCard: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isBackingUp, setIsBackingUp] = useState(false);
   const [restoringFilename, setRestoringFilename] = useState<string | null>(null);
+  const [confirmRestoreFilename, setConfirmRestoreFilename] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const fetchBackups = useCallback(async () => {
@@ -182,7 +183,7 @@ export const BackupRestoreCard: React.FC = () => {
                           <button
                             type="button"
                             disabled={restoringFilename === item.filename}
-                            onClick={() => handleRestoreServerBackup(item.filename)}
+                            onClick={() => setConfirmRestoreFilename(item.filename)}
                             className="text-amber-600 hover:text-amber-700 p-0.5 cursor-pointer disabled:opacity-50"
                             title="Khôi phục dữ liệu từ bản sao lưu này"
                           >
@@ -233,12 +234,56 @@ export const BackupRestoreCard: React.FC = () => {
             className="mt-4 w-full justify-center"
             leftIcon={<RotateCcw className="w-4 h-4" />}
             disabled={backupHistory.length === 0 || Boolean(restoringFilename)}
-            onClick={() => backupHistory[0] && handleRestoreServerBackup(backupHistory[0].filename)}
+            onClick={() => backupHistory[0] && setConfirmRestoreFilename(backupHistory[0].filename)}
           >
             {restoringFilename ? 'Đang phục hồi dữ liệu...' : 'Khôi phục từ bản sao lưu gần nhất'}
           </Button>
         </div>
       </div>
+
+      {confirmRestoreFilename && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !restoringFilename) {
+              setConfirmRestoreFilename(null);
+            }
+          }}
+        >
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-rose-200 space-y-3 text-xs">
+            <div className="flex items-center gap-2 text-amber-800 font-black text-sm">
+              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+              <span>Xác nhận Khôi phục Cơ sở dữ liệu</span>
+            </div>
+            <p className="text-slate-600 leading-relaxed">
+              Bạn chuẩn bị thực hiện khôi phục dữ liệu từ bản sao lưu{' '}
+              <strong className="font-mono text-slate-900 break-all">{confirmRestoreFilename}</strong>. Thao tác này sẽ kiểm chứng chữ ký SHA-256 và ghi lại các bản ghi thiếu trên hệ thống hiện hành.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={Boolean(restoringFilename)}
+                onClick={() => setConfirmRestoreFilename(null)}
+                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl cursor-pointer disabled:opacity-50"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(restoringFilename)}
+                onClick={async () => {
+                  const target = confirmRestoreFilename;
+                  setConfirmRestoreFilename(null);
+                  await handleRestoreServerBackup(target);
+                }}
+                className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-xl cursor-pointer disabled:opacity-50"
+              >
+                Xác nhận khôi phục
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

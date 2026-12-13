@@ -3,6 +3,7 @@ import { AlertTriangle, Link as LinkIcon, ShieldCheck } from 'lucide-react';
 import { ProductItem } from '@/services/productApi';
 import { FarmPlot } from '@/services/farmPlotApi';
 import type { HarvestItem } from '@/types/agriculture';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface AttachLotModalProps {
   isOpen: boolean;
@@ -28,8 +29,8 @@ function getLotIneligibilityReason(h: HarvestItem, product?: ProductItem, plots:
     return `Trạng thái lô ${lotStatus}`;
   }
   if ((h as any).expiry_date) {
-    const exp = new Date((h as any).expiry_date);
-    if (!Number.isNaN(exp.getTime()) && exp < new Date(new Date().toISOString().slice(0, 10))) {
+    const expStr = String((h as any).expiry_date).slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(expStr) && expStr < getVietnamDateString()) {
       return `Hết hạn ${(h as any).expiry_date}`;
     }
   }

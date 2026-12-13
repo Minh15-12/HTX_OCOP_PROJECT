@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import {
   FileText,
   MapPin,
@@ -7,6 +7,8 @@ import {
   CheckCircle2,
   ShieldCheck,
   Printer,
+  Download,
+  FileSpreadsheet,
   Sparkles,
   Info,
   Scale,
@@ -25,6 +27,9 @@ interface LogbookCoverTabProps {
   selectedPlotId: string;
   onSelectPlot: (plotId: string) => void;
   onPrintCover: () => void;
+  onDownloadCoverPdf?: () => void;
+  onExportCoverExcel?: () => void;
+  isExportingCoverPdf?: boolean;
 }
 
 export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
@@ -33,6 +38,9 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
   selectedPlotId,
   onSelectPlot,
   onPrintCover,
+  onDownloadCoverPdf,
+  onExportCoverExcel,
+  isExportingCoverPdf = false,
 }) => {
   const { activeCooperative } = useTenantContextStore();
   const currentPlot = plots.find((p) => p.id === selectedPlotId) || plots[0];
@@ -42,7 +50,7 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
   const firstAssignment = currentPlot?.assignments?.[0];
 
   return (
-    <div className="space-y-6">
+    <div id="printable-logbook-cover" className="space-y-6">
       {/* Banner Trạng thái Sổ Mùa Vụ */}
       <div className={`p-5 rounded-2xl border flex flex-col md:flex-row items-start md:items-center justify-between gap-4 ${
         isFrozen
@@ -72,14 +80,36 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-3 w-full md:w-auto justify-end">
+        <div className="no-print print:hidden flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
           <button
+            type="button"
             onClick={onPrintCover}
-            className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-medium rounded-xl shadow-sm transition hover:bg-slate-50 text-sm cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-semibold rounded-xl shadow-sm transition hover:bg-slate-50 text-xs cursor-pointer"
           >
             <Printer className="w-4 h-4 text-slate-600" />
-            In Bìa Sổ VietGAP (PDF)
+            In trực tiếp
           </button>
+          {onDownloadCoverPdf && (
+            <button
+              type="button"
+              disabled={isExportingCoverPdf}
+              onClick={onDownloadCoverPdf}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-semibold rounded-xl shadow-sm transition text-xs cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              {isExportingCoverPdf ? 'Đang xuất PDF...' : 'Tải PDF (.pdf)'}
+            </button>
+          )}
+          {onExportCoverExcel && (
+            <button
+              type="button"
+              onClick={onExportCoverExcel}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-800 font-semibold rounded-xl shadow-sm transition text-xs cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+              Xuất Excel (.xlsx)
+            </button>
+          )}
         </div>
       </div>
 

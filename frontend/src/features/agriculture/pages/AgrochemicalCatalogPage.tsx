@@ -28,6 +28,7 @@ import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useToast } from '@/components/ui/ToastNotification';
 import { exportToExcel } from '@/utils/exportUtils';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
+import { getVietnamDateString } from '@/utils/formatters';
 import { CatalogVersionImportModal } from '../components/catalog/CatalogVersionImportModal';
 import { PromoteIngredientModal } from '../components/catalog/PromoteIngredientModal';
 import { CompatibilityRulesTab } from '../components/catalog/CompatibilityRulesTab';
@@ -45,7 +46,7 @@ export const AgrochemicalCatalogPage: React.FC = () => {
   const canManageCoop = hasRole(['SYSTEM_ADMIN', 'ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'AGRICULTURE_OFFICER']);
 
   const [activeTab, setActiveTab] = useState<CatalogTabKey>('versions');
-  const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [selectedDate, setSelectedDate] = useState<string>(getVietnamDateString());
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ALLOWED' | 'BANNED' | 'RESTRICTED'>('ALL');
   const [search, setSearch] = useState('');
 

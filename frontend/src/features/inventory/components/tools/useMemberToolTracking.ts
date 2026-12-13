@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { MemberToolTracking, Material } from '../../../../types/inventory';
 import { inventoryApi } from '../../../../services/inventoryApi';
 import { getMembersFromApi } from '@/services/memberService';
+import { getVietnamDateString, addDaysVietnamDateString } from '@/utils/formatters';
 
 export interface ToolAssignFormState {
   member_id: string;
@@ -26,8 +27,8 @@ const createInitialAssignForm = (): ToolAssignFormState => ({
   device_type: '',
   brand: '',
   quantity: 1,
-  assigned_date: new Date().toISOString().slice(0, 10),
-  last_calibration_date: new Date().toISOString().slice(0, 10),
+  assigned_date: getVietnamDateString(),
+  last_calibration_date: getVietnamDateString(),
   next_calibration_date: '',
   note: '',
 });
@@ -71,8 +72,8 @@ export function useMemberToolTracking(materials: Material[]) {
     const maintenance = toolTrackings.filter((t) => t.status === 'MAINTENANCE').length;
     const kcsTools = toolTrackings.filter((t) => t.next_calibration_date || t.device_type);
 
-    const today = new Date().toISOString().slice(0, 10);
-    const fifteenDaysLater = new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10);
+    const today = getVietnamDateString();
+    const fifteenDaysLater = addDaysVietnamDateString(15);
 
     let dueSoon = 0;
     let overdue = 0;
@@ -131,8 +132,8 @@ export function useMemberToolTracking(materials: Material[]) {
   });
 
   const filtered = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
-    const fifteenDaysLater = new Date(Date.now() + 15 * 86400000).toISOString().slice(0, 10);
+    const today = getVietnamDateString();
+    const fifteenDaysLater = addDaysVietnamDateString(15);
 
     return toolTrackings.filter((t) => {
       const q = search.toLowerCase().trim();
@@ -201,7 +202,7 @@ export function useMemberToolTracking(materials: Material[]) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `Theo_doi_Nong_cu_TK005_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `Theo_doi_Nong_cu_TK005_${getVietnamDateString()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };

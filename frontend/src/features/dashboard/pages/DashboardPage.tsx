@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { LayoutDashboard, CheckSquare } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { LayoutDashboard, CheckSquare, AlertTriangle, RefreshCw } from 'lucide-react';
 import { useTaskNotificationStore, TaskItem, deriveActionableTasks } from '@/stores/taskNotificationStore';
 import { QuickActionTaskModal } from '@/features/dashboard/components/QuickActionTaskModal';
 import { getMembersFromApi } from '@/services/memberService';
@@ -13,6 +13,7 @@ import { fetchCropSeasons } from '@/services/cropSeasonApi';
 import { productApi } from '@/services/productApi';
 import { meetingApi } from '@/services/meetingApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { isOutOfScopeModulesEnabled } from '@/router/navigation';
 import { Member } from '@/types/memberTypes';
 import { DashboardStatCards } from '../components/DashboardStatCards';
 import { DashboardOcopBreakdown } from '../components/DashboardOcopBreakdown';
@@ -22,18 +23,40 @@ import { DashboardFarmPlotsStatus } from '../components/DashboardFarmPlotsStatus
 import { DashboardSeasonHarvestProgress } from '../components/DashboardSeasonHarvestProgress';
 import { DashboardFinancialHealth } from '../components/DashboardFinancialHealth';
 
+const EMPTY_LIST: any[] = [];
+const EMPTY_MEMBERS: Member[] = [];
+
+async function fetchDashboardCollection<T>(loader: () => Promise<T[]>): Promise<T[]> {
+  try {
+    const res = await loader();
+    return Array.isArray(res) ? res : [];
+  } catch (err: any) {
+    const status = err?.response?.status ?? err?.status;
+    if (status === 403 || status === 404) {
+      return [];
+    }
+    throw err;
+  }
+}
+
 export const DashboardPage: React.FC = () => {
+  const queryClient = useQueryClient();
+  const { activeCooperative } = useTenantContextStore();
+  const coopKey = activeCooperative?.id || 'default';
+  const meetingsEnabled = isOutOfScopeModulesEnabled();
+
   // Navigation Tab State
   const [activeTab, setActiveTab] = useState<'OVERVIEW' | 'ACTION_HUB'>('OVERVIEW');
 
   // 1. Members Query
-  const { data: members = [] } = useQuery<Member[]>({
-    queryKey: ['members'],
-    queryFn: async () => {
-      const data = await getMembersFromApi();
-      return data || [];
-    },
+  const {
+    data: members = EMPTY_MEMBERS,
+    isError: membersError,
+  } = useQuery<Member[]>({
+    queryKey: ['members', coopKey],
+    queryFn: () => fetchDashboardCollection(() => getMembersFromApi()),
     staleTime: 60000,
+    retry: 1,
   });
 
   const activeMembersCount = members.filter((m) => m.status === 'ACTIVE').length;
@@ -43,81 +66,87 @@ export const DashboardPage: React.FC = () => {
   const totalMembersCount = members.length;
 
   // 2. Farm Plots Query
-  const { data: plots = [], isLoading: plotsLoading } = useQuery({
-    queryKey: ['farmPlots'],
-    queryFn: async () => {
-      try {
-        const apiPlots = await fetchAllPlots();
-        return Array.isArray(apiPlots) ? apiPlots : [];
-      } catch {
-        return [];
-      }
-    },
+  const {
+    data: plots = EMPTY_LIST,
+    isLoading: plotsLoading,
+    isError: plotsError,
+  } = useQuery({
+    queryKey: ['farmPlots', coopKey],
+    queryFn: () => fetchDashboardCollection(() => fetchAllPlots()),
     staleTime: 60000,
+    retry: 1,
   });
 
   const totalPlotArea = plots.reduce((sum, p) => sum + (Number(p.area) || 0), 0);
 
   // 3. Materials Query
-  const { data: materials = [] } = useQuery({
-    queryKey: ['materials'],
-    queryFn: () => inventoryApi.getMaterials(),
+  const {
+    data: materials = EMPTY_LIST,
+    isError: materialsError,
+  } = useQuery({
+    queryKey: ['materials', coopKey],
+    queryFn: () => fetchDashboardCollection(() => inventoryApi.getMaterials()),
     staleTime: 60000,
+    retry: 1,
   });
 
   const lowStockCount = materials.filter((m) => m.stockQty < m.minSafetyStock).length;
 
-  const { data: pendingStockIssues = [] } = useQuery({
-    queryKey: ['pendingStockIssuesDashboard'],
-    queryFn: async () => {
-      try {
+  const {
+    data: pendingStockIssues = EMPTY_LIST,
+    isError: stockIssuesError,
+  } = useQuery({
+    queryKey: ['pendingStockIssuesDashboard', coopKey],
+    queryFn: () =>
+      fetchDashboardCollection(async () => {
         const res: any = await apiClient.get('/stock-issues', { params: { status: 'SUBMITTED', per_page: 25 } });
         return Array.isArray(res?.data?.data) ? res.data.data : res?.data || [];
-      } catch {
-        return [];
-      }
-    },
+      }),
     staleTime: 30000,
+    retry: 1,
   });
 
-  const { data: pendingStockReceipts = [] } = useQuery({
-    queryKey: ['pendingStockReceiptsDashboard'],
-    queryFn: async () => {
-      try {
+  const {
+    data: pendingStockReceipts = EMPTY_LIST,
+    isError: stockReceiptsError,
+  } = useQuery({
+    queryKey: ['pendingStockReceiptsDashboard', coopKey],
+    queryFn: () =>
+      fetchDashboardCollection(async () => {
         const res: any = await apiClient.get('/stock-receipts', { params: { status: 'SUBMITTED', per_page: 25 } });
         return Array.isArray(res?.data?.data) ? res.data.data : res?.data || [];
-      } catch {
-        return [];
-      }
-    },
+      }),
     staleTime: 30000,
+    retry: 1,
   });
 
-  const { data: pendingFarmingLogs = [] } = useQuery({
-    queryKey: ['pendingFarmingLogsDashboard'],
-    queryFn: async () => {
-      try {
+  const {
+    data: pendingFarmingLogs = EMPTY_LIST,
+    isError: farmingLogsError,
+  } = useQuery({
+    queryKey: ['pendingFarmingLogsDashboard', coopKey],
+    queryFn: () =>
+      fetchDashboardCollection(async () => {
         const res: any = await apiClient.get('/farming-logs', { params: { status: 'SUBMITTED', per_page: 25 } });
         return Array.isArray(res?.data?.data) ? res.data.data : res?.data || [];
-      } catch {
-        return [];
-      }
-    },
+      }),
     staleTime: 30000,
+    retry: 1,
   });
 
   // 4. OCOP Applications Query
-  const { data: ocopApplications = [] } = useQuery({
-    queryKey: ['ocopApplicationsDashboard'],
-    queryFn: async () => {
-      try {
+  const {
+    data: ocopApplications = EMPTY_LIST,
+    isError: ocopError,
+  } = useQuery({
+    queryKey: ['ocopApplicationsDashboard', coopKey],
+    queryFn: () =>
+      fetchDashboardCollection(async () => {
         const res: any = await apiClient.get('/ocop/applications');
         return Array.isArray(res?.data) ? res.data : res?.data?.data || [];
-      } catch {
-        return [];
-      }
-    },
+      }),
     staleTime: 60000,
+    retry: 1,
   });
 
   const ocopDraftCount = ocopApplications.filter((a: any) =>
@@ -131,52 +160,49 @@ export const DashboardPage: React.FC = () => {
   ).length;
   const ocopTotal = ocopApplications.length;
 
-  // 5. Harvests Query (Sweet Palermo Harvest & KCS)
-  const { data: harvests = [], isLoading: harvestsLoading } = useQuery({
-    queryKey: ['harvestsDashboard'],
-    queryFn: async () => {
-      try {
-        const res = await harvestApi.getHarvests();
-        return Array.isArray(res) ? res : [];
-      } catch {
-        return [];
-      }
-    },
+  // 5. Harvests Query (Harvest & KCS)
+  const {
+    data: harvests = EMPTY_LIST,
+    isLoading: harvestsLoading,
+    isError: harvestsError,
+  } = useQuery({
+    queryKey: ['harvestsDashboard', coopKey],
+    queryFn: () => fetchDashboardCollection(() => harvestApi.getHarvests()),
     staleTime: 60000,
+    retry: 1,
   });
 
   // 6. Finance Cash Transactions & Receivables
-  const { data: cashTransactions = [], isLoading: transactionsLoading } = useQuery({
-    queryKey: ['cashTransactionsDashboard'],
-    queryFn: async () => {
-      try {
-        return await financeApi.getCashTransactions();
-      } catch {
-        return [];
-      }
-    },
+  const {
+    data: cashTransactions = EMPTY_LIST,
+    isLoading: transactionsLoading,
+    isError: cashError,
+  } = useQuery({
+    queryKey: ['cashTransactionsDashboard', coopKey],
+    queryFn: () => fetchDashboardCollection(() => financeApi.getCashTransactions()),
     staleTime: 60000,
+    retry: 1,
   });
 
-  const { data: receivables = [] } = useQuery({
-    queryKey: ['receivablesDashboard'],
-    queryFn: async () => {
-      try {
-        return await financeApi.getReceivablePayables();
-      } catch {
-        return [];
-      }
-    },
+  const {
+    data: receivables = EMPTY_LIST,
+    isError: receivablesError,
+  } = useQuery({
+    queryKey: ['receivablesDashboard', coopKey],
+    queryFn: () => fetchDashboardCollection(() => financeApi.getReceivablePayables()),
     staleTime: 60000,
+    retry: 1,
   });
 
-  // 7. Tenant Context & Dynamic Active Season
-  const { activeCooperative } = useTenantContextStore();
-
-  const { data: cropSeasons = [] } = useQuery({
-    queryKey: ['cropSeasonsDashboard'],
-    queryFn: () => fetchCropSeasons().catch(() => []),
+  // 7. Dynamic Active Season
+  const {
+    data: cropSeasons = EMPTY_LIST,
+    isError: seasonsError,
+  } = useQuery({
+    queryKey: ['cropSeasonsDashboard', coopKey],
+    queryFn: () => fetchDashboardCollection(() => fetchCropSeasons()),
     staleTime: 60000,
+    retry: 1,
   });
 
   const activeSeason = (cropSeasons as any[]).find((s) => s.status === 'ACTIVE') || (cropSeasons as any[])[0] || null;
@@ -190,25 +216,46 @@ export const DashboardPage: React.FC = () => {
   ).length;
 
   // 8. OCOP Products Query (Theo dõi chu kỳ 36 tháng QĐ 148 & 1489)
-  const { data: products = [] } = useQuery({
-    queryKey: ['productsDashboard'],
-    queryFn: () => productApi.getProducts().catch(() => []),
+  const {
+    data: products = EMPTY_LIST,
+    isError: productsError,
+  } = useQuery({
+    queryKey: ['productsDashboard', coopKey],
+    queryFn: () => fetchDashboardCollection(() => productApi.getProducts()),
     staleTime: 60000,
+    retry: 1,
   });
 
-  // 9. Cooperative Meetings Query (Theo dõi lịch họp ĐHĐCĐ & HĐQT)
-  const { data: meetings = [] } = useQuery({
-    queryKey: ['meetingsDashboard'],
-    queryFn: async () => {
-      try {
+  // 9. Cooperative Meetings Query (Theo dõi lịch họp ĐHĐCĐ & HĐQT khi phân hệ được bật)
+  const {
+    data: meetings = EMPTY_LIST,
+    isError: meetingsError,
+  } = useQuery({
+    queryKey: ['meetingsDashboard', coopKey],
+    queryFn: () =>
+      fetchDashboardCollection(async () => {
         const res = await meetingApi.getMeetings();
         return Array.isArray(res) ? res : (res as any)?.data || [];
-      } catch {
-        return [];
-      }
-    },
+      }),
+    enabled: meetingsEnabled,
     staleTime: 60000,
+    retry: 1,
   });
+
+  const hasDashboardError =
+    membersError ||
+    plotsError ||
+    materialsError ||
+    stockIssuesError ||
+    stockReceiptsError ||
+    farmingLogsError ||
+    ocopError ||
+    harvestsError ||
+    cashError ||
+    receivablesError ||
+    seasonsError ||
+    productsError ||
+    (meetingsEnabled && meetingsError);
 
   // Actionable Task Store
   const {
@@ -221,11 +268,29 @@ export const DashboardPage: React.FC = () => {
     completedPercent,
     completeTask,
     snoozeTask,
-    resetDefaultTasks,
     syncLiveTasks,
   } = useTaskNotificationStore();
 
-  // Dynamically derive actionable tasks from real data across 5 core modules
+  const handleRescanTasks = useCallback(() => {
+    const keys = [
+      'members',
+      'farmPlots',
+      'materials',
+      'pendingStockIssuesDashboard',
+      'pendingStockReceiptsDashboard',
+      'pendingFarmingLogsDashboard',
+      'ocopApplicationsDashboard',
+      'harvestsDashboard',
+      'cashTransactionsDashboard',
+      'receivablesDashboard',
+      'cropSeasonsDashboard',
+      'productsDashboard',
+      'meetingsDashboard',
+    ];
+    keys.forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+  }, [queryClient]);
+
+  // Dynamically derive actionable tasks from real data across core modules
   useEffect(() => {
     const pendingMembers = members.filter(
       (m) => m.status === 'DRAFT' || m.status === 'PROSPECTIVE' || m.status === 'PENDING'
@@ -249,7 +314,7 @@ export const DashboardPage: React.FC = () => {
       meetings,
     });
     syncLiveTasks(liveTasks);
-  }, [members, materials, ocopApplications, pendingStockIssues, pendingStockReceipts, pendingFarmingLogs, plots, products, receivables, harvests, meetings]);
+  }, [members, materials, ocopApplications, pendingStockIssues, pendingStockReceipts, pendingFarmingLogs, plots, products, receivables, harvests, meetings, syncLiveTasks]);
 
   const [taskFilter, setTaskFilter] = useState<'PENDING' | 'CRITICAL' | 'COMPLETED' | 'ALL'>('PENDING');
   const [activeTask, setActiveTask] = useState<TaskItem | null>(null);
@@ -271,6 +336,26 @@ export const DashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-4 animate-fade-in pb-10">
+      {hasDashboardError && (
+        <div
+          role="alert"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-[12.5px] font-semibold"
+        >
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>Một số dữ liệu tổng hợp trên Bàn làm việc chưa thể tải đầy đủ từ máy chủ. Số liệu hiển thị có thể chưa cập nhật.</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRescanTasks}
+            className="inline-flex items-center gap-1.5 px-3 py-1 bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 rounded-lg text-xs font-bold shrink-0 cursor-pointer self-start sm:self-auto"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Thử lại
+          </button>
+        </div>
+      )}
+
       {/* Top Header & Tab Switcher Bar */}
       <div className="bg-white border border-[#e7e9ec] rounded-xl p-4 shadow-subtle space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -410,7 +495,7 @@ export const DashboardPage: React.FC = () => {
             onQuickAction={handleQuickAction}
             onCompleteTask={completeTask}
             onSnoozeTask={snoozeTask}
-            onResetTasks={resetDefaultTasks}
+            onResetTasks={handleRescanTasks}
             isFullWidth={true}
           />
         </div>

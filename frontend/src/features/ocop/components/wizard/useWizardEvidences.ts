@@ -164,11 +164,12 @@ export function useWizardEvidences({ evidences, onAddEvidence, formData }: UseWi
         criterionCode: indCode,
         category: item.evidence_type || 'Kho minh chứng',
         fileName: curVer?.file_name || `${item.id}.pdf`,
-        fileSize: curVer?.file_size ? `${Math.round((curVer.file_size / 1024 / 1024) * 10) / 10} MB` : '1.5 MB',
-        sha256: curVer?.checksum || 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        fileSize: curVer?.file_size
+          ? `${Math.round((curVer.file_size / 1024 / 1024) * 10) / 10} MB`
+          : '—',
+        sha256: curVer?.checksum || 'PENDING_SERVER_SHA256',
         status: 'Hợp lệ',
         sourceType: 'VAULT_PICK',
-        downloadUrl: `/api/v1/ocop/evidences/${item.id}/file-stream`,
         uploadedAt: new Date().toLocaleString('vi-VN'),
       });
       addedCount++;

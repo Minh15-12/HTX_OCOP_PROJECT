@@ -85,24 +85,13 @@ export const CapitalPendingModal: React.FC<CapitalPendingModalProps> = ({
                   {tx.notes && <div>Ghi chú: <span className="italic text-slate-600">{tx.notes}</span></div>}
                 </div>
 
-                <div className="flex justify-between items-center pt-1 border-t border-slate-100">
+                <div className="flex flex-wrap justify-between items-center gap-2 pt-1 border-t border-slate-100">
                   <span className="text-[11px] text-slate-400">
                     Người tạo: {tx.recorded_by || tx.member_name}
                   </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => onReject(tx.id)}
-                      className="px-3 py-1.5 border border-rose-200 text-rose-700 hover:bg-rose-50 font-bold rounded-lg text-xs transition-all cursor-pointer"
-                    >
-                      Từ chối
-                    </button>
-                    <button
-                      onClick={() => onApprove(tx.id)}
-                      className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow-xs inline-flex items-center gap-1 transition-all cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Phê duyệt & Cấp Vốn
-                    </button>
-                  </div>
+                  <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+                    Góp vốn ghi nhận trực tiếp trên máy chủ — không hỗ trợ duyệt/từ chối tách rời
+                  </span>
                 </div>
               </div>
             ))

@@ -22,24 +22,28 @@ export const DossiersPage: React.FC = () => {
   const [pageSize, setPageSize] = useState<number>(10);
   const [selectedDossier, setSelectedDossier] = useState<OcopDossierItem | null>(null);
   const [isFormModalOpen, setIsFormModalOpen] = useState<boolean>(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [dossierToDelete, setDossierToDelete] = useState<OcopDossierItem | null>(null);
   const [isDeleting, setIsDeleting] = useState<boolean>(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const loadData = async () => {
-      setLoading(true);
-      try {
-        const data = await ocopServiceFull.getDossiersList();
-        setDossiers(data);
-      } catch (err) {
-        console.error('Failed to load OCOP dossiers:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    loadData();
+  const loadData = React.useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const data = await ocopServiceFull.getDossiersList();
+      setDossiers(data);
+    } catch (err: any) {
+      console.error('Failed to load OCOP dossiers:', err);
+      setLoadError(err?.message || err?.response?.data?.message || 'Không thể tải danh sách hồ sơ OCOP từ máy chủ.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadData();
+  }, [loadData]);
 
   const filteredDossiers = React.useMemo(() => {
     return dossiers.filter((d) => {
@@ -126,7 +130,7 @@ export const DossiersPage: React.FC = () => {
             Hồ sơ & Chấm điểm OCOP
           </h1>
           <p className="text-xs text-slate-500 mt-1 font-medium">
-            Quản lý hồ sơ đăng ký, tự đánh giá và chấm điểm sản phẩm OCOP theo Bộ tiêu chí QĐ 148/2023.
+            Quản lý hồ sơ đăng ký, tự đánh giá và chấm điểm sản phẩm OCOP theo Bộ tiêu chí QĐ 148/QĐ-TTg &amp; QĐ 1489/QĐ-TTg.
           </p>
         </div>
 
@@ -157,6 +161,19 @@ export const DossiersPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-center justify-between gap-3 text-xs text-rose-800">
+          <span className="font-bold">{loadError}</span>
+          <button
+            type="button"
+            onClick={loadData}
+            className="px-3 py-1.5 rounded-xl bg-white border border-rose-300 font-bold text-rose-700 hover:bg-rose-100 cursor-pointer shrink-0"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
 
       {/* 4 KPI Top Stat Cards */}
       <DossiersKpiCards dossiers={dossiers} />

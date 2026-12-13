@@ -35,9 +35,10 @@ export const SeasonSettlementModal: React.FC<SeasonSettlementModalProps> = ({
     service_fee_rate: 0.025,
     fund_channel: 'CASH_111',
   });
+  const wasOpenRef = React.useRef(false);
 
   React.useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       setFormData({
         season_id: seasons[0]?.id || '',
         member_id: members[0]?.id || '',
@@ -46,13 +47,20 @@ export const SeasonSettlementModal: React.FC<SeasonSettlementModalProps> = ({
         service_fee_rate: 0.025,
         fund_channel: 'CASH_111',
       });
+    } else if (isOpen) {
+      setFormData((prev) => ({
+        ...prev,
+        season_id: prev.season_id || seasons[0]?.id || '',
+        member_id: prev.member_id || members[0]?.id || '',
+      }));
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, seasons, members]);
 
   // Fetch harvests for this season
   const { data: seasonHarvests = [] } = useQuery({
     queryKey: ['seasonHarvests', formData.season_id],
-    queryFn: () => fetchHarvests({ season_id: formData.season_id }),
+    queryFn: () => fetchHarvests({ crop_season_id: formData.season_id, per_page: 200 }),
     enabled: isOpen && !!formData.season_id,
   });
 
@@ -110,7 +118,7 @@ export const SeasonSettlementModal: React.FC<SeasonSettlementModalProps> = ({
   }, [totalGradeA, totalGradeB, formData.grade_a_price, formData.grade_b_price]);
 
   const serviceFee = useMemo(() => {
-    return Math.round(grossProduceValue * (formData.service_fee_rate || 0.025));
+    return Math.round(grossProduceValue * (formData.service_fee_rate ?? 0.025));
   }, [grossProduceValue, formData.service_fee_rate]);
 
   const remainingAfterFee = useMemo(() => {

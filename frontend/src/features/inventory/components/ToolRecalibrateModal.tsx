@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { X, Award, Calendar, CheckCircle2, ShieldCheck, AlertCircle } from 'lucide-react';
 import { MemberToolTracking } from '../../../types/inventory';
 import { inventoryApi } from '../../../services/inventoryApi';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface ToolRecalibrateModalProps {
   isOpen: boolean;
@@ -19,12 +20,12 @@ export const ToolRecalibrateModal: React.FC<ToolRecalibrateModalProps> = ({
 }) => {
   const queryClient = useQueryClient();
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getVietnamDateString();
   // Mặc định +6 tháng cho chu kỳ hiệu chuẩn KCS OCOP
   const defaultNextDate = () => {
     const d = new Date();
     d.setMonth(d.getMonth() + 6);
-    return d.toISOString().slice(0, 10);
+    return getVietnamDateString(d);
   };
 
   const [lastCalibrationDate, setLastCalibrationDate] = useState(todayStr);

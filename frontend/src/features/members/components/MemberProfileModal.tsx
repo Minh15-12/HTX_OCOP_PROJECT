@@ -23,14 +23,16 @@ export const MemberProfileModal: React.FC<MemberProfileModalProps> = ({
 
   const coopName =
     activeCooperative?.legal_name ||
-    activeCooperative?.short_name ||
+    activeCooperative?.display_name ||
+    (activeCooperative as any)?.short_name ||
     member.cooperative_name ||
-    'HỢP TÁC XÃ NÔNG NGHIỆP DỊCH VỤ OCOP MÊ LINH';
-  const coopTax = activeCooperative?.tax_code || '5801489123';
-  const coopAddress = activeCooperative?.address || 'Lâm Đồng, Việt Nam';
+    'Hợp tác xã';
+  const coopTax = activeCooperative?.tax_code || '—';
+  const coopAddress = activeCooperative?.address || '—';
 
   const today = new Date();
-  const dateStr = `Lâm Đồng, ngày ${today.getDate()} tháng ${today.getMonth() + 1} năm ${today.getFullYear()}`;
+  const dateLocation = activeCooperative?.province || activeCooperative?.address || '……';
+  const dateStr = `${dateLocation}, ngày ${today.getDate()} tháng ${today.getMonth() + 1} năm ${today.getFullYear()}`;
   const memberTypeLabel = MEMBER_TYPE_LABELS[member.member_type] || member.member_type;
 
   const formatDateDisplay = (dateVal?: string | null) => {

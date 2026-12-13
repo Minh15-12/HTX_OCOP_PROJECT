@@ -24,7 +24,8 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
   const provinceName = activeCooperative?.province || 'Tỉnh';
 
   const getScore = (code: string) => scores[code] ?? 0;
-  const getExp = (code: string, fallback: string) => explanations[code] || fallback;
+  const getExp = (code: string, _fallback?: string) =>
+    explanations[code]?.trim() || 'Chưa có thuyết minh tự đánh giá cho chỉ tiêu này.';
 
   const partAScore =
     getScore('TC-A.1.1') +
@@ -163,7 +164,7 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
       if (matched) {
         usedIds.add(matched.id);
         const hashStr = matched.fileHashSha256 || '';
-        const shortHash = hashStr ? `${hashStr.substring(0, 8)}...${hashStr.substring(hashStr.length - 6)}` : 'Đã ký số SHA-256';
+        const shortHash = hashStr ? `${hashStr.substring(0, 8)}...${hashStr.substring(hashStr.length - 6)}` : 'Chưa băm SHA-256';
         return {
           tt: req.tt,
           name: req.name,
@@ -193,7 +194,7 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
       <div className="text-right text-[11pt] italic text-slate-700 mb-1">
         BIỂU SỐ 2: BÁO CÁO TỰ ĐÁNH GIÁ VỀ SẢN PHẨM
         <br />
-        <span className="text-[10pt]">(Ban hành kèm theo Quyết định số 148/QĐ-TTg ngày 24/02/2023 của Thủ tướng Chính phủ)</span>
+        <span className="text-[10pt]">(Ban hành kèm theo Quyết định số 148/QĐ-TTg ngày 24/02/2023 và sửa đổi theo Quyết định số 1489/QĐ-TTg ngày 06/07/2025)</span>
       </div>
 
       {/* 2-Column Administrative Header */}
@@ -271,42 +272,64 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
             <p className="pl-6 text-justify">
               <strong>{dossier.productName}</strong>. {dossier.productCategory ? `Sản phẩm thuộc phân nhóm ${dossier.productCategory}.` : ''} Sản phẩm nông nghiệp chất lượng cao được sản xuất theo quy trình kiểm soát an toàn thực phẩm VietGAP (TCVN 11892-1:2017), đóng gói bao bì quy chuẩn có gắn mã số mã vạch và tem QR code truy xuất nguồn gốc chuẩn GS1 (TCVN 12850:2019).
             </p>
-            <p className="pl-6 italic text-[12pt] mt-1">Đánh dấu (x) vào mục tương ứng:</p>
+            <p className="pl-6 italic text-[12pt] mt-1">Đánh dấu (x) vào mục tương ứng (theo minh chứng đính kèm):</p>
             <div className="pl-8 space-y-1 text-[12.5pt] mt-0.5">
-              <p>
-                a) Giấy đăng ký kinh doanh: <span className="inline-block w-3.5 h-3.5 border border-black text-center text-[9pt] leading-3.5 font-bold mr-1">X</span>
-              </p>
-              <p>
-                b) Đã công bố chất lượng cơ sở: <span className="inline-block w-3.5 h-3.5 border border-black text-center text-[9pt] leading-3.5 font-bold mr-1">X</span>
-              </p>
-              <div>
-                <p>c) Đã có các điều kiện sản xuất theo quy định:</p>
-                <div className="pl-6 space-y-0.5">
-                  <p>
-                    - Giấy đủ điều kiện vệ sinh an toàn thực phẩm theo quy định của pháp luật cho sản xuất sản phẩm: <span className="inline-block w-3.5 h-3.5 border border-black text-center text-[9pt] leading-3.5 font-bold mr-1">X</span>
-                  </p>
-                  <p>
-                    - Giấy chứng nhận đủ điều kiện sản xuất bắt buộc theo quy định cho sản phẩm (VietGAP / GlobalGAP / HACCP): <span className="inline-block w-3.5 h-3.5 border border-black text-center text-[9pt] leading-3.5 font-bold mr-1">X</span>
-                  </p>
-                </div>
-              </div>
-              <div>
-                <p>d) Đã có đăng ký sở hữu trí tuệ:</p>
-                <div className="pl-6 space-y-0.5">
-                  <p>
-                    - Giấy chứng nhận đăng ký nhãn hiệu: <span className="inline-block w-3.5 h-3.5 border border-black text-center text-[9pt] leading-3.5 font-bold mr-1">X</span>
-                  </p>
-                  <p>
-                    - Giấy chứng nhận quyền sử dụng chỉ dẫn địa lý, nhãn hiệu tập thể, nhãn hiệu chứng nhận: <span className="inline-block w-3.5 h-3.5 border border-black text-center text-[9pt] leading-3.5 font-bold mr-1">X</span>
-                  </p>
-                  <p>
-                    - Giấy chứng nhận đăng ký kiểu dáng công nghiệp: <span className="inline-block w-3.5 h-3.5 border border-black mr-1"></span>
-                  </p>
-                  <p>
-                    - Khác (Mã số mã vạch GS1 Việt Nam): <span className="inline-block w-3.5 h-3.5 border border-black text-center text-[9pt] leading-3.5 font-bold mr-1">X</span>
-                  </p>
-                </div>
-              </div>
+              {(() => {
+                const hasEvMatch = (keywords: string[]) =>
+                  evidences.some((ev) => {
+                    const text = `${ev.title || ''} ${ev.category || ''} ${ev.criterionCode || ''} ${ev.fileName || ''}`.toLowerCase();
+                    return keywords.some((kw) => text.includes(kw));
+                  });
+                const renderBox = (checked: boolean) => (
+                  <span className="inline-block w-3.5 h-3.5 border border-black text-center text-[9pt] leading-3.5 font-bold mr-1">
+                    {checked ? 'X' : '\u00A0'}
+                  </span>
+                );
+                return (
+                  <>
+                    <p>
+                      a) Giấy đăng ký kinh doanh: {renderBox(hasEvMatch(['đăng ký kinh doanh', 'dkkd', 'giấy phép', 'thành lập']))}
+                    </p>
+                    <p>
+                      b) Đã công bố chất lượng cơ sở: {renderBox(hasEvMatch(['công bố', 'tccs', 'tiêu chuẩn cơ sở']))}
+                    </p>
+                    <div>
+                      <p>c) Đã có các điều kiện sản xuất theo quy định:</p>
+                      <div className="pl-6 space-y-0.5">
+                        <p>
+                          - Giấy đủ điều kiện vệ sinh an toàn thực phẩm theo quy định của pháp luật cho sản xuất sản phẩm:{' '}
+                          {renderBox(hasEvMatch(['an toàn thực phẩm', 'attp', 'đủ điều kiện', 'kiểm nghiệm']))}
+                        </p>
+                        <p>
+                          - Giấy chứng nhận đủ điều kiện sản xuất bắt buộc theo quy định cho sản phẩm (VietGAP / GlobalGAP / HACCP):{' '}
+                          {renderBox(hasEvMatch(['vietgap', 'globalgap', 'haccp', 'iso']))}
+                        </p>
+                      </div>
+                    </div>
+                    <div>
+                      <p>d) Đã có đăng ký sở hữu trí tuệ:</p>
+                      <div className="pl-6 space-y-0.5">
+                        <p>
+                          - Giấy chứng nhận đăng ký nhãn hiệu:{' '}
+                          {renderBox(hasEvMatch(['nhãn hiệu', 'sở hữu trí tuệ', 'shtt']))}
+                        </p>
+                        <p>
+                          - Giấy chứng nhận quyền sử dụng chỉ dẫn địa lý, nhãn hiệu tập thể, nhãn hiệu chứng nhận:{' '}
+                          {renderBox(hasEvMatch(['chỉ dẫn địa lý', 'nhãn hiệu tập thể', 'nhãn hiệu chứng nhận']))}
+                        </p>
+                        <p>
+                          - Giấy chứng nhận đăng ký kiểu dáng công nghiệp:{' '}
+                          {renderBox(hasEvMatch(['kiểu dáng công nghiệp']))}
+                        </p>
+                        <p>
+                          - Khác (Mã số mã vạch GS1 Việt Nam):{' '}
+                          {renderBox(hasEvMatch(['gs1', 'mã vạch', 'truy xuất', 'qr']))}
+                        </p>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
 

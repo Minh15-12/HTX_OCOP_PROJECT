@@ -147,52 +147,72 @@ export const RolePermissionMatrixCard: React.FC<Props> = ({
                     
                     {/* Xem */}
                     <td className="py-2.5 px-3 text-center">
-                      <input
-                        type="checkbox"
-                        className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
-                        checked={item.view ? selectedPerms.has(item.view) : true}
-                        onChange={() => item.view && togglePermission(item.view)}
-                      />
+                      {item.view ? (
+                        <input
+                          type="checkbox"
+                          className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
+                          checked={selectedPerms.has(item.view)}
+                          onChange={() => item.view && togglePermission(item.view)}
+                        />
+                      ) : (
+                        <span className="text-slate-300 select-none" title="Không áp dụng">—</span>
+                      )}
                     </td>
-                    
+
                     {/* Thêm */}
                     <td className="py-2.5 px-3 text-center">
-                      <input
-                        type="checkbox"
-                        className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
-                        checked={item.add ? selectedPerms.has(item.add) : false}
-                        onChange={() => item.add && togglePermission(item.add)}
-                      />
+                      {item.add ? (
+                        <input
+                          type="checkbox"
+                          className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
+                          checked={selectedPerms.has(item.add)}
+                          onChange={() => item.add && togglePermission(item.add)}
+                        />
+                      ) : (
+                        <span className="text-slate-300 select-none" title="Không áp dụng">—</span>
+                      )}
                     </td>
 
                     {/* Sửa */}
                     <td className="py-2.5 px-3 text-center">
-                      <input
-                        type="checkbox"
-                        className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
-                        checked={item.edit ? selectedPerms.has(item.edit) : false}
-                        onChange={() => item.edit && togglePermission(item.edit)}
-                      />
+                      {item.edit ? (
+                        <input
+                          type="checkbox"
+                          className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
+                          checked={selectedPerms.has(item.edit)}
+                          onChange={() => item.edit && togglePermission(item.edit)}
+                        />
+                      ) : (
+                        <span className="text-slate-300 select-none" title="Không áp dụng">—</span>
+                      )}
                     </td>
 
                     {/* Xóa */}
                     <td className="py-2.5 px-3 text-center">
-                      <input
-                        type="checkbox"
-                        className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
-                        checked={item.delete ? selectedPerms.has(item.delete) : false}
-                        onChange={() => item.delete && togglePermission(item.delete)}
-                      />
+                      {item.delete ? (
+                        <input
+                          type="checkbox"
+                          className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
+                          checked={selectedPerms.has(item.delete)}
+                          onChange={() => item.delete && togglePermission(item.delete)}
+                        />
+                      ) : (
+                        <span className="text-slate-300 select-none" title="Không áp dụng">—</span>
+                      )}
                     </td>
 
                     {/* Duyệt */}
                     <td className="py-2.5 px-3 text-center">
-                      <input
-                        type="checkbox"
-                        className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
-                        checked={item.approve ? selectedPerms.has(item.approve) : false}
-                        onChange={() => item.approve && togglePermission(item.approve)}
-                      />
+                      {item.approve ? (
+                        <input
+                          type="checkbox"
+                          className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer"
+                          checked={selectedPerms.has(item.approve)}
+                          onChange={() => item.approve && togglePermission(item.approve)}
+                        />
+                      ) : (
+                        <span className="text-slate-300 select-none" title="Không áp dụng">—</span>
+                      )}
                     </td>
                   </tr>
                 ))}

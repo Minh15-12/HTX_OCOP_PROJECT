@@ -33,7 +33,7 @@ export const BusinessSettingsCard: React.FC<BusinessSettingsCardProps> = ({
               <input
                 type="number"
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-800 font-medium focus:bg-white focus:outline-none focus:border-emerald-500 transition-colors"
-                value={settings.min_capital_contribution || 10000000}
+                value={settings.min_capital_contribution ?? 10000000}
                 onChange={(e) => onChange('min_capital_contribution', Number(e.target.value))}
               />
               <p className="text-[11px] text-slate-400 mt-1">Mức vốn góp bắt buộc đối với xã viên chính thức khi gia nhập HTX.</p>
@@ -50,7 +50,7 @@ export const BusinessSettingsCard: React.FC<BusinessSettingsCardProps> = ({
                 type="number"
                 step="0.1"
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-800 font-medium focus:bg-white focus:outline-none focus:border-emerald-500 transition-colors"
-                value={settings.service_fee_rate || 2.5}
+                value={settings.service_fee_rate ?? 2.5}
                 onChange={(e) => onChange('service_fee_rate', Number(e.target.value))}
               />
               <p className="text-[11px] text-slate-400 mt-1">Phần trăm trích lại từ doanh thu bán nông sản để bù đắp chi phí vận hành HTX.</p>
@@ -82,7 +82,7 @@ export const BusinessSettingsCard: React.FC<BusinessSettingsCardProps> = ({
               <input
                 type="number"
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-sm text-slate-800 font-medium bg-slate-100 cursor-not-allowed"
-                value={settings.profit_share_coop_rate || 30}
+                value={settings.profit_share_coop_rate ?? 30}
                 disabled
               />
             </div>

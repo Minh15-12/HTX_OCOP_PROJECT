@@ -338,45 +338,52 @@ export const MembersPage: React.FC = () => {
         totalMemberCapital={totalMemberCapital}
         selectedMember={selectedMember}
         setSelectedMember={setSelectedMember}
-        onAddMemberAndTx={(newMem, firstTx) => {
-          createMemberMutation.mutate(newMem, {
-            onSuccess: async (createdMember) => {
-              if (firstTx && Number(firstTx.amount || 0) > 0) {
-                try {
-                  const createdTx = await createCapitalContributionApi(createdMember.id, {
-                    form: firstTx.payment_method === 'BANK_TRANSFER' ? 'CHUYEN_KHOAN' : firstTx.payment_method === 'LAND' ? 'LAND' : firstTx.payment_method === 'ASSET' ? 'HIEN_VAT' : 'TIEN_MAT',
-                    amount: Number(firstTx.amount),
-                    date: firstTx.contribution_date,
-                    notes: firstTx.content || `Góp vốn điều lệ ban đầu - ${createdMember.full_name}`,
-                    member_code: createdMember.member_code,
-                    member_name: createdMember.full_name,
-                  });
-                  if (createdTx) {
-                    setTransactions((prev) => [createdTx, ...prev]);
-                  }
-                  queryClient.invalidateQueries({ queryKey: ['members'] });
-                  queryClient.invalidateQueries({ queryKey: ['capital-contributions'] });
-                  queryClient.invalidateQueries({ queryKey: ['capital-summary'] });
-                  queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
-                } catch (capErr: any) {
-                  triggerToast(
-                    `Đã tạo xã viên ${createdMember.full_name}, nhưng ghi nhận vốn ban đầu lỗi: ${capErr?.message || capErr?.response?.data?.message}`,
-                    'warning'
-                  );
-                  return;
+        onAddMemberAndTx={async (newMem, firstTx) => {
+          try {
+            const createdMember = await createMemberMutation.mutateAsync(newMem);
+            if (firstTx && Number(firstTx.amount || 0) > 0) {
+              try {
+                const createdTx = await createCapitalContributionApi(createdMember.id, {
+                  form:
+                    firstTx.payment_method === 'BANK_TRANSFER'
+                      ? 'CHUYEN_KHOAN'
+                      : firstTx.payment_method === 'LAND'
+                      ? 'LAND'
+                      : firstTx.payment_method === 'ASSET'
+                      ? 'HIEN_VAT'
+                      : 'TIEN_MAT',
+                  amount: Number(firstTx.amount),
+                  date: firstTx.contribution_date,
+                  notes: firstTx.content || `Góp vốn điều lệ ban đầu - ${createdMember.full_name}`,
+                  member_code: createdMember.member_code,
+                  member_name: createdMember.full_name,
+                });
+                if (createdTx) {
+                  setTransactions((prev) => [createdTx, ...prev]);
                 }
+                queryClient.invalidateQueries({ queryKey: ['members'] });
+                queryClient.invalidateQueries({ queryKey: ['capital-contributions'] });
+                queryClient.invalidateQueries({ queryKey: ['capital-summary'] });
+                queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+              } catch (capErr: any) {
+                queryClient.invalidateQueries({ queryKey: ['members'] });
+                triggerToast(
+                  `Đã tạo xã viên ${createdMember.full_name}, nhưng ghi nhận vốn ban đầu lỗi: ${capErr?.message || capErr?.response?.data?.message}`,
+                  'warning'
+                );
+                return;
               }
-              triggerToast(
-                `Đã thêm thành công xã viên mới ${newMem.full_name} (${newMem.member_code})!`
-              );
-            },
-            onError: (err: any) => {
-              triggerToast(
-                err?.message || err?.response?.data?.message || 'Không thể thêm mới xã viên!',
-                'danger'
-              );
-            },
-          });
+            }
+            triggerToast(
+              `Đã thêm thành công xã viên mới ${newMem.full_name} (${newMem.member_code})!`
+            );
+          } catch (err: any) {
+            triggerToast(
+              err?.message || err?.response?.data?.message || 'Không thể thêm mới xã viên!',
+              'danger'
+            );
+            throw err;
+          }
         }}
         onUpdateMember={(updatedMem) => {
           updateMemberMutation.mutate(updatedMem, {

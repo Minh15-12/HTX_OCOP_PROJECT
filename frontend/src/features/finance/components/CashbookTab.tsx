@@ -22,6 +22,7 @@ import {
 } from '@/services/financeApi';
 import { Pagination } from '@/components/ui/Pagination';
 import { downloadServerReportXlsx } from '@/utils/exportUtils';
+import { getVietnamDateString } from '@/utils/formatters';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -73,6 +74,21 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
   const [isExporting, setIsExporting] = useState(false);
 
   const itemsWithBalance = useMemo(() => {
+    const canComputeClientRunningBalance =
+      meta.page <= 1 &&
+      meta.last_page <= 1 &&
+      !filters.search &&
+      !filters.transaction_type &&
+      !filters.status &&
+      !filters.fund_channel;
+
+    if (!canComputeClientRunningBalance) {
+      return cashList.map((c) => ({
+        ...c,
+        runningBalance: null as number | null,
+      }));
+    }
+
     const opening = periodSummary?.opening_balance ?? 0;
     const postedChrono = cashList
       .filter((c) => c.status === 'POSTED' && !c.reversalOfId)
@@ -93,10 +109,19 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
           ? (runningMap[c.id] ?? null)
           : null,
     }));
-  }, [cashList, periodSummary?.opening_balance]);
+  }, [
+    cashList,
+    periodSummary?.opening_balance,
+    meta.page,
+    meta.last_page,
+    filters.search,
+    filters.transaction_type,
+    filters.status,
+    filters.fund_channel,
+  ]);
 
   const setFilterToday = () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getVietnamDateString();
     onFiltersChange({
       ...filters,
       page: 1,
@@ -188,7 +213,7 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `So_quy_thu_chi_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `So_quy_thu_chi_${getVietnamDateString()}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -204,7 +229,7 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
       });
       await downloadServerReportXlsx(
         '/reports/export/cash-book',
-        `so_quy_tien_mat_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        `so_quy_tien_mat_${getVietnamDateString()}.xlsx`,
         cleanParams
       );
     } catch {
@@ -713,6 +738,8 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
                             ? 'Đã đảo'
                             : isReversalEntry
                             ? 'Bút toán đảo'
+                            : isPosted
+                            ? '—'
                             : 'Chưa ghi sổ'
                           : money(item.runningBalance)}
                       </td>

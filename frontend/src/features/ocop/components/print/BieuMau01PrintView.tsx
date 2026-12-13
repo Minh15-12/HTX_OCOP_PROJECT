@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import { OcopDossier } from '../../../../services/ocopService';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 
@@ -20,7 +20,7 @@ export const BieuMau01PrintView: React.FC<BieuMau01PrintViewProps> = ({ dossier 
       <div className="text-right text-[11pt] italic text-slate-700 mb-1">
         BIỂU SỐ 1: PHIẾU ĐĂNG KÝ ĐÁNH GIÁ, PHÂN HẠNG SẢN PHẨM OCOP
         <br />
-        <span className="text-[10pt]">(Ban hành kèm theo Quyết định số 148/QĐ-TTg ngày 24/02/2023 của Thủ tướng Chính phủ)</span>
+        <span className="text-[10pt]">(Ban hành kèm theo Quyết định số 148/QĐ-TTg ngày 24/02/2023 và sửa đổi theo Quyết định số 1489/QĐ-TTg ngày 06/07/2025)</span>
       </div>
 
       {/* 2-Column Administrative Header */}
@@ -33,7 +33,7 @@ export const BieuMau01PrintView: React.FC<BieuMau01PrintViewProps> = ({ dossier 
               </p>
               <div className="w-28 border-b border-black mx-auto mt-1 mb-1"></div>
               <p className="text-[12pt] text-slate-800">
-                Số: {dossier.code ? `${dossier.code}/PĐK-OCOP` : '15/PĐK-OCOP'}
+                Số: {dossier.code ? `${dossier.code}/PĐK-OCOP` : '....../PĐK-OCOP'}
               </p>
             </td>
             <td className="w-[55%] align-top text-center p-0">
@@ -183,38 +183,23 @@ export const BieuMau01PrintView: React.FC<BieuMau01PrintViewProps> = ({ dossier 
         <table className="w-full border-collapse border border-black text-[12pt]">
           <tbody>
             <tr>
-              <td className="w-1/2 border border-black p-3 align-top">
+              <td className="w-full border border-black p-4 align-top">
                 <p className="font-bold text-center uppercase text-[11.5pt] mb-2">
-                  DÀNH CHO CƠ QUAN QUẢN LÝ CHƯƠNG TRÌNH OCOP CẤP HUYỆN
+                  DÀNH CHO CƠ QUAN QUẢN LÝ CHƯƠNG TRÌNH OCOP (CẤP TỈNH / TRUNG ƯƠNG — QĐ 1489/QĐ-TTg)
                 </p>
-                <div className="space-y-1.5 text-[11.5pt]">
-                  <p>Phiếu số: ....................</p>
-                  <p>Ngày nhận: ..../..../........</p>
-                  <p>Người tiếp nhận: ....................</p>
-                  <p>Chữ ký: <em>(Ký nhận)</em></p>
-                </div>
-                <div className="text-center mt-4">
-                  <p className="font-bold uppercase text-[11.5pt]">CƠ QUAN TIẾP NHẬN</p>
-                  <p className="italic text-[10.5pt]">(Ký, đóng dấu và ghi rõ họ tên)</p>
-                  <div className="h-16"></div>
-                  <p className="font-bold text-[11.5pt] uppercase">PHÒNG KINH TẾ HUYỆN</p>
-                </div>
-              </td>
-              <td className="w-1/2 border border-black p-3 align-top">
-                <p className="font-bold text-center uppercase text-[11.5pt] mb-2">
-                  DÀNH CHO CƠ QUAN QUẢN LÝ CHƯƠNG TRÌNH OCOP CẤP TỈNH
-                </p>
-                <div className="space-y-1.5 text-[11.5pt]">
-                  <p>Phiếu số: ....................</p>
-                  <p>Ngày nhận: ..../..../........</p>
-                  <p>Người tiếp nhận: ....................</p>
-                  <p>Chữ ký: <em>(Ký nhận)</em></p>
-                </div>
-                <div className="text-center mt-4">
-                  <p className="font-bold uppercase text-[11.5pt]">CƠ QUAN TIẾP NHẬN</p>
-                  <p className="italic text-[10.5pt]">(Ký, đóng dấu và ghi rõ họ tên)</p>
-                  <div className="h-16"></div>
-                  <p className="font-bold text-[11.5pt] uppercase">CHI CỤC PHÁT TRIỂN NÔNG THÔN</p>
+                <div className="grid grid-cols-2 gap-4 text-[11.5pt]">
+                  <div className="space-y-1.5">
+                    <p>Phiếu số: ........................................</p>
+                    <p>Ngày nhận: ....../....../............</p>
+                    <p>Người tiếp nhận: ..............................</p>
+                    <p>Chữ ký: <em>(Ký nhận)</em></p>
+                  </div>
+                  <div className="text-center">
+                    <p className="font-bold uppercase text-[11.5pt]">CƠ QUAN TIẾP NHẬN HỒ SƠ</p>
+                    <p className="italic text-[10.5pt]">(Ký, đóng dấu và ghi rõ họ tên)</p>
+                    <div className="h-16"></div>
+                    <p className="font-bold text-[11.5pt] uppercase">CHI CỤC PHÁT TRIỂN NÔNG THÔN / SỞ NN&amp;MT</p>
+                  </div>
                 </div>
               </td>
             </tr>

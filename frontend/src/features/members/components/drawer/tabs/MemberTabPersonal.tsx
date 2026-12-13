@@ -3,6 +3,7 @@ import { Member } from '@/types/memberTypes';
 import { DataFieldRow } from '../common/DataFieldRow';
 import { formatDate } from '@/utils/formatters';
 import { MEMBER_TYPE_LABELS } from '@/features/members/constants';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
 import {
   Coins,
   AlertTriangle,
@@ -20,6 +21,7 @@ interface MemberTabPersonalProps {
 }
 
 export const MemberTabPersonal: React.FC<MemberTabPersonalProps> = ({ member }) => {
+  const { activeCooperative } = useTenantContextStore();
   const creditLimit = member.credit_limit ?? 0;
   const isOverLimit = creditLimit > 0 && member.current_debt > creditLimit;
 
@@ -166,7 +168,7 @@ export const MemberTabPersonal: React.FC<MemberTabPersonalProps> = ({ member }) 
           <DataFieldRow label="Mã số xã viên" value={member.member_code} isMono highlight />
           <DataFieldRow
             label="Hợp tác xã trực thuộc"
-            value={member.cooperative_name || 'Hợp tác xã Nông nghiệp Tân Tiến'}
+            value={activeCooperative?.legal_name || activeCooperative?.display_name || member.cooperative_name || 'Hợp tác xã'}
           />
 
           <DataFieldRow
@@ -294,7 +296,7 @@ export const MemberTabPersonal: React.FC<MemberTabPersonalProps> = ({ member }) 
           <div className="md:col-span-2">
             <DataFieldRow
               label="Cây trồng / Nông sản chủ lực"
-              value={member.main_product || 'Ớt chuông Sweet Palermo Đỏ Đà Lạt'}
+              value={member.main_product || 'Chưa cập nhật'}
               highlight
             />
           </div>

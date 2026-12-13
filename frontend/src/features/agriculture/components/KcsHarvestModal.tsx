@@ -99,9 +99,11 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
     });
   }, [cropSeasons]);
 
-  // Sync initial plot & season
+  const wasOpenRef = useRef(false);
+
+  // Sync initial plot & season only when modal opens (never wipe on background refetch)
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       const targetPlotId = initialPlotId || plots[0]?.id || '';
       setPlotId(targetPlotId);
       const targetPlot = plots.find((p) => p.id === targetPlotId || p.plot_code === targetPlotId);
@@ -134,8 +136,11 @@ export const KcsHarvestModal: React.FC<KcsHarvestModalProps> = ({
       setViewMode('ALL_IN_ONE');
       setCurrentStep(1);
       setValidationError(null);
+    } else if (isOpen && !plotId && (initialPlotId || plots[0]?.id)) {
+      setPlotId(initialPlotId || plots[0].id);
     }
-  }, [isOpen, initialPlotId, plots, orderedCropSeasons, user]);
+    wasOpenRef.current = isOpen;
+  }, [isOpen, initialPlotId, plots, orderedCropSeasons, user, plotId]);
 
   useEffect(() => {
     if (isOpen && !cropSeasonId && orderedCropSeasons.length > 0) {

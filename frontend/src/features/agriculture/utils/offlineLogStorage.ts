@@ -59,25 +59,35 @@ function openOfflineDb(): Promise<IDBDatabase> {
   });
 }
 
+async function withOfflineDb<T>(operation: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  const db = await openOfflineDb();
+  try {
+    return await operation(db);
+  } finally {
+    db.close();
+  }
+}
+
 async function migrateLegacyLocalStorage(): Promise<void> {
   try {
     const raw = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return;
     const legacyItems: FarmingLogPayload[] = JSON.parse(raw);
     if (Array.isArray(legacyItems) && legacyItems.length > 0 && hasIndexedDb()) {
-      const db = await openOfflineDb();
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      const store = tx.objectStore(STORE_NAME);
-      for (const item of legacyItems) {
-        const normalized: FarmingLogPayload = {
-          ...item,
-          client_uuid: item.client_uuid || `client-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-        };
-        store.put(normalized);
-      }
-      await new Promise<void>((res, rej) => {
-        tx.oncomplete = () => res();
-        tx.onerror = () => rej(tx.error);
+      await withOfflineDb(async (db) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        const store = tx.objectStore(STORE_NAME);
+        for (const item of legacyItems) {
+          const normalized: FarmingLogPayload = {
+            ...item,
+            client_uuid: item.client_uuid || `client-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+          };
+          store.put(normalized);
+        }
+        await new Promise<void>((res, rej) => {
+          tx.oncomplete = () => res();
+          tx.onerror = () => rej(tx.error);
+        });
       });
     }
     localStorage.removeItem(LEGACY_STORAGE_KEY);
@@ -100,14 +110,16 @@ export async function getOfflineQueueAsync(): Promise<FarmingLogPayload[]> {
 
   await migrateLegacyLocalStorage();
   try {
-    const db = await openOfflineDb();
-    const items = await new Promise<FarmingLogPayload[]>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).getAll();
-      req.onsuccess = () =>
-        resolve(Array.isArray(req.result) ? (req.result as TenantTaggedPayload[]).filter(belongsToCurrentTenant) : []);
-      req.onerror = () => reject(req.error);
-    });
+    const items = await withOfflineDb(
+      (db) =>
+        new Promise<FarmingLogPayload[]>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, 'readonly');
+          const req = tx.objectStore(STORE_NAME).getAll();
+          req.onsuccess = () =>
+            resolve(Array.isArray(req.result) ? (req.result as TenantTaggedPayload[]).filter(belongsToCurrentTenant) : []);
+          req.onerror = () => reject(req.error);
+        })
+    );
     memoryMirror = items;
     initializedFromDb = true;
     return [...items];
@@ -140,13 +152,15 @@ export async function saveOfflineLogAsync(payload: FarmingLogPayload): Promise<F
   }
 
   try {
-    const db = await openOfflineDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(item);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
+    await withOfflineDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).put(item);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        })
+    );
   } catch (err) {
     console.error('Không thể lưu bản ghi vào IndexedDB:', err);
   }
@@ -167,13 +181,15 @@ export async function removeOfflineItem(clientUuid: string): Promise<void> {
     return;
   }
   try {
-    const db = await openOfflineDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete(clientUuid);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
+    await withOfflineDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).delete(clientUuid);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        })
+    );
   } catch {}
 }
 
@@ -184,13 +200,15 @@ export async function clearOfflineQueue(): Promise<void> {
   } catch {}
   if (!hasIndexedDb()) return;
   try {
-    const db = await openOfflineDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).clear();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
+    await withOfflineDb(
+      (db) =>
+        new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, 'readwrite');
+          tx.objectStore(STORE_NAME).clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        })
+    );
   } catch {}
 }
 

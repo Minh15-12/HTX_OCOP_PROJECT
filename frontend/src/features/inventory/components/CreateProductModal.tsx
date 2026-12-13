@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Package, Award, QrCode, Sparkles, Image as ImageIcon, X, MapPin, AlertTriangle, CheckSquare, Square } from 'lucide-react';
 import { CreateProductPayload, OCOP_STANDARDS_CATEGORIES } from '@/services/productApi';
 import { FarmPlot, ProductionUnit } from '@/services/farmPlotApi';
+import { getVietnamDateString } from '@/utils/formatters';
 
 /**
  * Thuật toán tính chữ số kiểm tra (check digit) GTIN-13 theo chuẩn GS1 Modulo 10
@@ -67,10 +68,18 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
 
   const handleDecisionDateChange = (val: string) => {
     let exp = '';
-    if (val) {
-      const d = new Date(val);
-      d.setFullYear(d.getFullYear() + 3);
-      exp = d.toISOString().slice(0, 10);
+    const trimmed = val.trim();
+    const ymd = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (ymd) {
+      const nextYear = Number(ymd[1]) + 3;
+      const day = ymd[2] === '02' && ymd[3] === '29' ? '28' : ymd[3];
+      exp = `${nextYear}-${ymd[2]}-${day}`;
+    } else if (trimmed) {
+      const d = new Date(trimmed);
+      if (!Number.isNaN(d.getTime())) {
+        d.setFullYear(d.getFullYear() + 3);
+        exp = getVietnamDateString(d);
+      }
     }
     setForm({
       ...form,
@@ -229,9 +238,9 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
                     onChange={(e) => setForm({ ...form, star_rating: Number(e.target.value) })}
                     className="w-full px-2.5 py-1.5 border border-amber-300 rounded-lg font-black text-amber-900 bg-white"
                   >
-                    <option value={3}>3 sao (Cấp Huyện)</option>
+                    <option value={3}>3 sao (Cấp Tỉnh - QĐ 1489)</option>
                     <option value={4}>4 sao (Cấp Tỉnh)</option>
-                    <option value={5}>5 sao (Cấp Quốc Gia)</option>
+                    <option value={5}>5 sao (Cấp Trung Ương)</option>
                   </select>
                 </div>
                 <div>

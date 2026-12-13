@@ -91,7 +91,7 @@ export const LotTraceabilityPage: React.FC = () => {
             </Button>
             <Button
               variant="primary"
-              onClick={() => window.open(`/trace/${lot?.lot_code || id}`, '_blank')}
+              onClick={() => window.open(`/trace/${lot?.lot_code || id}`, '_blank', 'noopener,noreferrer')}
               leftIcon={<ExternalLink className="w-4 h-4" />}
             >
               Cổng Tra Cứu Công Khai
@@ -141,7 +141,7 @@ export const LotTraceabilityPage: React.FC = () => {
                 <p className="text-xs text-cop-200 flex items-center gap-2">
                   <PackageCheck className="w-4 h-4 text-emerald-400 shrink-0" />
                   <span>
-                    Chủ thể: <strong>{coop?.legal_name || 'HTX Nông Nghiệp Công Nghệ Cao Tân Tiến'}</strong> &bull; Vùng trồng: <strong>{unit?.name || 'Vùng Chuyên Canh Sweet Palermo'}</strong>
+                    Chủ thể: <strong>{coop?.legal_name || coop?.display_name || 'Chưa cập nhật HTX'}</strong> &bull; Vùng trồng: <strong>{unit?.name || 'Chưa gán vùng trồng'}</strong>
                   </span>
                 </p>
               </div>
@@ -154,15 +154,19 @@ export const LotTraceabilityPage: React.FC = () => {
                 </div>
                 <div className="bg-white/10 backdrop-blur-xs border border-white/10 rounded-xl px-4 py-2.5 text-center min-w-[100px]">
                   <span className="text-[10px] uppercase text-cop-200 block font-semibold">Độ Ngọt Brix</span>
-                  <span className="text-lg font-black text-amber-300">{harvest?.brix_level || 8.5}&deg;Bx</span>
+                  <span className="text-lg font-black text-amber-300">{harvest?.brix_level ?? '—'}&deg;Bx</span>
                 </div>
                 <div className="bg-white/10 backdrop-blur-xs border border-white/10 rounded-xl px-4 py-2.5 text-center min-w-[100px]">
                   <span className="text-[10px] uppercase text-cop-200 block font-semibold">Độ Đồng Đều</span>
-                  <span className="text-lg font-black text-emerald-300">{harvest?.uniformity_rate || 94.0}%</span>
+                  <span className="text-lg font-black text-emerald-300">
+                    {harvest?.uniformity_rate !== undefined && harvest?.uniformity_rate !== null
+                      ? `${harvest.uniformity_rate}%`
+                      : '—'}
+                  </span>
                 </div>
                 <div className="bg-white/10 backdrop-blur-xs border border-white/10 rounded-xl px-4 py-2.5 text-center min-w-[100px]">
                   <span className="text-[10px] uppercase text-cop-200 block font-semibold">Phân Loại</span>
-                  <span className="text-lg font-black text-white">{harvest?.grade || 'GRADE_A'}</span>
+                  <span className="text-lg font-black text-white">{harvest?.grade || 'Chưa phân loại'}</span>
                 </div>
               </div>
             </div>
@@ -178,18 +182,40 @@ export const LotTraceabilityPage: React.FC = () => {
               <Card className="flex-1 p-5 border-l-4 border-l-cop-600 shadow-xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                   <div>
-                    <span className="text-[10px] font-bold text-cop-700 uppercase tracking-wider block">Giai đoạn 1 &bull; Thu hoạch & Kiểm soát xuất trại</span>
+                    <span className="text-[10px] font-bold text-cop-700 uppercase tracking-wider block">Giai đoạn 1 &bull; Thu hoạch &amp; Kiểm soát xuất trại</span>
                     <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-                      Đợt Thu Hoạch & Phiếu Cân Điện Tử #{harvest?.weighing_slip_code || 'PC-SK-101'}
+                      Đợt Thu Hoạch &amp; Phiếu Cân Điện Tử {harvest?.weighing_slip_code ? `#${harvest.weighing_slip_code}` : '—'}
                     </h3>
                   </div>
                   <div className="flex items-center gap-2 text-xs">
                     <span className="text-slate-500 flex items-center gap-1 font-mono">
                       <Clock className="w-3.5 h-3.5 text-slate-400" /> {formatDate(harvest?.harvest_date)}
                     </span>
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      KCS PASSED
-                    </span>
+                    {(() => {
+                      const kcsState = traceData.kcs_inspection;
+                      const isRejected =
+                        kcsState?.gate_check === 'FAILED' ||
+                        kcsState?.quick_lab === 'LAB_REJECTED' ||
+                        traceData.lot?.status === 'REJECTED' ||
+                        traceData.lot?.status === 'RECALLED';
+                      const isPassed =
+                        !isRejected &&
+                        kcsState?.gate_check === 'PASSED' &&
+                        Boolean(kcsState?.quick_lab && kcsState.quick_lab !== 'PENDING');
+                      return (
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${
+                            isRejected
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : isPassed
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}
+                        >
+                          {isRejected ? 'KCS REJECTED' : isPassed ? 'KCS PASSED' : 'CHỜ KIỂM ĐỊNH KCS'}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -197,48 +223,79 @@ export const LotTraceabilityPage: React.FC = () => {
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                     <span className="text-slate-400 block mb-0.5">Sản lượng nhập kho:</span>
                     <strong className="text-sm font-bold text-slate-800">{formatNumber(harvest?.quantity)} kg</strong>
-                    <span className="text-[11px] text-slate-500 block mt-0.5">Lượt thu hái: Đợt {harvest?.stage_number || 1}</span>
+                    <span className="text-[11px] text-slate-500 block mt-0.5">Lượt thu hái: Đợt {harvest?.stage_number ?? '—'}</span>
                   </div>
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                    <span className="text-slate-400 block mb-0.5">Phân loại & Tiêu chuẩn:</span>
-                    <strong className="text-sm font-bold text-emerald-700">{harvest?.grade || 'GRADE_A'} (Xuất khẩu/OCOP)</strong>
-                    <span className="text-[11px] text-slate-500 block mt-0.5">Tỷ lệ đồng đều: {harvest?.uniformity_rate || 94.0}%</span>
+                    <span className="text-slate-400 block mb-0.5">Phân loại &amp; Tiêu chuẩn:</span>
+                    <strong className="text-sm font-bold text-emerald-700">{harvest?.grade || 'Chưa phân loại'}</strong>
+                    <span className="text-[11px] text-slate-500 block mt-0.5">
+                      Tỷ lệ đồng đều: {harvest?.uniformity_rate !== undefined && harvest?.uniformity_rate !== null ? `${harvest.uniformity_rate}%` : '—'}
+                    </span>
                   </div>
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                     <span className="text-slate-400 block mb-0.5">Độ ngọt cảm quan (Brix):</span>
-                    <strong className="text-sm font-bold text-amber-700">{harvest?.brix_level || 8.5}&deg; Brix</strong>
-                    <span className="text-[11px] text-slate-500 block mt-0.5">Khúc xạ kế Atago PAL-1</span>
+                    <strong className="text-sm font-bold text-amber-700">
+                      {harvest?.brix_level !== undefined && harvest?.brix_level !== null ? `${harvest.brix_level}° Brix` : 'Chưa đo'}
+                    </strong>
+                    <span className="text-[11px] text-slate-500 block mt-0.5">Đo kiểm tại tổ KCS</span>
                   </div>
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                    <span className="text-slate-400 block mb-0.5">Hao hụt & Loại thải:</span>
-                    <strong className="text-sm font-bold text-slate-700">{harvest?.rejection_weight_kg || 45.0} kg</strong>
-                    <span className="text-[11px] text-slate-500 block mt-0.5">Chuyển làm phân ủ vi sinh</span>
+                    <span className="text-slate-400 block mb-0.5">Hao hụt &amp; Loại thải:</span>
+                    <strong className="text-sm font-bold text-slate-700">
+                      {harvest?.rejection_weight_kg !== undefined && harvest?.rejection_weight_kg !== null
+                        ? `${formatNumber(harvest.rejection_weight_kg)} kg`
+                        : '0 kg'}
+                    </strong>
+                    <span className="text-[11px] text-slate-500 block mt-0.5">Phân loại tại khâu sơ chế</span>
                   </div>
                 </div>
 
                 {/* 3-Tier KCS Detail Box */}
                 <div className="p-3.5 bg-emerald-50/60 rounded-xl border border-emerald-200/80 space-y-2">
-                  <div className="flex items-center justify-between text-xs font-bold text-emerald-900">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-emerald-900">
                     <span className="flex items-center gap-1.5">
                       <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                      Quy Trình Kiểm Tra KCS 3 Cấp Trước Khi Thu Hái (VietGAP Strict Compliance)
+                      Quy Trình Kiểm Tra KCS 3 Cấp Trước Khi Thu Hái (VietGAP)
                     </span>
-                    <span className="font-mono text-emerald-700">Dư Lượng: 0.0 ppm (Âm Tính)</span>
+                    <span className="font-mono text-emerald-700">
+                      {traceData.kcs_inspection?.residue_ppm !== undefined && traceData.kcs_inspection?.residue_ppm !== null
+                        ? `Dư lượng: ${traceData.kcs_inspection.residue_ppm} ppm`
+                        : traceData.kcs_inspection?.quick_lab === 'LAB_REJECTED'
+                          ? 'Dương tính (Cảnh báo dư lượng)'
+                          : traceData.kcs_inspection?.quick_lab
+                            ? 'Quick Lab: Âm tính'
+                            : 'Chưa có kết quả dư lượng'}
+                    </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11.5px] text-slate-700 pt-1">
                     <div className="bg-white/80 p-2 rounded-lg border border-emerald-100">
                       <span className="text-slate-400 block">Cấp 1: Cổng xuất trại</span>
-                      <strong className="text-emerald-700 font-bold">100% Cân điện tử & Quét mã QR</strong>
+                      <strong className="text-emerald-700 font-bold">
+                        {harvest?.weighing_slip_code ? `Phiếu cân #${harvest.weighing_slip_code}` : 'Kiểm soát tại cổng trại'}
+                      </strong>
                     </div>
                     <div className="bg-white/80 p-2 rounded-lg border border-emerald-100">
                       <span className="text-slate-400 block">Cấp 2: Thời gian cách ly (PHI)</span>
                       <strong className="text-emerald-700 font-bold">
-                        Đã qua {harvest?.days_since_last_spray || 16} ngày sau xử lý Spinetoram (Quy định: 7 ngày)
+                        {harvest?.days_since_last_spray !== undefined && harvest?.days_since_last_spray !== null
+                          ? `Đã qua ${harvest.days_since_last_spray} ngày kể từ lần xử lý gần nhất`
+                          : traceData.kcs_inspection?.gate_check === 'PASSED'
+                            ? 'Đạt điều kiện cách ly PHI'
+                            : traceData.kcs_inspection?.gate_check === 'FAILED'
+                              ? 'Vi phạm thời gian cách ly PHI'
+                              : 'Chưa ghi nhận kiểm tra PHI'}
                       </strong>
                     </div>
                     <div className="bg-white/80 p-2 rounded-lg border border-emerald-100">
-                      <span className="text-slate-400 block">Cấp 3: Test kit test nhanh</span>
-                      <strong className="text-emerald-700 font-bold">KIT-AGRO-QUATEST3 &bull; Đạt An Toàn</strong>
+                      <span className="text-slate-400 block">Cấp 3: Test kit kiểm nhanh</span>
+                      <strong className="text-emerald-700 font-bold">
+                        {traceData.kcs_inspection?.lab_kit_code ||
+                          (traceData.kcs_inspection?.quick_lab === 'LAB_REJECTED'
+                            ? 'Không đạt chuẩn'
+                            : traceData.kcs_inspection?.quick_lab
+                              ? 'Đạt chuẩn kiểm nhanh'
+                              : 'Chưa ghi nhận mã kit')}
+                      </strong>
                     </div>
                   </div>
                 </div>
@@ -253,13 +310,13 @@ export const LotTraceabilityPage: React.FC = () => {
               <Card className="flex-1 p-5 border-l-4 border-l-emerald-500 shadow-xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                   <div>
-                    <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">Giai đoạn 2 &bull; Địa chính & Không gian canh tác</span>
+                    <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">Giai đoạn 2 &bull; Địa chính &amp; Không gian canh tác</span>
                     <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-                      Thửa Đất Canh Tác {plot?.plot_name || plot?.plot_code}
+                      Thửa Đất Canh Tác {plot?.plot_name || plot?.plot_code || '—'}
                     </h3>
                   </div>
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-cop-50 text-cop-800 border border-cop-200">
-                    Sổ Đỏ Hợp Pháp &bull; Luật Đất Đai 2024
+                    Hồ sơ Địa chính Thửa đất
                   </span>
                 </div>
 
@@ -267,24 +324,28 @@ export const LotTraceabilityPage: React.FC = () => {
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                     <span className="text-slate-400 block mb-0.5">Vị trí địa chính (Sổ đỏ):</span>
                     <strong className="text-slate-800 font-bold">
-                      Tờ bản đồ số {plot?.land_sheet_number || '05'} &bull; Thửa đất số {plot?.land_parcel_number || '128'}
+                      Tờ bản đồ số {plot?.land_sheet_number || '—'} &bull; Thửa đất số {plot?.land_parcel_number || '—'}
                     </strong>
                     <span className="text-[11px] font-mono text-slate-500 block mt-0.5">
-                      Mã Đất đai QG: {plot?.national_cadastral_code || '49-302-05-128'}
+                      Mã Đất đai QG: {plot?.national_cadastral_code || 'Chưa cập nhật'}
                     </span>
                   </div>
 
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                     <span className="text-slate-400 block mb-0.5">Quy cách canh tác:</span>
                     <strong className="text-slate-800 font-bold">
-                      Nhà màng CNC &bull; {plot?.substrate_bag_count ? formatNumber(plot.substrate_bag_count) : '2.500'} túi xơ dừa
+                      {plot?.greenhouse_type || 'Canh tác'}
+                      {plot?.substrate_bag_count ? ` • ${formatNumber(plot.substrate_bag_count)} túi/gốc` : ''}
                     </strong>
                     <span className="text-[11px] text-slate-500 block mt-0.5">
                       {(() => {
                         const a = Number(plot?.area || 0);
-                        const ha = a > 0 ? (a < 100 ? a : a / 10000) : 0.45;
-                        const m2 = a > 0 ? (a < 100 ? a * 10000 : a) : 4500;
-                        return `Mật độ: ${plot?.planting_density_per_sqm || 2.5} cây/m² (${ha.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} ha • ${m2.toLocaleString('vi-VN')} m²)`;
+                        const ha = a > 0 ? (a < 100 ? a : a / 10000) : 0;
+                        const m2 = a > 0 ? (a < 100 ? a * 10000 : a) : 0;
+                        const density = plot?.planting_density_per_sqm ?? '—';
+                        return a > 0
+                          ? `Mật độ: ${density} cây/m² (${ha.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} ha • ${m2.toLocaleString('vi-VN')} m²)`
+                          : `Mật độ: ${density} cây/m² • Chưa cập nhật diện tích`;
                       })()}
                     </span>
                   </div>
@@ -293,10 +354,10 @@ export const LotTraceabilityPage: React.FC = () => {
                     <span className="text-slate-400 block mb-0.5">Xã viên trực tiếp chịu trách nhiệm:</span>
                     <div className="flex items-center gap-1.5 font-bold text-cop-800 mt-1">
                       <User className="w-4 h-4 text-cop-600 shrink-0" />
-                      <span>{plot?.assigned_member || 'Nguyễn Văn Nông (Xã viên Hòn Bồ)'}</span>
+                      <span>{plot?.assigned_member || 'Chưa phân công'}</span>
                     </div>
                     <span className="text-[11px] text-slate-500 block mt-0.5">
-                      Vùng trồng: {unit?.name || 'Vùng Chuyên Canh Sweet Palermo'} ({unit?.unit_code || 'PUC-49-015-9923'})
+                      Vùng trồng: {unit?.name || 'Chưa gán vùng trồng'} ({unit?.unit_code || 'Chưa cấp mã'})
                     </span>
                   </div>
                 </div>
@@ -311,13 +372,13 @@ export const LotTraceabilityPage: React.FC = () => {
               <Card className="flex-1 p-5 border-l-4 border-l-amber-500 shadow-xs space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
                   <div>
-                    <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider block">Giai đoạn 3 &bull; Xuất xứ giống & Kế hoạch sản xuất</span>
+                    <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider block">Giai đoạn 3 &bull; Xuất xứ giống &amp; Kế hoạch sản xuất</span>
                     <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
-                      Mùa Vụ &amp; Cây Giống Chuẩn OCOP: {season?.name}
+                      Mùa Vụ &amp; Cây Giống Chuẩn OCOP: {season?.name || 'Chưa cập nhật'}
                     </h3>
                   </div>
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
-                    Hạn Mức PUC: {season?.puc_quota_kg ? formatNumber(season.puc_quota_kg) : '26.250'} kg
+                    Hạn Mức PUC: {season?.puc_quota_kg ? `${formatNumber(season.puc_quota_kg)} kg` : 'Chưa thiết lập'}
                   </span>
                 </div>
 
@@ -325,11 +386,13 @@ export const LotTraceabilityPage: React.FC = () => {
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                     <span className="text-slate-400 block mb-0.5">Nguồn gốc cây giống:</span>
                     <strong className="text-slate-800 font-bold">
-                      {season?.seed_supplier || 'Công ty TNHH Syngenta Việt Nam / Giống F1 Bokken'}
+                      {season?.seed_supplier || 'Chưa cập nhật nhà cung cấp giống'}
                     </strong>
-                    <span className="text-[11px] text-emerald-700 font-semibold block mt-0.5">
-                      &bull; Nghiệm thu: 32 ngày tuổi, 5 lá thật, rễ trắng
-                    </span>
+                    {season?.seedling_notes && (
+                      <span className="text-[11px] text-emerald-700 font-semibold block mt-0.5">
+                        &bull; {season.seedling_notes}
+                      </span>
+                    )}
                   </div>
 
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
@@ -338,15 +401,22 @@ export const LotTraceabilityPage: React.FC = () => {
                       {formatDate(season?.start_date)} &rarr; {formatDate(season?.expected_end_date)}
                     </strong>
                     <span className="text-[11px] text-slate-500 block mt-0.5">
-                      Cây trồng: Ớt chuông Sweet Palermo Đỏ xuất khẩu
+                      Cây trồng: {season?.crop || season?.crop_name || 'Chưa cập nhật'}
                     </span>
                   </div>
 
                   <div className="p-3 bg-slate-50 rounded-xl border border-slate-100 sm:col-span-2 lg:col-span-1">
                     <span className="text-slate-400 block mb-0.5">Hợp đồng liên kết bao tiêu:</span>
-                    <strong className="text-slate-800 font-bold">Hệ Thống Bách Hóa Xanh &amp; WinCommerce</strong>
+                    <strong className="text-slate-800 font-bold">
+                      {season?.buyer_contract_info?.buyer_name ||
+                        season?.buyer_contract_info?.partner_name ||
+                        'Chưa cập nhật đơn vị thu mua'}
+                    </strong>
                     <span className="text-[11px] font-mono text-slate-500 block mt-0.5">
-                      Mã cơ sở đóng gói (PHC): VN-LDO-PHC-0089
+                      Mã cơ sở đóng gói (PHC):{' '}
+                      {season?.buyer_contract_info?.packing_house_code ||
+                        season?.buyer_contract_info?.phc_code ||
+                        'Chưa cập nhật'}
                     </span>
                   </div>
                 </div>
@@ -458,19 +528,24 @@ export const LotTraceabilityPage: React.FC = () => {
                                 Hoạt chất: {log.active_ingredient} {log.resistance_group ? `(Nhóm ${log.resistance_group})` : ''}
                               </span>
                               <span className="text-[10.5px] text-rose-800 block font-semibold">
-                                PHI: {log.phi_days} ngày &bull; Trạng thái: An toàn xuất xưởng
+                                PHI: {log.phi_days} ngày{' '}
+                                {traceData.kcs_inspection?.gate_check === 'FAILED'
+                                  ? '• Chưa đạt cách ly'
+                                  : traceData.kcs_inspection?.gate_check === 'PASSED'
+                                    ? '• Đã đạt kiểm tra PHI'
+                                    : ''}
                               </span>
                             </div>
                           )}
 
                           {/* Vật tư sử dụng & Mã lô */}
                           <div className="p-2 bg-white rounded-lg border border-slate-200/80 space-y-0.5">
-                            <span className="text-slate-400 block text-[10px] uppercase">Vật tư & Số lô SX</span>
-                            <strong className="text-slate-800 block truncate">
+                            <span className="text-slate-400 block text-[10px] uppercase">Vật tư &amp; Số lô SX</span>
+                            <strong className="text-slate-800 block break-words whitespace-normal">
                               {log.material_name || log.material_used || 'Không sử dụng hóa chất'}
                             </strong>
                             {log.material_batch_number && (
-                              <span className="text-[10.5px] font-mono text-cop-800 block">
+                              <span className="text-[10.5px] font-mono text-cop-800 block break-words whitespace-normal">
                                 Lô: {log.material_batch_number} {log.quantity_applied ? `(${log.quantity_applied} ${log.unit || ''})` : ''}
                               </span>
                             )}
@@ -478,13 +553,13 @@ export const LotTraceabilityPage: React.FC = () => {
 
                           {/* Người thực hiện & Tọa độ GPS */}
                           <div className="p-2 bg-white rounded-lg border border-slate-200/80 space-y-0.5">
-                            <span className="text-slate-400 block text-[10px] uppercase">Người thực hiện & GPS</span>
-                            <div className="flex items-center gap-1 font-bold text-slate-800 truncate">
-                              <User className="w-3.5 h-3.5 text-cop-600 shrink-0" />
-                              <span>{log.performer_name || 'Kỹ thuật viên HTX'}</span>
+                            <span className="text-slate-400 block text-[10px] uppercase">Người thực hiện &amp; GPS</span>
+                            <div className="flex items-start gap-1 font-bold text-slate-800 break-words whitespace-normal">
+                              <User className="w-3.5 h-3.5 text-cop-600 shrink-0 mt-0.5" />
+                              <span>{log.performer_name || 'Chưa ghi nhận'}</span>
                             </div>
                             <span className="text-[10.5px] font-mono text-slate-500 block">
-                              GPS: {log.gps_latitude && log.gps_longitude ? `${Number(log.gps_latitude).toFixed(4)}, ${Number(log.gps_longitude).toFixed(4)}` : '11.9501, 108.4712'}
+                              GPS: {log.gps_latitude && log.gps_longitude ? `${Number(log.gps_latitude).toFixed(4)}, ${Number(log.gps_longitude).toFixed(4)}` : 'Chưa ghi nhận GPS'}
                             </span>
                           </div>
                         </div>

@@ -15,6 +15,7 @@ import { SeasonSettlementModal } from './SeasonSettlementModal';
 import { SettlementVoucherModal } from './SettlementVoucherModal';
 import { VoucherPrintModal } from './VoucherPrintModal';
 import { CashTransactionDrawer } from './drawer/CashTransactionDrawer';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface FinanceModalsProps {
   members: Member[];
@@ -126,9 +127,10 @@ export const FinanceModals: React.FC<FinanceModalsProps> = ({
           onCloseSeasonSettlement();
           const selectedSeason = seasons.find((s) => s.id === payload.season_id);
           const selectedMember = members.find((m) => m.id === payload.member_id);
+          const todayVn = getVietnamDateString();
           onSelectSettlementVoucher({
             id: `${payload.season_id}-${payload.member_id}`,
-            settlement_date: new Date().toISOString().slice(0, 10),
+            settlement_date: todayVn,
             amount: result.net_payout,
             gross_amount: result.gross_produce_value,
             debt_offset: result.total_debt_offset,
@@ -143,7 +145,7 @@ export const FinanceModals: React.FC<FinanceModalsProps> = ({
             member_name: selectedMember?.full_name || 'Xã viên HTX',
             bank_name: (selectedMember as any)?.bank_name || null,
             bank_account: (selectedMember as any)?.bank_account || null,
-            voucher_number: `PC-QT-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`,
+            voucher_number: `PC-QT-${todayVn.replace(/-/g, '')}`,
             status: 'POSTED',
           });
         }}

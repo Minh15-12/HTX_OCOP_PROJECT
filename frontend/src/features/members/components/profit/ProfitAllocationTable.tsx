@@ -54,21 +54,48 @@ export const ProfitAllocationTable: React.FC<ProfitAllocationTableProps> = ({
       <div className="w-full bg-white border border-[#e7e9ec] rounded-2xl shadow-xs overflow-hidden">
         <div className="p-4 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 text-xs font-bold text-slate-600">
-            <span className="text-emerald-800 border-b-2 border-emerald-600 pb-1">
+            <button
+              type="button"
+              onClick={() => {
+                setProfitStatusFilter('ALL');
+                setCurrentPage(1);
+              }}
+              className={`pb-1 cursor-pointer transition-colors ${
+                profitStatusFilter === 'ALL'
+                  ? 'text-emerald-800 border-b-2 border-emerald-600'
+                  : 'hover:text-slate-900'
+              }`}
+            >
               Tất cả ({surplusItems.length})
-            </span>
-            <span
-              onClick={() => setProfitStatusFilter('DA_NHAN')}
-              className="hover:text-slate-900 cursor-pointer"
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setProfitStatusFilter('DA_NHAN');
+                setCurrentPage(1);
+              }}
+              className={`pb-1 cursor-pointer transition-colors ${
+                profitStatusFilter === 'DA_NHAN'
+                  ? 'text-emerald-800 border-b-2 border-emerald-600'
+                  : 'hover:text-slate-900'
+              }`}
             >
               Đã nhận ({paidMemberCount})
-            </span>
-            <span
-              onClick={() => setProfitStatusFilter('CHUA_NHAN')}
-              className="hover:text-slate-900 cursor-pointer"
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setProfitStatusFilter('CHUA_NHAN');
+                setCurrentPage(1);
+              }}
+              className={`pb-1 cursor-pointer transition-colors ${
+                profitStatusFilter === 'CHUA_NHAN'
+                  ? 'text-emerald-800 border-b-2 border-emerald-600'
+                  : 'hover:text-slate-900'
+              }`}
             >
               Chưa nhận ({unpaidMemberCount})
-            </span>
+            </button>
           </div>
 
           <div className="flex items-center gap-2">
@@ -121,10 +148,10 @@ export const ProfitAllocationTable: React.FC<ProfitAllocationTableProps> = ({
                 .slice((currentPage - 1) * pageSize, currentPage * pageSize)
                 .map((item, idx) => {
                   const itemIndex = (currentPage - 1) * pageSize + idx + 1;
-                  const serviceShare =
-                    item.service_share_amount || Math.round(item.total_payout_amount * 0.7);
+                  const serviceShare = item.service_share_amount ?? 0;
                   const capitalShare =
-                    item.capital_share_amount || item.total_payout_amount - serviceShare;
+                    item.capital_share_amount ??
+                    Math.max(0, (item.total_payout_amount || 0) - serviceShare);
 
                   return (
                     <tr

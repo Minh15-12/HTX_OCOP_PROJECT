@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { FarmingLog } from '@/types/agriculture';
 import { exportToExcel } from '@/utils/exportUtils';
+import { addDaysVietnamDateString } from '@/utils/formatters';
 
 interface PhiSafetyMonitorTabProps {
   logs: FarmingLog[];
@@ -53,8 +54,21 @@ export const PhiSafetyMonitorTab: React.FC<PhiSafetyMonitorTabProps> = ({
   const computedList = useMemo(() => {
     const now = new Date();
     return sprayLogs.map((log) => {
-      const sprayDate = new Date(log.activity_date);
       const phiDays = log.phi_days || 0;
+      const sprayDate = log.activity_date ? new Date(log.activity_date) : null;
+      const isValidDate = sprayDate !== null && !Number.isNaN(sprayDate.getTime());
+
+      if (!isValidDate || !sprayDate) {
+        return {
+          ...log,
+          computedPhiDays: phiDays,
+          safeHarvestDateStr: '—',
+          remainingDays: 0,
+          isInQuarantine: false,
+          progressPercent: 100,
+        };
+      }
+
       const safeHarvestDate = new Date(sprayDate.getTime() + phiDays * 24 * 60 * 60 * 1000);
       const diffMs = safeHarvestDate.getTime() - now.getTime();
       const remainingDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
@@ -71,7 +85,7 @@ export const PhiSafetyMonitorTab: React.FC<PhiSafetyMonitorTabProps> = ({
       return {
         ...log,
         computedPhiDays: phiDays,
-        safeHarvestDateStr: safeHarvestDate.toISOString().slice(0, 10),
+        safeHarvestDateStr: addDaysVietnamDateString(phiDays, sprayDate),
         remainingDays: remainingDays > 0 ? remainingDays : 0,
         isInQuarantine,
         progressPercent,
@@ -318,7 +332,7 @@ export const PhiSafetyMonitorTab: React.FC<PhiSafetyMonitorTabProps> = ({
                           {item.plot_code || 'Thửa đất'}
                         </span>
                         <span className="text-xs font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                          {item.crop_name || 'Ớt Sweet Palermo'}
+                          {item.crop_name || 'Chưa xác định'}
                         </span>
                         {item.active_ingredient && (
                           <span className="text-[11px] font-semibold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">

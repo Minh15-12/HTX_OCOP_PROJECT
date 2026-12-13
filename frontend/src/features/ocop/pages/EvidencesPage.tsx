@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { RefreshCw, Plus, Loader2 } from 'lucide-react';
+import { RefreshCw, Plus, Loader2, AlertCircle } from 'lucide-react';
 import { apiClient } from '@/services/apiClient';
 import { EvidenceRecord } from '../components/evidences/evidenceTypes';
 import { EvidenceKpiCards } from '../components/evidences/EvidenceKpiCards';
@@ -10,10 +10,12 @@ import { EvidenceFeatureCards } from '../components/evidences/EvidenceFeatureCar
 import { AddEvidenceModal } from '../components/AddEvidenceModal';
 import { useToast } from '@/components/ui/ToastNotification';
 import { ocopServiceFull } from '@/services/ocopService';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { ALL_INDICATORS } from '../data/ocopQd148Data';
 
 export const EvidencesPage: React.FC = () => {
   const { showToast } = useToast();
+  const { activeCooperative } = useTenantContextStore();
   const [search, setSearch] = useState<string>('');
   const [activeTabCategory, setActiveTabCategory] = useState<string>('ALL');
   const [selectedFile, setSelectedFile] = useState<EvidenceRecord | null>(null);
@@ -30,19 +32,19 @@ export const EvidencesPage: React.FC = () => {
   const {
     data: apiEvidencesData = [],
     isLoading,
+    error: evidencesError,
     refetch,
   } = useQuery({
-    queryKey: ['ocop-evidences-list'],
+    queryKey: ['ocop-evidences-list', activeCooperative?.id],
     queryFn: async () => {
-      try {
-        const res: any = await apiClient.get('/ocop/evidences');
-        return res.data?.data || res.data || [];
-      } catch (err) {
-        console.warn('Cannot fetch evidences from API:', err);
-        return [];
-      }
+      const res: any = await apiClient.get('/ocop/evidences');
+      return res.data?.data || res.data || [];
     },
   });
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, activeTabCategory]);
 
   // Map API evidences strictly without silent mock fallback
   const displayEvidences: EvidenceRecord[] = Array.isArray(apiEvidencesData)
@@ -64,7 +66,8 @@ export const EvidencesPage: React.FC = () => {
         } else if (
           e.evidence_type === 'PROCESS_PHOTO' ||
           e.title?.includes('Bao bì') ||
-          e.title?.includes('WinMart')
+          e.title?.includes('Mã vạch') ||
+          e.title?.includes('GS1')
         ) {
           category = 'Bao bì & Truy xuất';
         } else if (
@@ -158,6 +161,26 @@ export const EvidencesPage: React.FC = () => {
       <div className="flex flex-col items-center justify-center min-h-[400px] text-slate-500 gap-3">
         <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
         <span className="text-sm font-semibold">Đang tải kho tài liệu minh chứng số...</span>
+      </div>
+    );
+  }
+
+  if (evidencesError) {
+    return (
+      <div className="p-6 bg-rose-50 border border-rose-200 rounded-2xl flex items-center justify-between gap-4 text-rose-800">
+        <div className="flex items-center gap-3 text-sm font-bold">
+          <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+          <span>
+            Không thể tải danh sách minh chứng số OCOP từ máy chủ ({(evidencesError as any)?.message || 'Lỗi kết nối'}).
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => refetch()}
+          className="px-4 py-2 rounded-xl bg-white border border-rose-300 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer shrink-0"
+        >
+          Thử lại
+        </button>
       </div>
     );
   }

@@ -8,12 +8,17 @@ interface BieuMau03PrintViewProps {
 
 export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier }) => {
   const { activeCooperative } = useTenantContextStore();
-  const currentDate = new Date();
-  const day = currentDate.getDate().toString().padStart(2, '0');
-  const month = (currentDate.getMonth() + 1).toString().padStart(2, '0');
-  const year = currentDate.getFullYear();
+  const isDraft = dossier.status === 'DRAFT' || dossier.status === 'SELF_EVALUATING';
+  const rawSubmittedDate =
+    dossier.submissionDate && dossier.submissionDate !== 'Chưa nộp'
+      ? dossier.submissionDate
+      : (dossier as any).submitted_at || dossier.updatedAt;
+  const currentDate = rawSubmittedDate ? new Date(rawSubmittedDate) : new Date(NaN);
+  const hasDate = !isDraft && !Number.isNaN(currentDate.getTime());
+  const day = hasDate ? currentDate.getDate().toString().padStart(2, '0') : '......';
+  const month = hasDate ? (currentDate.getMonth() + 1).toString().padStart(2, '0') : '......';
+  const year = hasDate ? String(currentDate.getFullYear()) : '........';
   const communeName = activeCooperative?.commune || '..................';
-  const districtName = activeCooperative?.district || 'Huyện';
 
   return (
     <div className="nd30-document nd30-a4-page text-[13pt] text-black">
@@ -21,7 +26,7 @@ export const BieuMau03PrintView: React.FC<BieuMau03PrintViewProps> = ({ dossier 
       <div className="text-right text-[11pt] italic text-slate-700 mb-1">
         BIỂU SỐ 3. MẪU BÁO CÁO ĐÁNH GIÁ CỦA ỦY BAN NHÂN DÂN CẤP XÃ
         <br />
-        <span className="text-[10pt]">(Ban hành kèm theo Quyết định số 148/QĐ-TTg ngày 24/02/2023 và sửa đổi theo Quyết định số 1489/QĐ-TTg của Thủ tướng Chính phủ)</span>
+        <span className="text-[10pt]">(Ban hành kèm theo Quyết định số 148/QĐ-TTg ngày 24/02/2023 và sửa đổi theo Quyết định số 1489/QĐ-TTg ngày 06/07/2025)</span>
       </div>
 
       {/* 2-Column Administrative Header */}

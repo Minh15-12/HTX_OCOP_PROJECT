@@ -78,6 +78,9 @@ export const FarmingLogsPage: React.FC = () => {
           selectedPlotId={data.selectedPlotId}
           onSelectPlot={data.setSelectedPlotId}
           onPrintCover={data.handlePrintCover}
+          onDownloadCoverPdf={data.handleDownloadCoverPdf}
+          onExportCoverExcel={data.handleExportCoverExcel}
+          isExportingCoverPdf={data.isExportingCoverPdf}
         />
       )}
 

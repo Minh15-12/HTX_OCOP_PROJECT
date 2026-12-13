@@ -29,10 +29,11 @@ export const UserManagementCard: React.FC<Props> = ({
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  const filtered = users.filter(u =>
-    u.username.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    u.full_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    u.email.toLowerCase().includes(searchTerm.toLowerCase())
+  const normalizedSearch = searchTerm.toLowerCase();
+  const filtered = users.filter((u) =>
+    (u.username || '').toLowerCase().includes(normalizedSearch) ||
+    (u.full_name || '').toLowerCase().includes(normalizedSearch) ||
+    (u.email || '').toLowerCase().includes(normalizedSearch)
   );
 
   React.useEffect(() => {

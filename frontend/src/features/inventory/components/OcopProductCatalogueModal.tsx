@@ -1,4 +1,4 @@
-﻿import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import * as XLSX from 'xlsx';
 import { X, Printer, Download, Award, Loader2, Building2, FileSpreadsheet, Star } from 'lucide-react';
 import { ProductItem } from '@/services/productApi';
@@ -60,7 +60,7 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
       ['STT', 'Mã SP', 'Tên sản phẩm', 'Nhóm ngành', 'Hạng OCOP', 'Số QĐ công nhận', 'Giá tham khảo (VNĐ)'],
     ];
     products.forEach((p: any, i) => {
-      const star = p.star_rating || p.quality_information?.star_rating || (p.ocop_status === 'CERTIFIED' ? 4 : 0);
+      const star = Number(p.star_rating ?? p.quality_information?.star_rating ?? 0);
       rows.push([
         i + 1,
         p.product_code,
@@ -199,7 +199,7 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
             {/* Danh sách từng sản phẩm OCOP */}
             <div className="space-y-6">
               {products.map((p: any, idx) => {
-                const star = p.star_rating || p.quality_information?.star_rating || (p.ocop_status === 'CERTIFIED' ? 4 : 0);
+                const star = Number(p.star_rating ?? p.quality_information?.star_rating ?? 0);
                 const certNo = p.decision_number || p.quality_information?.ocop_cert_number || 'Đang thẩm định';
                 const traceLotRef = p.lots?.[0]?.lot_code || p.lots?.[0]?.id || p.latest_lot_id || p.id;
                 const traceUrl = `${window.location.origin}/trace/${traceLotRef}`;

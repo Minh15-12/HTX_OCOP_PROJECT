@@ -16,6 +16,7 @@ import { reportApi, OcopAnalyticsData } from '@/services/reportApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useToast } from '@/components/ui/ToastNotification';
 import { exportToExcel } from '@/utils/exportUtils';
+import { getVietnamDateString } from '@/utils/formatters';
 
 export const OcopReportsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -98,7 +99,7 @@ export const OcopReportsPage: React.FC = () => {
       'Trạng thái hồ sơ': d.statusLabel,
       'Ngày nộp hồ sơ': d.submissionDate,
     }));
-    exportToExcel(exportRows, `Bao_Cao_OCOP_${new Date().toISOString().slice(0, 10)}`, 'HoSoOCOP');
+    exportToExcel(exportRows, `Bao_Cao_OCOP_${getVietnamDateString()}`, 'HoSoOCOP');
     showToast('Xuất báo cáo danh mục OCOP thành công!', 'success');
   };
 

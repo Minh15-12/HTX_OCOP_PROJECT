@@ -166,12 +166,17 @@ export const SystemSettingsPage: React.FC = () => {
       const newName = merged.system_name || merged.managing_unit;
       if (newName) {
         const currentCoop = tokenStorage.getCooperative();
-        setCooperative({
-          id: currentCoop?.id || '',
-          cooperative_code: currentCoop?.cooperative_code || '',
-          legal_name: newName,
-          status: 'ACTIVE',
-        });
+        if (currentCoop?.id) {
+          setCooperative({
+            ...currentCoop,
+            legal_name: newName,
+            display_name: merged.system_name || settings.system_name || currentCoop.display_name || newName,
+            address: merged.address || settings.address || currentCoop.address,
+            phone: merged.support_phone || settings.support_phone || currentCoop.phone,
+            email: merged.support_email || settings.support_email || currentCoop.email,
+            status: currentCoop.status || 'ACTIVE',
+          });
+        }
       }
       showToast('Cập nhật cài đặt hệ thống thành công!', 'success');
     } catch (err: any) {
