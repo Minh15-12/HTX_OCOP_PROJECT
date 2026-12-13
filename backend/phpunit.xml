@@ -31,5 +31,8 @@
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
+        <env name="MALWARE_SCAN_ENABLED" value="true"/>
+        <env name="MALWARE_SCAN_DRIVER" value="eicar_pattern"/>
+        <env name="MALWARE_FAIL_CLOSED" value="true"/>
     </php>
 </phpunit>

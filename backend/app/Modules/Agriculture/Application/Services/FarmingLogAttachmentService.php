@@ -3,6 +3,7 @@
 namespace Modules\Agriculture\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use App\Shared\Infrastructure\Security\MalwareScanGuard;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -68,6 +69,16 @@ class FarmingLogAttachmentService
             if (str_starts_with($rawValue, 'data:')) {
                 $parsed = $this->parseAndValidateDataUrl($rawValue);
                 $binary = $parsed['binary'];
+
+                // Synchronous malware scan (Method 2A) before writing to storage or DB
+                app(MalwareScanGuard::class)->assertBinaryClean(
+                    binary: $binary,
+                    cooperativeId: $cooperativeId,
+                    context: 'FarmingLogAttachment',
+                    entityId: $logId,
+                    fileName: "farming_log_{$attachmentId}.{$parsed['ext']}"
+                );
+
                 $mimeType = $parsed['mime'];
                 $ext = $parsed['ext'];
                 $fileSize = strlen($binary);

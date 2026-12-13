@@ -3,6 +3,7 @@
 namespace Modules\Ocop\Evidence\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use App\Shared\Infrastructure\Security\MalwareScanGuard;
 use App\Shared\Infrastructure\Security\UploadedFileSecurityValidator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -25,7 +26,8 @@ class EvidenceUploadService
         private readonly OcopApplicationService $applicationService,
         private readonly TenantContext $tenantContext,
         private readonly AuditService $auditService,
-        private readonly UploadedFileSecurityValidator $fileValidator = new UploadedFileSecurityValidator
+        private readonly UploadedFileSecurityValidator $fileValidator = new UploadedFileSecurityValidator,
+        private readonly ?MalwareScanGuard $malwareScanGuard = null
     ) {}
 
     public function uploadEvidence(UploadEvidenceDTO $dto): EvidenceModel
@@ -52,6 +54,9 @@ class EvidenceUploadService
         }
 
         $file = $dto->file;
+        $scanGuard = $this->malwareScanGuard ?? app(MalwareScanGuard::class);
+        $scanGuard->assertUploadedFileClean($file, $cooperativeId, 'Evidence', $app?->id);
+
         $validatedFile = $this->fileValidator->validateEvidenceFile($file);
         $mimeType = $validatedFile['mime_type'];
         $fileSize = $validatedFile['file_size'];

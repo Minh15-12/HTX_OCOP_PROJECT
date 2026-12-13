@@ -74,6 +74,12 @@ services:
       - MAIL_ENCRYPTION=${MAIL_ENCRYPTION:-tls}
       - MAIL_FROM_ADDRESS=${MAIL_FROM_ADDRESS:-no-reply@htxtantien.vn}
       - MAIL_FROM_NAME="HTX Nông Nghiệp Tân Tiến - OCOP"
+      - MALWARE_SCAN_ENABLED=true
+      - MALWARE_SCAN_DRIVER=clamav
+      - MALWARE_FAIL_CLOSED=true
+      - CLAMAV_HOST=clamav
+      - CLAMAV_PORT=3310
+      - CLAMAV_TIMEOUT=15
     volumes:
       - ./backend/storage:/var/www/html/storage
       - ./backend/bootstrap/cache:/var/www/html/bootstrap/cache
@@ -81,6 +87,7 @@ services:
       - db
       - redis
       - minio
+      - clamav
     networks:
       - htx-network
 
@@ -125,11 +132,18 @@ services:
       - MAIL_USERNAME=${MAIL_USERNAME:-}
       - MAIL_PASSWORD=${MAIL_PASSWORD:-}
       - MAIL_ENCRYPTION=${MAIL_ENCRYPTION:-tls}
+      - MALWARE_SCAN_ENABLED=true
+      - MALWARE_SCAN_DRIVER=clamav
+      - MALWARE_FAIL_CLOSED=true
+      - CLAMAV_HOST=clamav
+      - CLAMAV_PORT=3310
+      - CLAMAV_TIMEOUT=15
     depends_on:
       - backend
       - redis
       - db
       - minio
+      - clamav
     networks:
       - htx-network
 
@@ -263,6 +277,26 @@ services:
       - htx-network
 
   # ============================================================================
+  # CLAMAV ANTIVIRUS DAEMON (INTERNAL NETWORK ONLY — ASVS V12.4.2 / METHOD 2A)
+  # ============================================================================
+  clamav:
+    image: clamav/clamav:1.4
+    container_name: htx-ocop-clamav
+    restart: unless-stopped
+    expose:
+      - "3310"
+    volumes:
+      - clamav-db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    networks:
+      - htx-network
+
+  # ============================================================================
   # CERTBOT (LET'S ENCRYPT AUTO-RENEWAL)
   # ============================================================================
   certbot:
@@ -283,3 +317,4 @@ volumes:
   db-data:
   redis-data:
   minio-data:
+  clamav-db:
