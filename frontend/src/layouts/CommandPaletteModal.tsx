@@ -54,9 +54,9 @@ const SEARCH_DIRECTORY: SearchItem[] = [
   },
   {
     id: 'nav-ocop-dossiers',
-    title: 'Hồ sơ OCOP Quyết định 148',
+    title: 'Hồ sơ OCOP (QĐ 148 & QĐ 1489)',
     category: 'HỒ SƠ OCOP',
-    subtitle: 'Ớt chuông Sweet Palermo Đỏ Đà Lạt (Mục tiêu 4 sao)',
+    subtitle: 'Tự đánh giá, chấm điểm 100 điểm và quản lý minh chứng số',
     path: '/ocop/dossiers',
     icon: <Award className="w-4 h-4 text-amber-600" />,
   },
@@ -70,9 +70,9 @@ const SEARCH_DIRECTORY: SearchItem[] = [
   },
   {
     id: 'nav-products',
-    title: 'Sản phẩm OCOP chủ lực',
+    title: 'Sản phẩm OCOP & Lô hàng',
     category: 'SẢN PHẨM',
-    subtitle: 'Ớt chuông Sweet Palermo túi 500g tiêu chuẩn',
+    subtitle: 'Danh mục sản phẩm OCOP và gắn kết truy xuất GS1',
     path: '/inventory/products',
     icon: <Package className="w-4 h-4 text-blue-600" />,
   },
@@ -98,13 +98,6 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({ isOpen
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        if (isOpen) onClose();
-        else {
-          // Open triggered from parent or event
-        }
-      }
       if (e.key === 'Escape' && isOpen) {
         onClose();
       }

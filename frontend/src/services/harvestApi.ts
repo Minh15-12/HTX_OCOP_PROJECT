@@ -8,8 +8,16 @@ export async function fetchHarvests(params?: {
   search?: string;
   plot_id?: string;
   season_id?: string;
+  crop_season_id?: string;
+  per_page?: number;
 }): Promise<HarvestItem[]> {
-  const res: any = await apiClient.get('/harvests', { params });
+  const queryParams = {
+    search: params?.search,
+    plot_id: params?.plot_id,
+    crop_season_id: params?.crop_season_id || params?.season_id,
+    per_page: params?.per_page ?? 100,
+  };
+  const res: any = await apiClient.get('/harvests', { params: queryParams });
   const remoteData = res?.data?.data !== undefined ? res.data.data : (Array.isArray(res?.data) ? res.data : []);
   return (Array.isArray(remoteData) ? remoteData : []).map((h: any) => ({
     ...h,

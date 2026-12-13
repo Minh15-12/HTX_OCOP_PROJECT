@@ -279,6 +279,7 @@ export const exportPdfFromElement = async (
       scrollX: 0,
       onclone: (clonedDoc: Document) => {
         clonedDoc.getElementById('htx-print-toolbar')?.remove();
+        clonedDoc.querySelectorAll('.no-print').forEach((el) => el.remove());
 
         // Ensure all overflow containers in the clone are visible and non-clipping
         clonedDoc.querySelectorAll('.overflow-x-auto, .overflow-y-auto, [class*="overflow-"]').forEach((el) => {

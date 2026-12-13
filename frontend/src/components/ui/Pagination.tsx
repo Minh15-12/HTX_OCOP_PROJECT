@@ -12,6 +12,7 @@ export interface PaginationProps {
   currentPage: number;
   totalItems: number;
   pageSize: number;
+  totalPages?: number;
   onPageChange: (page: number) => void;
   onPageSizeChange?: (pageSize: number) => void;
   pageSizeOptions?: number[];
@@ -25,6 +26,7 @@ export const Pagination: React.FC<PaginationProps> = ({
   currentPage,
   totalItems,
   pageSize,
+  totalPages: totalPagesProp,
   onPageChange,
   onPageSizeChange,
   pageSizeOptions = [10, 20, 50, 100],
@@ -33,7 +35,10 @@ export const Pagination: React.FC<PaginationProps> = ({
   className,
   compact = false,
 }) => {
-  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const totalPages =
+    typeof totalPagesProp === 'number' && totalPagesProp > 0
+      ? totalPagesProp
+      : Math.max(1, Math.ceil(totalItems / pageSize));
   const [jumpPage, setJumpPage] = useState<string>('');
 
   useEffect(() => {

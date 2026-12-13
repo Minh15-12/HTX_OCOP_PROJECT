@@ -1,5 +1,6 @@
 import { apiClient } from './apiClient';
 import { tokenStorage } from './tokenStorage';
+import { getVietnamDateString } from '@/utils/formatters';
 
 export type PlotStatus = 'ACTIVE' | 'IN_QUARANTINE' | 'FALLOW' | 'INACTIVE' | 'PREPARING';
 
@@ -236,7 +237,7 @@ export async function assignMemberToPlot(plotId: string, payload: { member_id: s
   const res: any = await apiClient.post(`/farm-plots/${plotId}/member-assignments`, {
     member_id: payload.member_id,
     assignment_type: payload.assignment_type || payload.role || 'OWNER',
-    start_date: new Date().toISOString().slice(0, 10),
+    start_date: getVietnamDateString(),
   });
   return res.data?.data || res.data;
 }

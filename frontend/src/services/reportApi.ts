@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { getVietnamDateString } from '@/utils/formatters';
 
 export interface DashboardMetrics {
   totalMembers: number;
@@ -155,7 +156,7 @@ export const reportApi = {
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `danh_ba_xa_vien_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    link.download = `danh_ba_xa_vien_${getVietnamDateString()}.xlsx`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -181,7 +182,7 @@ export const reportApi = {
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `so_quy_tien_mat_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    link.download = `so_quy_tien_mat_${getVietnamDateString()}.xlsx`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -198,7 +199,7 @@ export const reportApi = {
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `so_theo_doi_cong_no_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    link.download = `so_theo_doi_cong_no_${getVietnamDateString()}.xlsx`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -215,7 +216,7 @@ export const reportApi = {
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `ton_kho_vat_tu_fefo_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    link.download = `ton_kho_vat_tu_fefo_${getVietnamDateString()}.xlsx`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -232,7 +233,7 @@ export const reportApi = {
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `nhat_ky_canh_tac_vietgap_${new Date().toISOString().slice(0, 10)}.xlsx`;
+    link.download = `nhat_ky_canh_tac_vietgap_${getVietnamDateString()}.xlsx`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

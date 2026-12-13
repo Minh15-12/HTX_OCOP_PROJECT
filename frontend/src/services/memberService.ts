@@ -9,7 +9,7 @@ import {
   getStoredCapitalTransactions,
   saveCapitalTransactionsToStorage,
 } from './dbStorage';
-import { numberToVietnameseWords } from '@/utils/formatters';
+import { numberToVietnameseWords, getVietnamDateString } from '@/utils/formatters';
 
 export const mockMembersList: Member[] = [];
 
@@ -137,7 +137,7 @@ export const createMemberApi = async (memberData: Partial<Member>): Promise<Memb
   const payload = {
     member_code: memberData.member_code,
     member_type: normalizedMemberType,
-    admission_date: memberData.join_date || new Date().toISOString().split('T')[0],
+    admission_date: memberData.join_date || getVietnamDateString(),
     committed_capital: Number(memberData.committed_capital ?? 0),
     credit_limit: Number((memberData as any).credit_limit ?? 0),
     identity_information: {
@@ -358,7 +358,7 @@ export const createCapitalContributionApi = async (memberId: string, data: any):
     const payload = {
       contribution_type: data.form || data.contribution_type || 'TIEN_MAT',
       amount: Number(data.amount),
-      transaction_date: data.date || data.contribution_date || new Date().toISOString().split('T')[0],
+      transaction_date: data.date || data.contribution_date || getVietnamDateString(),
       value_description: data.notes || data.content || '',
       land_certificate_no: data.land_certificate_no,
       plot_number: data.plot_number,

@@ -231,7 +231,7 @@ export const ocopServiceFull = {
   async getOcopAuditTrace(applicationId: string): Promise<any[]> {
     const res = await apiClient.get<any>(`/audit-logs/trace/ocop/${applicationId}`);
     const data = res.data?.data || res.data;
-    return Array.isArray(data) ? data : (data?.logs || []);
+    return Array.isArray(data) ? data : (data?.audit_timeline || data?.logs || []);
   },
 
   async verifyEvidence(
@@ -279,75 +279,65 @@ export const ocopServiceFull = {
   async getEvidenceDownloadUrl(evidenceId: string): Promise<string> {
     const res = await apiClient.get<any>(`/ocop/evidences/${evidenceId}/download`);
     const payload = res.data?.data || res.data;
-    return payload?.signed_url || `/api/v1/ocop/evidences/${evidenceId}/file-stream`;
+    return payload?.signed_url || payload?.url || '';
   },
 
   async getEvidences(applicationId: string): Promise<EvidenceItem[]> {
-    try {
-      const res = await apiClient.get<any>(`/ocop/applications/${applicationId}/evidences`);
-      const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
-      return data.map((item: any) => {
-        const curVer = item.current_version;
-        const rawSize = curVer?.file_size || item.file_size_bytes || 0;
-        const sizeFormatted = item.file_size || (
-          rawSize > 1024 * 1024
-            ? (rawSize / (1024 * 1024)).toFixed(1) + ' MB'
-            : (rawSize > 0 ? (rawSize / 1024).toFixed(0) + ' KB' : '0 KB')
-        );
+    const res = await apiClient.get<any>(`/ocop/applications/${applicationId}/evidences`);
+    const data = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+    return data.map((item: any) => {
+      const curVer = item.current_version;
+      const rawSize = curVer?.file_size || item.file_size_bytes || 0;
+      const sizeFormatted = item.file_size || (
+        rawSize > 1024 * 1024
+          ? (rawSize / (1024 * 1024)).toFixed(1) + ' MB'
+          : (rawSize > 0 ? (rawSize / 1024).toFixed(0) + ' KB' : '0 KB')
+      );
 
-        const checksum = curVer?.checksum || item.checksum || item.file_hash || '';
-        const criterionCode = item.criterion_code || item.indicators?.[0]?.code || 'TC-A.1.1';
-        const fileName = curVer?.file_name || item.file_name || `${item.title}.pdf`;
+      const checksum = curVer?.checksum || item.checksum || item.file_hash || '';
+      const criterionCode = item.criterion_code || item.indicators?.[0]?.code || 'TC-A.1.1';
+      const fileName = curVer?.file_name || item.file_name || `${item.title}.pdf`;
 
-        let category: 'LEGAL' | 'QUALITY' | 'PROCESS' | 'OTHER' = item.category || 'LEGAL';
-        let categoryLabel = item.category_label || 'Hồ sơ pháp lý';
+      let category: 'LEGAL' | 'QUALITY' | 'PROCESS' | 'OTHER' = item.category || 'LEGAL';
+      let categoryLabel = item.category_label || 'Hồ sơ pháp lý';
 
-        if (!item.category) {
-          if (criterionCode.startsWith('TC-C.1') || criterionCode.startsWith('TC-C.2') || item.evidence_type === 'LAB_REPORT' || item.evidence_type === 'CERTIFICATE') {
-            category = 'QUALITY';
-            categoryLabel = 'Chất lượng & ATTP';
-          } else if (criterionCode.startsWith('TC-A.4') || criterionCode.startsWith('TC-B') || criterionCode.startsWith('TC-A.3') || item.evidence_type === 'PROCESS_PHOTO') {
-            category = 'PROCESS';
-            categoryLabel = 'Quy trình canh tác';
-          }
+      if (!item.category) {
+        if (criterionCode.startsWith('TC-C.1') || criterionCode.startsWith('TC-C.2') || item.evidence_type === 'LAB_REPORT' || item.evidence_type === 'CERTIFICATE') {
+          category = 'QUALITY';
+          categoryLabel = 'Chất lượng & ATTP';
+        } else if (criterionCode.startsWith('TC-A.4') || criterionCode.startsWith('TC-B') || criterionCode.startsWith('TC-A.3') || item.evidence_type === 'PROCESS_PHOTO') {
+          category = 'PROCESS';
+          categoryLabel = 'Quy trình canh tác';
         }
+      }
 
-        const isVerified = item.status === 'VERIFIED' || item.status === 'ACTIVE';
+      const isVerified = item.status === 'VERIFIED' || item.status === 'ACTIVE';
 
-        return {
-          id: item.id,
-          title: item.title || item.name || 'Minh chứng OCOP',
-          category,
-          categoryLabel,
-          criterionCode,
-          uploadedAt: curVer?.uploaded_at ? String(curVer.uploaded_at).slice(0, 10) : (item.created_at ? String(item.created_at).slice(0, 10) : ''),
-          fileName,
-          fileSize: sizeFormatted,
-          fileHashSha256: checksum,
-          status: isVerified ? 'VALID' : item.status === 'REJECTED' ? 'INVALID' : 'PENDING',
-          evidenceType: item.evidence_type,
-          sourceType: item.source_type,
-          format: (curVer?.mime_type === 'image/jpeg' ? 'JPG' : 'PDF') as 'PDF' | 'JPG' | 'PNG' | 'DOCX',
-          downloadUrl: `/api/v1/ocop/evidences/${item.id}/download`,
-          versionNumber: curVer?.version_number ? Number(curVer.version_number) : undefined,
-          extractedSnapshot: curVer?.extracted_snapshot || null,
-          rawModel: item,
-        };
-      });
-    } catch (e) {
-      console.error('Failed to fetch evidences:', e);
-      return [];
-    }
+      return {
+        id: item.id,
+        title: item.title || item.name || 'Minh chứng OCOP',
+        category,
+        categoryLabel,
+        criterionCode,
+        uploadedAt: curVer?.uploaded_at ? String(curVer.uploaded_at).slice(0, 10) : (item.created_at ? String(item.created_at).slice(0, 10) : ''),
+        fileName,
+        fileSize: sizeFormatted,
+        fileHashSha256: checksum,
+        status: isVerified ? 'VALID' : item.status === 'REJECTED' ? 'INVALID' : 'PENDING',
+        evidenceType: item.evidence_type,
+        sourceType: item.source_type,
+        format: (curVer?.mime_type === 'image/jpeg' ? 'JPG' : 'PDF') as 'PDF' | 'JPG' | 'PNG' | 'DOCX',
+        downloadUrl: `/api/v1/ocop/evidences/${item.id}/download`,
+        versionNumber: curVer?.version_number ? Number(curVer.version_number) : undefined,
+        extractedSnapshot: curVer?.extracted_snapshot || null,
+        rawModel: item,
+      };
+    });
   },
 
   async getSelfAssessments(applicationId: string): Promise<any[]> {
-    try {
-      const res = await apiClient.get<any>(`/ocop/applications/${applicationId}/self-assessments`);
-      return Array.isArray(res.data) ? res.data : (res.data?.data || []);
-    } catch (e) {
-      console.warn('Could not fetch self assessments:', e);
-      return [];
-    }
+    const res = await apiClient.get<any>(`/ocop/applications/${applicationId}/self-assessments`);
+    return Array.isArray(res.data) ? res.data : (res.data?.data || []);
   },
 
   async getScoreSuggestions(applicationId: string): Promise<any> {

@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { addDaysVietnamDateString } from '@/utils/formatters';
 import type {
   FarmingLog,
   FarmingLogAmendment,
@@ -69,10 +70,12 @@ function buildFarmingLogBackendPayload(payload: Partial<FarmingLogPayload>): Rec
  */
 export function calculateSafeHarvestDate(activityDateStr: string, phiDays: number): string {
   if (!phiDays || phiDays <= 0) return activityDateStr;
-  const date = new Date(activityDateStr);
-  if (isNaN(date.getTime())) return activityDateStr;
-  date.setDate(date.getDate() + phiDays);
-  return date.toISOString().split('T')[0];
+  const trimmed = activityDateStr.trim();
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? new Date(`${trimmed}T00:00:00+07:00`)
+    : new Date(trimmed);
+  if (isNaN(parsed.getTime())) return activityDateStr;
+  return addDaysVietnamDateString(phiDays, parsed);
 }
 
 function normalizeFarmingLogItem(log: any): FarmingLog {
