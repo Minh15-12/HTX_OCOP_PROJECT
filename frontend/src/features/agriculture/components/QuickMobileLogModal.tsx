@@ -68,19 +68,32 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  const { data: rawPlots = [] } = useQuery({
+  const {
+    data: rawPlots = [],
+    isLoading: loadingPlots,
+    isError: plotsError,
+  } = useQuery({
     queryKey: ['farmPlots', 'quick-log'],
     queryFn: () => fetchAllPlots(),
     enabled: isOpen,
   });
 
-  const { data: seasons = [] } = useQuery<CropSeason[]>({
+  const {
+    data: seasons = [],
+    isLoading: loadingSeasons,
+    isError: seasonsError,
+  } = useQuery<CropSeason[]>({
     queryKey: ['cropSeasons', 'quick-log'],
     queryFn: () => fetchCropSeasons(),
     enabled: isOpen,
   });
 
-  const { data: materials = [] } = useQuery({
+  const {
+    data: materials = [],
+    isLoading: loadingMaterials,
+    isError: materialsError,
+    refetch: refetchMaterials,
+  } = useQuery({
     queryKey: ['materials', 'quick-log'],
     queryFn: () => inventoryApi.getMaterials(),
     enabled: isOpen,
@@ -295,15 +308,22 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
             cropSeasonId={cropSeasonId}
             setCropSeasonId={setCropSeasonId}
             seasons={seasons}
+            seasonsLoading={loadingSeasons}
+            seasonsError={seasonsError}
             plotId={plotId}
             setPlotId={setPlotId}
             plots={plots}
+            plotsLoading={loadingPlots}
+            plotsError={plotsError}
             activityDate={activityDate}
             setActivityDate={setActivityDate}
           />
 
           <QuickLogMaterialsForm
             materials={materials}
+            materialsLoading={loadingMaterials}
+            materialsError={materialsError}
+            onRetryMaterials={() => void refetchMaterials()}
             materialId={materialId}
             onSelectMaterial={handleSelectMaterial}
             isExternalPurchase={isExternalPurchase}
