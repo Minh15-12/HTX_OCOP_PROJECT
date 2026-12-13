@@ -118,11 +118,9 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Frontend NPM Security Audit (Production Dependencies)
+      - name: Frontend NPM Security Audit (Production Dependencies — Zero High/Critical)
         working-directory: frontend
-        run: |
-          npm audit --omit=dev --audit-level=critical
-          npm audit --omit=dev --audit-level=high || echo "::warning::High-severity transitive npm advisories detected; inspect audit report."
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Trivy Filesystem & IaC Security Scan
         uses: aquasecurity/trivy-action@0.28.0

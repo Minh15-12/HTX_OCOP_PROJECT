@@ -5,7 +5,11 @@ import {
   suggestPhiDays,
 } from '@/features/agriculture/data/pesticidePhiDictionary';
 import { buildCapitalExcelSheets } from '@/utils/excelExporter';
-import { buildExcelWorkbook, sanitizeSpreadsheetCell } from '@/utils/exportUtils';
+import {
+  buildExcelBuffer,
+  parseOpenXmlXlsxBuffer,
+  sanitizeSpreadsheetCell,
+} from '@/utils/exportUtils';
 
 describe('pesticide PHI dictionary & spreadsheet formula sanitization', () => {
   it('resolves canonical pesticide active ingredients and aliases to exact PHI days', () => {
@@ -45,16 +49,16 @@ describe('pesticide PHI dictionary & spreadsheet formula sanitization', () => {
       []
     );
 
-    const wb = await buildExcelWorkbook(sheets);
-    const memberSheet = wb.getWorksheet('Tong_Hop_Von_Xa_Vien');
+    const parsed = parseOpenXmlXlsxBuffer(await buildExcelBuffer(sheets));
+    const memberSheet = parsed.sheets.find((s) => s.name === 'Tong_Hop_Von_Xa_Vien');
     expect(memberSheet).toBeDefined();
 
-    const memberRow = memberSheet!.getRow(2);
-    expect(memberRow.getCell(2).value).toBe("'=SUM(A1:A10)");
-    expect(memberRow.getCell(3).value).toBe("'+CMD|calc");
-    expect(memberRow.getCell(4).value).toBe("'@SUM(1,1)");
-    expect(memberRow.getCell(5).value).toBe("'-1+1");
-    expect(memberRow.getCell(6).value).toBe('-125000.50');
+    const memberRow = memberSheet!.rows[1];
+    expect(memberRow[1]).toBe("'=SUM(A1:A10)");
+    expect(memberRow[2]).toBe("'+CMD|calc");
+    expect(memberRow[3]).toBe("'@SUM(1,1)");
+    expect(memberRow[4]).toBe("'-1+1");
+    expect(memberRow[5]).toBe('-125000.50');
 
     expect(sanitizeSpreadsheetCell('=HYPERLINK("http://evil")')).toBe('\'=HYPERLINK("http://evil")');
     expect(sanitizeSpreadsheetCell(-500)).toBe(-500);

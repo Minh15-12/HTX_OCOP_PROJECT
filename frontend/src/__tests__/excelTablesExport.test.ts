@@ -1,11 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import ExcelJS from 'exceljs';
 import {
   buildCsvContent,
   buildExcelBuffer,
-  buildExcelWorkbook,
   exportSheetsToExcel,
   exportToExcel,
+  parseOpenXmlXlsxBuffer,
   sanitizeSheetName,
 } from '@/utils/exportUtils';
 import {
@@ -20,17 +19,14 @@ import {
   type EvidenceExportParams,
 } from '@/features/ocop/components/evidences/viewer/evidenceExcelExporter';
 
-async function loadWorkbookFromBuffer(buffer: ArrayBuffer): Promise<ExcelJS.Workbook> {
+function verifyAndParseXlsx(buffer: ArrayBuffer) {
   // Verify valid OpenXML ZIP magic bytes (PK\x03\x04)
   const header = new Uint8Array(buffer.slice(0, 4));
   expect(Array.from(header)).toEqual([0x50, 0x4b, 0x03, 0x04]);
-
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buffer);
-  return wb;
+  return parseOpenXmlXlsxBuffer(buffer);
 }
 
-describe('Level 3 (3A) — Comprehensive Excel & CSV Table Export Test Suite (exceljs)', () => {
+describe('Level 3 (Zero-CVE OpenXML/fflate) — Comprehensive Excel & CSV Table Export Test Suite', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
@@ -111,29 +107,29 @@ describe('Level 3 (3A) — Comprehensive Excel & CSV Table Export Test Suite (ex
       }
     );
 
-    const buffer = await buildExcelBuffer(sheets);
-    const wb = await loadWorkbookFromBuffer(buffer);
+    const parsed = verifyAndParseXlsx(await buildExcelBuffer(sheets));
 
-    expect(wb.worksheets.map((s) => s.name)).toEqual([
+    expect(parsed.sheetNames).toEqual([
       'Tong_Hop_Von_Xa_Vien',
       'Lich_Su_Giao_Dich',
       'Tong_Quan_Von',
     ]);
 
-    const sMembers = wb.getWorksheet('Tong_Hop_Von_Xa_Vien')!;
-    expect(sMembers.rowCount).toBe(3); // 1 header + 2 rows
-    expect(sMembers.getRow(1).getCell(2).value).toBe('Mã xã viên');
-    expect(sMembers.getRow(2).getCell(8).value).toBe(50000000);
-    expect(sMembers.getRow(3).getCell(2).value).toBe('\'=HYPERLINK("http://evil")');
-    expect(sMembers.getRow(3).getCell(3).value).toBe("'+Trần Thị Bình");
+    const sMembers = parsed.sheets[0];
+    expect(sMembers.rows).toHaveLength(3); // 1 header + 2 rows
+    expect(sMembers.rows[0][1]).toBe('Mã xã viên');
+    expect(sMembers.rows[1][7]).toBe(50000000);
+    expect(sMembers.rows[2][1]).toBe('\'=HYPERLINK("http://evil")');
+    expect(sMembers.rows[2][2]).toBe("'+Trần Thị Bình");
+    expect(sMembers.colWidths).toHaveLength(13);
 
-    const sTx = wb.getWorksheet('Lich_Su_Giao_Dich')!;
-    expect(sTx.getRow(2).getCell(5).value).toBe('Quyền sử dụng đất');
-    expect(sTx.getRow(2).getCell(9).value).toBe('CS 123456');
-    expect(sTx.getRow(2).getCell(14).value).toBe("'@SUM(A1:A5) góp vốn đất");
+    const sTx = parsed.sheets[1];
+    expect(sTx.rows[1][4]).toBe('Quyền sử dụng đất');
+    expect(sTx.rows[1][8]).toBe('CS 123456');
+    expect(sTx.rows[1][13]).toBe("'@SUM(A1:A5) góp vốn đất");
 
-    const sSummary = wb.getWorksheet('Tong_Quan_Von')!;
-    expect(sSummary.getRow(5).getCell(2).value).toBe(80000000);
+    const sSummary = parsed.sheets[2];
+    expect(sSummary.rows[4][1]).toBe(80000000);
   });
 
   it('exports Members list table (17 columns) with status labels and formula protection', async () => {
@@ -159,12 +155,13 @@ describe('Level 3 (3A) — Comprehensive Excel & CSV Table Export Test Suite (ex
       } as any,
     ]);
 
-    const wb = await loadWorkbookFromBuffer(await buildExcelBuffer(sheets));
-    const ws = wb.getWorksheet('Danh_Sach_Xa_Vien')!;
-    expect(ws.getRow(1).cellCount).toBe(17);
-    expect(ws.getRow(2).getCell(3).value).toBe('Lê Hoàng Nam');
-    expect(ws.getRow(2).getCell(11).value).toBe("'-1+2 đường Hùng Vương, Đà Lạt");
-    expect(ws.getRow(2).getCell(16).value).toBe('Đang hoạt động');
+    const parsed = verifyAndParseXlsx(await buildExcelBuffer(sheets));
+    const ws = parsed.sheets[0];
+    expect(ws.name).toBe('Danh_Sach_Xa_Vien');
+    expect(ws.rows[0]).toHaveLength(17);
+    expect(ws.rows[1][2]).toBe('Lê Hoàng Nam');
+    expect(ws.rows[1][10]).toBe("'-1+2 đường Hùng Vương, Đà Lạt");
+    expect(ws.rows[1][15]).toBe('Đang hoạt động');
   });
 
   it('exports Crop Seasons table (12 columns) with Merkle logbook status', async () => {
@@ -184,13 +181,14 @@ describe('Level 3 (3A) — Comprehensive Excel & CSV Table Export Test Suite (ex
       },
     ]);
 
-    const wb = await loadWorkbookFromBuffer(await buildExcelBuffer(sheets));
-    const ws = wb.getWorksheet('Ke_Hoach_Mua_Vu')!;
-    expect(ws.getRow(1).cellCount).toBe(12);
-    expect(ws.getRow(2).getCell(6).value).toBe(120000);
-    expect(ws.getRow(2).getCell(8).value).toBe('2026-07-01');
-    expect(ws.getRow(2).getCell(11).value).toBe('Đang thu hoạch');
-    expect(ws.getRow(2).getCell(12).value).toBe('Đã khóa sổ (Merkle)');
+    const parsed = verifyAndParseXlsx(await buildExcelBuffer(sheets));
+    const ws = parsed.sheets[0];
+    expect(ws.name).toBe('Ke_Hoach_Mua_Vu');
+    expect(ws.rows[0]).toHaveLength(12);
+    expect(ws.rows[1][5]).toBe(120000);
+    expect(ws.rows[1][7]).toBe('2026-07-01');
+    expect(ws.rows[1][10]).toBe('Đang thu hoạch');
+    expect(ws.rows[1][11]).toBe('Đã khóa sổ (Merkle)');
   });
 
   it('exports Season BOM table with accurate budget summation row', async () => {
@@ -222,24 +220,25 @@ describe('Level 3 (3A) — Comprehensive Excel & CSV Table Export Test Suite (ex
       ]
     );
 
-    const wb = await loadWorkbookFromBuffer(await buildExcelBuffer(sheets));
-    const ws = wb.getWorksheet('Du_Toan_BOM')!;
-    // Row 1-3 title/meta/blank, Row 4 headers, Row 5-6 items, Row 7 total
-    expect(ws.getRow(4).getCell(2).value).toBe('Tên vật tư');
-    expect(ws.getRow(5).getCell(10).value).toBe(6000000);
-    expect(ws.getRow(6).getCell(2).value).toBe("'=Abamectin 1.8EC");
-    expect(ws.getRow(6).getCell(10).value).toBe(1900000);
-    expect(ws.getRow(7).getCell(2).value).toBe('TỔNG CỘNG NGÂN SÁCH DỰ TOÁN');
-    expect(ws.getRow(7).getCell(10).value).toBe(7900000);
+    const parsed = verifyAndParseXlsx(await buildExcelBuffer(sheets));
+    const ws = parsed.sheets[0];
+    expect(ws.name).toBe('Du_Toan_BOM');
+    // Row 0-2 title/meta/blank, Row 3 headers, Row 4-5 items, Row 6 total
+    expect(ws.rows[3][1]).toBe('Tên vật tư');
+    expect(ws.rows[4][9]).toBe(6000000);
+    expect(ws.rows[5][1]).toBe("'=Abamectin 1.8EC");
+    expect(ws.rows[5][9]).toBe(1900000);
+    expect(ws.rows[6][1]).toBe('TỔNG CỘNG NGÂN SÁCH DỰ TOÁN');
+    expect(ws.rows[6][9]).toBe(7900000);
   });
 
-  it('exports General Accounting Journal, Voucher 02-VT, and OCOP 4-sheet bundle via multi-sheet helper', async () => {
+  it('exports General Accounting Journal, Voucher 02-VT, and OCOP 4-sheet bundle with XML safety', async () => {
     const buffer = await buildExcelBuffer([
       {
         name: 'So_Nhat_Ky_Chung',
         rows: [
           ['Số bút toán', 'Ngày ghi sổ', 'Tài khoản', 'Nợ (VNĐ)', 'Có (VNĐ)', 'Diễn giải'],
-          ['GL-2026-001', '2026-10-01', '1111', 25000000, 0, 'Thu tiền bán ớt chuông'],
+          ['GL-2026-001', '2026-10-01', '1111', 25000000, 0, 'Thu tiền bán <ớt & rau>'],
           ['', '', '5111', 0, 25000000, '=SUM(D2:E2)'],
         ],
         colWidths: [18, 14, 14, 18, 18, 36],
@@ -265,11 +264,12 @@ describe('Level 3 (3A) — Comprehensive Excel & CSV Table Export Test Suite (ex
       },
     ]);
 
-    const wb = await loadWorkbookFromBuffer(buffer);
-    expect(wb.worksheets).toHaveLength(4);
-    expect(wb.getWorksheet('So_Nhat_Ky_Chung')!.getRow(3).getCell(6).value).toBe("'=SUM(D2:E2)");
-    expect(wb.getWorksheet('Mau_02_VT')!.getRow(2).getCell(5).value).toBe(1850000);
-    expect(wb.getWorksheet('04_MINH_CHUNG_SHA256')!.getRow(2).getCell(3).value).toBe('a'.repeat(64));
+    const parsed = verifyAndParseXlsx(buffer);
+    expect(parsed.sheets).toHaveLength(4);
+    expect(parsed.sheets[0].rows[1][5]).toBe('Thu tiền bán <ớt & rau>');
+    expect(parsed.sheets[0].rows[2][5]).toBe("'=SUM(D2:E2)");
+    expect(parsed.sheets[1].rows[1][4]).toBe(1850000);
+    expect(parsed.sheets[3].rows[1][2]).toBe('a'.repeat(64));
   });
 
   it('builds UTF-8 BOM CSV with escaped quotes and neutralized formula prefixes', () => {
@@ -327,7 +327,6 @@ describe('Level 3 (3A) — Comprehensive Excel & CSV Table Export Test Suite (ex
       },
     };
 
-    // Exercise every single branch in evidenceExcelExporter
     expect(() => exportEvidenceToExcel({ ...baseParams, flags: { ...baseFlags, isFarmPlot: true } })).not.toThrow();
     expect(() => exportEvidenceToExcel({ ...baseParams, flags: { ...baseFlags, isMemberChain: true }, chainTab: 'PAYMENTS' })).not.toThrow();
     expect(() => exportEvidenceToExcel({ ...baseParams, flags: { ...baseFlags, isMemberChain: true }, chainTab: 'COMBINED' })).not.toThrow();
@@ -337,8 +336,8 @@ describe('Level 3 (3A) — Comprehensive Excel & CSV Table Export Test Suite (ex
     expect(() => exportEvidenceToExcel(baseParams)).not.toThrow();
     expect(() => exportEvidenceToCsv({ ...baseParams, flags: { ...baseFlags, isFarmPlot: true } })).not.toThrow();
 
-    // Ensure workbook creation with empty rows doesn't crash
-    const emptyWb = await buildExcelWorkbook([{ name: 'Empty', rows: [] }]);
-    expect(emptyWb.getWorksheet('Empty')?.rowCount).toBe(0);
+    // Ensure workbook creation with empty rows produces valid readable OpenXML
+    const emptyParsed = verifyAndParseXlsx(await buildExcelBuffer([{ name: 'Empty', rows: [] }]));
+    expect(emptyParsed.sheets[0].rows).toHaveLength(0);
   });
 });

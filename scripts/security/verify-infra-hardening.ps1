@@ -57,10 +57,10 @@ if (($nginxDefault -match "/storage/.*\\\.\(php") -and ($nginxProd -match "/stor
 }
 
 $frontendPkg = Get-Content (Join-Path $RepoRoot "frontend\package.json") -Raw
-if (($frontendPkg -notmatch '"xlsx"\s*:') -and ($frontendPkg -match '"exceljs"\s*:')) {
-    Check-Pass "Frontend migrated off vulnerable xlsx@^0.18.5 to exceljs"
+if (($frontendPkg -notmatch '"xlsx"\s*:') -and ($frontendPkg -notmatch '"exceljs"\s*:') -and ($frontendPkg -match '"fflate"\s*:')) {
+    Check-Pass "Frontend uses zero-CVE OpenXML/fflate engine (no legacy xlsx/exceljs)"
 } else {
-    Check-Fail "Frontend package.json still references legacy xlsx or misses exceljs"
+    Check-Fail "Frontend package.json still references xlsx/exceljs or misses fflate"
 }
 
 Write-Host ""

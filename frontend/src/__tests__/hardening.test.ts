@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { escapeHtml } from '@/utils/formatters';
-import { sanitizeSpreadsheetCell, sanitizeAoaRows, buildExcelWorkbook } from '@/utils/exportUtils';
+import {
+  sanitizeSpreadsheetCell,
+  sanitizeAoaRows,
+  buildExcelBuffer,
+  parseOpenXmlXlsxBuffer,
+} from '@/utils/exportUtils';
 import { evaluateTankMixOffline } from '@/features/agriculture/utils/offlineCompatibilityChecker';
 import type { AgrochemicalIngredient, FarmingLogItem, TankMixRule } from '@/types/agriculture';
 
@@ -43,15 +48,15 @@ describe('Excel formula injection guard', () => {
     expect(sanitizeSpreadsheetCell('-12.5')).toBe('-12.5');
   });
 
-  it('sanitizeAoaRows and buildExcelWorkbook sanitize every cell', async () => {
+  it('sanitizeAoaRows and buildExcelBuffer sanitize every cell', async () => {
     const cleanRows = sanitizeAoaRows([['=1+1', 'ok']]);
     expect(cleanRows[0][0]).toBe("'=1+1");
     expect(cleanRows[0][1]).toBe('ok');
 
-    const wb = await buildExcelWorkbook([{ name: 'Test', rows: [['=1+1', 'ok']] }]);
-    const ws = wb.getWorksheet('Test');
-    expect(ws?.getRow(1).getCell(1).value).toBe("'=1+1");
-    expect(ws?.getRow(1).getCell(2).value).toBe('ok');
+    const buf = await buildExcelBuffer([{ name: 'Test', rows: [['=1+1', 'ok']] }]);
+    const parsed = parseOpenXmlXlsxBuffer(buf);
+    expect(parsed.sheets[0].rows[0][0]).toBe("'=1+1");
+    expect(parsed.sheets[0].rows[0][1]).toBe('ok');
   });
 });
 

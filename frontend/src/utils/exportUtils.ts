@@ -1,103 +1,31 @@
-import ExcelJS from 'exceljs';
 import { getVietnamDateString } from '@/utils/formatters';
+import {
+  buildOpenXmlXlsxBuffer,
+  OpenXmlSheetInput,
+  parseOpenXmlXlsxBuffer,
+  sanitizeAoaRows,
+  sanitizeSheetName,
+  sanitizeSpreadsheetCell,
+} from '@/utils/openXmlXlsxBuilder';
 
-export interface ExcelSheetSpec {
-  name: string;
-  rows: unknown[][];
-  colWidths?: number[];
-}
+export type ExcelSheetSpec = OpenXmlSheetInput;
 
-export const sanitizeSpreadsheetCell = (value: unknown): unknown => {
-  if (typeof value !== 'string') return value;
-  const trimmed = value.trimStart();
-  if (/^[=+\-@\t\r]/.test(trimmed) && !/^-\d+(\.\d+)?$/.test(trimmed)) {
-    return `'${value}`;
-  }
-  return value;
+export {
+  parseOpenXmlXlsxBuffer,
+  sanitizeAoaRows,
+  sanitizeSheetName,
+  sanitizeSpreadsheetCell,
 };
 
-export const sanitizeSheetName = (rawName: string, usedNames?: Set<string>): string => {
-  const cleaned = (rawName || 'DuLieu')
-    .replace(/[:\\/?*[\]]+/g, '_')
-    .trim()
-    .slice(0, 31) || 'DuLieu';
-
-  if (!usedNames) {
-    return cleaned;
-  }
-
-  let candidate = cleaned;
-  let suffix = 2;
-  while (usedNames.has(candidate.toLowerCase())) {
-    const tag = `_${suffix}`;
-    candidate = `${cleaned.slice(0, 31 - tag.length)}${tag}`;
-    suffix++;
-  }
-  usedNames.add(candidate.toLowerCase());
-  return candidate;
-};
-
-export const sanitizeAoaRows = (rows: unknown[][]): unknown[][] =>
-  rows.map((row) => row.map(sanitizeSpreadsheetCell));
-
-const normalizeExcelCellValue = (value: unknown): ExcelJS.CellValue => {
-  if (value === null || value === undefined) return '';
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-    return value;
-  }
-  if (value instanceof Date) {
-    return value;
-  }
-  return String(value);
-};
-
-export const buildExcelWorkbook = async (sheets: ExcelSheetSpec[]): Promise<ExcelJS.Workbook> => {
-  const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'HTX-OCOP Management System';
-  workbook.created = new Date();
-
-  const usedNames = new Set<string>();
-
-  for (const sheet of sheets) {
-    const safeName = sanitizeSheetName(sheet.name, usedNames);
-    const worksheet = workbook.addWorksheet(safeName);
-    const sanitizedRows = sanitizeAoaRows(sheet.rows);
-
-    sanitizedRows.forEach((row) => {
-      worksheet.addRow(row.map(normalizeExcelCellValue));
-    });
-
-    if (sheet.colWidths && sheet.colWidths.length > 0) {
-      sheet.colWidths.forEach((width, index) => {
-        worksheet.getColumn(index + 1).width = Math.max(6, Math.min(width, 80));
-      });
-    } else if (sanitizedRows.length > 0) {
-      const colCount = Math.max(...sanitizedRows.map((r) => r.length), 0);
-      for (let colIdx = 0; colIdx < colCount; colIdx++) {
-        const maxLen = Math.max(
-          10,
-          ...sanitizedRows.map((r) => String(r[colIdx] ?? '').length)
-        );
-        worksheet.getColumn(colIdx + 1).width = Math.min(Math.max(maxLen + 3, 12), 45);
-      }
-    }
-  }
-
-  return workbook;
-};
-
-export const buildExcelBuffer = async (sheets: ExcelSheetSpec[]): Promise<ArrayBuffer> => {
-  const workbook = await buildExcelWorkbook(sheets);
-  const raw = await workbook.xlsx.writeBuffer();
-  if (raw instanceof ArrayBuffer) {
-    return raw;
-  }
-  const bytes = new Uint8Array(raw as ArrayLike<number>);
-  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
-};
+export const buildExcelBuffer = async (sheets: ExcelSheetSpec[]): Promise<ArrayBuffer> =>
+  buildOpenXmlXlsxBuffer(sheets);
 
 const triggerFileDownload = (blob: Blob, filename: string): void => {
-  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+  if (
+    typeof document === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
     return;
   }
   const url = URL.createObjectURL(blob);
@@ -111,7 +39,7 @@ const triggerFileDownload = (blob: Blob, filename: string): void => {
 };
 
 /**
- * Export one or more sanitized worksheets to an OpenXML .xlsx file via exceljs.
+ * Export one or more sanitized worksheets to an authentic OpenXML .xlsx file (zero-CVE fflate engine).
  */
 export const exportSheetsToExcel = async (
   sheets: ExcelSheetSpec[],
@@ -170,7 +98,9 @@ export const buildCsvContent = (data: Record<string, any>[]): string => {
   }
 
   const headers = Object.keys(data[0]);
-  const safeHeaders = headers.map((h) => `"${String(sanitizeSpreadsheetCell(h)).replace(/"/g, '""')}"`);
+  const safeHeaders = headers.map(
+    (h) => `"${String(sanitizeSpreadsheetCell(h)).replace(/"/g, '""')}"`
+  );
   const csvRows = [safeHeaders.join(',')];
 
   for (const row of data) {

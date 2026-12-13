@@ -55,6 +55,12 @@ else
   check_fail "MinIO bucket must disable anonymous public access"
 fi
 
+if ! grep -q '"xlsx"[[:space:]]*:' frontend/package.json && ! grep -q '"exceljs"[[:space:]]*:' frontend/package.json && grep -q '"fflate"[[:space:]]*:' frontend/package.json; then
+  check_pass "Frontend uses zero-CVE OpenXML/fflate engine (no legacy xlsx/exceljs)"
+else
+  check_fail "Frontend package.json still references legacy xlsx/exceljs or misses fflate"
+fi
+
 echo ""
 echo "=== 2. Live Runtime Checks (if services are reachable) ==="
 

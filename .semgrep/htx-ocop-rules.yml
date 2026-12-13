@@ -5,9 +5,11 @@ rules:
           - pattern: import * as $X from "xlsx"
           - pattern: import $X from "xlsx"
           - pattern: require("xlsx")
+          - pattern: import $X from "exceljs"
+          - pattern: require("exceljs")
     message: >-
-      Legacy package 'xlsx' (SheetJS 0.18.5) has known High CVEs (CVE-2023-30533, CVE-2024-22363).
-      Use exportSheetsToExcel / exportToExcel from '@/utils/exportUtils' (exceljs) instead.
+      Legacy packages 'xlsx' (SheetJS 0.18.5) and 'exceljs' carry High CVEs in npm audit.
+      Use exportSheetsToExcel / exportToExcel from '@/utils/exportUtils' (zero-CVE OpenXML/fflate) instead.
     languages: [typescript, javascript]
     severity: ERROR
     metadata:
