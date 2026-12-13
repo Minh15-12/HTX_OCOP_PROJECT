@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ $subject ?? 'Thông báo từ HTX Nông Nghiệp Tân Tiến' }}</title>
+    <title>{{ $subject ?? ('Thông báo từ ' . ($cooperativeName ?? config('app.name', 'Hợp tác xã'))) }}</title>
     <style>
         body {
             margin: 0;
@@ -145,9 +145,9 @@
         <div class="main-container">
             <!-- Header Banner -->
             <div class="header">
-                <div class="header-logo-badge">Hệ Thống Quản Trị HTX & OCOP 148</div>
-                <h1>HTX NÔNG NGHIỆP TÂN TIẾN</h1>
-                <p>Nông sản Đà Lạt - Chuẩn VietGAP & OCOP 4 Sao</p>
+                <div class="header-logo-badge">Hệ Thống Quản Trị HTX &amp; OCOP</div>
+                <h1>{{ mb_strtoupper($cooperativeName ?? config('app.name', 'HỢP TÁC XÃ')) }}</h1>
+                <p>Hệ thống Quản trị Chuỗi giá trị Nông nghiệp, VietGAP &amp; OCOP</p>
             </div>
 
             <!-- Email Body Content -->
@@ -157,11 +157,21 @@
 
             <!-- Legal Footer -->
             <div class="footer">
-                <p><strong>HỢP TÁC XÃ NÔNG NGHIỆP TÂN TIẾN</strong></p>
-                <p>Thôn Đạ Sar, Xã Đạ Sar, Huyện Lạc Dương, Tỉnh Lâm Đồng</p>
-                <p>Mã số HTX: 5801458923 | Hotline: 0263 382 9999 | Email: contact@htxtantien.vn</p>
+                <p><strong>{{ mb_strtoupper($cooperativeName ?? config('app.name', 'HỢP TÁC XÃ')) }}</strong></p>
+                @if(!empty($cooperativeAddress))
+                    <p>{{ $cooperativeAddress }}</p>
+                @endif
+                @if(!empty($cooperativeCode) || !empty($cooperativePhone) || !empty($cooperativeEmail))
+                    <p>
+                        @if(!empty($cooperativeCode))Mã số HTX: {{ $cooperativeCode }}@endif
+                        @if(!empty($cooperativeCode) && (!empty($cooperativePhone) || !empty($cooperativeEmail))) | @endif
+                        @if(!empty($cooperativePhone))Hotline: {{ $cooperativePhone }}@endif
+                        @if(!empty($cooperativePhone) && !empty($cooperativeEmail)) | @endif
+                        @if(!empty($cooperativeEmail))Email: {{ $cooperativeEmail }}@endif
+                    </p>
+                @endif
                 <div class="footer-links">
-                    <span>Hệ thống chuyển đổi số HTX Nông nghiệp theo Luật HTX 2023 & Quyết định 148/QĐ-TTg</span>
+                    <span>Hệ thống chuyển đổi số HTX Nông nghiệp theo Luật HTX 17/2023/QH15, QĐ 148/QĐ-TTg &amp; QĐ 1489/QĐ-TTg</span>
                 </div>
             </div>
         </div>

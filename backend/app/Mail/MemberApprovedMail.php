@@ -18,24 +18,33 @@ class MemberApprovedMail extends Mailable
 
     public function envelope(): Envelope
     {
+        $coopName = $this->memberData['cooperative_name'] ?? config('app.name', 'Hợp tác xã');
+
         return new Envelope(
-            subject: 'Chúc Mừng Kết Nạp Xã Viên Chính Thức - HTX Nông Nghiệp Tân Tiến'
+            subject: "Chúc Mừng Kết Nạp Xã Viên Chính Thức - {$coopName}"
         );
     }
 
     public function content(): Content
     {
+        $portalBase = rtrim((string) config('app.url', ''), '/');
+
         return new Content(
             view: 'emails.member_approved',
             with: [
-                'memberCode' => $this->memberData['member_code'] ?? 'TV001',
+                'cooperativeName' => $this->memberData['cooperative_name'] ?? config('app.name', 'Hợp tác xã'),
+                'cooperativeAddress' => $this->memberData['cooperative_address'] ?? null,
+                'cooperativeCode' => $this->memberData['cooperative_code'] ?? null,
+                'cooperativePhone' => $this->memberData['cooperative_phone'] ?? null,
+                'cooperativeEmail' => $this->memberData['cooperative_email'] ?? null,
+                'memberCode' => $this->memberData['member_code'] ?? '—',
                 'memberName' => $this->memberData['full_name'] ?? 'Xã viên HTX',
-                'memberType' => $this->memberData['member_type_label'] ?? 'Xã viên chính thức',
+                'memberType' => $this->memberData['member_type_label'] ?? 'Xã viên HTX',
                 'joinDate' => $this->memberData['join_date'] ?? date('d/m/Y'),
-                'contributedCapital' => $this->memberData['contributed_capital'] ?? 50000000,
-                'ownershipPercentage' => $this->memberData['ownership_percentage'] ?? 4.65,
-                'creditLimit' => $this->memberData['credit_limit'] ?? 15000000,
-                'portalUrl' => config('app.url', 'http://localhost:3000').'/members',
+                'contributedCapital' => $this->memberData['contributed_capital'] ?? 0,
+                'ownershipPercentage' => $this->memberData['ownership_percentage'] ?? 0,
+                'creditLimit' => $this->memberData['credit_limit'] ?? 0,
+                'portalUrl' => ($portalBase !== '' ? $portalBase : '').'/members',
             ]
         );
     }

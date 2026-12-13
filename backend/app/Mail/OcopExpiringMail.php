@@ -27,16 +27,23 @@ class OcopExpiringMail extends Mailable
 
     public function content(): Content
     {
+        $portalBase = rtrim((string) config('app.url', ''), '/');
+
         return new Content(
             view: 'emails.ocop_expiring',
             with: [
-                'productName' => $this->ocopData['product_name'] ?? 'Ớt chuông Sweet Palermo Đỏ Đà Lạt',
-                'applicationNumber' => $this->ocopData['application_number'] ?? 'OCOP-2026-DALAT-001',
-                'starRating' => $this->ocopData['star_rating'] ?? 4,
-                'decisionNumber' => $this->ocopData['decision_number'] ?? 'QĐ 842/QĐ-UBND Lâm Đồng',
-                'expiryDate' => $this->ocopData['expiry_date'] ?? '15/01/2027',
-                'daysRemaining' => $this->ocopData['days_remaining'] ?? 85,
-                'portalUrl' => config('app.url', 'http://localhost:3000').'/ocop/dossiers',
+                'cooperativeName' => $this->ocopData['cooperative_name'] ?? config('app.name', 'Hợp tác xã'),
+                'cooperativeAddress' => $this->ocopData['cooperative_address'] ?? null,
+                'cooperativeCode' => $this->ocopData['cooperative_code'] ?? null,
+                'cooperativePhone' => $this->ocopData['cooperative_phone'] ?? null,
+                'cooperativeEmail' => $this->ocopData['cooperative_email'] ?? null,
+                'productName' => $this->ocopData['product_name'] ?? 'Sản phẩm OCOP',
+                'applicationNumber' => $this->ocopData['application_number'] ?? '—',
+                'starRating' => $this->ocopData['star_rating'] ?? 0,
+                'decisionNumber' => $this->ocopData['decision_number'] ?? '—',
+                'expiryDate' => $this->ocopData['expiry_date'] ?? '—',
+                'daysRemaining' => $this->ocopData['days_remaining'] ?? 0,
+                'portalUrl' => ($portalBase !== '' ? $portalBase : '').'/ocop/dossiers',
             ]
         );
     }
