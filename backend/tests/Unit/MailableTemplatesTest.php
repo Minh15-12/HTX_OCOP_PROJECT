@@ -6,11 +6,19 @@ use App\Mail\HarvestSettlementMail;
 use App\Mail\MemberApprovedMail;
 use App\Mail\OcopExpiringMail;
 use Illuminate\Foundation\Testing\TestCase;
+use Illuminate\Support\Facades\File;
 
 class MailableTemplatesTest extends TestCase
 {
     public function test_mailables_use_dynamic_tenant_context_and_no_hardcoded_demo_fallbacks(): void
     {
+        $compiledPath = config('view.compiled') ?: storage_path('framework/views');
+        File::ensureDirectoryExists($compiledPath);
+        if (!config('view.compiled')) {
+            config()->set('view.compiled', $compiledPath);
+            $this->app->forgetInstance('blade.compiler');
+        }
+
         config()->set('app.name', 'HTX Nông nghiệp Mẫu');
         config()->set('app.url', 'https://htx-prod.example.vn');
 
