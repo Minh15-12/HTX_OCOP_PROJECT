@@ -58,7 +58,7 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
       return;
     }
     if (!selectedFile) {
-      setValidationError('Vui lòng đính kèm tệp tài liệu minh chứng (PDF, JPG, PNG).');
+      setValidationError('Vui lòng đính kèm tệp tài liệu minh chứng (PDF, JPG, PNG, DOCX).');
       return;
     }
     if (validFrom && validTo && validTo < validFrom) {
@@ -272,7 +272,7 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".pdf,.jpg,.jpeg,.png"
+                accept=".pdf,.jpg,.jpeg,.png,.docx"
                 onChange={handleFileChange}
                 className="hidden"
               />
@@ -321,7 +321,7 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
                   <>
                     <Upload className="w-7 h-7 text-slate-400 mx-auto mb-1.5" />
                     <p className="font-bold text-slate-700 text-xs">Kéo thả file hoặc nhấp để chọn từ máy tính</p>
-                    <p className="text-[10px] text-slate-400 mt-0.5">Hỗ trợ PDF, JPG, PNG (Tối đa 50MB)</p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">Hỗ trợ PDF, JPG, PNG, DOCX (Tối đa 50MB)</p>
                   </>
                 )}
               </div>

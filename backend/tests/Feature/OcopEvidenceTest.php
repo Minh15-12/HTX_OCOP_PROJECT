@@ -115,13 +115,35 @@ class OcopEvidenceTest extends TestCase
         ];
     }
 
+    private function makeValidPdf(string $name = 'doc.pdf'): UploadedFile
+    {
+        return UploadedFile::fake()->createWithContent(
+            $name,
+            "%PDF-1.4\n1 0 obj\n<< /Title (HTX OCOP Evidence) >>\nendobj\ntrailer\n<< /Size 1 >>\nstartxref\n0\n%%EOF\n"
+        );
+    }
+
+    private function makeValidJpg(string $name = 'photo.jpg'): UploadedFile
+    {
+        $binary = (string) base64_decode('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=');
+
+        return UploadedFile::fake()->createWithContent($name, $binary);
+    }
+
+    private function makeValidPng(string $name = 'photo.png'): UploadedFile
+    {
+        $binary = (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=');
+
+        return UploadedFile::fake()->createWithContent($name, $binary);
+    }
+
     public function test_upload_evidence_success(): void
     {
         Storage::fake('local');
         $auth = $this->createAuthUser();
         $ctx = $this->createTestApplicationContext($auth['cooperative']->id);
 
-        $file = UploadedFile::fake()->create('cert_vietgap.pdf', 1024, 'application/pdf');
+        $file = $this->makeValidPdf('cert_vietgap.pdf');
 
         $response = $this->withHeaders($auth['headers'])
             ->postJson("/api/v1/ocop/applications/{$ctx['app']->id}/evidences", [
@@ -170,7 +192,7 @@ class OcopEvidenceTest extends TestCase
         $auth = $this->createAuthUser();
         $ctx = $this->createTestApplicationContext($auth['cooperative']->id);
 
-        $file = UploadedFile::fake()->create('test_photo.jpg', 500, 'image/jpeg');
+        $file = $this->makeValidJpg('test_photo.jpg');
         $uploadResp = $this->withHeaders($auth['headers'])
             ->postJson("/api/v1/ocop/applications/{$ctx['app']->id}/evidences", [
                 'title' => 'Ảnh Quy Trình Chế Biến',
@@ -213,7 +235,7 @@ class OcopEvidenceTest extends TestCase
         $ctx = $this->createTestApplicationContext($auth['cooperative']->id);
 
         // Upload v1
-        $file1 = UploadedFile::fake()->create('report_v1.pdf', 800, 'application/pdf');
+        $file1 = $this->makeValidPdf('report_v1.pdf');
         $uploadResp = $this->withHeaders($auth['headers'])
             ->postJson("/api/v1/ocop/applications/{$ctx['app']->id}/evidences", [
                 'title' => 'Báo Cáo Kiểm Nghiệm Đất',
@@ -223,7 +245,7 @@ class OcopEvidenceTest extends TestCase
         $evidenceId = $uploadResp->json('data.id');
 
         // Replace with v2
-        $file2 = UploadedFile::fake()->create('report_v2_updated.pdf', 1200, 'application/pdf');
+        $file2 = $this->makeValidPdf('report_v2_updated.pdf');
         $replaceResp = $this->withHeaders($auth['headers'])
             ->postJson("/api/v1/ocop/evidences/{$evidenceId}/versions", [
                 'replacement_reason' => 'Bổ sung kết quả xét nghiệm kim loại nặng mới nhất',
@@ -255,7 +277,7 @@ class OcopEvidenceTest extends TestCase
         $auth = $this->createAuthUser();
         $ctx = $this->createTestApplicationContext($auth['cooperative']->id);
 
-        $file = UploadedFile::fake()->create('doc_legal.pdf', 500, 'application/pdf');
+        $file = $this->makeValidPdf('doc_legal.pdf');
         $uploadResp = $this->withHeaders($auth['headers'])
             ->postJson("/api/v1/ocop/applications/{$ctx['app']->id}/evidences", [
                 'title' => 'Giấy Đăng Ký Kinh Doanh',
@@ -278,7 +300,7 @@ class OcopEvidenceTest extends TestCase
         $auth = $this->createAuthUser();
         $ctx = $this->createTestApplicationContext($auth['cooperative']->id);
 
-        $file = UploadedFile::fake()->create('photo.png', 400, 'image/png');
+        $file = $this->makeValidPng('photo.png');
         $uploadResp = $this->withHeaders($auth['headers'])
             ->postJson("/api/v1/ocop/applications/{$ctx['app']->id}/evidences", [
                 'title' => 'Ảnh Nhãn Hiệu Sản Phẩm',
@@ -318,7 +340,7 @@ class OcopEvidenceTest extends TestCase
         $auth2 = $this->createAuthUser();
         $ctx1 = $this->createTestApplicationContext($auth1['cooperative']->id);
 
-        $file = UploadedFile::fake()->create('secret.pdf', 500, 'application/pdf');
+        $file = $this->makeValidPdf('secret.pdf');
         $uploadResp = $this->actingAs($auth1['user'], 'sanctum')
             ->postJson("/api/v1/ocop/applications/{$ctx1['app']->id}/evidences", [
                 'title' => 'Tài Liệu Bảo Mật HTX 1',
@@ -342,7 +364,7 @@ class OcopEvidenceTest extends TestCase
         $auth2 = $this->createAuthUser();
         $ctx1 = $this->createTestApplicationContext($auth1['cooperative']->id);
 
-        $file = UploadedFile::fake()->create('draft_doc.pdf', 500, 'application/pdf');
+        $file = $this->makeValidPdf('draft_doc.pdf');
         $uploadResp = $this->actingAs($auth1['user'], 'sanctum')
             ->postJson("/api/v1/ocop/applications/{$ctx1['app']->id}/evidences", [
                 'title' => 'Minh Chứng Nháp',
@@ -372,7 +394,7 @@ class OcopEvidenceTest extends TestCase
             ->postJson("/api/v1/ocop/applications/{$ctx1['app']->id}/evidences", [
                 'title' => 'Minh Chứng Khóa',
                 'evidence_type' => 'LEGAL_DOCUMENT',
-                'file' => UploadedFile::fake()->create('locked_doc.pdf', 400, 'application/pdf'),
+                'file' => $this->makeValidPdf('locked_doc.pdf'),
             ]);
         $lockedEvId = $upload2->json('data.id');
         $ctx1['app']->update(['status' => 'SUBMITTED']);

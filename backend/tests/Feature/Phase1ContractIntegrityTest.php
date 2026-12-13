@@ -265,7 +265,7 @@ class Phase1ContractIntegrityTest extends TestCase
         $vaultRes = $this->withToken($token)->post('/api/v1/ocop/evidences', [
             'title' => 'Giấy VietGAP kho số',
             'evidence_type' => 'CERTIFICATE',
-            'file' => UploadedFile::fake()->create('vietgap.pdf', 120, 'application/pdf'),
+            'file' => UploadedFile::fake()->createWithContent('vietgap.pdf', "%PDF-1.4\n1 0 obj\n<< /Title (VietGAP) >>\nendobj\n%%EOF\n"),
         ]);
         $vaultRes->assertStatus(201);
         $vaultEvidenceId = $vaultRes->json('data.id');
@@ -286,7 +286,7 @@ class Phase1ContractIntegrityTest extends TestCase
 
         // 4. Replace version using replacement_reason
         $replaceRes = $this->withToken($token)->post("/api/v1/ocop/evidences/{$vaultEvidenceId}/versions", [
-            'file' => UploadedFile::fake()->create('vietgap-v2.pdf', 140, 'application/pdf'),
+            'file' => UploadedFile::fake()->createWithContent('vietgap-v2.pdf', "%PDF-1.4\n1 0 obj\n<< /Title (VietGAP v2) >>\nendobj\n%%EOF\n"),
             'replacement_reason' => 'Bổ sung trang đóng dấu mộc đỏ',
         ]);
         $replaceRes->assertStatus(201);

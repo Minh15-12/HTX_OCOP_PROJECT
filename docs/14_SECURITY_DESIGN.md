@@ -710,6 +710,7 @@ Current functional requirements define the baseline evidence formats as:
 application/pdf
 image/jpeg
 image/png
+application/vnd.openxmlformats-officedocument.wordprocessingml.document (.docx — macro-free, OOXML/ZIP structure verified)
 ```
 
 and maximum:

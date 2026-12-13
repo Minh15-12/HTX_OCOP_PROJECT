@@ -3,6 +3,7 @@
 namespace Modules\Ocop\Evidence\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use App\Shared\Infrastructure\Security\UploadedFileSecurityValidator;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
@@ -17,7 +18,8 @@ class EvidenceVersionService
 {
     public function __construct(
         private readonly TenantContext $tenantContext,
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly UploadedFileSecurityValidator $fileValidator = new UploadedFileSecurityValidator
     ) {}
 
     public function getEvidenceById(string $id): EvidenceModel
@@ -66,8 +68,11 @@ class EvidenceVersionService
         }
 
         $file = $dto->file;
-        $mimeType = $file->getMimeType() ?: $file->getClientMimeType();
-        $fileSize = $file->getSize();
+        $validatedFile = $this->fileValidator->validateEvidenceFile($file);
+        $mimeType = $validatedFile['mime_type'];
+        $fileSize = $validatedFile['file_size'];
+        $extension = $validatedFile['extension'];
+        $safeOriginalName = $validatedFile['safe_original_name'];
         $uploaderId = auth()->check() ? auth()->id() : null;
 
         $nextVersionNumber = (int) $evidence->versions()->max('version_number') + 1;
@@ -77,7 +82,7 @@ class EvidenceVersionService
             evidenceId: $evidence->id,
             versionNumber: $nextVersionNumber,
             fileReference: 'temp',
-            fileName: $file->getClientOriginalName(),
+            fileName: $safeOriginalName,
             checksum: 'temp',
             mimeType: $mimeType,
             fileSize: $fileSize,
@@ -87,9 +92,6 @@ class EvidenceVersionService
 
         $checksum = hash_file('sha256', $file->getRealPath());
 
-        $rawExtension = strtolower((string) $file->getClientOriginalExtension());
-        $extension = preg_replace('/[^a-z0-9]/', '', $rawExtension) ?: 'bin';
-        $safeOriginalName = preg_replace('/[\r\n\x00-\x1F]+/', '_', basename((string) $file->getClientOriginalName())) ?: "evidence.{$extension}";
         $folder = $app ? "evidences/{$app->id}" : "evidences/vault/{$coopId}";
         $storagePath = "{$folder}/".(string) Str::uuid().".{$extension}";
         $disk = config('filesystems.evidence_disk', 'local');
