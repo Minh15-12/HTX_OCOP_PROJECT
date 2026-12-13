@@ -50,7 +50,12 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
   const [waterVolumeLiters, setWaterVolumeLiters] = useState('');
   const [tankMixItems, setTankMixItems] = useState<FarmingLogItem[]>([]);
 
-  const { data: warehouseMaterials = [] } = useQuery({
+  const {
+    data: warehouseMaterials = [],
+    isLoading: loadingMaterials,
+    isError: materialsError,
+    refetch: refetchMaterials,
+  } = useQuery({
     queryKey: ['materials', 'for-edit-log'],
     queryFn: () => inventoryApi.getMaterials(),
     enabled: isOpen,
@@ -299,6 +304,9 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
             <FieldTankMixSection
               tankMixItems={tankMixItems}
               warehouseMaterials={warehouseMaterials}
+              materialsLoading={loadingMaterials}
+              materialsError={materialsError}
+              onRetryMaterials={() => void refetchMaterials()}
               catalogIngredients={catalogIngredients}
               maxPhiDays={effectivePhiDays}
               safeHarvestDate={liveSafeDate}

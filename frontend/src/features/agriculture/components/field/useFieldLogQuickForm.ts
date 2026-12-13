@@ -129,7 +129,12 @@ export function useFieldLogQuickForm({
     };
   }, []);
 
-  const { data: warehouseMaterials = [] } = useQuery({
+  const {
+    data: warehouseMaterials = [],
+    isLoading: loadingMaterials,
+    isError: materialsError,
+    refetch: refetchMaterials,
+  } = useQuery({
     queryKey: ['materials', 'for-field-log'],
     queryFn: () => inventoryApi.getMaterials(),
   });
@@ -564,6 +569,9 @@ export function useFieldLogQuickForm({
     setWaterVolumeLiters,
     tankMixItems,
     warehouseMaterials,
+    loadingMaterials,
+    materialsError,
+    refetchMaterials,
     gpsLatitude,
     gpsLongitude,
     gpsAccuracy,

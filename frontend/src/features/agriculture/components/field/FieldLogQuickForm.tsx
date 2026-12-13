@@ -149,6 +149,9 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
         {form.activityType === 'FERTILIZATION' && (
           <FieldFertigationSection
             warehouseMaterials={form.warehouseMaterials}
+            materialsLoading={form.loadingMaterials}
+            materialsError={form.materialsError}
+            onRetryMaterials={() => void form.refetchMaterials()}
             fertMaterialId={form.fertMaterialId}
             onSelectFertMaterial={form.handleSelectFertMaterial}
             fertQuantityApplied={form.fertQuantityApplied}
@@ -188,6 +191,9 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
           <FieldTankMixSection
             tankMixItems={form.tankMixItems}
             warehouseMaterials={form.warehouseMaterials}
+            materialsLoading={form.loadingMaterials}
+            materialsError={form.materialsError}
+            onRetryMaterials={() => void form.refetchMaterials()}
             catalogIngredients={form.catalogIngredients}
             maxPhiDays={form.maxPhiDays}
             safeHarvestDate={form.safeHarvestDate}

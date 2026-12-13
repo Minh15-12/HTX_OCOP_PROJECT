@@ -19,6 +19,9 @@ import type {
 interface FieldTankMixSectionProps {
   tankMixItems: FarmingLogItem[];
   warehouseMaterials: any[];
+  materialsLoading?: boolean;
+  materialsError?: boolean;
+  onRetryMaterials?: () => void;
   catalogIngredients?: AgrochemicalIngredient[];
   maxPhiDays: number;
   safeHarvestDate: string;
@@ -48,6 +51,9 @@ function getCompatibleUnits(selectedMat: any, currentUnit?: string): string[] {
 export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
   tankMixItems,
   warehouseMaterials,
+  materialsLoading = false,
+  materialsError = false,
+  onRetryMaterials,
   catalogIngredients = [],
   maxPhiDays,
   safeHarvestDate,
@@ -172,36 +178,58 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                   <label className="block text-[10px] font-bold text-slate-500 mb-1">
                     Chọn thuốc từ Kho HTX (hoặc nhập tay nếu tự mua) *
                   </label>
-                  {sprayMaterials.length > 0 && (
-                    <select
-                      value={item.material_id || ''}
-                      onChange={(e) => {
-                        const mat = sprayMaterials.find((m: any) => m.id === e.target.value);
-                        if (!mat) {
-                          onUpdateItem(idx, 'material_id', '');
-                          return;
-                        }
-                        onUpdateItem(idx, 'material_id', mat.id);
-                        onUpdateItem(idx, 'material_name', mat.name);
-                        onUpdateItem(idx, 'active_ingredient', mat.activeIngredient || '');
-                        onUpdateItem(idx, 'unit', mat.usageUnit || mat.unit || 'ml');
-                        onUpdateItem(idx, 'phi_days', mat.phiDays ?? 0);
-                        onUpdateItem(idx, 'is_external_purchase', false);
-                      }}
-                      className="w-full rounded-lg border border-rose-200 bg-rose-50/40 px-2.5 py-1.5 text-xs font-bold text-slate-800 mb-1.5"
-                    >
-                      <option value="">-- Chọn thuốc BVTV từ Kho HTX --</option>
-                      {sprayMaterials.map((m: any) => {
-                        const restricted = m.regulatoryStatus === 'REGULATORY_RESTRICTED';
-                        return (
-                          <option key={m.id} value={m.id} disabled={restricted}>
-                            {restricted ? '⛔ [ĐÌNH CHỈ] ' : ''}
-                            {m.name} {m.phiDays ? `(PHI: ${m.phiDays}d)` : ''} — Tồn: {m.stockQty ?? 0} {m.unit}
-                          </option>
-                        );
-                      })}
-                    </select>
+                  {materialsError && (
+                    <div className="mb-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-800 flex items-center justify-between gap-2">
+                      <span>Không thể tải danh mục thuốc từ Kho HTX.</span>
+                      {onRetryMaterials && (
+                        <button
+                          type="button"
+                          onClick={onRetryMaterials}
+                          className="px-2 py-0.5 rounded bg-rose-700 hover:bg-rose-800 text-white font-bold text-[10.5px] shrink-0 cursor-pointer"
+                        >
+                          Tải lại
+                        </button>
+                      )}
+                    </div>
                   )}
+                  <select
+                    value={item.material_id || ''}
+                    disabled={materialsLoading || sprayMaterials.length === 0}
+                    onChange={(e) => {
+                      const mat = sprayMaterials.find((m: any) => m.id === e.target.value);
+                      if (!mat) {
+                        onUpdateItem(idx, 'material_id', '');
+                        return;
+                      }
+                      onUpdateItem(idx, 'material_id', mat.id);
+                      onUpdateItem(idx, 'material_name', mat.name);
+                      onUpdateItem(idx, 'active_ingredient', mat.activeIngredient || '');
+                      onUpdateItem(idx, 'resistance_group', mat.resistanceGroup || '');
+                      onUpdateItem(idx, 'unit', mat.usageUnit || mat.unit || 'ml');
+                      onUpdateItem(idx, 'phi_days', mat.phiDays ?? 0);
+                      onUpdateItem(idx, 'is_external_purchase', false);
+                    }}
+                    className="w-full rounded-lg border border-rose-200 bg-rose-50/40 px-2.5 py-1.5 text-xs font-bold text-slate-800 mb-1.5 disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    <option value="">
+                      {materialsLoading
+                        ? '-- Đang tải danh mục thuốc Kho HTX... --'
+                        : materialsError
+                        ? '-- Không tải được danh mục thuốc Kho HTX (nhập tay bên dưới) --'
+                        : sprayMaterials.length === 0
+                        ? '-- Kho HTX chưa có thuốc BVTV (nhập tay bên dưới nếu tự mua) --'
+                        : '-- Chọn thuốc BVTV từ Kho HTX --'}
+                    </option>
+                    {sprayMaterials.map((m: any) => {
+                      const restricted = m.regulatoryStatus === 'REGULATORY_RESTRICTED';
+                      return (
+                        <option key={m.id} value={m.id} disabled={restricted}>
+                          {restricted ? '⛔ [ĐÌNH CHỈ] ' : ''}
+                          {m.name} {m.phiDays ? `(PHI: ${m.phiDays}d)` : ''} — Tồn: {m.stockQty ?? 0} {m.unit}
+                        </option>
+                      );
+                    })}
+                  </select>
 
                   <input
                     type="text"
@@ -273,7 +301,7 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                             onUpdateItem(idx, 'material_id', matchedMat?.id || '');
                             onUpdateItem(idx, 'material_name', matchedMat?.name || dict.canonical_name);
                             onUpdateItem(idx, 'active_ingredient', dict.canonical_name);
-                            onUpdateItem(idx, 'resistance_group', dict.resistance_group || '');
+                            onUpdateItem(idx, 'resistance_group', dict.resistance_group || matchedMat?.resistanceGroup || '');
                             onUpdateItem(idx, 'phi_days', matchedMat?.phiDays ?? dict.default_phi_days);
                             if (matchedMat?.usageUnit || matchedMat?.unit) {
                               onUpdateItem(idx, 'unit', matchedMat.usageUnit || matchedMat.unit);

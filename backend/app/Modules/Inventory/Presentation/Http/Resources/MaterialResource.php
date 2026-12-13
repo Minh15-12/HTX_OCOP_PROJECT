@@ -84,6 +84,9 @@ class MaterialResource extends JsonResource
             'description' => $description,
             'expiry_date' => $expiryDate,
             'safety_information' => $this->safety_information,
+            'regulatory_status' => $this->regulatory_status ?? 'COMPLIANT',
+            'restricted_reason' => $this->restricted_reason,
+            'active_ingredient_id' => $this->active_ingredient_id,
             'status' => $this->status,
             'batches' => $this->relationLoaded('batches') ? $this->batches->map(fn ($b) => [
                 'id' => $b->id,

@@ -62,7 +62,12 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  const { data: materials = [] } = useQuery({
+  const {
+    data: materials = [],
+    isLoading: loadingMaterials,
+    isError: materialsError,
+    refetch: refetchMaterials,
+  } = useQuery({
     queryKey: ['materials', 'for-log-modals'],
     queryFn: () => inventoryApi.getMaterials(),
     enabled: isOpen,
@@ -512,6 +517,9 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
               <FieldTankMixSection
                 tankMixItems={tankMixItems}
                 warehouseMaterials={materials}
+                materialsLoading={loadingMaterials}
+                materialsError={materialsError}
+                onRetryMaterials={() => void refetchMaterials()}
                 catalogIngredients={catalogIngredients}
                 maxPhiDays={maxPhiDays}
                 safeHarvestDate={safeHarvestDate}

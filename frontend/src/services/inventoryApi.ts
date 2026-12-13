@@ -64,6 +64,7 @@ export const mapApiMaterialToFrontend = (item: any): Material => {
     description: item.description || safety.description || '',
     phiDays: safety.phi_days !== undefined ? Number(safety.phi_days) : undefined,
     activeIngredient: safety.active_ingredient || '',
+    resistanceGroup: safety.resistance_group || '',
     rawCategory: item.category || '',
     regulatoryStatus: item.regulatory_status || 'ALLOWED',
     restrictedReason: item.restricted_reason || null,

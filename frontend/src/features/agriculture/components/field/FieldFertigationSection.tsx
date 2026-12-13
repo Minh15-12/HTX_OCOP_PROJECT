@@ -1,9 +1,12 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Droplets } from 'lucide-react';
 import { Material } from '@/types/inventory';
 
 interface FieldFertigationSectionProps {
   warehouseMaterials: Material[];
+  materialsLoading?: boolean;
+  materialsError?: boolean;
+  onRetryMaterials?: () => void;
   fertMaterialId: string;
   onSelectFertMaterial: (id: string) => void;
   fertQuantityApplied: string;
@@ -26,6 +29,9 @@ interface FieldFertigationSectionProps {
 
 export const FieldFertigationSection: React.FC<FieldFertigationSectionProps> = ({
   warehouseMaterials,
+  materialsLoading = false,
+  materialsError = false,
+  onRetryMaterials,
   fertMaterialId,
   onSelectFertMaterial,
   fertQuantityApplied,
@@ -45,6 +51,14 @@ export const FieldFertigationSection: React.FC<FieldFertigationSectionProps> = (
   tankCompositionB,
   onChangeTankCompositionB,
 }) => {
+  const fertilizerMaterials = useMemo(() => {
+    const filtered = warehouseMaterials.filter((m) => {
+      const cat = String(m.rawCategory || m.category || '').toUpperCase();
+      return cat.includes('FERTILIZER') || cat.includes('PHÂN');
+    });
+    return filtered.length > 0 ? filtered : warehouseMaterials;
+  }, [warehouseMaterials]);
+
   const selectedMat = warehouseMaterials.find((m) => m.id === fertMaterialId);
   const unitOptions = Array.from(
     new Set([fertUnit, selectedMat?.usageUnit, selectedMat?.unit, 'kg', 'g', 'Lít', 'ml', 'bao', 'gói', 'chai'].filter(Boolean) as string[])
@@ -65,13 +79,34 @@ export const FieldFertigationSection: React.FC<FieldFertigationSectionProps> = (
           <label className="block text-[11px] font-bold text-teal-900 mb-1">
             Chọn Phân bón từ Danh mục Kho HTX (để đối soát cuối vụ)
           </label>
+          {materialsError && (
+            <div className="mb-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-800 flex items-center justify-between gap-2">
+              <span>Không thể tải danh mục phân bón từ Kho HTX.</span>
+              {onRetryMaterials && (
+                <button
+                  type="button"
+                  onClick={onRetryMaterials}
+                  className="px-2 py-0.5 rounded bg-rose-700 hover:bg-rose-800 text-white font-bold text-[10.5px] shrink-0 cursor-pointer"
+                >
+                  Tải lại
+                </button>
+              )}
+            </div>
+          )}
           <select
             value={fertMaterialId}
+            disabled={materialsLoading}
             onChange={(e) => onSelectFertMaterial(e.target.value)}
-            className="w-full rounded-xl border border-teal-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-teal-500"
+            className="w-full rounded-xl border border-teal-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-teal-500 disabled:opacity-60"
           >
-            <option value="">-- Chọn phân bón từ kho HTX (tùy chọn hoặc tự mua ngoài) --</option>
-            {warehouseMaterials.map((m) => (
+            <option value="">
+              {materialsLoading
+                ? '-- Đang tải danh mục phân bón Kho HTX... --'
+                : materialsError
+                ? '-- Không tải được danh mục Kho HTX (chọn tự mua ngoài bên dưới) --'
+                : '-- Chọn phân bón từ kho HTX (tùy chọn hoặc tự mua ngoài) --'}
+            </option>
+            {fertilizerMaterials.map((m) => (
               <option key={m.id} value={m.id}>
                 [{m.code}] {m.name} — ĐVT kho: {m.unit} (Tồn: {m.stockQty})
               </option>

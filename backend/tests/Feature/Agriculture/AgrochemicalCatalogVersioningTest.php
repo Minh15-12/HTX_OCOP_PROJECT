@@ -144,6 +144,15 @@ class AgrochemicalCatalogVersioningTest extends TestCase
             'regulatory_status' => 'REGULATORY_RESTRICTED',
         ]);
 
+        $materialsApiRes = $this->actingAs($storekeeper, 'sanctum')
+            ->getJson('/api/v1/materials')
+            ->assertStatus(200);
+        $restrictedItem = collect($materialsApiRes->json('data'))->firstWhere('id', $mancozebMat->id);
+        $this->assertNotNull($restrictedItem);
+        $this->assertSame('REGULATORY_RESTRICTED', $restrictedItem['regulatory_status'] ?? null);
+        $this->assertNotEmpty($restrictedItem['restricted_reason'] ?? null);
+        $this->assertNotEmpty($restrictedItem['active_ingredient_id'] ?? null);
+
         $issueRes = $this->actingAs($storekeeper, 'sanctum')
             ->postJson('/api/v1/stock-issues', [
                 'warehouse_id' => $warehouse->id,

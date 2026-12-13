@@ -42,7 +42,12 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const { data: warehouseMaterials = [] } = useQuery({
+  const {
+    data: warehouseMaterials = [],
+    isLoading: loadingMaterials,
+    isError: materialsError,
+    refetch: refetchMaterials,
+  } = useQuery({
     queryKey: ['materials', 'for-correct-log'],
     queryFn: () => inventoryApi.getMaterials(),
     enabled: isOpen,
@@ -233,6 +238,9 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
                 <FieldTankMixSection
                   tankMixItems={tankMixItems}
                   warehouseMaterials={warehouseMaterials}
+                  materialsLoading={loadingMaterials}
+                  materialsError={materialsError}
+                  onRetryMaterials={() => void refetchMaterials()}
                   catalogIngredients={catalogIngredients}
                   maxPhiDays={effectivePhi}
                   safeHarvestDate={safeHarvestDate}
