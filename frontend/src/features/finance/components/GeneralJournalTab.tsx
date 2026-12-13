@@ -1,5 +1,4 @@
 import React from 'react';
-import * as XLSX from 'xlsx';
 import {
   BookOpen,
   Search,
@@ -11,6 +10,7 @@ import {
 } from 'lucide-react';
 import { JournalEntryRecord, JournalQueryParams } from '@/services/financeApi';
 import { Pagination } from '@/components/ui/Pagination';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -42,9 +42,8 @@ export const GeneralJournalTab: React.FC<GeneralJournalTabProps> = ({
   error,
   onRetry,
 }) => {
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
-    const rows: any[][] = [
+  const handleExportExcel = async () => {
+    const rows: unknown[][] = [
       [
         'Số bút toán',
         'Ngày ghi sổ',
@@ -74,20 +73,16 @@ export const GeneralJournalTab: React.FC<GeneralJournalTabProps> = ({
       });
     });
 
-    const ws = XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols'] = [
-      { wch: 18 },
-      { wch: 14 },
-      { wch: 22 },
-      { wch: 36 },
-      { wch: 16 },
-      { wch: 16 },
-      { wch: 16 },
-      { wch: 18 },
-      { wch: 14 },
-    ];
-    XLSX.utils.book_append_sheet(wb, ws, 'So_Nhat_Ky_Chung');
-    XLSX.writeFile(wb, `so_nhat_ky_chung_tt71_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    await exportSheetsToExcel(
+      [
+        {
+          name: 'So_Nhat_Ky_Chung',
+          rows,
+          colWidths: [18, 14, 22, 36, 16, 16, 16, 18, 14],
+        },
+      ],
+      `so_nhat_ky_chung_tt71_${new Date().toISOString().slice(0, 10)}.xlsx`
+    );
   };
 
   return (

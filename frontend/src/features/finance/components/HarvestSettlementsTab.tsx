@@ -1,5 +1,4 @@
 import React, { useState, useMemo } from 'react';
-import * as XLSX from 'xlsx';
 import {
   Printer,
   Sprout,
@@ -13,6 +12,7 @@ import {
 } from 'lucide-react';
 import { HarvestSettlementRecord, HarvestSettlementsQuery } from '@/services/financeApi';
 import { CropSeason } from '@/services/cropSeasonApi';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -58,8 +58,7 @@ export const HarvestSettlementsTab: React.FC<HarvestSettlementsTabProps> = ({
     return { gross, offset, payout, fee, count: settlements.length };
   }, [settlements]);
 
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
+  const handleExportExcel = async () => {
     const rows = [
       [
         'Số chứng từ',
@@ -100,22 +99,16 @@ export const HarvestSettlementsTab: React.FC<HarvestSettlementsTabProps> = ({
         ];
       }),
     ];
-    const ws = XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols'] = [
-      { wch: 18 },
-      { wch: 14 },
-      { wch: 24 },
-      { wch: 22 },
-      { wch: 22 },
-      { wch: 20 },
-      { wch: 18 },
-      { wch: 20 },
-      { wch: 20 },
-      { wch: 16 },
-      { wch: 30 },
-    ];
-    XLSX.utils.book_append_sheet(wb, ws, 'Quyet_Toan_Mua_Vu');
-    XLSX.writeFile(wb, `quyet_toan_mua_vu_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    await exportSheetsToExcel(
+      [
+        {
+          name: 'Quyet_Toan_Mua_Vu',
+          rows,
+          colWidths: [18, 14, 24, 22, 22, 20, 18, 20, 20, 16, 30],
+        },
+      ],
+      `quyet_toan_mua_vu_${new Date().toISOString().slice(0, 10)}.xlsx`
+    );
   };
 
   return (

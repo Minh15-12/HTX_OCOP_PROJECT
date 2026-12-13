@@ -4,8 +4,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { formatDate } from '@/utils/formatters';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
-import { safeAoaToSheet } from '@/utils/exportUtils';
-import * as XLSX from 'xlsx';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
 import type { OCOPDecision } from '../pages/DecisionsPage';
 
 interface DecisionDetailModalProps {
@@ -83,7 +82,7 @@ export const DecisionDetailModal: React.FC<DecisionDetailModalProps> = ({
   };
 
   // Client Excel Export
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     try {
       setIsExportingExcel(true);
       const data = [
@@ -102,10 +101,10 @@ export const DecisionDetailModal: React.FC<DecisionDetailModalProps> = ({
         ['Trạng thái pháp lý', decision.status === 'APPROVED' ? 'ĐÃ BAN HÀNH CHÍNH THỨC' : decision.status],
       ];
 
-      const ws = safeAoaToSheet(data);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'QuyetDinhOCOP');
-      XLSX.writeFile(wb, `quyet_dinh_ocop_${decision.application_code || decision.id}.xlsx`);
+      await exportSheetsToExcel(
+        [{ name: 'QuyetDinhOCOP', rows: data }],
+        `quyet_dinh_ocop_${decision.application_code || decision.id}.xlsx`
+      );
     } catch (err) {
       console.error('Excel export error:', err);
     } finally {

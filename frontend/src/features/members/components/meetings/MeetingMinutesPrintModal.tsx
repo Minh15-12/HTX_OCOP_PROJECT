@@ -3,9 +3,8 @@ import { Printer, Download, FileSpreadsheet, X, Vote as VoteIcon } from 'lucide-
 import { Meeting, ResolutionSummary } from '@/services/meetingApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
-import { safeAoaToSheet } from '@/utils/exportUtils';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
 import { getVietnamDateString } from '@/utils/formatters';
-import * as XLSX from 'xlsx';
 
 interface MeetingMinutesPrintModalProps {
   isOpen: boolean;
@@ -65,7 +64,7 @@ export const MeetingMinutesPrintModal: React.FC<MeetingMinutesPrintModalProps> =
   };
 
   // Excel Export
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     try {
       setIsExportingExcel(true);
       const data: (string | number)[][] = [
@@ -101,10 +100,10 @@ export const MeetingMinutesPrintModal: React.FC<MeetingMinutesPrintModalProps> =
         ]);
       });
 
-      const ws = safeAoaToSheet(data);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'BienBanNghiQuyet');
-      XLSX.writeFile(wb, `bien_ban_nghi_quyet_${meeting.meeting_date || 'htx'}.xlsx`);
+      await exportSheetsToExcel(
+        [{ name: 'BienBanNghiQuyet', rows: data }],
+        `bien_ban_nghi_quyet_${meeting.meeting_date || 'htx'}.xlsx`
+      );
     } catch (err) {
       console.error('Excel export error:', err);
     } finally {

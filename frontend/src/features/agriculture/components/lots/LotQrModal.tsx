@@ -1,8 +1,8 @@
 import React, { useRef, useState, useEffect } from 'react';
-import * as XLSX from 'xlsx';
 import { QrCode, X, ExternalLink, Printer, Download, FileSpreadsheet } from 'lucide-react';
 import type { Gs1LotItem } from '@/types/agriculture';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
 import { QrCodeSvg } from '../QrCodeSvg';
 
 interface LotQrModalProps {
@@ -122,20 +122,25 @@ export const LotQrModal: React.FC<LotQrModalProps> = ({ lot, onClose }) => {
             <button
               type="button"
               onClick={() => {
-                const wb = XLSX.utils.book_new();
-                const ws = XLSX.utils.aoa_to_sheet([
-                  ['MÃ LÔ GS1', 'MÙA VỤ', 'THỬA ĐẤT', 'KHỐI LƯỢNG (KG)', 'TRẠNG THÁI', 'LINK TRUY XUẤT'],
+                void exportSheetsToExcel(
                   [
-                    lot.lot_code,
-                    lot.season_name || '',
-                    lot.plot_code || '',
-                    lot.remaining_quantity ?? lot.quantity,
-                    lot.status,
-                    publicUrl,
+                    {
+                      name: 'Lot_QR',
+                      rows: [
+                        ['MÃ LÔ GS1', 'MÙA VỤ', 'THỬA ĐẤT', 'KHỐI LƯỢNG (KG)', 'TRẠNG THÁI', 'LINK TRUY XUẤT'],
+                        [
+                          lot.lot_code,
+                          lot.season_name || '',
+                          lot.plot_code || '',
+                          lot.remaining_quantity ?? lot.quantity,
+                          lot.status,
+                          publicUrl,
+                        ],
+                      ],
+                    },
                   ],
-                ]);
-                XLSX.utils.book_append_sheet(wb, ws, 'Lot_QR');
-                XLSX.writeFile(wb, `Lot_${lot.lot_code}.xlsx`);
+                  `Lot_${lot.lot_code}.xlsx`
+                );
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-xs rounded-xl shadow-xs cursor-pointer"
               title="Tải bảng kê thông tin lô ra Excel (.xlsx)"

@@ -1,10 +1,9 @@
 import React, { useRef, useState, useEffect } from 'react';
-import * as XLSX from 'xlsx';
 import { Printer, Download, FileSpreadsheet, X, HelpCircle, Loader2 } from 'lucide-react';
 import { CashTransaction } from '@/services/financeApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
-import { safeAoaToSheet } from '@/utils/exportUtils';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
 import { getVietnamDateString, numberToVietnameseWords } from '@/utils/formatters';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
@@ -72,8 +71,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
     }
   };
 
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
+  const handleExportExcel = async () => {
     const data = [
       ['HỢP TÁC XÃ', activeCooperative?.legal_name || 'HỢP TÁC XÃ NÔNG NGHIỆP'],
       ['ĐỊA CHỈ', activeCooperative?.address || '---'],
@@ -96,10 +94,16 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
       ['(Đã ký)', '(Đã ký)', '(Đã ký)', voucher.personName],
     ];
 
-    const ws = safeAoaToSheet(data);
-    ws['!cols'] = [{ wch: 25 }, { wch: 45 }, { wch: 25 }, { wch: 25 }];
-    XLSX.utils.book_append_sheet(wb, ws, isIncome ? 'Phieu_Thu' : 'Phieu_Chi');
-    XLSX.writeFile(wb, `${isIncome ? 'phieu_thu' : 'phieu_chi'}_${voucher.voucherNumber}.xlsx`);
+    await exportSheetsToExcel(
+      [
+        {
+          name: isIncome ? 'Phieu_Thu' : 'Phieu_Chi',
+          rows: data,
+          colWidths: [25, 45, 25, 25],
+        },
+      ],
+      `${isIncome ? 'phieu_thu' : 'phieu_chi'}_${voucher.voucherNumber}.xlsx`
+    );
   };
 
   return (

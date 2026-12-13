@@ -3,9 +3,8 @@ import { Printer, Download, FileSpreadsheet, X, Building2 } from 'lucide-react';
 import { SurplusDistributionItem, SurplusDistributionPlan } from '@/types/memberTypes';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
-import { safeAoaToSheet } from '@/utils/exportUtils';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
 import { formatDate, getVietnamDateString } from '@/utils/formatters';
-import * as XLSX from 'xlsx';
 
 interface SurplusVoucherPrintModalProps {
   isOpen: boolean;
@@ -76,7 +75,7 @@ export const SurplusVoucherPrintModal: React.FC<SurplusVoucherPrintModalProps> =
   };
 
   // Excel Export
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     try {
       setIsExportingExcel(true);
       const data = [
@@ -107,10 +106,10 @@ export const SurplusVoucherPrintModal: React.FC<SurplusVoucherPrintModalProps> =
         ['Ghi chú', `Quyết toán thặng dư năm tài chính ${surplusPlan.fiscal_year}`],
       ];
 
-      const ws = safeAoaToSheet(data);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'BienLaiThangDu');
-      XLSX.writeFile(wb, `bien_lai_thang_du_${selectedSurplusItem.member_code}_${surplusPlan.fiscal_year}.xlsx`);
+      await exportSheetsToExcel(
+        [{ name: 'BienLaiThangDu', rows: data }],
+        `bien_lai_thang_du_${selectedSurplusItem.member_code}_${surplusPlan.fiscal_year}.xlsx`
+      );
     } catch (err) {
       console.error('Excel export error:', err);
     } finally {

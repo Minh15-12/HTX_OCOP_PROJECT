@@ -95,3 +95,63 @@ jobs:
 
       - name: Production Vite Build
         run: npm run build
+
+  security-sca-and-config:
+    name: Security SCA (Composer, NPM, Trivy) & Infra Hardening
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      - name: Backend Composer Security Audit
+        working-directory: backend
+        run: composer audit --locked --format=plain
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Frontend NPM Security Audit (Production Dependencies)
+        working-directory: frontend
+        run: |
+          npm audit --omit=dev --audit-level=critical
+          npm audit --omit=dev --audit-level=high || echo "::warning::High-severity transitive npm advisories detected; inspect audit report."
+
+      - name: Trivy Filesystem & IaC Security Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'table'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+          exit-code: '0'
+
+      - name: Verify Static Infrastructure & Nginx Hardening (ASVS V14)
+        run: bash scripts/security/verify-infra-hardening.sh
+
+  security-sast-and-secrets:
+    name: Security SAST (Semgrep OWASP + Custom Rules) & Gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Semgrep Project Security Rules (Blocking)
+        uses: returntocorp/semgrep-action@v1
+        with:
+          config: .semgrep/htx-ocop-rules.yml
+
+      - name: Run Gitleaks Secret Scanner
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

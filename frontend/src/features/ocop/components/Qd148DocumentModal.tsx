@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import * as XLSX from 'xlsx';
-import { safeAoaToSheet } from '@/utils/exportUtils';
+
+import { exportSheetsToExcel } from '@/utils/exportUtils';
 import { X, Printer, FileText, Download, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { OcopDossier, EvidenceItem } from '../../../services/ocopService';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
@@ -75,8 +75,7 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
     }
   };
 
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
+  const handleExportExcel = async () => {
     const cleanProd = (dossier.productName || 'SanPham')
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
@@ -97,9 +96,7 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
         ['Mục tiêu phân hạng', `${dossier.targetStar || 4} sao OCOP`],
         ['Ngày lập hồ sơ', new Date().toLocaleDateString('vi-VN')],
       ];
-      const ws1 = safeAoaToSheet(s1);
-      ws1['!cols'] = [{ wch: 25 }, { wch: 60 }];
-      XLSX.utils.book_append_sheet(wb, ws1, '01_DANG_KY');
+      // Sheet 1 prepared for exceljs export
 
       // Sheet 2: BIỂU 02 - TỰ ĐÁNH GIÁ
       const s2: any[][] = [
@@ -121,9 +118,7 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
         ['TC-C.2.2', 'Kiểm nghiệm định kỳ & cách ly PHI', scores['TC-C.2.2'] ?? 0, explanations['TC-C.2.2'] || ''],
         ['TC-C.3.1', 'Tính độc đáo sản phẩm', scores['TC-C.3.1'] ?? 0, explanations['TC-C.3.1'] || ''],
       ];
-      const ws2 = safeAoaToSheet(s2);
-      ws2['!cols'] = [{ wch: 15 }, { wch: 40 }, { wch: 18 }, { wch: 50 }];
-      XLSX.utils.book_append_sheet(wb, ws2, '02_TU_DANH_GIA');
+      // Sheet 2 prepared for exceljs export
 
       // Sheet 3: BIỂU 03 - XÁC NHẬN UBND XÃ
       const s3: any[][] = [
@@ -139,9 +134,7 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
         [3, 'Nguồn gốc ý tưởng sản phẩm', ''],
         [4, 'Bản sắc và trí tuệ địa phương', ''],
       ];
-      const ws3 = safeAoaToSheet(s3);
-      ws3['!cols'] = [{ wch: 8 }, { wch: 45 }, { wch: 70 }];
-      XLSX.utils.book_append_sheet(wb, ws3, '03_UBND_XA');
+      // Sheet 3 prepared for exceljs export
 
       // Sheet 4: DANH MỤC PHỤ LỤC MINH CHỨNG & SHA-256
       const s4: any[][] = [
@@ -163,11 +156,15 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
           ev.status === 'VALID' ? 'Hợp lệ' : 'Chờ duyệt',
         ]);
       });
-      const ws4 = safeAoaToSheet(s4);
-      ws4['!cols'] = [{ wch: 6 }, { wch: 40 }, { wch: 20 }, { wch: 15 }, { wch: 30 }, { wch: 68 }, { wch: 12 }];
-      XLSX.utils.book_append_sheet(wb, ws4, '04_MINH_CHUNG_SHA256');
-
-      XLSX.writeFile(wb, `Tron_Bo_Ho_So_OCOP_${cleanProd}.xlsx`);
+      await exportSheetsToExcel(
+        [
+          { name: '01_DANG_KY', rows: s1, colWidths: [25, 60] },
+          { name: '02_TU_DANH_GIA', rows: s2, colWidths: [15, 40, 18, 50] },
+          { name: '03_UBND_XA', rows: s3, colWidths: [8, 45, 70] },
+          { name: '04_MINH_CHUNG_SHA256', rows: s4, colWidths: [6, 40, 20, 15, 30, 68, 12] },
+        ],
+        `Tron_Bo_Ho_So_OCOP_${cleanProd}.xlsx`
+      );
       return;
     }
 
@@ -215,10 +212,16 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
       rows.push(['Tình trạng xác nhận', 'Chưa có xác nhận của cấp có thẩm quyền']);
     }
 
-    const ws = safeAoaToSheet(rows);
-    ws['!cols'] = [{ wch: 18 }, { wch: 45 }, { wch: 30 }, { wch: 35 }];
-    XLSX.utils.book_append_sheet(wb, ws, activeForm.toUpperCase());
-    XLSX.writeFile(wb, `${filePrefixMap[activeForm]}_${cleanProd}.xlsx`);
+    await exportSheetsToExcel(
+      [
+        {
+          name: activeForm.toUpperCase(),
+          rows,
+          colWidths: [18, 45, 30, 35],
+        },
+      ],
+      `${filePrefixMap[activeForm]}_${cleanProd}.xlsx`
+    );
   };
 
   const coopName = dossier.subjectName || activeCooperative?.legal_name || 'Hợp tác xã Nông nghiệp';

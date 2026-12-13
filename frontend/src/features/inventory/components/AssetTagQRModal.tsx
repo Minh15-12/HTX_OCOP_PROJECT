@@ -1,11 +1,10 @@
 ﻿import React, { useRef, useState, useEffect } from 'react';
-import * as XLSX from 'xlsx';
 import { X, Printer, Download, Copy, Check, QrCode, ShieldCheck, Loader2, FileSpreadsheet, Award } from 'lucide-react';
 import { MemberToolTracking } from '../../../types/inventory';
 import { QrCodeSvg } from '@/features/agriculture/components/QrCodeSvg';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '../../../utils/pdfExportUtils';
-import { safeAoaToSheet } from '../../../utils/exportUtils';
+import { exportSheetsToExcel } from '../../../utils/exportUtils';
 import { getVietnamDateString } from '@/utils/formatters';
 
 interface AssetTagQRModalProps {
@@ -62,8 +61,7 @@ export const AssetTagQRModal: React.FC<AssetTagQRModalProps> = ({
     window.print();
   };
 
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
+  const handleExportExcel = async () => {
     const rows = [
       ['TEM NHÃN ĐỊNH DANH QR TÀI SẢN / NÔNG CỤ (TK 005)'],
       ['Hợp tác xã', coopName],
@@ -79,10 +77,16 @@ export const AssetTagQRModal: React.FC<AssetTagQRModalProps> = ({
         assetUrl,
       ],
     ];
-    const ws = safeAoaToSheet(rows);
-    ws['!cols'] = [{ wch: 24 }, { wch: 30 }, { wch: 24 }, { wch: 16 }, { wch: 16 }, { wch: 45 }];
-    XLSX.utils.book_append_sheet(wb, ws, 'Tem_QR_CCDC');
-    XLSX.writeFile(wb, `Tem_QR_Tai_San_${tool.serial_number || 'CCDC'}_${getVietnamDateString()}.xlsx`);
+    await exportSheetsToExcel(
+      [
+        {
+          name: 'Tem_QR_CCDC',
+          rows,
+          colWidths: [24, 30, 24, 16, 16, 45],
+        },
+      ],
+      `Tem_QR_Tai_San_${tool.serial_number || 'CCDC'}_${getVietnamDateString()}.xlsx`
+    );
   };
 
   const handleExportPdf = async () => {

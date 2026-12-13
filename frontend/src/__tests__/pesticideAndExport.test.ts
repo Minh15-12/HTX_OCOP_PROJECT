@@ -1,42 +1,13 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-const capturedAoaSheets: any[][][] = [];
-const capturedJsonRows: Record<string, any>[] = [];
-
-vi.mock('xlsx', async () => {
-  const actual = await vi.importActual<typeof import('xlsx')>('xlsx');
-  return {
-    ...actual,
-    utils: {
-      ...actual.utils,
-      aoa_to_sheet: (rows: any[][]) => {
-        capturedAoaSheets.push(rows);
-        return actual.utils.aoa_to_sheet(rows);
-      },
-      json_to_sheet: (rows: Record<string, any>[]) => {
-        capturedJsonRows.length = 0;
-        capturedJsonRows.push(...rows);
-        return actual.utils.json_to_sheet(rows);
-      },
-    },
-    writeFile: vi.fn(),
-  };
-});
-
+import { describe, it, expect } from 'vitest';
 import {
   lookupPesticideIngredient,
   PESTICIDE_PHI_DICTIONARY,
   suggestPhiDays,
 } from '@/features/agriculture/data/pesticidePhiDictionary';
-import { exportCapitalToExcel } from '@/utils/excelExporter';
-import { exportToExcel } from '@/utils/exportUtils';
+import { buildCapitalExcelSheets } from '@/utils/excelExporter';
+import { buildExcelWorkbook, sanitizeSpreadsheetCell } from '@/utils/exportUtils';
 
 describe('pesticide PHI dictionary & spreadsheet formula sanitization', () => {
-  beforeEach(() => {
-    capturedAoaSheets.length = 0;
-    capturedJsonRows.length = 0;
-  });
-
   it('resolves canonical pesticide active ingredients and aliases to exact PHI days', () => {
     expect(PESTICIDE_PHI_DICTIONARY.length).toBeGreaterThan(5);
     const aba = lookupPesticideIngredient('Abamectin 1.8 EC');
@@ -52,8 +23,8 @@ describe('pesticide PHI dictionary & spreadsheet formula sanitization', () => {
     expect(unknown.phiDays).toBe(14);
   });
 
-  it('sanitizes dangerous Excel formula injection cells while preserving negative numbers', () => {
-    exportCapitalToExcel(
+  it('sanitizes dangerous Excel formula injection cells while preserving negative numbers', async () => {
+    const sheets = buildCapitalExcelSheets(
       [
         {
           id: 'm1',
@@ -74,15 +45,18 @@ describe('pesticide PHI dictionary & spreadsheet formula sanitization', () => {
       []
     );
 
-    const memberRow = capturedAoaSheets[0][1];
-    expect(memberRow[1]).toBe("'=SUM(A1:A10)");
-    expect(memberRow[2]).toBe("'+CMD|calc");
-    expect(memberRow[3]).toBe("'@SUM(1,1)");
-    expect(memberRow[4]).toBe("'-1+1");
-    expect(memberRow[5]).toBe('-125000.50');
+    const wb = await buildExcelWorkbook(sheets);
+    const memberSheet = wb.getWorksheet('Tong_Hop_Von_Xa_Vien');
+    expect(memberSheet).toBeDefined();
 
-    exportToExcel([{ note: '=HYPERLINK("http://evil")', amount: -500 }], 'test');
-    expect(capturedJsonRows[0].note).toBe('\'=HYPERLINK("http://evil")');
-    expect(capturedJsonRows[0].amount).toBe(-500);
+    const memberRow = memberSheet!.getRow(2);
+    expect(memberRow.getCell(2).value).toBe("'=SUM(A1:A10)");
+    expect(memberRow.getCell(3).value).toBe("'+CMD|calc");
+    expect(memberRow.getCell(4).value).toBe("'@SUM(1,1)");
+    expect(memberRow.getCell(5).value).toBe("'-1+1");
+    expect(memberRow.getCell(6).value).toBe('-125000.50');
+
+    expect(sanitizeSpreadsheetCell('=HYPERLINK("http://evil")')).toBe('\'=HYPERLINK("http://evil")');
+    expect(sanitizeSpreadsheetCell(-500)).toBe(-500);
   });
 });

@@ -1,5 +1,4 @@
 import React, { useRef, useState, useEffect } from 'react';
-import * as XLSX from 'xlsx';
 import {
   X,
   Printer,
@@ -16,7 +15,7 @@ import {
 import { HarvestSettlementRecord } from '@/services/financeApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
-import { safeAoaToSheet } from '@/utils/exportUtils';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
 import { getVietnamDateString, numberToVietnameseWords } from '@/utils/formatters';
 
 interface SettlementVoucherModalProps {
@@ -121,8 +120,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
     }
   };
 
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
+  const handleExportExcel = async () => {
     const data = [
       ['HỢP TÁC XÃ', activeCooperative?.legal_name || 'Hợp tác xã'],
       ['MÃ SỐ THUẾ', activeCooperative?.tax_code || ''],
@@ -152,10 +150,16 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
       ['(Kế toán)', settlement.member_name, activeCooperative?.representative_name || 'Ban Quản Trị HTX'],
     ];
 
-    const ws = safeAoaToSheet(data);
-    ws['!cols'] = [{ wch: 35 }, { wch: 45 }, { wch: 25 }];
-    XLSX.utils.book_append_sheet(wb, ws, 'Quyet_Toan_Chi');
-    XLSX.writeFile(wb, `quyet_toan_${settlement.voucher_number || settlement.id}.xlsx`);
+    await exportSheetsToExcel(
+      [
+        {
+          name: 'Quyet_Toan_Chi',
+          rows: data,
+          colWidths: [35, 45, 25],
+        },
+      ],
+      `quyet_toan_${settlement.voucher_number || settlement.id}.xlsx`
+    );
   };
 
   return (

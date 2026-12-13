@@ -1,9 +1,8 @@
-﻿import React, { useRef, useState, useEffect } from 'react';
-import * as XLSX from 'xlsx';
+import React, { useRef, useState, useEffect } from 'react';
 import { Printer, Download, FileSpreadsheet, X, CheckCircle2, ShieldCheck, AlertCircle, Loader2 } from 'lucide-react';
 import { Voucher02Data } from '../../../types/inventory';
 import { exportPdfFromElement } from '../../../utils/pdfExportUtils';
-import { safeAoaToSheet } from '../../../utils/exportUtils';
+import { exportSheetsToExcel } from '../../../utils/exportUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { getVietnamDateString } from '@/utils/formatters';
 
@@ -86,8 +85,7 @@ export const PrintVoucher02Modal: React.FC<PrintVoucher02ModalProps> = ({
   };
 
   // 2. Thao tác Tải file Excel (.xlsx format) cho người dùng làm việc trên laptop
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
+  const handleExportExcel = async () => {
 
     const headers = [
       'STT',
@@ -141,20 +139,16 @@ export const PrintVoucher02Modal: React.FC<PrintVoucher02ModalProps> = ({
       [`Số tiền viết bằng chữ: ${totalInWords}`],
     ];
 
-    const ws = safeAoaToSheet(titleRows);
-    ws['!cols'] = [
-      { wch: 6 },
-      { wch: 32 },
-      { wch: 14 },
-      { wch: 14 },
-      { wch: 10 },
-      { wch: 14 },
-      { wch: 16 },
-      { wch: 18 },
-      { wch: 25 },
-    ];
-    XLSX.utils.book_append_sheet(wb, ws, 'Mau_02_VT');
-    XLSX.writeFile(wb, `Mau_02_VT_${vNumber}_${issueDate.replace(/[\/\\]/g, '-')}.xlsx`);
+    await exportSheetsToExcel(
+      [
+        {
+          name: 'Mau_02_VT',
+          rows: titleRows,
+          colWidths: [6, 32, 14, 14, 10, 14, 16, 18, 25],
+        },
+      ],
+      `Mau_02_VT_${vNumber}_${issueDate.replace(/[/\\]/g, '-')}.xlsx`
+    );
   };
 
   // 3. Tải PDF: Kích hoạt xuất tệp PDF thực sự (.pdf)

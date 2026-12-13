@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from 'react';
-import * as XLSX from 'xlsx';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -15,7 +14,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { AuditLogItem, auditApi, HashChainVerificationResult } from '@/services/auditApi';
-import { safeAoaToSheet } from '@/utils/exportUtils';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
 import { getVietnamDateString } from '@/utils/formatters';
 
@@ -46,9 +45,8 @@ export const VerifyChainModal: React.FC<VerifyChainModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (!verifiedResult) return;
-    const wb = XLSX.utils.book_new();
     const rows = [
       ['BIÊN BẢN ĐỐI SOÁT TOÀN VẸN CHUỖI KIỂM TOÁN SHA-256 (TCVN 12850)'],
       ['Thời điểm đối soát', new Date(verifiedResult.verified_at).toLocaleString('vi-VN')],
@@ -67,10 +65,16 @@ export const VerifyChainModal: React.FC<VerifyChainModalProps> = ({
         rows.push([i + 1, `Khối #${a.index}`, a.action, a.description]);
       });
     }
-    const ws = safeAoaToSheet(rows);
-    ws['!cols'] = [{ wch: 25 }, { wch: 50 }, { wch: 25 }, { wch: 35 }];
-    XLSX.utils.book_append_sheet(wb, ws, 'KetQuaDoiSoat');
-    XLSX.writeFile(wb, `bien_ban_doi_soat_sha256_${getVietnamDateString()}.xlsx`);
+    await exportSheetsToExcel(
+      [
+        {
+          name: 'KetQuaDoiSoat',
+          rows,
+          colWidths: [25, 50, 25, 35],
+        },
+      ],
+      `bien_ban_doi_soat_sha256_${getVietnamDateString()}.xlsx`
+    );
   };
 
   const handleExportPdf = async () => {

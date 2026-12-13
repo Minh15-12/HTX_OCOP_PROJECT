@@ -1,11 +1,10 @@
 import React, { useRef, useState, useEffect } from 'react';
-import * as XLSX from 'xlsx';
 import { X, Printer, Download, Award, Loader2, Building2, FileSpreadsheet, Star } from 'lucide-react';
 import { ProductItem } from '@/services/productApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { QrCodeSvg } from '@/features/agriculture/components/QrCodeSvg';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
-import { safeAoaToSheet } from '@/utils/exportUtils';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
 import { getVietnamDateString } from '@/utils/formatters';
 
 interface OcopProductCatalogueModalProps {
@@ -49,8 +48,7 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
     window.print();
   };
 
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
+  const handleExportExcel = async () => {
     const rows: unknown[][] = [
       ['CATALOGUE & HỒ SƠ NĂNG LỰC SẢN PHẨM OCOP'],
       ['Chủ thể HTX', coopName],
@@ -71,10 +69,16 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
         Number(p.quality_information?.price || 0),
       ]);
     });
-    const ws = safeAoaToSheet(rows);
-    ws['!cols'] = [{ wch: 6 }, { wch: 16 }, { wch: 32 }, { wch: 22 }, { wch: 14 }, { wch: 22 }, { wch: 18 }];
-    XLSX.utils.book_append_sheet(wb, ws, 'Catalogue_OCOP');
-    XLSX.writeFile(wb, `Catalogue_San_Pham_OCOP_${getVietnamDateString()}.xlsx`);
+    await exportSheetsToExcel(
+      [
+        {
+          name: 'Catalogue_OCOP',
+          rows,
+          colWidths: [6, 16, 32, 22, 14, 22, 18],
+        },
+      ],
+      `Catalogue_San_Pham_OCOP_${getVietnamDateString()}.xlsx`
+    );
   };
 
   const handleExportPdf = async () => {
