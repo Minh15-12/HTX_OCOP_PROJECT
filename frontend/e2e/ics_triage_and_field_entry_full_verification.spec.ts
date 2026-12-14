@@ -235,7 +235,7 @@ test.describe.serial(
       await expect(guideBtn).toBeVisible();
       await guideBtn.click();
       await expect(page.getByText('Bước 1: Chọn đúng thửa đất')).toBeVisible();
-      await expect(page.getByText('Bước 2: Chọn thuốc & kiểm tra bình pha')).toBeVisible();
+      await expect(page.getByText(/Bước 2: Chọn việc & xem đèn an toàn/i)).toBeVisible();
       await expect(page.getByText('Bước 3: Chụp ảnh nhãn & Bấm Gửi')).toBeVisible();
 
       // 3. Chọn thửa đang cách ly PHI (PLOT-TT-XV001-01) -> kiểm tra cảnh báo PHI cam hiện ra rõ ràng
@@ -244,6 +244,30 @@ test.describe.serial(
       await quarantinePlotBtn.click();
       await expect(page.getByText(/Cảnh báo cách ly PHI trên thửa PLOT-TT-XV001-01/i)).toBeVisible();
       await expect(page.getByText(/khóa ghi nhận Thu hoạch/i)).toBeVisible();
+
+      // 3b. Xác minh đúng 9 công việc chuẩn (không trùng lặp) & form đổi động theo từng việc
+      const activityRadios = page.getByRole('radiogroup', { name: 'Chọn hoạt động ngoài ruộng' }).getByRole('radio');
+      expect(await activityRadios.count()).toBe(9);
+
+      // Chuyển sang Bón phân: mặc định ẩn EC/pH khi chọn Bón gốc, mở ra khi chọn Tưới nhỏ giọt
+      await page.getByRole('radio', { name: /Bón phân/i }).click();
+      await expect(page.getByRole('heading', { name: 'Thông tin bón phân' })).toBeVisible();
+      await expect(page.getByText('Độ dinh dưỡng nước tưới (EC)')).toBeHidden();
+      await page.getByRole('button', { name: /Tưới nhỏ giọt/i }).first().click();
+      await expect(page.getByText('Độ dinh dưỡng nước tưới (EC)')).toBeVisible();
+
+      // Chuyển sang Thăm vườn & Sâu bệnh -> hiện form chọn sâu bệnh nhanh
+      await page.getByRole('radio', { name: /Thăm vườn & Sâu bệnh/i }).click();
+      await expect(page.getByRole('button', { name: /Vườn khỏe, chưa thấy sâu bệnh/i })).toBeVisible();
+
+      // Chuyển sang Thả thiên địch -> gọi check-compatibility (200) không báo lỗi 422 và hiện khung kiểm tra 21 ngày
+      const bioCompatPromise = page.waitForResponse(
+        (r) => r.url().includes('/farming-logs/check-compatibility') && r.request().method() === 'POST'
+      );
+      await page.getByRole('radio', { name: /Thả thiên địch/i }).click();
+      const bioCompatRes = await bioCompatPromise;
+      expect(bioCompatRes.status()).toBe(200);
+      await expect(page.getByRole('heading', { name: /Thông tin thả thiên địch/i })).toBeVisible();
 
       // 4. Mở Modal Sửa & Gửi lại từ banner đầu trang -> kiểm tra chip lý do nhanh ở cả 2 tab CORRECT & VOID
       await rejectedBanner.getByRole('button', { name: /Sửa & Gửi lại ngay/i }).first().click();
@@ -261,24 +285,28 @@ test.describe.serial(
       await page.getByRole('button', { name: 'Đóng' }).first().click();
       await expect(page.getByText(/Nguyên tắc VietGAP/i)).toBeHidden();
 
-      // 5. Form Tank-Mix ngoài đồng: kiểm tra ĐỎ (CRITICAL_CONFLICT), VÀNG (CAUTION + W-A-L-E-S), CẤM (PROHIBITED)
-      await page.getByRole('button', { name: /Thuốc BVTV/i }).first().click();
-      await expect(page.getByText(/Thành phần Phối trộn Bình phun \(Tank-Mix\) • Tự kiểm tra thuốc cấm & xung đột/i)).toBeVisible();
+      // 5. Form Phun thuốc ngoài đồng: kiểm tra bảng đèn giao thông (chờ, ĐỎ, VÀNG + thứ tự 1-2-3, CẤM)
+      await page.getByRole('radio', { name: /Phun thuốc sâu bệnh/i }).click();
+      await expect(page.getByText(/Kiểm tra An toàn Bình thuốc/i)).toBeVisible();
 
-      // Thêm dòng thứ 2 để phối trộn 2 hoạt chất
-      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
-      const activeIngredientInputs = page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]');
+      // Thêm dòng thứ 2 để pha chung 2 thuốc và mở ô nhập tay để kiểm thử cặp hoạt chất
+      await page.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i }).click();
+      const manualToggleBtns = page.getByRole('button', { name: /Nhập tay tên thuốc \/ hoạt chất/i });
+      await manualToggleBtns.nth(0).click();
+      await manualToggleBtns.nth(0).click();
+
+      const activeIngredientInputs = page.locator('input[placeholder*="Tên hoạt chất trên nhãn"]');
       expect(await activeIngredientInputs.count()).toBeGreaterThanOrEqual(2);
 
       // 5a: Xung đột MỨC ĐỎ (Copper Hydroxide + Trichoderma) + kiểm tra mở TankMixConflictModal
-      const materialNameInputs = page.locator('input[placeholder*="Tên thuốc thương mại"]');
+      const materialNameInputs = page.locator('input[placeholder*="Tên thuốc in trên vỏ chai"]');
       await materialNameInputs.nth(0).fill('Norshield 86.2WG');
       await materialNameInputs.nth(1).fill('Trichoderma Bio-VT');
       await activeIngredientInputs.nth(0).fill('Copper Hydroxide');
       await activeIngredientInputs.nth(1).fill('Trichoderma');
-      await expect(page.getByText(/XUNG ĐỘT NGHIÊM TRỌNG \(MỨC ĐỎ\)/i)).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText(/ĐÈN ĐỎ NGUY HIỂM: KHÔNG ĐƯỢC PHA CHUNG BÌNH/i)).toBeVisible({ timeout: 10000 });
       await expect(page.getByText('Hướng dẫn xử lý cho bà con:')).toBeVisible();
-      await expect(page.getByText(/tách ra phun làm 2 lần\/2 ngày riêng/i)).toBeVisible();
+      await expect(page.getByRole('button', { name: /Chưa pha — Tách làm 2 bình riêng/i })).toBeVisible();
 
       await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
       await page.locator('input[type="file"]').first().setInputFiles({
@@ -293,28 +321,27 @@ test.describe.serial(
       await expect(page.getByRole('button', { name: /Xác nhận Đã Phun & Mở Test KCS/i })).toBeVisible();
       await page.getByRole('button', { name: 'Đóng', exact: true }).first().click();
 
-      // 5b: Lưu ý MỨC VÀNG + Thứ tự W-A-L-E-S (Emamectin benzoate WG + Petroleum Oil EC)
+      // 5b: Lưu ý MỨC VÀNG + Thứ tự đổ thuốc vào bình đánh số 1 -> 2
       await activeIngredientInputs.nth(0).fill('Emamectin benzoate');
       await activeIngredientInputs.nth(1).fill('Petroleum Oil');
-      await expect(page.getByText(/LƯU Ý PHỐI TRỘN \(MỨC VÀNG\)/i)).toBeVisible({ timeout: 10000 });
-      await expect(page.getByText(/Jar Test/i).first()).toBeVisible();
-      await expect(page.getByText(/Thứ tự hòa thuốc chuẩn W-A-L-E-S/i)).toBeVisible();
-      await expect(page.getByText(/W: Cốm hòa nước • A: Bột thấm nước • L: Sữa\/Lỏng • E: Nhũ dầu • S: Bám dính/)).toBeVisible();
+      await expect(page.getByText(/ĐÈN VÀNG LƯU Ý: CẦN PHA THỬ TRƯỚC/i)).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText(/pha thử 1 ít trong ca nước sạch/i)).toBeVisible();
+      await expect(page.getByText(/Thứ tự đổ thuốc vào bình/i)).toBeVisible();
 
-      // 5c: Thuốc CẤM SỬ DỤNG (Chlorpyrifos Ethyl) -> hiện cảnh báo CẤM + nút hướng dẫn + khóa submit
+      // 5c: Thuốc CẤM SỬ DỤNG (Chlorpyrifos Ethyl) -> hiện đèn đỏ khóa + nút xóa nhanh + khóa submit
       await activeIngredientInputs.nth(0).fill('Chlorpyrifos Ethyl');
-      await expect(page.getByText(/CẤM SỬ DỤNG \/ HOẠT CHẤT BỊ ĐÌNH CHỈ/i)).toBeVisible({ timeout: 10000 });
-      await expect(page.getByText(/Bấm nút xóa \(×\) ở dòng thuốc bị cấm/i)).toBeVisible();
-      const disabledSubmitBtn = page.getByRole('button', { name: /Không thể lưu \(Chứa hoạt chất CẤM/i });
+      await expect(page.getByText(/ĐÈN ĐỎ KHÓA: THUỐC BỊ CẤM/i)).toBeVisible({ timeout: 10000 });
+      await expect(page.getByRole('button', { name: /Xóa thuốc bị cấm khỏi bình ngay/i })).toBeVisible();
+      const disabledSubmitBtn = page.getByRole('button', { name: /Không thể lưu \(Đang có thuốc BỊ CẤM\)/i });
       await expect(disabledSubmitBtn).toBeDisabled();
 
       // 6. Test tạo mới + Hủy mềm thực tế bằng tài khoản xavien01 rồi kiểm tra cache tự refresh (không chạm 12 demo logs)
       const activePlotBtnC2 = page.getByRole('button', { name: /PLOT-TT-XV003-01/i }).first();
       await activePlotBtnC2.click();
-      await page.getByRole('button', { name: /Dinh dưỡng & Tưới Fertigation/i }).first().click();
+      await page.getByRole('radio', { name: /Bón phân/i }).click();
       await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
       const uniqueDesc = `E2E Kiểm thử tạo & hủy nhanh ${Date.now()}`;
-      await page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(uniqueDesc);
+      await page.locator('input[placeholder*="Bón lót phân hữu cơ"]').fill(uniqueDesc);
 
       // Attach unique valid image via file input
       const fileInput = page.locator('input[type="file"]').first();
@@ -532,9 +559,9 @@ test.describe.serial(
         }
 
         // 1a. Phiếu A (CARE - Luồng Xanh)
-        await s1.page.getByRole('button', { name: /Chăm sóc & Tỉa cành/i }).first().click();
+        await s1.page.getByRole('radio', { name: /Chăm sóc & Tỉa cành/i }).click();
         await s1.page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
-        await s1.page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(descGreen);
+        await s1.page.locator('input[placeholder*="Tỉa nhánh phụ"]').fill(descGreen);
         await s1.page.locator('input[type="file"]').first().setInputFiles({
           name: `c4_green_${uid}.png`,
           mimeType: 'image/png',
@@ -555,12 +582,12 @@ test.describe.serial(
         if ((await seasonDropdown.count()) > 0) {
           await seasonDropdown.selectOption(mainActiveSeasonId).catch(() => {});
         }
-        await s1.page.getByRole('button', { name: /Thuốc BVTV/i }).first().click();
-        await s1.page.locator('input[placeholder*="Tên thuốc thương mại"]').first().fill(extDrugName);
-        await s1.page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').first().fill(`HoatChatLa_${uid}`);
-        await s1.page.getByLabel(/Thuốc tự mua ngoài HTX/i).check();
+        await s1.page.getByRole('radio', { name: /Phun thuốc sâu bệnh/i }).click();
+        await s1.page.getByLabel(/Tôi tự mua thuốc ngoài tiệm/i).check();
+        await s1.page.locator('input[placeholder*="Tên thuốc in trên vỏ chai"]').first().fill(extDrugName);
+        await s1.page.locator('input[placeholder*="Tên hoạt chất trên nhãn"]').first().fill(`HoatChatLa_${uid}`);
         await s1.page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
-        await s1.page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(descYellow);
+        await s1.page.locator('input[placeholder*="Phun sáng sớm"]').fill(descYellow);
         await s1.page.locator('input[type="file"]').first().setInputFiles({
           name: `c4_yellow_${uid}.png`,
           mimeType: 'image/png',
@@ -739,11 +766,11 @@ test.describe.serial(
       const qPlotBtn = page.getByRole('button', { name: /PLOT-TT-XV001-01/i }).first();
       await expect(qPlotBtn).toBeVisible();
       await qPlotBtn.click();
-      await page.getByRole('button', { name: /Thu hoạch quả rải vụ/i }).first().click();
-      await expect(page.getByText('🔒 Đang cách ly PHI').first()).toBeVisible();
-      await expect(page.getByText(/KHÓA THU HOẠCH DO ĐANG CÁCH LY PHI/i)).toBeVisible();
+      await page.getByRole('radio', { name: /Thu hoạch/i }).click();
+      await expect(page.getByText('🔒 Đang cách ly thuốc').first()).toBeVisible();
+      await expect(page.getByText(/KHÓA THU HOẠCH DO ĐANG CÁCH LY THUỐC/i)).toBeVisible();
       await page.getByRole('button', { name: /Kiểm tra & Nộp Nhật Ký/i }).click();
-      await expect(page.locator('[role="alert"]')).toContainText(/Hệ thống khóa ghi nhận Thu hoạch/i);
+      await expect(page.locator('[role="alert"]')).toContainText(/Chưa được phép thu hoạch trước ngày an toàn/i);
 
       // Probe API HARVEST khi đang cách ly PHI -> 422 ERR_HARVEST_PHI_VIOLATION
       const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
@@ -770,7 +797,7 @@ test.describe.serial(
       if ((await seasonSel.count()) > 0) {
         await seasonSel.selectOption(mainActiveSeasonId).catch(() => {});
       }
-      await page.getByRole('button', { name: /Thuốc BVTV/i }).first().click();
+      await page.getByRole('radio', { name: /Phun thuốc sâu bệnh/i }).click();
 
       const firstCard = page.locator('.p-3\\.5.rounded-xl.bg-white').first();
       const matDropdown = firstCard.locator('select').first();
@@ -780,40 +807,41 @@ test.describe.serial(
       });
       if (selectableOptVal) {
         await matDropdown.selectOption(selectableOptVal);
-        await expect(firstCard.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]')).toHaveAttribute('readonly', '');
+        await expect(firstCard.getByText('Tự điền theo Kho HTX')).toBeVisible();
         await expect(firstCard.locator('input[type="number"]').first()).toHaveAttribute('readonly', '');
       }
 
       // Tính theo bình: 25 x 4 = 100
-      await firstCard.getByRole('button', { name: /Tính theo bình/i }).click();
+      await firstCard.getByRole('button', { name: /Tính theo số bình/i }).click();
       await firstCard.locator('input[placeholder="VD: 25"]').fill('25');
       await firstCard.locator('input[placeholder="VD: 4"]').fill('4');
-      const totalQtyInput = firstCard.locator('div:has(> span:has-text("Tổng lượng dùng")) input[type="number"]');
+      const totalQtyInput = firstCard.locator('div:has(> label:has-text("Tổng lượng thuốc đã dùng")) input[type="number"]');
       await expect(totalQtyInput).toHaveValue('100');
 
-      // Thêm tối đa 4 thành phần -> lần 5 hiện toast giới hạn
-      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
-      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
-      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
-      await expect(page.getByText('Thành phần #4')).toBeVisible();
-      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
-      await expect(page.getByText(/Tối đa phối trộn 4 loại vật tư trong 1 lần phun/i)).toBeVisible({ timeout: 5000 });
+      // Thêm tối đa 4 thành phần -> khi đủ 4 nút thêm sẽ ẩn gọn
+      await page.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i }).click();
+      await page.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i }).click();
+      await page.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i }).click();
+      await expect(page.getByText('Thuốc #4')).toBeVisible();
+      await expect(page.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i })).toBeHidden();
 
       // Xóa bớt về 2 thành phần để gửi thật sự cố Mức ĐỎ (Copper Hydroxide + Trichoderma)
-      await page.getByRole('button', { name: 'Xóa thành phần thứ 4' }).click();
-      await page.getByRole('button', { name: 'Xóa thành phần thứ 3' }).click();
-      await expect(page.getByText('Thành phần #3')).toBeHidden();
+      await page.getByRole('button', { name: 'Xóa thuốc thứ 4' }).click();
+      await page.getByRole('button', { name: 'Xóa thuốc thứ 3' }).click();
+      await expect(page.getByText('Thuốc #3')).toBeHidden();
 
-      // Mở khóa bằng cách gõ tay thành phần #1 & #2 với xung đột Mức ĐỎ
-      await page.locator('input[placeholder="Tên thuốc thương mại..."]').nth(0).fill(`Norshield Red ${uid}`);
-      await page.locator('input[placeholder="Tên thuốc thương mại..."]').nth(1).fill(`Tricho Red ${uid}`);
-      await page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').nth(0).fill('Copper Hydroxide');
-      await page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').nth(1).fill('Trichoderma');
-      await expect(page.getByText(/XUNG ĐỘT NGHIÊM TRỌNG \(MỨC ĐỎ\)/i)).toBeVisible({ timeout: 10000 });
+      // Mở ô nhập tay cho thuốc #1 & #2 với xung đột Mức ĐỎ (bỏ chọn kho để mở khóa readOnly cho HTX_MEMBER)
+      await page.getByLabel(/Tôi tự mua thuốc ngoài tiệm/i).nth(0).check();
+      await page.getByLabel(/Tôi tự mua thuốc ngoài tiệm/i).nth(1).check();
+      await page.locator('input[placeholder*="Tên thuốc in trên vỏ chai"]').nth(0).fill(`Norshield Red ${uid}`);
+      await page.locator('input[placeholder*="Tên thuốc in trên vỏ chai"]').nth(1).fill(`Tricho Red ${uid}`);
+      await page.locator('input[placeholder*="Tên hoạt chất trên nhãn"]').nth(0).fill('Copper Hydroxide');
+      await page.locator('input[placeholder*="Tên hoạt chất trên nhãn"]').nth(1).fill('Trichoderma');
+      await expect(page.getByText(/ĐÈN ĐỎ NGUY HIỂM: KHÔNG ĐƯỢC PHA CHUNG BÌNH/i)).toBeVisible({ timeout: 10000 });
 
       await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
       const redDesc = `E2E-C5-RED Sự cố pha chung thực địa ${uid}`;
-      await page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(redDesc);
+      await page.locator('input[placeholder*="Phun sáng sớm"]').fill(redDesc);
       await page.locator('input[type="file"]').first().setInputFiles({
         name: `c5_red_${uid}.png`,
         mimeType: 'image/png',
@@ -845,10 +873,10 @@ test.describe.serial(
       await expect(page.getByText(redDesc)).toBeVisible({ timeout: 10000 });
 
       // 3. Test thêm hoạt động khác: Làm đất & Giá thể (LAND_PREPARATION)
-      await page.getByRole('button', { name: /Làm đất & Giá thể/i }).first().click();
+      await page.getByRole('radio', { name: /Làm đất & Giá thể/i }).click();
       await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
       const landDesc = `E2E-C5-LAND Làm đất xử lý giá thể ${uid}`;
-      await page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(landDesc);
+      await page.locator('input[placeholder*="Xới đất lên luống"]').fill(landDesc);
       await page.locator('input[type="file"]').first().setInputFiles({
         name: `c5_land_${uid}.png`,
         mimeType: 'image/png',
@@ -865,9 +893,9 @@ test.describe.serial(
       // 4. Test Offline IndexedDB -> Online -> Đồng bộ /batch-sync
       const offlineDesc = `E2E-C5-OFFLINE Ghi nhận lúc mất sóng ${uid}`;
       try {
-        await page.getByRole('button', { name: /Chăm sóc & Tỉa cành/i }).first().click();
+        await page.getByRole('radio', { name: /Chăm sóc & Tỉa cành/i }).click();
         await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
-        await page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(offlineDesc);
+        await page.locator('input[placeholder*="Tỉa nhánh phụ"]').fill(offlineDesc);
         await page.locator('input[type="file"]').first().setInputFiles({
           name: `c5_offline_${uid}.png`,
           mimeType: 'image/png',

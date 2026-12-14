@@ -13,10 +13,19 @@ import {
   saveOfflineLogAsync,
 } from '../../utils/offlineLogStorage';
 import { useTankMixCompatibility } from '../../hooks/useTankMixCompatibility';
+import { formatVietnamDate } from './fieldActivityConfig';
 
 function getLocalTodayDate(): string {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().split('T')[0];
+}
+
+export interface ReadinessCheckItem {
+  id: string;
+  label: string;
+  done: boolean;
+  required: boolean;
+  targetId?: string;
 }
 
 interface UseFieldLogQuickFormProps {
@@ -62,7 +71,8 @@ export function useFieldLogQuickForm({
   const [isVoiceRecording, setIsVoiceRecording] = useState<boolean>(false);
   const [voiceRawText, setVoiceRawText] = useState<string>('');
 
-  const [fertigationMethod] = useState<'DRIP_EMITTER' | 'DRENCH' | 'FOLIAR'>('DRIP_EMITTER');
+  // Bón phân
+  const [fertigationMethod, setFertigationMethod] = useState<'DRIP_EMITTER' | 'DRENCH' | 'FOLIAR'>('DRENCH');
   const [fertMaterialId, setFertMaterialId] = useState<string>('');
   const [fertQuantityApplied, setFertQuantityApplied] = useState<string>('');
   const [fertUnit, setFertUnit] = useState<string>('kg');
@@ -72,8 +82,27 @@ export function useFieldLogQuickForm({
   const [phSolution, setPhSolution] = useState<string>('');
   const [tankCompositionA, setTankCompositionA] = useState<string>('');
   const [tankCompositionB, setTankCompositionB] = useState<string>('');
-  const [waterVolumeLiters, setWaterVolumeLiters] = useState<string>('');
 
+  // Tưới nước
+  const [irrigationMethod, setIrrigationMethod] = useState<'DRIP_EMITTER' | 'DRENCH' | 'FOLIAR'>('DRIP_EMITTER');
+  const [irrigationWaterLiters, setIrrigationWaterLiters] = useState<string>('');
+
+  // Thăm vườn & sâu bệnh (IPM_SCOUTING)
+  const [pestTarget, setPestTarget] = useState<string>('');
+  const [pestDensity, setPestDensity] = useState<string>('');
+
+  // Thả thiên địch (BIOCONTROL)
+  const [biocontrolAgentName, setBiocontrolAgentName] = useState<string>('');
+  const [biocontrolReleaseRate, setBiocontrolReleaseRate] = useState<string>('');
+
+  // Làm đất / Trồng cây (vật tư/giống tùy chọn)
+  const [prepMaterialId, setPrepMaterialId] = useState<string>('');
+  const [prepQuantity, setPrepQuantity] = useState<string>('');
+  const [prepUnit, setPrepUnit] = useState<string>('kg');
+  const [prepIsExternal, setPrepIsExternal] = useState<boolean>(false);
+
+  // Phun thuốc (SPRAYING)
+  const [waterVolumeLiters, setWaterVolumeLiters] = useState<string>('');
   const [tankMixItems, setTankMixItems] = useState<FarmingLogItem[]>([
     {
       material_id: '',
@@ -103,6 +132,7 @@ export function useFieldLogQuickForm({
 
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [conflictModalOpen, setConflictModalOpen] = useState(false);
+  const [conflictModalBranch, setConflictModalBranch] = useState<'SPLIT' | 'INCIDENT'>('SPLIT');
   const [pendingPayload, setPendingPayload] = useState<FarmingLogPayload | null>(null);
 
   useEffect(() => {
@@ -117,7 +147,9 @@ export function useFieldLogQuickForm({
           }
           return;
         }
-      } catch {}
+      } catch {
+        // fallback cache
+      }
       const cached = await getIcsPolicyCache();
       if (active && cached?.gps_tolerance_meters) {
         setGpsToleranceMeters(cached.gps_tolerance_meters);
@@ -164,15 +196,99 @@ export function useFieldLogQuickForm({
     if (activityType !== 'SPRAYING') return null;
     if (compatResult?.overall_severity === 'PROHIBITED') {
       const ban = compatResult.warnings.find((w) => w.severity === 'PROHIBITED');
-      return ban?.reason || 'Phát hiện hoạt chất CẤM SỬ DỤNG hoặc vật tư bị đình chỉ lưu hành!';
+      return ban?.reason || 'Phát hiện thuốc / hoạt chất BỊ CẤM SỬ DỤNG hoặc đình chỉ lưu hành!';
     }
     return null;
   }, [activityType, compatResult]);
 
+  const hasExternalPurchaseActive = useMemo(() => {
+    if (activityType === 'SPRAYING') {
+      return tankMixItems.some((it) => Boolean(it.is_external_purchase));
+    }
+    if (activityType === 'FERTILIZATION') {
+      return fertIsExternalPurchase;
+    }
+    if (activityType === 'LAND_PREPARATION' || activityType === 'PLANTING') {
+      return prepIsExternal;
+    }
+    return false;
+  }, [activityType, tankMixItems, fertIsExternalPurchase, prepIsExternal]);
+
+  const requiresGps = activityType === 'SPRAYING';
+  const requiresPhoto = activityType === 'SPRAYING' || hasExternalPurchaseActive;
+
+  // Checklist trực quan ngay phía trên nút Gửi
+  const readinessChecklist = useMemo<ReadinessCheckItem[]>(() => {
+    const checks: ReadinessCheckItem[] = [
+      {
+        id: 'plot',
+        label: selectedPlotCode ? `Thửa ${selectedPlotCode}` : 'Chưa chọn thửa',
+        done: Boolean(selectedPlotId && selectedSeasonId),
+        required: true,
+      },
+    ];
+
+    if (activityType === 'SPRAYING') {
+      const hasValidSpray = tankMixItems.some((it) => Boolean(it.material_name && it.material_name.trim()));
+      checks.push({
+        id: 'drug',
+        label: hasValidSpray ? `Đã chọn ${tankMixItems.length} thuốc` : 'Chưa chọn thuốc',
+        done: hasValidSpray && !bannedViolation,
+        required: true,
+        targetId: 'field-step-detail',
+      });
+    } else if (activityType === 'FERTILIZATION' && fertMaterialId) {
+      checks.push({
+        id: 'fert_qty',
+        label: Number(fertQuantityApplied) > 0 ? 'Đã ghi lượng phân' : 'Chưa ghi số lượng phân',
+        done: Number(fertQuantityApplied) > 0,
+        required: true,
+        targetId: 'field-step-detail',
+      });
+    }
+
+    checks.push({
+      id: 'gps',
+      label: gpsLatitude && gpsLongitude ? 'Đã lấy vị trí ruộng' : requiresGps ? 'Cần lấy vị trí ruộng' : 'Vị trí ruộng (khuyên dùng)',
+      done: Boolean(gpsLatitude && gpsLongitude),
+      required: requiresGps,
+      targetId: 'field-gps-section',
+    });
+
+    checks.push({
+      id: 'photo',
+      label:
+        photos.length > 0
+          ? `Đã chụp ${photos.length} ảnh`
+          : requiresPhoto
+          ? 'Cần chụp ảnh nhãn / ruộng'
+          : 'Ảnh hiện trường (khuyên chụp)',
+      done: photos.length > 0,
+      required: requiresPhoto,
+      targetId: 'field-photo-section',
+    });
+
+    return checks;
+  }, [
+    selectedPlotId,
+    selectedPlotCode,
+    selectedSeasonId,
+    activityType,
+    tankMixItems,
+    bannedViolation,
+    fertMaterialId,
+    fertQuantityApplied,
+    gpsLatitude,
+    gpsLongitude,
+    requiresGps,
+    photos.length,
+    requiresPhoto,
+  ]);
+
   const handleToggleVoice = () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      showToast('Trình duyệt không hỗ trợ nhận diện giọng nói (Web Speech API)', 'error');
+      showToast('Trình duyệt không hỗ trợ ghi âm giọng nói', 'error');
       return;
     }
     if (isVoiceRecording) {
@@ -187,24 +303,24 @@ export function useFieldLogQuickForm({
 
       recognition.onstart = () => {
         setIsVoiceRecording(true);
-        showToast('Đang lắng nghe giọng nói tiếng Việt... Hãy đọc to công việc!', 'info');
+        showToast('Đang lắng nghe giọng nói... Hãy nói to công việc bạn vừa làm!', 'info');
       };
       recognition.onresult = (event: any) => {
         const transcript = event.results[0][0].transcript;
         setVoiceRawText(transcript);
         setDescription((prev) => (prev ? `${prev}. ${transcript}` : transcript));
         setIsVoiceRecording(false);
-        showToast('Đã chuyển đổi giọng nói thành văn bản thành công!', 'success');
+        showToast('Đã ghi lời nói vào ô ghi chú!', 'success');
       };
       recognition.onerror = (event: any) => {
         setIsVoiceRecording(false);
-        showToast(`Lỗi nhận diện giọng nói: ${event.error}`, 'error');
+        showToast(`Không ghi âm được (${event.error})`, 'error');
       };
       recognition.onend = () => setIsVoiceRecording(false);
       recognition.start();
     } catch (err: any) {
       setIsVoiceRecording(false);
-      showToast('Không thể kích hoạt microphone: ' + err.message, 'error');
+      showToast('Không thể bật micro: ' + err.message, 'error');
     }
   };
 
@@ -232,17 +348,17 @@ export function useFieldLogQuickForm({
           const dist = Math.round(Math.sqrt(dLat * dLat + dLng * dLng));
           setDistanceToEdge(dist);
           if (dist > gpsToleranceMeters) {
-            showToast(`Cảnh báo: GPS lệch cách mép thửa ${dist}m (Dung sai cho phép: ${gpsToleranceMeters}m)`, 'info');
+            showToast(`Lưu ý: Vị trí GPS cách mép thửa ${dist}m (Mức chuẩn: ${gpsToleranceMeters}m)`, 'info');
           } else {
-            showToast(`Đã xác thực vị trí tại ruộng (Sai số ${dist}m, độ chính xác ${acc}m)!`, 'success');
+            showToast(`Đã xác nhận vị trí tại ruộng (lệch ${dist}m)!`, 'success');
           }
         } else {
-          showToast(`Đã lấy tọa độ thực địa thành công (Độ chính xác: ±${acc}m)!`, 'success');
+          showToast(`Đã lấy vị trí ruộng thành công (±${acc}m)!`, 'success');
         }
       },
       (err) => {
         setGpsLoading(false);
-        setGpsError(`Không thể lấy GPS (${err.message}). Vui lòng bật vị trí trên điện thoại!`);
+        setGpsError(`Không lấy được vị trí (${err.message}). Hãy bật định vị trên điện thoại!`);
       },
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
     );
@@ -254,15 +370,12 @@ export function useFieldLogQuickForm({
     setGpsLongitude(plotGpsLng);
     setGpsAccuracy(5);
     setDistanceToEdge(0);
-    showToast(
-      `Đã nạp tọa độ GIS tâm thửa ${selectedPlotCode} (${plotGpsLat.toFixed(4)}, ${plotGpsLng.toFixed(4)})!`,
-      'info'
-    );
+    showToast(`Đã lấy vị trí thửa ${selectedPlotCode} từ bản đồ HTX!`, 'info');
   };
 
   const handleAddTankMixItem = () => {
     if (tankMixItems.length >= 4) {
-      showToast('Tối đa phối trộn 4 loại vật tư trong 1 lần phun', 'info');
+      showToast('Chỉ nên pha chung tối đa 4 loại thuốc trong 1 bình phun', 'info');
       return;
     }
     setTankMixItems((prev) => [
@@ -284,7 +397,7 @@ export function useFieldLogQuickForm({
 
   const handleRemoveTankMixItem = (index: number) => {
     if (tankMixItems.length <= 1) {
-      showToast('Bình phun bắt buộc phải có ít nhất 1 thành phần', 'info');
+      showToast('Bình phun cần có ít nhất 1 loại thuốc', 'info');
       return;
     }
     setTankMixItems((prev) => prev.filter((_, i) => i !== index));
@@ -298,6 +411,40 @@ export function useFieldLogQuickForm({
     });
   };
 
+  const handleRemoveProhibitedItems = () => {
+    const bannedTerms = new Set(
+      (compatResult?.warnings || [])
+        .filter((w) => w.severity === 'PROHIBITED')
+        .flatMap((w) => w.pair || [])
+        .map((s) => s.toLowerCase().trim())
+    );
+
+    setTankMixItems((prev) => {
+      const remaining = prev.filter((it) => {
+        const n = (it.material_name || '').toLowerCase().trim();
+        const a = (it.active_ingredient || '').toLowerCase().trim();
+        return !bannedTerms.has(n) && !bannedTerms.has(a);
+      });
+      if (remaining.length > 0) return remaining;
+      return [
+        {
+          material_id: '',
+          material_name: '',
+          item_type: 'PESTICIDE',
+          active_ingredient: '',
+          resistance_group: '',
+          quantity_applied: 100,
+          unit: 'ml',
+          phi_days: 0,
+          material_lot_number: '',
+          material_export_slip_code: '',
+        },
+      ];
+    });
+    setValidationError(null);
+    showToast('Đã bỏ thuốc bị cấm ra khỏi bình phun.', 'info');
+  };
+
   const handlePhotoCapture = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -305,9 +452,9 @@ export function useFieldLogQuickForm({
       setIsCompressingPhoto(true);
       const compressedBase64 = await compressImage(file, 800, 800, 0.75);
       setPhotos((prev) => [...prev, compressedBase64]);
-      showToast('Đã chụp và nén ảnh hiện trường thành công!', 'success');
+      showToast('Đã thêm ảnh chụp tại ruộng thành công!', 'success');
     } catch {
-      showToast('Lỗi khi nén ảnh. Vui lòng thử lại!', 'error');
+      showToast('Lỗi khi xử lý ảnh. Vui lòng chụp lại!', 'error');
     } finally {
       setIsCompressingPhoto(false);
     }
@@ -321,20 +468,126 @@ export function useFieldLogQuickForm({
     }
   };
 
+  const handleSelectPrepMaterial = (nextId: string) => {
+    setPrepMaterialId(nextId);
+    const mat = warehouseMaterials.find((m) => m.id === nextId);
+    if (mat) {
+      setPrepUnit(mat.usageUnit || mat.unit || 'kg');
+    }
+  };
+
+  const handleAppendDescriptionChip = (chipText: string) => {
+    setDescription((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return chipText;
+      if (trimmed.includes(chipText)) return trimmed;
+      return `${trimmed}; ${chipText}`;
+    });
+  };
+
+  const buildPayload = (): FarmingLogPayload => {
+    const selectedFertMat = warehouseMaterials.find((m) => m.id === fertMaterialId);
+    const selectedPrepMat = warehouseMaterials.find((m) => m.id === prepMaterialId);
+    const isPrepOrPlant = activityType === 'LAND_PREPARATION' || activityType === 'PLANTING';
+
+    return {
+      crop_season_id: selectedSeasonId,
+      plot_id: selectedPlotId,
+      activity_type: activityType,
+      activity_date: activityDate,
+      description: description.trim() || undefined,
+      voice_raw_text: voiceRawText.trim() || undefined,
+      gps_latitude: gpsLatitude || undefined,
+      gps_longitude: gpsLongitude || undefined,
+      attachment_reference: photos.length > 0 ? photos : undefined,
+      performed_by: user?.id || undefined,
+      // Bón phân hoặc Tưới nước
+      fertigation_method:
+        activityType === 'FERTILIZATION'
+          ? fertigationMethod
+          : activityType === 'IRRIGATION'
+          ? irrigationMethod
+          : undefined,
+      // Vật tư đơn (Bón phân hoặc Làm đất / Trồng cây)
+      material_id:
+        activityType === 'FERTILIZATION' && fertMaterialId
+          ? fertMaterialId
+          : isPrepOrPlant && prepMaterialId
+          ? prepMaterialId
+          : undefined,
+      material_name:
+        activityType === 'FERTILIZATION' && selectedFertMat
+          ? selectedFertMat.name
+          : isPrepOrPlant && selectedPrepMat
+          ? selectedPrepMat.name
+          : undefined,
+      quantity_applied:
+        activityType === 'FERTILIZATION' && fertQuantityApplied
+          ? parseFloat(fertQuantityApplied)
+          : isPrepOrPlant && prepQuantity
+          ? parseFloat(prepQuantity)
+          : undefined,
+      unit:
+        activityType === 'FERTILIZATION'
+          ? fertUnit
+          : isPrepOrPlant && (prepMaterialId || prepQuantity)
+          ? prepUnit
+          : undefined,
+      is_external_purchase:
+        activityType === 'FERTILIZATION'
+          ? fertIsExternalPurchase
+          : isPrepOrPlant
+          ? prepIsExternal
+          : undefined,
+      // Thông số nhà màng
+      ec_solution: activityType === 'FERTILIZATION' && ecSolution ? parseFloat(ecSolution) : undefined,
+      ec_drain: activityType === 'FERTILIZATION' && ecDrain ? parseFloat(ecDrain) : undefined,
+      ph_solution: activityType === 'FERTILIZATION' && phSolution ? parseFloat(phSolution) : undefined,
+      tank_composition:
+        activityType === 'FERTILIZATION' && (tankCompositionA.trim() || tankCompositionB.trim())
+          ? { tank_a: tankCompositionA.trim(), tank_b: tankCompositionB.trim() }
+          : undefined,
+      // Lượng nước (Phun thuốc hoặc Tưới nước)
+      water_volume_liters:
+        activityType === 'SPRAYING' && waterVolumeLiters
+          ? parseFloat(waterVolumeLiters)
+          : activityType === 'IRRIGATION' && irrigationWaterLiters
+          ? parseFloat(irrigationWaterLiters)
+          : undefined,
+      // Thăm vườn & sâu bệnh
+      pest_target: activityType === 'IPM_SCOUTING' && pestTarget.trim() ? pestTarget.trim() : undefined,
+      pest_density: activityType === 'IPM_SCOUTING' && pestDensity.trim() ? pestDensity.trim() : undefined,
+      // Thả thiên địch
+      biocontrol_agent_name:
+        activityType === 'BIOCONTROL' && biocontrolAgentName.trim() ? biocontrolAgentName.trim() : undefined,
+      biocontrol_release_rate:
+        activityType === 'BIOCONTROL' && biocontrolReleaseRate.trim() ? biocontrolReleaseRate.trim() : undefined,
+      // Phun thuốc
+      items: activityType === 'SPRAYING' ? tankMixItems : undefined,
+      phi_days: maxPhiDays,
+    };
+  };
+
+  const handleOpenConflictAction = (branch: 'SPLIT' | 'INCIDENT') => {
+    setConflictModalBranch(branch);
+    setPendingPayload(buildPayload());
+    setConflictModalOpen(true);
+  };
+
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError(null);
 
     if (!selectedSeasonId) {
-      setValidationError('Vui lòng chọn mùa vụ canh tác trước khi ghi nhật ký!');
+      setValidationError('Vui lòng chọn mùa vụ canh tác trước khi gửi nhật ký!');
       return;
     }
     if (!selectedPlotId) {
-      setValidationError('Vui lòng chọn thửa đất trước khi ghi nhật ký!');
+      setValidationError('Vui lòng chọn thửa đất ở Bước 1 trước khi gửi nhật ký!');
       return;
     }
     if (!activityDate) {
-      setValidationError('Vui lòng chọn ngày tác nghiệp tại ruộng!');
+      setValidationError('Vui lòng chọn ngày làm việc ngoài ruộng!');
       return;
     }
     if (bannedViolation) {
@@ -347,9 +600,11 @@ export function useFieldLogQuickForm({
       (!quarantineSafeDate || activityDate < quarantineSafeDate);
     if (isHarvestBlockedByQuarantine) {
       setValidationError(
-        `Thửa đất đang trong thời gian cách ly PHI${quarantineSafeDate ? ` đến hết ${quarantineSafeDate}` : ''}${
+        `Thửa đất đang trong ngày cách ly thuốc${
+          quarantineSafeDate ? ` đến hết ${formatVietnamDate(quarantineSafeDate)}` : ''
+        }${
           quarantineDaysRemaining ? ` (còn ${quarantineDaysRemaining} ngày)` : ''
-        }. Hệ thống khóa ghi nhận Thu hoạch để bảo vệ an toàn thực phẩm VietGAP!`
+        }. Chưa được phép thu hoạch trước ngày an toàn!`
       );
       return;
     }
@@ -358,98 +613,69 @@ export function useFieldLogQuickForm({
       const ecDrainVal = ecDrain ? parseFloat(ecDrain) : null;
       const phVal = phSolution ? parseFloat(phSolution) : null;
       if (ecVal !== null && (isNaN(ecVal) || ecVal < 0 || ecVal > 10)) {
-        setValidationError('Giá trị EC dung dịch tưới phải nằm trong khoảng từ 0 đến 10 mS/cm!');
+        setValidationError('Chỉ số EC nước tưới phải nằm trong khoảng từ 0 đến 10!');
         return;
       }
       if (ecDrainVal !== null && (isNaN(ecDrainVal) || ecDrainVal < 0 || ecDrainVal > 10)) {
-        setValidationError('Giá trị EC nước thoát Drain phải nằm trong khoảng từ 0 đến 10 mS/cm!');
+        setValidationError('Chỉ số EC nước thoát phải nằm trong khoảng từ 0 đến 10!');
         return;
       }
       if (phVal !== null && (isNaN(phVal) || phVal < 0 || phVal > 14)) {
-        setValidationError('Giá trị pH dung dịch phải nằm trong khoảng chuẩn hóa học từ 0 đến 14!');
+        setValidationError('Độ pH phải nằm trong khoảng từ 0 đến 14!');
         return;
       }
       if (fertMaterialId && (!fertQuantityApplied || parseFloat(fertQuantityApplied) <= 0)) {
-        setValidationError('Khi đã chọn phân bón từ kho HTX, số lượng sử dụng phải lớn hơn 0!');
+        setValidationError('Khi đã chọn loại phân bón từ Kho HTX, hãy nhập số lượng đã bón lớn hơn 0!');
         return;
       }
     }
     if (activityType === 'SPRAYING') {
       if (tankMixItems.length === 0) {
-        setValidationError('Bình phun thuốc BVTV bắt buộc phải có ít nhất 1 thành phần!');
+        setValidationError('Hãy chọn ít nhất 1 loại thuốc trong bình phun!');
         return;
       }
       const seenMaterialIds = new Set<string>();
       for (let i = 0; i < tankMixItems.length; i++) {
         const it = tankMixItems[i];
         if (!it.material_name || !it.material_name.trim()) {
-          setValidationError(`Thành phần phối trộn #${i + 1} chưa có tên thuốc / hoạt chất!`);
+          setValidationError(`Thuốc #${i + 1} chưa có tên thuốc — hãy chọn từ Kho HTX hoặc nhập tên thuốc!`);
           return;
         }
         if (it.material_id) {
           if (seenMaterialIds.has(it.material_id)) {
-            setValidationError(`Thành phần #${i + 1} (${it.material_name}) đang bị chọn trùng vật tư trong cùng bình phun!`);
+            setValidationError(`Thuốc #${i + 1} (${it.material_name}) đang bị chọn trùng 2 lần trong cùng 1 bình!`);
             return;
           }
           seenMaterialIds.add(it.material_id);
         }
         if (Number(it.quantity_applied) <= 0 || isNaN(Number(it.quantity_applied))) {
-          setValidationError(`Số lượng của thành phần #${i + 1} (${it.material_name}) phải lớn hơn 0!`);
+          setValidationError(`Số lượng của thuốc #${i + 1} (${it.material_name}) phải lớn hơn 0!`);
           return;
         }
         if (Number(it.phi_days ?? 0) < 0) {
-          setValidationError(`Số ngày cách ly PHI của thành phần #${i + 1} không được âm!`);
+          setValidationError(`Số ngày đợi hái của thuốc #${i + 1} không được âm!`);
           return;
         }
       }
       if (!gpsLatitude || !gpsLongitude) {
-        setValidationError(
-          'Hoạt động phun thuốc BVTV bắt buộc phải có tọa độ GPS tại ruộng theo chuẩn TCVN 12850:2019 và VietGAP (BR-FARM-003)!'
-        );
+        setValidationError('Khi phun thuốc sâu bệnh, bắt buộc bấm "Lấy vị trí tại ruộng" ở Bước 4!');
         return;
       }
       if (photos.length === 0) {
-        setValidationError(
-          'Hoạt động phun thuốc BVTV bắt buộc phải chụp ít nhất 1 ảnh hiện trường (vỏ thuốc/bình phun/thửa đất) theo quy định BR-FARM-003!'
-        );
+        setValidationError('Khi phun thuốc sâu bệnh, bắt buộc chụp ít nhất 1 ảnh vỏ chai thuốc hoặc thửa ruộng ở Bước 4!');
         return;
       }
     }
+    if (hasExternalPurchaseActive && photos.length === 0) {
+      setValidationError('Vật tư / thuốc tự mua ngoài tiệm bắt buộc phải chụp ảnh nhãn bao bì ở Bước 4!');
+      return;
+    }
 
-    const selectedFertMat = warehouseMaterials.find((m) => m.id === fertMaterialId);
-
-    const payload: FarmingLogPayload = {
-      crop_season_id: selectedSeasonId,
-      plot_id: selectedPlotId,
-      activity_type: activityType,
-      activity_date: activityDate,
-      description: description.trim() || undefined,
-      voice_raw_text: voiceRawText.trim() || undefined,
-      gps_latitude: gpsLatitude || undefined,
-      gps_longitude: gpsLongitude || undefined,
-      attachment_reference: photos.length > 0 ? photos : undefined,
-      performed_by: user?.id || undefined,
-      fertigation_method: activityType === 'FERTILIZATION' ? fertigationMethod : undefined,
-      material_id: activityType === 'FERTILIZATION' && fertMaterialId ? fertMaterialId : undefined,
-      material_name: activityType === 'FERTILIZATION' && selectedFertMat ? selectedFertMat.name : undefined,
-      quantity_applied:
-        activityType === 'FERTILIZATION' && fertQuantityApplied ? parseFloat(fertQuantityApplied) : undefined,
-      unit: activityType === 'FERTILIZATION' ? fertUnit : undefined,
-      is_external_purchase: activityType === 'FERTILIZATION' ? fertIsExternalPurchase : undefined,
-      ec_solution: activityType === 'FERTILIZATION' && ecSolution ? parseFloat(ecSolution) : undefined,
-      ec_drain: activityType === 'FERTILIZATION' && ecDrain ? parseFloat(ecDrain) : undefined,
-      ph_solution: activityType === 'FERTILIZATION' && phSolution ? parseFloat(phSolution) : undefined,
-      tank_composition:
-        activityType === 'FERTILIZATION' && (tankCompositionA.trim() || tankCompositionB.trim())
-          ? { tank_a: tankCompositionA.trim(), tank_b: tankCompositionB.trim() }
-          : undefined,
-      water_volume_liters: waterVolumeLiters ? parseFloat(waterVolumeLiters) : undefined,
-      items: activityType === 'SPRAYING' ? tankMixItems : undefined,
-      phi_days: maxPhiDays,
-    };
+    const payload = buildPayload();
 
     if (compatResult?.overall_severity === 'CRITICAL_CONFLICT') {
       setPendingPayload(payload);
+      setConflictModalBranch('SPLIT');
       setConflictModalOpen(true);
       return;
     }
@@ -458,33 +684,40 @@ export function useFieldLogQuickForm({
     setReviewModalOpen(true);
   };
 
+  const resetAfterSubmit = () => {
+    setDescription('');
+    setPhotos([]);
+    setFertMaterialId('');
+    setFertQuantityApplied('');
+    setPrepMaterialId('');
+    setPrepQuantity('');
+    setPestTarget('');
+    setPestDensity('');
+    setBiocontrolAgentName('');
+    setBiocontrolReleaseRate('');
+    setIrrigationWaterLiters('');
+    setReviewModalOpen(false);
+    setConflictModalOpen(false);
+    setPendingPayload(null);
+  };
+
   const executePayloadSubmit = async (payloadToSend: FarmingLogPayload) => {
     try {
       if (!navigator.onLine) {
         await saveOfflineLogAsync(payloadToSend);
-        showToast('Mất sóng Internet! Đã lưu tạm an toàn vào IndexedDB trên máy. Sẽ tự đồng bộ khi có mạng.', 'info');
-        setDescription('');
-        setPhotos([]);
-        setReviewModalOpen(false);
-        setConflictModalOpen(false);
-        setPendingPayload(null);
+        showToast('Đang mất sóng! Nhật ký đã được lưu an toàn trên máy và sẽ tự gửi khi có mạng.', 'info');
+        resetAfterSubmit();
         onSuccess();
         return;
       }
 
       await onSubmit(payloadToSend);
-      setDescription('');
-      setPhotos([]);
-      setFertMaterialId('');
-      setFertQuantityApplied('');
-      setReviewModalOpen(false);
-      setConflictModalOpen(false);
-      setPendingPayload(null);
+      resetAfterSubmit();
       onSuccess();
     } catch (err: any) {
       if (err?.message?.includes('Network') || err?.message?.includes('Failed to fetch')) {
         await saveOfflineLogAsync(payloadToSend);
-        showToast('Lỗi mạng truyền dẫn! Đã lưu bản ghi vào hàng đợi ngoại tuyến IndexedDB.', 'info');
+        showToast('Mạng yếu! Nhật ký đã được lưu tạm trên máy để tự đồng bộ sau.', 'info');
         setReviewModalOpen(false);
         setConflictModalOpen(false);
         setPendingPayload(null);
@@ -502,6 +735,7 @@ export function useFieldLogQuickForm({
         }
         setReviewModalOpen(false);
         setPendingPayload(payloadToSend);
+        setConflictModalBranch('SPLIT');
         setConflictModalOpen(true);
         return;
       }
@@ -547,6 +781,9 @@ export function useFieldLogQuickForm({
     catalogIngredients,
     compatResult,
     isCheckingCompat,
+    // Fertigation
+    fertigationMethod,
+    setFertigationMethod,
     fertMaterialId,
     handleSelectFertMaterial,
     fertQuantityApplied,
@@ -565,6 +802,31 @@ export function useFieldLogQuickForm({
     setTankCompositionA,
     tankCompositionB,
     setTankCompositionB,
+    // Irrigation
+    irrigationMethod,
+    setIrrigationMethod,
+    irrigationWaterLiters,
+    setIrrigationWaterLiters,
+    // Scouting
+    pestTarget,
+    setPestTarget,
+    pestDensity,
+    setPestDensity,
+    // Biocontrol
+    biocontrolAgentName,
+    setBiocontrolAgentName,
+    biocontrolReleaseRate,
+    setBiocontrolReleaseRate,
+    // Prep / Planting
+    prepMaterialId,
+    handleSelectPrepMaterial,
+    prepQuantity,
+    setPrepQuantity,
+    prepUnit,
+    setPrepUnit,
+    prepIsExternal,
+    setPrepIsExternal,
+    // Spraying
     waterVolumeLiters,
     setWaterVolumeLiters,
     tankMixItems,
@@ -585,11 +847,18 @@ export function useFieldLogQuickForm({
     maxPhiDays,
     safeHarvestDate,
     hasHarvestCollision,
+    requiresGps,
+    requiresPhoto,
+    readinessChecklist,
     reviewModalOpen,
     setReviewModalOpen,
     conflictModalOpen,
     setConflictModalOpen,
+    conflictModalBranch,
     pendingPayload,
+    handleOpenConflictAction,
+    handleRemoveProhibitedItems,
+    handleAppendDescriptionChip,
     handleConfirmReviewSubmit,
     handleConfirmConflictIncident,
     handleRemoveConflictingItem,

@@ -167,16 +167,16 @@ export const FieldRejectedAndGuideSection: React.FC<FieldRejectedAndGuideSection
                 <span>Bước 1: Chọn đúng thửa đất</span>
               </div>
               <p className="text-slate-600 leading-relaxed">
-                Nhìn thẻ màu cam nếu thửa đang <strong>cách ly PHI</strong> để không thu hoạch sớm trước ngày an toàn.
+                Nhìn thẻ màu cam nếu thửa đang <strong>cách ly thuốc</strong> để không thu hoạch sớm trước ngày an toàn.
               </p>
             </div>
             <div className="p-2.5 rounded-xl bg-white border border-emerald-100 space-y-1">
               <div className="font-black text-emerald-900 flex items-center gap-1.5">
                 <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
-                <span>Bước 2: Chọn thuốc &amp; kiểm tra bình pha</span>
+                <span>Bước 2: Chọn việc &amp; xem đèn an toàn</span>
               </div>
               <p className="text-slate-600 leading-relaxed">
-                Ưu tiên chọn từ <strong>Kho HTX</strong>. Nếu hiện đèn Đỏ xung đột mà <em>chưa pha</em> hãy tách thành 2 bình; nếu <em>đã lỡ phun</em> hãy khai báo trung thực.
+                Chọn đúng 1 trong 9 việc ngoài đồng. Khi phun thuốc, xem bảng <strong>Đèn Xanh / Vàng / Đỏ</strong>: thấy Đỏ mà <em>chưa pha</em> hãy tách thành 2 bình.
               </p>
             </div>
             <div className="p-2.5 rounded-xl bg-white border border-emerald-100 space-y-1">
@@ -185,7 +185,7 @@ export const FieldRejectedAndGuideSection: React.FC<FieldRejectedAndGuideSection
                 <span>Bước 3: Chụp ảnh nhãn &amp; Bấm Gửi</span>
               </div>
               <p className="text-slate-600 leading-relaxed">
-                Chụp mới tại ruộng (không dùng lại ảnh cũ kẻo hệ thống báo trùng). Sai có thể bấm <strong>Sửa / Hủy</strong> ở ngay trên đầu trang.
+                Chụp ảnh mới ngay tại ruộng (không dùng lại ảnh cũ). Ghi nhầm có thể bấm <strong>Sửa / Hủy</strong> ở ngay dưới lịch sử.
               </p>
             </div>
           </div>

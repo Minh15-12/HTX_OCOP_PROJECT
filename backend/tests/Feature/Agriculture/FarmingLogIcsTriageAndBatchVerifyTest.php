@@ -335,4 +335,62 @@ class FarmingLogIcsTriageAndBatchVerifyTest extends TestCase
             'cooperative_id' => $ctx['coopA']->id,
         ]);
     }
+
+    public function test_biocontrol_check_compatibility_allows_empty_items_and_enforces_tenant_and_spraying_validation(): void
+    {
+        $ctx = $this->setupTenantFixture();
+
+        // Create a recent chemical insecticide spraying log (5 days ago) on plotA
+        $recentSpray = FarmingLogModel::create([
+            'id' => (string) Str::uuid(),
+            'crop_season_id' => $ctx['seasonA']->id,
+            'plot_id' => $ctx['plotA']->id,
+            'activity_type' => 'SPRAYING',
+            'activity_date' => now()->subDays(5)->toDateString(),
+            'active_ingredient' => 'Abamectin',
+            'status' => 'VERIFIED',
+        ]);
+        \Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogItemModel::create([
+            'id' => (string) Str::uuid(),
+            'farming_log_id' => $recentSpray->id,
+            'material_name' => 'Abamectin 1.8EC',
+            'active_ingredient' => 'Abamectin',
+            'compatibility_tags_snapshot' => ['CHEM_INSECTICIDE'],
+            'quantity_applied' => 100,
+            'unit' => 'ml',
+            'phi_days' => 7,
+        ]);
+
+        // 1. BIOCONTROL with empty items succeeds (200) and warns about recent chemical spray within 21d
+        $bioRes = $this->actingAs($ctx['farmerA'], 'sanctum')
+            ->postJson('/api/v1/farming-logs/check-compatibility', [
+                'plot_id' => $ctx['plotA']->id,
+                'activity_date' => now()->toDateString(),
+                'activity_type' => 'BIOCONTROL',
+                'items' => [],
+            ]);
+        $bioRes->assertStatus(200);
+        $bioRes->assertJsonPath('data.overall_severity', 'CAUTION');
+        $this->assertNotEmpty($bioRes->json('data.warnings'));
+
+        // 2. SPRAYING with empty items is still rejected (422)
+        $this->actingAs($ctx['farmerA'], 'sanctum')
+            ->postJson('/api/v1/farming-logs/check-compatibility', [
+                'plot_id' => $ctx['plotA']->id,
+                'activity_date' => now()->toDateString(),
+                'activity_type' => 'SPRAYING',
+                'items' => [],
+            ])
+            ->assertStatus(422);
+
+        // 3. Cross-tenant plot on BIOCONTROL is blocked (403)
+        $this->actingAs($ctx['farmerA'], 'sanctum')
+            ->postJson('/api/v1/farming-logs/check-compatibility', [
+                'plot_id' => $ctx['plotB']->id,
+                'activity_date' => now()->toDateString(),
+                'activity_type' => 'BIOCONTROL',
+                'items' => [],
+            ])
+            ->assertStatus(403);
+    }
 }

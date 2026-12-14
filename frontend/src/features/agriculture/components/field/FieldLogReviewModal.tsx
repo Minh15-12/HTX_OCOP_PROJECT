@@ -2,6 +2,12 @@ import React from 'react';
 import { CheckCircle2, MapPin, Camera, ShieldAlert, Calendar, ArrowLeft, Loader2 } from 'lucide-react';
 import type { FarmingLogPayload, TankMixCheckResult } from '@/types/agriculture';
 import { ACTIVITY_TYPES_META } from '@/types/agriculture';
+import {
+  formatFarmerUnitLabel,
+  formatVietnamDate,
+  getActivityFriendlyLabel,
+  getActivityIcon,
+} from './fieldActivityConfig';
 
 interface FieldLogReviewModalProps {
   isOpen: boolean;
@@ -15,6 +21,19 @@ interface FieldLogReviewModalProps {
   distanceToEdge?: number | null;
   isSubmitting: boolean;
 }
+
+const METHOD_LABEL: Record<string, string> = {
+  DRENCH: 'Bón gốc / Tưới gốc',
+  DRIP_EMITTER: 'Tưới nhỏ giọt',
+  FOLIAR: 'Phun qua lá / Phun mưa',
+};
+
+const SEVERITY_LABEL: Record<string, string> = {
+  SAFE: 'Đèn xanh — An toàn',
+  CAUTION: 'Đèn vàng — Cần lưu ý khi pha',
+  CRITICAL_CONFLICT: 'Đèn đỏ — Có xung đột nghiêm trọng',
+  PROHIBITED: 'Đèn đỏ khóa — Có thuốc bị cấm',
+};
 
 export const FieldLogReviewModal: React.FC<FieldLogReviewModalProps> = ({
   isOpen,
@@ -30,7 +49,8 @@ export const FieldLogReviewModal: React.FC<FieldLogReviewModalProps> = ({
 }) => {
   if (!isOpen || !payload) return null;
 
-  const meta = ACTIVITY_TYPES_META[payload.activity_type] || { label: payload.activity_type };
+  const fallbackMeta = ACTIVITY_TYPES_META[payload.activity_type];
+  const activityLabel = getActivityFriendlyLabel(payload.activity_type, fallbackMeta?.label);
   const photoCount = payload.attachment_reference?.length || 0;
 
   return (
@@ -42,7 +62,7 @@ export const FieldLogReviewModal: React.FC<FieldLogReviewModalProps> = ({
             <span>Kiểm tra lại trước khi gửi sổ Nhật ký</span>
           </h3>
           <p className="text-[11px] text-emerald-100 mt-0.5">
-            Xác nhận đúng số lượng, hoạt chất và ảnh hiện trường để tránh bị ICS trả về sửa lại.
+            Xem lại đúng số lượng, loại vật tư và ảnh chụp để tránh phải sửa lại sau.
           </p>
         </div>
 
@@ -56,29 +76,35 @@ export const FieldLogReviewModal: React.FC<FieldLogReviewModalProps> = ({
               <span className="text-[10px] font-bold text-slate-500 uppercase block">Ngày thực hiện</span>
               <span className="font-mono font-bold text-slate-900 inline-flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5 text-emerald-600" />
-                {payload.activity_date}
+                {formatVietnamDate(payload.activity_date)}
               </span>
             </div>
             <div className="col-span-2 pt-1 border-t border-slate-200">
               <span className="text-[10px] font-bold text-slate-500 uppercase block">Công việc</span>
-              <span className="font-black text-emerald-900">{meta.label}</span>
+              <span className="font-black text-emerald-900 inline-flex items-center gap-1.5">
+                <span>{getActivityIcon(payload.activity_type)}</span>
+                <span>{activityLabel}</span>
+              </span>
             </div>
           </div>
 
           {payload.items && payload.items.length > 0 && (
             <div className="p-3 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-2">
               <div className="font-black text-rose-950 uppercase text-[11px]">
-                Thành phần bình phun ({payload.items.length} loại)
+                Thuốc trong bình phun ({payload.items.length} loại)
               </div>
               <ul className="space-y-1.5">
                 {payload.items.map((it, i) => (
-                  <li key={i} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-rose-100">
-                    <span className="font-bold text-slate-900 break-words">
+                  <li
+                    key={i}
+                    className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-rose-100"
+                  >
+                    <span className="font-bold text-slate-900 break-words whitespace-normal">
                       {it.material_name}
                       {it.active_ingredient ? ` (${it.active_ingredient})` : ''}
                     </span>
                     <span className="font-mono font-black text-rose-800 shrink-0">
-                      {it.quantity_applied} {it.unit}
+                      {it.quantity_applied} {formatFarmerUnitLabel(it.unit)}
                     </span>
                   </li>
                 ))}
@@ -88,10 +114,51 @@ export const FieldLogReviewModal: React.FC<FieldLogReviewModalProps> = ({
 
           {payload.material_name && !payload.items?.length && (
             <div className="p-3 rounded-2xl bg-emerald-50/60 border border-emerald-200 flex items-center justify-between gap-2">
-              <span className="font-bold text-slate-800">{payload.material_name}</span>
-              <span className="font-mono font-black text-emerald-800">
-                {payload.quantity_applied ?? 0} {payload.unit || 'kg'}
+              <span className="font-bold text-slate-800 break-words whitespace-normal">{payload.material_name}</span>
+              <span className="font-mono font-black text-emerald-800 shrink-0">
+                {payload.quantity_applied ?? 0} {formatFarmerUnitLabel(payload.unit || 'kg')}
               </span>
+            </div>
+          )}
+
+          {/* Tóm tắt thông tin riêng theo từng loại việc */}
+          {(payload.fertigation_method ||
+            payload.water_volume_liters ||
+            payload.pest_target ||
+            payload.biocontrol_agent_name) && (
+            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5 text-[11.5px]">
+              {payload.fertigation_method && (
+                <div>
+                  <span className="text-slate-500 font-semibold">Cách thực hiện: </span>
+                  <strong className="text-slate-900">
+                    {METHOD_LABEL[payload.fertigation_method] || payload.fertigation_method}
+                  </strong>
+                </div>
+              )}
+              {payload.water_volume_liters && (
+                <div>
+                  <span className="text-slate-500 font-semibold">Lượng nước: </span>
+                  <strong className="text-slate-900 font-mono">{payload.water_volume_liters} Lít</strong>
+                </div>
+              )}
+              {payload.pest_target && (
+                <div className="break-words whitespace-normal">
+                  <span className="text-slate-500 font-semibold">Tình trạng sâu bệnh: </span>
+                  <strong className="text-slate-900">
+                    {payload.pest_target}
+                    {payload.pest_density ? ` (${payload.pest_density})` : ''}
+                  </strong>
+                </div>
+              )}
+              {payload.biocontrol_agent_name && (
+                <div className="break-words whitespace-normal">
+                  <span className="text-slate-500 font-semibold">Thiên địch đã thả: </span>
+                  <strong className="text-slate-900">
+                    {payload.biocontrol_agent_name}
+                    {payload.biocontrol_release_rate ? ` — ${payload.biocontrol_release_rate}` : ''}
+                  </strong>
+                </div>
+              )}
             </div>
           )}
 
@@ -99,23 +166,25 @@ export const FieldLogReviewModal: React.FC<FieldLogReviewModalProps> = ({
             <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 text-amber-950">
               <span className="font-bold inline-flex items-center gap-1.5">
                 <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0" />
-                Cách ly PHI tối đa
+                Thời gian đợi mới được hái
               </span>
               <span className="font-mono font-black">
-                {maxPhiDays} ngày (Đạt chuẩn: {safeHarvestDate})
+                {maxPhiDays} ngày (Hái từ: {formatVietnamDate(safeHarvestDate)})
               </span>
             </div>
           )}
 
           {compatResult && compatResult.overall_severity !== 'SAFE' && (
             <div
-              className={`p-3 rounded-2xl border text-[11px] font-bold ${
+              className={`p-3 rounded-2xl border text-[11.5px] font-bold ${
                 compatResult.overall_severity === 'CAUTION'
                   ? 'bg-amber-50 border-amber-300 text-amber-900'
                   : 'bg-rose-50 border-rose-300 text-rose-900'
               }`}
             >
-              Mức tương thích bình phun: {compatResult.overall_severity} ({compatResult.warnings.length} lưu ý)
+              Kiểm tra an toàn bình phun:{' '}
+              {SEVERITY_LABEL[compatResult.overall_severity] || compatResult.overall_severity} (
+              {compatResult.warnings.length} lưu ý)
             </div>
           )}
 
@@ -123,27 +192,27 @@ export const FieldLogReviewModal: React.FC<FieldLogReviewModalProps> = ({
             <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2">
               <MapPin className="w-4 h-4 text-emerald-600 shrink-0" />
               <div>
-                <div className="font-bold text-slate-700">Định vị GPS</div>
+                <div className="font-bold text-slate-700">Vị trí ruộng</div>
                 <div className="text-slate-500">
                   {payload.gps_latitude
                     ? distanceToEdge !== null && distanceToEdge !== undefined
                       ? `Cách mép ~${distanceToEdge}m`
                       : 'Đã ghi nhận'
-                    : 'Chưa gắn GPS'}
+                    : 'Chưa gắn vị trí'}
                 </div>
               </div>
             </div>
             <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2">
               <Camera className="w-4 h-4 text-emerald-600 shrink-0" />
               <div>
-                <div className="font-bold text-slate-700">Ảnh hiện trường</div>
-                <div className="text-slate-500">{photoCount > 0 ? `${photoCount} ảnh đã nén` : 'Không có ảnh'}</div>
+                <div className="font-bold text-slate-700">Ảnh chụp tại ruộng</div>
+                <div className="text-slate-500">{photoCount > 0 ? `${photoCount} ảnh` : 'Chưa có ảnh'}</div>
               </div>
             </div>
           </div>
 
           {payload.description && (
-            <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 break-words">
+            <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 break-words whitespace-normal">
               <span className="font-bold">Ghi chú: </span>
               {payload.description}
             </div>

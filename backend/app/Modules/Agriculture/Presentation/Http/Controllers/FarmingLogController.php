@@ -295,8 +295,10 @@ class FarmingLogController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền kiểm tra tương thích phối trộn thuốc BVTV', status: 403);
         }
 
+        $rawItems = $request->input('items', []);
+
         $result = $this->compatibilityService->evaluate(
-            items: $request->input('items', []),
+            items: is_array($rawItems) ? $rawItems : [],
             plotId: $request->input('plot_id'),
             activityDate: $request->input('activity_date'),
             cooperativeId: auth()->user()?->cooperative_id,

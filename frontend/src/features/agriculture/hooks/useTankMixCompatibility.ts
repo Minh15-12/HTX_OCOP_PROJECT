@@ -85,7 +85,10 @@ export function useTankMixCompatibility({
 
   // Debounced live compatibility check (online authoritative endpoint + offline IDB fallback)
   useEffect(() => {
-    if (!enabled || validItems.length === 0) {
+    const isBiocontrolPlotCheck = activityType === 'BIOCONTROL' && Boolean(plotId);
+    if (!enabled || (validItems.length === 0 && !isBiocontrolPlotCheck)) {
+      reqSeqRef.current += 1;
+      setIsCheckingCompat(false);
       setCompatResult(null);
       return;
     }
@@ -115,8 +118,21 @@ export function useTankMixCompatibility({
       }
 
       if (reqSeqRef.current === seq) {
-        const offlineRes = evaluateTankMixOffline(validItems, catalogIngredients, cachedRules);
-        setCompatResult(offlineRes);
+        if (validItems.length === 0) {
+          setCompatResult({
+            overall_severity: 'SAFE',
+            max_phi_days: 0,
+            requires_kcs_lab: false,
+            has_unknown_material: false,
+            requires_jar_test: false,
+            warnings: [],
+            wales_order: [],
+            resolved_items: [],
+          });
+        } else {
+          const offlineRes = evaluateTankMixOffline(validItems, catalogIngredients, cachedRules);
+          setCompatResult(offlineRes);
+        }
       }
     }, 350);
 
