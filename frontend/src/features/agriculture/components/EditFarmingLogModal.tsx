@@ -3,16 +3,21 @@ import { useQuery } from '@tanstack/react-query';
 import {
   X,
   Layers,
-  Package,
-  ShieldCheck,
   Save,
   AlertTriangle,
+  Camera,
+  ZoomIn,
 } from 'lucide-react';
 import type { FarmingLog, ActivityType, FarmingLogItem } from '@/types/agriculture';
 import { updateFarmingLog, calculateSafeHarvestDate } from '@/services/farmingLogApi';
 import { inventoryApi } from '@/services/inventoryApi';
 import { useToast } from '@/components/ui/ToastNotification';
 import { FieldTankMixSection } from './field/FieldTankMixSection';
+import { FieldFertigationSection } from './field/FieldFertigationSection';
+import { FieldActivityDetailSection } from './field/FieldActivityDetailSection';
+import { FieldPhotoLightbox } from './field/FieldPhotoLightbox';
+import { FIELD_ENTRY_ACTIVITIES } from './field/fieldActivityConfig';
+import { compressImage } from '../utils/imageCompressor';
 import { useTankMixCompatibility } from '../hooks/useTankMixCompatibility';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -40,15 +45,32 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
   const [activityDate, setActivityDate] = useState('');
   const [activityType, setActivityType] = useState<ActivityType>('CARE');
   const [description, setDescription] = useState('');
+  const [materialId, setMaterialId] = useState('');
   const [materialName, setMaterialName] = useState('');
-  const [materialSku, setMaterialSku] = useState('');
   const [materialBatchNumber, setMaterialBatchNumber] = useState('');
   const [quantityApplied, setQuantityApplied] = useState('');
-  const [unit, setUnit] = useState('Lít');
+  const [unit, setUnit] = useState('kg');
+  const [isExternalPurchase, setIsExternalPurchase] = useState(false);
   const [phiDays, setPhiDays] = useState(0);
-  const [performerName, setPerformerName] = useState('');
   const [waterVolumeLiters, setWaterVolumeLiters] = useState('');
   const [tankMixItems, setTankMixItems] = useState<FarmingLogItem[]>([]);
+
+  // Trường chuyên biệt cho 8 hoạt động còn lại
+  const [fertigationMethod, setFertigationMethod] = useState<'DRIP_EMITTER' | 'DRENCH' | 'FOLIAR'>('DRENCH');
+  const [ecSolution, setEcSolution] = useState('');
+  const [ecDrain, setEcDrain] = useState('');
+  const [phSolution, setPhSolution] = useState('');
+  const [tankCompositionA, setTankCompositionA] = useState('');
+  const [tankCompositionB, setTankCompositionB] = useState('');
+  const [pestTarget, setPestTarget] = useState('');
+  const [pestDensity, setPestDensity] = useState('');
+  const [biocontrolAgentName, setBiocontrolAgentName] = useState('');
+  const [biocontrolReleaseRate, setBiocontrolReleaseRate] = useState('');
+
+  // Ảnh hiện trường
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
   const {
     data: warehouseMaterials = [],
@@ -66,14 +88,26 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
       setActivityDate(log.activity_date);
       setActivityType(log.activity_type);
       setDescription(log.description || '');
+      setMaterialId(log.material_id || '');
       setMaterialName(log.material_name || '');
-      setMaterialSku(log.material_sku || '');
-      setMaterialBatchNumber(log.material_batch_number || '');
-      setQuantityApplied(log.quantity_applied ? String(log.quantity_applied) : '');
-      setUnit(log.unit || 'Lít');
+      setMaterialBatchNumber(log.material_batch_number || log.material_lot_number || '');
+      setQuantityApplied(log.quantity_applied != null ? String(log.quantity_applied) : '');
+      setUnit(log.unit || 'kg');
+      setIsExternalPurchase(Boolean(log.is_external_purchase));
       setPhiDays(log.phi_days || 0);
-      setPerformerName(log.performer_name || log.performed_by || '');
       setWaterVolumeLiters(log.water_volume_liters ? String(log.water_volume_liters) : '');
+      setFertigationMethod((log.fertigation_method as any) || (log.activity_type === 'IRRIGATION' ? 'DRIP_EMITTER' : 'DRENCH'));
+      setEcSolution(log.ec_solution != null ? String(log.ec_solution) : '');
+      setEcDrain(log.ec_drain != null ? String(log.ec_drain) : '');
+      setPhSolution(log.ph_solution != null ? String(log.ph_solution) : '');
+      setTankCompositionA(typeof log.tank_composition?.tank_a === 'string' ? log.tank_composition.tank_a : '');
+      setTankCompositionB(typeof log.tank_composition?.tank_b === 'string' ? log.tank_composition.tank_b : '');
+      setPestTarget(log.pest_target || '');
+      setPestDensity(log.pest_density || '');
+      setBiocontrolAgentName(log.biocontrol_agent_name || '');
+      setBiocontrolReleaseRate(log.biocontrol_release_rate || '');
+      setPhotos(Array.isArray(log.attachment_reference) ? log.attachment_reference.filter(Boolean) : []);
+      setLightboxIdx(null);
       setTankMixItems(
         log.items && log.items.length > 0
           ? log.items.map((it) => ({
@@ -83,6 +117,9 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
               active_ingredient: it.active_ingredient || '',
               resistance_group: it.resistance_group || '',
               quantity_applied: Number(it.quantity_applied) || 1,
+              dose_per_tank: it.dose_per_tank,
+              tank_capacity_liters: it.tank_capacity_liters,
+              tank_count: it.tank_count,
               unit: it.unit || 'ml',
               phi_days: Number(it.phi_days) || 0,
               is_external_purchase: Boolean(it.is_external_purchase),
@@ -98,9 +135,9 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
                 active_ingredient: log.active_ingredient || '',
                 resistance_group: log.resistance_group || '',
                 quantity_applied: Number(log.quantity_applied) || 1,
-                unit: log.unit || 'Lít',
+                unit: log.unit || 'ml',
                 phi_days: Number(log.phi_days) || 0,
-                is_external_purchase: false,
+                is_external_purchase: Boolean(log.is_external_purchase),
                 material_lot_number: log.material_lot_number || log.material_batch_number || '',
                 material_export_slip_code: log.material_export_slip_code || '',
               },
@@ -111,14 +148,16 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
     }
   }, [log, isOpen]);
 
-  const isTankMixMode = activityType === 'SPRAYING' || tankMixItems.length > 0;
+  const isTankMixMode = activityType === 'SPRAYING';
+  const isFertMode = activityType === 'FERTILIZATION' || activityType === 'FERTILIZING';
+  const isOtherDetailMode = !isTankMixMode && !isFertMode;
 
   const { compatResult, isCheckingCompat, catalogIngredients } = useTankMixCompatibility({
-    enabled: Boolean(isOpen && log && isTankMixMode),
+    enabled: Boolean(isOpen && log && (isTankMixMode || activityType === 'BIOCONTROL')),
     plotId: log?.plot_id,
     activityDate,
     activityType,
-    items: tankMixItems,
+    items: isTankMixMode ? tankMixItems : [],
   });
 
   const effectivePhiDays = useMemo(() => {
@@ -133,6 +172,45 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
 
   const liveSafeDate = calculateSafeHarvestDate(activityDate, effectivePhiDays);
 
+  const handleSelectSingleMaterial = (id: string) => {
+    setMaterialId(id);
+    const found = warehouseMaterials.find((m) => m.id === id);
+    if (found) {
+      setMaterialName(found.name);
+      setUnit(found.usageUnit || found.unit || 'kg');
+    } else {
+      setMaterialName('');
+    }
+  };
+
+  const handleAppendDescriptionChip = (chipText: string) => {
+    setDescription((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return chipText;
+      if (trimmed.toLowerCase().includes(chipText.toLowerCase())) return prev;
+      return `${trimmed}. ${chipText}`;
+    });
+  };
+
+  const handleChangeActivityType = (nextType: ActivityType) => {
+    setActivityType(nextType);
+    if (nextType === 'SPRAYING' && tankMixItems.length === 0) {
+      setTankMixItems([
+        {
+          material_id: '',
+          material_name: '',
+          item_type: 'PESTICIDE',
+          active_ingredient: '',
+          resistance_group: '',
+          quantity_applied: 100,
+          unit: 'ml',
+          phi_days: 0,
+          is_external_purchase: false,
+        },
+      ]);
+    }
+  };
+
   const handleAddTankMixItem = () => {
     if (tankMixItems.length >= 4) {
       setFormError('Tối đa phối trộn 4 loại thuốc trong 1 bình phun!');
@@ -146,7 +224,7 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
         item_type: 'PESTICIDE',
         active_ingredient: '',
         resistance_group: '',
-        quantity_applied: 1,
+        quantity_applied: 100,
         unit: 'ml',
         phi_days: 0,
         is_external_purchase: false,
@@ -183,7 +261,7 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
       for (let i = 0; i < tankMixItems.length; i++) {
         const it = tankMixItems[i];
         if (!it.material_name?.trim()) {
-          setFormError(`Thành phần phối trộn #${i + 1} chưa có tên thuốc / vật tư!`);
+          setFormError(`Thuốc #${i + 1} chưa có tên thuốc / vật tư!`);
           return;
         }
         if (it.material_id) {
@@ -203,14 +281,22 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
       return;
     }
 
+    const tankComposition =
+      tankCompositionA.trim() || tankCompositionB.trim()
+        ? {
+            ...(tankCompositionA.trim() ? { tank_a: tankCompositionA.trim() } : {}),
+            ...(tankCompositionB.trim() ? { tank_b: tankCompositionB.trim() } : {}),
+          }
+        : undefined;
+
     try {
       setSubmitting(true);
       await updateFarmingLog(log.id, {
         activity_date: activityDate,
         activity_type: activityType,
         description,
+        material_id: isTankMixMode ? tankMixItems[0]?.material_id || undefined : materialId || undefined,
         material_name: isTankMixMode ? tankMixItems[0]?.material_name : materialName || undefined,
-        material_sku: materialSku || undefined,
         material_batch_number: materialBatchNumber || undefined,
         quantity_applied: isTankMixMode
           ? tankMixItems[0]?.quantity_applied
@@ -218,17 +304,39 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
           ? parseFloat(quantityApplied)
           : undefined,
         unit: isTankMixMode ? tankMixItems[0]?.unit : unit,
+        is_external_purchase: isTankMixMode ? Boolean(tankMixItems[0]?.is_external_purchase) : isExternalPurchase,
         phi_days: effectivePhiDays,
         water_volume_liters: waterVolumeLiters ? parseFloat(waterVolumeLiters) : undefined,
         items: isTankMixMode ? tankMixItems : undefined,
-        performed_by: performerName,
+        ...(isFertMode || activityType === 'IRRIGATION' ? { fertigation_method: fertigationMethod } : {}),
+        ...(isFertMode
+          ? {
+              ec_solution: ecSolution ? parseFloat(ecSolution) : undefined,
+              ec_drain: ecDrain ? parseFloat(ecDrain) : undefined,
+              ph_solution: phSolution ? parseFloat(phSolution) : undefined,
+              tank_composition: tankComposition,
+            }
+          : {}),
+        ...(activityType === 'IPM_SCOUTING'
+          ? {
+              pest_target: pestTarget.trim() || undefined,
+              pest_density: pestDensity.trim() || undefined,
+            }
+          : {}),
+        ...(activityType === 'BIOCONTROL'
+          ? {
+              biocontrol_agent_name: biocontrolAgentName.trim() || undefined,
+              biocontrol_release_rate: biocontrolReleaseRate.trim() || undefined,
+            }
+          : {}),
+        attachment_reference: photos,
       });
 
       showToast('Cập nhật nhật ký canh tác thành công!', 'success');
       onSuccess();
       onClose();
     } catch (err: any) {
-      setFormError(err?.message || 'Cập nhật nhật ký canh tác thất bại!');
+      setFormError(err?.response?.data?.message || err?.message || 'Cập nhật nhật ký canh tác thất bại!');
     } finally {
       setSubmitting(false);
     }
@@ -253,54 +361,50 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+            className="p-2 rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} noValidate className="flex-1 overflow-y-auto p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5">
           {formError && (
-            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2 font-semibold">
+            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-bold flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               <span>{formError}</span>
             </div>
           )}
 
+          {/* 1. Ngày thực hiện & Công việc (9 hoạt động chuẩn) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Ngày thực hiện <span className="text-rose-500">*</span>
-              </label>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Ngày thực hiện *</label>
               <input
                 type="date"
+                required
                 value={activityDate}
                 onChange={(e) => setActivityDate(e.target.value)}
                 className={inputCls}
               />
             </div>
-
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Loại hoạt động canh tác <span className="text-rose-500">*</span>
-              </label>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Công việc ngoài đồng *</label>
               <select
                 value={activityType}
-                onChange={(e) => setActivityType(e.target.value as ActivityType)}
+                onChange={(e) => handleChangeActivityType(e.target.value as ActivityType)}
                 className={inputCls}
               >
-                <option value="LAND_PREPARATION">Làm đất &amp; Xử lý giá thể</option>
-                <option value="FERTILIZATION">Bón phân &amp; Dinh dưỡng</option>
-                <option value="SPRAYING">Phun thuốc BVTV &amp; Phối trộn (Tank-Mix)</option>
-                <option value="BIOCONTROL">Thả Thiên Địch (Sinh học)</option>
-                <option value="IPM_SCOUTING">Điều tra Dịch hại (IPM)</option>
-                <option value="CARE">Chăm sóc &amp; Tỉa cành</option>
-                <option value="HARVEST">Thu hoạch</option>
+                {FIELD_ENTRY_ACTIVITIES.map((act) => (
+                  <option key={act.key} value={act.key}>
+                    {act.icon} {act.label}
+                  </option>
+                ))}
               </select>
             </div>
           </div>
 
-          {isTankMixMode ? (
+          {/* 2. Khối chi tiết đúng theo 1 trong 9 hoạt động */}
+          {isTankMixMode && (
             <FieldTankMixSection
               tankMixItems={tankMixItems}
               warehouseMaterials={warehouseMaterials}
@@ -319,158 +423,158 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
               onRemoveItem={handleRemoveTankMixItem}
               onUpdateItem={handleUpdateTankMixItem}
             />
-          ) : (
-            <>
-              <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                  <Package className="w-4 h-4 text-emerald-600" />
-                  Thông tin vật tư &amp; Chế phẩm
-                </h4>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Tên vật tư / phân bón / chế phẩm
-                  </label>
-                  <input
-                    type="text"
-                    value={materialName}
-                    onChange={(e) => setMaterialName(e.target.value)}
-                    placeholder="VD: Chế phẩm sinh học Bio-Tricho"
-                    className={inputCls}
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Mã SKU vật tư
-                    </label>
-                    <input
-                      type="text"
-                      value={materialSku}
-                      onChange={(e) => setMaterialSku(e.target.value)}
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Số lô sản xuất vật tư
-                    </label>
-                    <input
-                      type="text"
-                      value={materialBatchNumber}
-                      onChange={(e) => setMaterialBatchNumber(e.target.value)}
-                      className={inputCls}
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Khối lượng / Thể tích
-                    </label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={quantityApplied}
-                      onChange={(e) => setQuantityApplied(e.target.value)}
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Đơn vị tính
-                    </label>
-                    <select
-                      value={unit}
-                      onChange={(e) => setUnit(e.target.value)}
-                      className={inputCls}
-                    >
-                      <option value="Lít">Lít</option>
-                      <option value="ml">ml</option>
-                      <option value="Kg">Kg</option>
-                      <option value="kg">kg</option>
-                      <option value="g">g</option>
-                      <option value="Chai">Chai</option>
-                      <option value="Gói">Gói</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-                <h4 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  Kiểm soát cách ly an toàn (PHI)
-                </h4>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Số ngày cách ly (PHI)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="60"
-                      value={phiDays}
-                      onChange={(e) => setPhiDays(parseInt(e.target.value, 10) || 0)}
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      Ngày an toàn có thể thu hoạch
-                    </label>
-                    <div className="px-3 py-2 bg-emerald-50 rounded-xl border border-emerald-200 text-xs font-extrabold text-emerald-800">
-                      {liveSafeDate}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </>
           )}
 
-          <div className="space-y-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Người thực hiện / Cán bộ kỹ thuật
-              </label>
-              <input
-                type="text"
-                value={performerName}
-                onChange={(e) => setPerformerName(e.target.value)}
-                className={inputCls}
-              />
-            </div>
+          {isFertMode && (
+            <FieldFertigationSection
+              warehouseMaterials={warehouseMaterials}
+              materialsLoading={loadingMaterials}
+              materialsError={materialsError}
+              onRetryMaterials={() => void refetchMaterials()}
+              fertigationMethod={fertigationMethod}
+              onChangeFertigationMethod={setFertigationMethod}
+              fertMaterialId={materialId}
+              onSelectFertMaterial={handleSelectSingleMaterial}
+              fertQuantityApplied={quantityApplied}
+              onChangeFertQuantityApplied={setQuantityApplied}
+              fertUnit={unit}
+              onChangeFertUnit={setUnit}
+              fertIsExternalPurchase={isExternalPurchase}
+              onChangeFertIsExternalPurchase={setIsExternalPurchase}
+              ecSolution={ecSolution}
+              onChangeEcSolution={setEcSolution}
+              ecDrain={ecDrain}
+              onChangeEcDrain={setEcDrain}
+              phSolution={phSolution}
+              onChangePhSolution={setPhSolution}
+              tankCompositionA={tankCompositionA}
+              onChangeTankCompositionA={setTankCompositionA}
+              tankCompositionB={tankCompositionB}
+              onChangeTankCompositionB={setTankCompositionB}
+            />
+          )}
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Mô tả chi tiết công việc
+          {isOtherDetailMode && (
+            <FieldActivityDetailSection
+              activityType={activityType}
+              warehouseMaterials={warehouseMaterials}
+              materialsLoading={loadingMaterials}
+              materialsError={materialsError}
+              onRetryMaterials={() => void refetchMaterials()}
+              irrigationMethod={fertigationMethod}
+              onChangeIrrigationMethod={setFertigationMethod}
+              waterVolumeLiters={waterVolumeLiters}
+              onChangeWaterVolumeLiters={setWaterVolumeLiters}
+              pestTarget={pestTarget}
+              onChangePestTarget={setPestTarget}
+              pestDensity={pestDensity}
+              onChangePestDensity={setPestDensity}
+              biocontrolAgentName={biocontrolAgentName}
+              onChangeBiocontrolAgentName={setBiocontrolAgentName}
+              biocontrolReleaseRate={biocontrolReleaseRate}
+              onChangeBiocontrolReleaseRate={setBiocontrolReleaseRate}
+              compatResult={compatResult}
+              isCheckingCompat={isCheckingCompat}
+              prepMaterialId={materialId}
+              onSelectPrepMaterial={handleSelectSingleMaterial}
+              prepQuantity={quantityApplied}
+              onChangePrepQuantity={setQuantityApplied}
+              prepUnit={unit}
+              onChangePrepUnit={setUnit}
+              prepIsExternal={isExternalPurchase}
+              onChangePrepIsExternal={setIsExternalPurchase}
+              selectedPlotCode={log.plot_code || ''}
+              description={description}
+              onAppendDescriptionChip={handleAppendDescriptionChip}
+            />
+          )}
+
+          {/* 3. Ảnh hiện trường có phóng to Lightbox */}
+          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-700 inline-flex items-center gap-1.5">
+                <Camera className="w-4 h-4 text-emerald-700" />
+                <span>Ảnh chụp hiện trường ({photos.length})</span>
+              </span>
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold cursor-pointer">
+                <Camera className="w-3.5 h-3.5 text-emerald-700" />
+                <span>{isCompressingPhoto ? 'Đang xử lý ảnh...' : 'Thêm ảnh mới'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  disabled={isCompressingPhoto}
+                  onChange={async (ev) => {
+                    const file = ev.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      setIsCompressingPhoto(true);
+                      const compressed = await compressImage(file, 960, 960, 0.78);
+                      setPhotos((prev) => [...prev, compressed]);
+                    } catch {
+                      showToast('Không thể đọc ảnh đã chọn.', 'error');
+                    } finally {
+                      setIsCompressingPhoto(false);
+                    }
+                  }}
+                  className="hidden"
+                />
               </label>
-              <textarea
-                rows={3}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Ghi nhận phương thức thao tác, tình trạng cây trồng..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-800 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/20"
-              />
             </div>
+            {photos.length > 0 ? (
+              <div className="flex gap-2 overflow-x-auto py-1">
+                {photos.map((src, idx) => (
+                  <div key={idx} className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-300 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setLightboxIdx(idx)}
+                      className="w-full h-full block cursor-zoom-in relative"
+                    >
+                      <img src={src} alt={`Ảnh ${idx + 1}`} className="w-full h-full object-cover" />
+                      <span className="absolute inset-x-0 bottom-0 bg-slate-900/65 text-white text-[9px] font-bold py-0.5 flex items-center justify-center gap-0.5">
+                        <ZoomIn className="w-2.5 h-2.5" />
+                        <span>Xem</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                      className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-slate-900/80 hover:bg-rose-600 text-white flex items-center justify-center text-[10px] cursor-pointer"
+                    >
+                      &times;
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-400 italic">Chưa có ảnh hiện trường.</p>
+            )}
+          </div>
+
+          {/* 4. Ghi chú công việc */}
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Ghi chú công việc ngoài đồng</label>
+            <textarea
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Ghi nhận tình trạng cây trồng, thời tiết, chi tiết công việc..."
+              className={inputCls}
+            />
           </div>
 
           <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs transition cursor-pointer"
+              className="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-xs cursor-pointer"
             >
               Hủy
             </button>
             <button
               type="submit"
-              disabled={submitting}
-              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition disabled:opacity-60 flex items-center gap-1.5 cursor-pointer"
+              disabled={submitting || compatResult?.overall_severity === 'PROHIBITED'}
+              className="px-5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs shadow-sm flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
               <Save className="w-4 h-4" />
               <span>{submitting ? 'Đang lưu...' : 'Lưu Thay Đổi'}</span>
@@ -478,6 +582,15 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
           </div>
         </form>
       </div>
+
+      <FieldPhotoLightbox
+        photos={photos}
+        activeIndex={lightboxIdx}
+        onClose={() => setLightboxIdx(null)}
+        onChangeIndex={(nextIdx) => setLightboxIdx(nextIdx)}
+        onDeletePhoto={(idx) => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+        title="Ảnh hiện trường của nhật ký"
+      />
     </div>
   );
 };

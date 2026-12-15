@@ -27,6 +27,8 @@ interface IcsSummary {
   rejectedCount?: number;
   backdatedCount: number;
   gpsUnverifiedCount: number;
+  duplicatePhotoCount?: number;
+  conflictCount?: number;
   anomalyCount: number;
 }
 
@@ -158,10 +160,15 @@ export const FarmingLogsHeaderBar: React.FC<FarmingLogsHeaderBarProps> = ({
                 )}
                 {icsSummary.anomalyCount > 0 && (
                   <span className="text-rose-800 font-semibold">
-                    Phát hiện <strong>{icsSummary.anomalyCount} bản ghi bất thường</strong> (
-                    {icsSummary.backdatedCount > 0 ? `${icsSummary.backdatedCount} ghi trễ > 48h` : ''}
-                    {icsSummary.backdatedCount > 0 && icsSummary.gpsUnverifiedCount > 0 ? ', ' : ''}
-                    {icsSummary.gpsUnverifiedCount > 0 ? `${icsSummary.gpsUnverifiedCount} GPS lệch > 50m` : ''}).
+                    Phát hiện <strong>{icsSummary.anomalyCount} bản ghi bất thường</strong>
+                    {(() => {
+                      const parts: string[] = [];
+                      if (icsSummary.backdatedCount > 0) parts.push(`${icsSummary.backdatedCount} ghi trễ > 48h`);
+                      if (icsSummary.gpsUnverifiedCount > 0) parts.push(`${icsSummary.gpsUnverifiedCount} GPS lệch > 50m`);
+                      if ((icsSummary.duplicatePhotoCount ?? 0) > 0) parts.push(`${icsSummary.duplicatePhotoCount} ảnh trùng SHA`);
+                      if ((icsSummary.conflictCount ?? 0) > 0) parts.push(`${icsSummary.conflictCount} xung đột thuốc Đỏ`);
+                      return parts.length > 0 ? ` (${parts.join(', ')}).` : '.';
+                    })()}
                   </span>
                 )}
               </div>

@@ -1,7 +1,6 @@
 import React from 'react';
-import { Shovel, Sprout, ShieldAlert, Scissors, Wheat } from 'lucide-react';
 import type { ActivityType } from '@/types/agriculture';
-import { ACTIVITY_TYPES_META } from '@/types/agriculture';
+import { FIELD_ENTRY_ACTIVITIES } from '../field/fieldActivityConfig';
 
 interface QuickLogActivitySelectorProps {
   activityType: ActivityType;
@@ -15,38 +14,28 @@ export const QuickLogActivitySelector: React.FC<QuickLogActivitySelectorProps> =
   return (
     <div>
       <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-        1. Chọn công việc hôm nay (1 chạm) <span className="text-rose-500">*</span>
+        1. Chọn công việc ngoài đồng (9 việc chuẩn) <span className="text-rose-500">*</span>
       </label>
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-        {(Object.keys(ACTIVITY_TYPES_META) as ActivityType[]).map((key) => {
-          const meta = ACTIVITY_TYPES_META[key];
-          const isSelected = activityType === key;
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        {FIELD_ENTRY_ACTIVITIES.map((act) => {
+          const isSelected = activityType === act.key;
 
           return (
             <button
-              key={key}
+              key={act.key}
               type="button"
-              onClick={() => onSelectActivity(key)}
-              className={`min-h-[54px] p-2.5 rounded-2xl border text-left flex items-center gap-3 transition-all cursor-pointer ${
+              onClick={() => onSelectActivity(act.key)}
+              className={`min-h-[56px] p-2.5 rounded-2xl border-2 text-left flex items-start gap-2.5 transition-all cursor-pointer ${
                 isSelected
-                  ? 'border-emerald-600 bg-emerald-50 text-emerald-950 shadow-md ring-2 ring-emerald-500/20 font-bold'
+                  ? 'border-emerald-600 bg-emerald-50 text-emerald-950 shadow-sm ring-2 ring-emerald-500/20'
                   : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-200 hover:bg-slate-50'
               }`}
             >
-              <div
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                  isSelected
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                {key === 'LAND_PREPARATION' && <Shovel className="h-5 w-5" />}
-                {key === 'FERTILIZATION' && <Sprout className="h-5 w-5" />}
-                {key === 'SPRAYING' && <ShieldAlert className="h-5 w-5" />}
-                {key === 'CARE' && <Scissors className="h-5 w-5" />}
-                {key === 'HARVEST' && <Wheat className="h-5 w-5" />}
-              </div>
-              <span className="text-xs leading-snug">{meta.label}</span>
+              <span className="text-lg leading-none mt-0.5 shrink-0">{act.icon}</span>
+              <span className="min-w-0">
+                <span className="block text-xs font-extrabold leading-tight break-words">{act.label}</span>
+                <span className="block text-[10px] text-slate-500 mt-0.5 leading-snug break-words">{act.shortHint}</span>
+              </span>
             </button>
           );
         })}

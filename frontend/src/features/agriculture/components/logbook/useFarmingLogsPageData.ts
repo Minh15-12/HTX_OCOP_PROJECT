@@ -105,6 +105,9 @@ export function useFarmingLogsPageData() {
   const [rejectionModalLog, setRejectionModalLog] = useState<FarmingLog | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string>('');
   const [isRejecting, setIsRejecting] = useState<boolean>(false);
+  const [redVerifyModalLog, setRedVerifyModalLog] = useState<FarmingLog | null>(null);
+  const [redVerifyReason, setRedVerifyReason] = useState<string>('');
+  const [isRedVerifying, setIsRedVerifying] = useState<boolean>(false);
   const [unverifyModalLog, setUnverifyModalLog] = useState<FarmingLog | null>(null);
   const [unverifyReason, setUnverifyReason] = useState<string>('');
   const [isUnverifying, setIsUnverifying] = useState<boolean>(false);
@@ -199,7 +202,21 @@ export function useFarmingLogsPageData() {
     const rejectedCount = activeLogs.filter((l) => (l.status || '').toUpperCase() === 'REJECTED').length;
     const backdatedCount = activeLogs.filter((l) => l.is_backdated).length;
     const gpsUnverifiedCount = activeLogs.filter((l) => l.is_gps_verified === false).length;
-    const anomalyCount = activeLogs.filter((l) => l.is_backdated || l.is_gps_verified === false).length;
+    const duplicatePhotoCount = activeLogs.filter(
+      (l) => Array.isArray(l.attachments) && l.attachments.some((a) => a.is_duplicate_hash)
+    ).length;
+    const conflictCount = activeLogs.filter(
+      (l) => l.compatibility_status === 'CRITICAL_CONFLICT' || l.compatibility_status === 'PROHIBITED'
+    ).length;
+    const anomalyCount = activeLogs.filter(
+      (l) =>
+        l.is_backdated ||
+        l.is_gps_verified === false ||
+        (Array.isArray(l.attachments) && l.attachments.some((a) => a.is_duplicate_hash)) ||
+        l.compatibility_status === 'CRITICAL_CONFLICT' ||
+        l.compatibility_status === 'PROHIBITED' ||
+        l.ics_risk_tier === 'RED'
+    ).length;
     return {
       pendingCount,
       greenPending,
@@ -208,6 +225,8 @@ export function useFarmingLogsPageData() {
       rejectedCount,
       backdatedCount,
       gpsUnverifiedCount,
+      duplicatePhotoCount,
+      conflictCount,
       anomalyCount,
     };
   }, [logsList]);
@@ -235,7 +254,17 @@ export function useFarmingLogsPageData() {
 
       if (anomalyFilter === 'BACKDATED' && !l.is_backdated) return false;
       if (anomalyFilter === 'GPS_UNVERIFIED' && l.is_gps_verified !== false) return false;
-      if (anomalyFilter === 'ALL_FLAGS' && !l.is_backdated && l.is_gps_verified !== false) return false;
+      if (
+        anomalyFilter === 'ALL_FLAGS' &&
+        !l.is_backdated &&
+        l.is_gps_verified !== false &&
+        !(Array.isArray(l.attachments) && l.attachments.some((a) => a.is_duplicate_hash)) &&
+        l.compatibility_status !== 'CRITICAL_CONFLICT' &&
+        l.compatibility_status !== 'PROHIBITED' &&
+        l.ics_risk_tier !== 'RED'
+      ) {
+        return false;
+      }
 
       const actDate = (l.activity_date || '').slice(0, 10);
       if (dateFrom && actDate && actDate < dateFrom) return false;
@@ -484,15 +513,47 @@ export function useFarmingLogsPageData() {
   };
 
   const handleVerifyLog = async (log: FarmingLog, customNotes?: string) => {
+    // Chặn duyệt mù 1 bấm đối với phiếu Luồng Đỏ từ mọi cửa vào (Bảng / Detail / Split-View)
+    if (log.ics_risk_tier === 'RED' && !customNotes?.trim()) {
+      setRedVerifyModalLog(log);
+      setRedVerifyReason('');
+      return;
+    }
     try {
       await verifyFarmingLog(log.id, {
         is_compliant: true,
         notes: customNotes?.trim() || 'Thẩm định hợp chuẩn VietGAP TCVN 11892-1:2017',
       });
-      showToast(`Đã thẩm định hợp chuẩn nhật ký ${log.log_code || log.id} thành công!`, 'success');
+      showToast(`Đã thẩm định hợp chuẩn nhật ký ${log.log_code || log.plot_code || log.id} thành công!`, 'success');
       invalidateLogQueries();
     } catch (err: any) {
       showToast(err?.message || 'Lỗi khi thẩm định nhật ký!', 'error');
+    }
+  };
+
+  const handleConfirmRedVerify = async () => {
+    if (!redVerifyModalLog) return;
+    if (redVerifyReason.trim().length < 8) {
+      showToast('Vui lòng nhập lý do xác nhận duyệt ngoại lệ Luồng Đỏ (tối thiểu 8 ký tự).', 'warning');
+      return;
+    }
+    setIsRedVerifying(true);
+    try {
+      await verifyFarmingLog(redVerifyModalLog.id, {
+        is_compliant: true,
+        notes: `[Duyệt ngoại lệ Luồng Đỏ] ${redVerifyReason.trim()}`,
+      });
+      showToast(
+        `Đã phê chuẩn ngoại lệ phiếu Luồng Đỏ ${redVerifyModalLog.plot_code || redVerifyModalLog.id} thành công!`,
+        'success'
+      );
+      setRedVerifyModalLog(null);
+      setRedVerifyReason('');
+      invalidateLogQueries();
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi khi duyệt ngoại lệ phiếu Luồng Đỏ!', 'error');
+    } finally {
+      setIsRedVerifying(false);
     }
   };
 
@@ -659,6 +720,12 @@ export function useFarmingLogsPageData() {
     rejectionReason,
     setRejectionReason,
     isRejecting,
+    redVerifyModalLog,
+    setRedVerifyModalLog,
+    redVerifyReason,
+    setRedVerifyReason,
+    isRedVerifying,
+    handleConfirmRedVerify,
     unverifyModalLog,
     setUnverifyModalLog,
     unverifyReason,

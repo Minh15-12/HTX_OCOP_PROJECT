@@ -16,6 +16,8 @@ import { getFarmingLogById, rejectFarmingLog } from '@/services/farmingLogApi';
 import { promoteIngredientToCoopDictionary } from '@/services/agrochemicalApi';
 import { useToast } from '@/components/ui/ToastNotification';
 import {
+  formatRevisionFieldLabel,
+  formatRevisionValue,
   formatVietnamDate,
   getActivityFriendlyLabel,
   getActivityIcon,
@@ -231,7 +233,10 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
           {queueLogs.map((item) => {
             const tier = item.ics_risk_tier || 'YELLOW';
             const isActive = currentLog?.id === item.id;
-            const actLabel = ACTIVITY_TYPES_META[item.activity_type]?.label || item.activity_type;
+            const actLabel = getActivityFriendlyLabel(
+              item.activity_type,
+              ACTIVITY_TYPES_META[item.activity_type]?.label || item.activity_type
+            );
             return (
               <button
                 key={item.id}
@@ -490,9 +495,11 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
                       Phiên bản v{rev.version_no} &bull; Lý do sửa: {rev.correction_reason}
                     </div>
                     {Object.entries(rev.diff_summary || {}).map(([field, diff]) => (
-                      <div key={field} className="text-slate-600 font-mono text-[10.5px] break-words">
-                        <strong>{field}:</strong> <span className="line-through text-rose-600">{JSON.stringify(diff.before)}</span>{' '}
-                        → <span className="text-emerald-700 font-bold">{JSON.stringify(diff.after)}</span>
+                      <div key={field} className="text-slate-600 text-[11px] break-words whitespace-normal">
+                        <strong className="text-slate-800">{formatRevisionFieldLabel(field)}:</strong>{' '}
+                        <span className="line-through text-rose-600">{formatRevisionValue(field, diff.before)}</span>{' '}
+                        &rarr;{' '}
+                        <span className="text-emerald-700 font-bold">{formatRevisionValue(field, diff.after)}</span>
                       </div>
                     ))}
                   </div>

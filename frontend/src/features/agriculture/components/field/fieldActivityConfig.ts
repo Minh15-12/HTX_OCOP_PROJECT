@@ -377,3 +377,88 @@ export function getActivityFriendlyLabel(activityType?: string | null, fallbackL
   }
   return fallbackLabel || activityType || 'Công việc ngoài đồng';
 }
+
+export function isCleanPestDensity(density?: string | null, pestTarget?: string | null): boolean {
+  const d = (density || '').trim().toLowerCase();
+  const t = (pestTarget || '').trim().toLowerCase();
+  return (
+    d === 'không_phát_hiện' ||
+    d === 'khong_phat_hien' ||
+    d.includes('không có') ||
+    d.includes('vườn sạch') ||
+    d.includes('sạch bệnh') ||
+    t.includes('không phát hiện')
+  );
+}
+
+export function formatMethodVietnamese(method?: string | null, activityType?: string | null): string {
+  if (!method) return '—';
+  const isIrrigation = activityType === 'IRRIGATION';
+  switch (method) {
+    case 'DRENCH':
+      return isIrrigation ? 'Tưới gốc thủ công' : 'Bón gốc / Rải phân';
+    case 'DRIP_EMITTER':
+      return 'Tưới nhỏ giọt';
+    case 'FOLIAR':
+      return isIrrigation ? 'Tưới phun mưa / phun sương' : 'Phun qua lá';
+    default:
+      return method;
+  }
+}
+
+const REVISION_FIELD_LABELS: Record<string, string> = {
+  activity_type: 'Loại công việc',
+  activity_date: 'Ngày thực hiện',
+  description: 'Ghi chú công việc',
+  material_id: 'Vật tư Kho HTX',
+  quantity_applied: 'Số lượng dùng',
+  unit: 'Đơn vị tính',
+  phi_days: 'Số ngày cách ly (PHI)',
+  active_ingredient: 'Hoạt chất',
+  resistance_group: 'Nhóm IRAC/FRAC',
+  is_external_purchase: 'Nguồn mua ngoài tiệm',
+  water_volume_liters: 'Lượng nước (Lít)',
+  application_equipment: 'Thiết bị phun/tưới',
+  fertigation_method: 'Cách bón / Cách tưới',
+  ec_solution: 'EC dung dịch tưới',
+  ec_drain: 'EC nước thoát',
+  ph_solution: 'Độ pH dung dịch',
+  tank_composition: 'Công thức Thùng A / Thùng B',
+  pest_target: 'Sâu bệnh ghi nhận',
+  pest_density: 'Mức độ sâu bệnh',
+  biocontrol_agent_name: 'Loài thiên địch',
+  biocontrol_release_rate: 'Mật độ thả thiên địch',
+  items: 'Danh sách thuốc phối trộn',
+};
+
+export function formatRevisionFieldLabel(key: string): string {
+  return REVISION_FIELD_LABELS[key] || key;
+}
+
+export function formatRevisionValue(key: string, val: unknown): string {
+  if (val === null || val === undefined || val === '') return 'Trống';
+  if (typeof val === 'boolean') return val ? 'Có' : 'Không';
+  if (key === 'activity_date' && typeof val === 'string') return formatVietnamDate(val);
+  if (key === 'activity_type' && typeof val === 'string') return getActivityFriendlyLabel(val);
+  if (key === 'unit' && typeof val === 'string') return formatFarmerUnitLabel(val);
+  if (key === 'fertigation_method' && typeof val === 'string') return formatMethodVietnamese(val);
+  if (key === 'items' && Array.isArray(val)) {
+    if (val.length === 0) return 'Không có thuốc';
+    return val
+      .map((it: any) => {
+        const name = it?.material_name || it?.item_name || 'Thuốc';
+        const qty = it?.quantity_applied != null ? `${it.quantity_applied} ${formatFarmerUnitLabel(it?.unit)}` : '';
+        return qty ? `${name} (${qty})` : name;
+      })
+      .join(' + ');
+  }
+  if (key === 'tank_composition' && typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    const parts: string[] = [];
+    if (obj.tank_a) parts.push(`Thùng A: ${String(obj.tank_a)}`);
+    if (obj.tank_b) parts.push(`Thùng B: ${String(obj.tank_b)}`);
+    return parts.length > 0 ? parts.join(' | ') : 'Trống';
+  }
+  if (typeof val === 'object') return JSON.stringify(val);
+  return String(val);
+}

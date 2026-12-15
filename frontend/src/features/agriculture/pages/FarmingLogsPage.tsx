@@ -259,6 +259,12 @@ export const FarmingLogsPage: React.FC = () => {
         onChangeUnverifyReason={data.setUnverifyReason}
         onCloseUnverifyModal={() => data.setUnverifyModalLog(null)}
         onConfirmUnverify={data.handleConfirmUnverify}
+        redVerifyModalLog={data.redVerifyModalLog}
+        redVerifyReason={data.redVerifyReason}
+        isRedVerifying={data.isRedVerifying}
+        onChangeRedVerifyReason={data.setRedVerifyReason}
+        onCloseRedVerifyModal={() => data.setRedVerifyModalLog(null)}
+        onConfirmRedVerify={data.handleConfirmRedVerify}
       />
 
       <IcsBatchVerifyModal

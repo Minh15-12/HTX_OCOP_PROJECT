@@ -144,14 +144,16 @@ export const FarmingLogsAllLogsSection: React.FC<FarmingLogsAllLogsSectionProps>
                 }}
                 className="min-h-[38px] px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:border-emerald-500"
               >
-                <option value="ALL">Tất cả hoạt động</option>
-                <option value="LAND_PREPARATION">Làm đất &amp; Xử lý giá thể</option>
-                <option value="FERTILIZATION">Bón phân &amp; Dinh dưỡng</option>
-                <option value="SPRAYING">Phun thuốc BVTV &amp; Chế phẩm</option>
-                <option value="BIOCONTROL">Thả Thiên Địch (Sinh học)</option>
-                <option value="IPM_SCOUTING">Điều tra Dịch hại (IPM)</option>
-                <option value="CARE">Chăm sóc &amp; Tỉa cành</option>
-                <option value="HARVEST">Thu hoạch</option>
+                <option value="ALL">Tất cả hoạt động (9 loại)</option>
+                <option value="LAND_PREPARATION">🚜 Làm đất &amp; Giá thể</option>
+                <option value="PLANTING">🌱 Trồng cây / Xuống giống</option>
+                <option value="IRRIGATION">💧 Tưới nước</option>
+                <option value="FERTILIZATION">🌿 Bón phân</option>
+                <option value="SPRAYING">🛡️ Phun thuốc sâu bệnh</option>
+                <option value="IPM_SCOUTING">🔍 Thăm vườn &amp; Sâu bệnh</option>
+                <option value="BIOCONTROL">🐞 Thả thiên địch</option>
+                <option value="CARE">✂️ Chăm sóc &amp; Tỉa cành</option>
+                <option value="HARVEST">🧺 Thu hoạch</option>
               </select>
             </div>
 

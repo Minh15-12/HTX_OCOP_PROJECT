@@ -17,6 +17,7 @@ interface FieldPhotoLightboxProps {
   onChangeIndex: (nextIndex: number) => void;
   onDeletePhoto?: (index: number) => void;
   title?: string;
+  imageAlt?: string;
 }
 
 export const FieldPhotoLightbox: React.FC<FieldPhotoLightboxProps> = ({
@@ -26,6 +27,7 @@ export const FieldPhotoLightbox: React.FC<FieldPhotoLightboxProps> = ({
   onChangeIndex,
   onDeletePhoto,
   title = 'Xem ảnh chụp tại ruộng',
+  imageAlt,
 }) => {
   const [zoom, setZoom] = useState<number>(1);
 
@@ -172,7 +174,7 @@ export const FieldPhotoLightbox: React.FC<FieldPhotoLightboxProps> = ({
 
         <img
           src={currentSrc}
-          alt={`Ảnh hiện trường ${activeIndex + 1}`}
+          alt={imageAlt || `Ảnh hiện trường ${activeIndex + 1}`}
           onClick={(e) => {
             e.stopPropagation();
             handleToggleQuickZoom();

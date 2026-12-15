@@ -500,12 +500,12 @@ test.describe.serial(
       expect(foundDupPhotoWarning).toBeTruthy();
 
       // Inspect queue item with unknown external pesticide GoldMancozeb 80WP (seeded on plotB: PLOT-TT-XV001-02 or similar YELLOW)
-      const extQueueItem = page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i }).first();
+      const extQueueItem = page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Phun thuốc sâu bệnh|Thuốc BVTV/i }).first();
       await expect(extQueueItem).toBeVisible();
-      const extCount = await page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i }).count();
+      const extCount = await page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Phun thuốc sâu bệnh|Thuốc BVTV/i }).count();
       let foundUnknownPromo = false;
       for (let idx = 0; idx < extCount; idx += 1) {
-        await page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i }).nth(idx).click();
+        await page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Phun thuốc sâu bệnh|Thuốc BVTV/i }).nth(idx).click();
         await page.waitForTimeout(400);
         if ((await page.getByText(/GoldMancozeb 80WP/i).count()) > 0) {
           foundUnknownPromo = true;
@@ -629,7 +629,7 @@ test.describe.serial(
         await expect(s3.page.locator('main select').first()).toHaveValue(mainActiveSeasonId, { timeout: 15000 });
         await s3.page.getByRole('button', { name: /Mở Soát Nhanh 2 Cột/i }).click();
 
-        const yellowBtns = s3.page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i });
+        const yellowBtns = s3.page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Phun thuốc sâu bệnh|Thuốc BVTV/i });
         const countY = await yellowBtns.count();
         let foundB = false;
         for (let i = 0; i < countY; i += 1) {
@@ -684,7 +684,7 @@ test.describe.serial(
 
         // 5a. Split-view duyệt Phiếu B (có Sửa lại v1 & lịch sử giải trình)
         await s5.page.getByRole('button', { name: /Mở Soát Nhanh 2 Cột/i }).click();
-        const yellowBtns = s5.page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i });
+        const yellowBtns = s5.page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Phun thuốc sâu bệnh|Thuốc BVTV/i });
         const countY = await yellowBtns.count();
         let foundResubmittedB = false;
         for (let i = 0; i < countY; i += 1) {
@@ -729,9 +729,10 @@ test.describe.serial(
         const batchSubmitBtn = batchModal.getByRole('button', { name: /Ký Duyệt Lô \(1 bản ghi\)/i });
         await expect(batchSubmitBtn).toBeDisabled();
 
-        // Bắt buộc mở xem nội dung & ảnh thực tế qua "Xem & Kiểm mẫu", rồi bấm "Xác nhận đã đọc & khớp thực tế"
+        // Bắt buộc mở xem nội dung & ảnh thực tế qua "Xem & Kiểm mẫu", có cả nút "Từ chối phiếu này" lẫn "Xác nhận đã đọc & khớp thực tế"
         const targetRow = rowItems.filter({ hasText: descGreen }).first();
         await targetRow.getByRole('button', { name: /Xem & Kiểm mẫu/i }).click();
+        await expect(targetRow.getByRole('button', { name: /Từ chối phiếu này/i })).toBeVisible();
         const confirmSpotBtn = targetRow.getByRole('button', { name: /Xác nhận đã đọc & khớp thực tế/i });
         await expect(confirmSpotBtn).toBeVisible();
         await confirmSpotBtn.click();
@@ -1083,7 +1084,7 @@ test.describe.serial(
 
         // 1. Split-View: bấm thực thi nút "Chuẩn hóa vào Từ điển HTX"
         await page.getByRole('button', { name: /Mở Soát Nhanh 2 Cột/i }).click();
-        const yellowBtns = page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i });
+        const yellowBtns = page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Phun thuốc sâu bệnh|Thuốc BVTV/i });
         const yCount = await yellowBtns.count();
         let foundPromote = false;
         for (let i = 0; i < yCount; i += 1) {

@@ -1,10 +1,10 @@
 import React from 'react';
-import { X } from 'lucide-react';
 import { FarmingLog } from '@/types/agriculture';
 import { QuickMobileLogModal } from './QuickMobileLogModal';
 import { FarmingLogDetailModal } from './FarmingLogDetailModal';
 import { EditFarmingLogModal } from './EditFarmingLogModal';
 import { DeleteFarmingLogModal } from './DeleteFarmingLogModal';
+import { FieldPhotoLightbox } from './field/FieldPhotoLightbox';
 
 interface FarmingLogModalsProps {
   isLogModalOpen: boolean;
@@ -16,7 +16,7 @@ interface FarmingLogModalsProps {
   onCloseDetailModal: () => void;
   onOpenEditFromDetail: (log: FarmingLog) => void;
   onOpenDeleteFromDetail: (log: FarmingLog) => void;
-  onVerifyLog?: (log: FarmingLog) => void;
+  onVerifyLog?: (log: FarmingLog, customNotes?: string) => Promise<void> | void;
   onRejectLog?: (log: FarmingLog) => void;
   onOpenCorrectFromDetail?: (log: FarmingLog) => void;
   onOpenAmendFromDetail?: (log: FarmingLog) => void;
@@ -92,22 +92,14 @@ export const FarmingLogModals: React.FC<FarmingLogModalsProps> = ({
         isDeleting={isDeleting}
       />
 
-      {selectedPhoto && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-xs animate-fade-in"
-          onClick={onClosePhoto}
-        >
-          <div className="relative max-w-3xl overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <button
-              onClick={onClosePhoto}
-              className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white transition hover:bg-black/90 cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-            <img src={selectedPhoto} alt="Minh chứng chi tiết" className="max-h-[80vh] w-auto" />
-          </div>
-        </div>
-      )}
+      <FieldPhotoLightbox
+        photos={selectedPhoto ? [selectedPhoto] : []}
+        activeIndex={selectedPhoto ? 0 : null}
+        onClose={onClosePhoto}
+        onChangeIndex={() => {}}
+        title="Minh chứng chi tiết"
+        imageAlt="Minh chứng chi tiết"
+      />
     </>
   );
 };

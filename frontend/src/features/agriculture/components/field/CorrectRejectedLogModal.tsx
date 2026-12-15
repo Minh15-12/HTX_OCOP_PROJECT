@@ -10,7 +10,14 @@ import {
 import { inventoryApi } from '@/services/inventoryApi';
 import { useToast } from '@/components/ui/ToastNotification';
 import { FieldTankMixSection } from './FieldTankMixSection';
+import { FieldFertigationSection } from './FieldFertigationSection';
+import { FieldActivityDetailSection } from './FieldActivityDetailSection';
 import { FieldPhotoLightbox } from './FieldPhotoLightbox';
+import {
+  formatVietnamDate,
+  getActivityFriendlyLabel,
+  getActivityIcon,
+} from './fieldActivityConfig';
 import { compressImage } from '../../utils/imageCompressor';
 import { useTankMixCompatibility } from '../../hooks/useTankMixCompatibility';
 import { useAuthStore } from '@/stores/authStore';
@@ -39,6 +46,24 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
   const [description, setDescription] = useState('');
   const [waterVolumeLiters, setWaterVolumeLiters] = useState('');
   const [tankMixItems, setTankMixItems] = useState<FarmingLogItem[]>([]);
+
+  // Trường chuyên biệt cho 8 hoạt động còn lại (Bón phân, Tưới nước, Thăm vườn, Thả thiên địch, Làm đất/Trồng cây)
+  const [fertigationMethod, setFertigationMethod] = useState<'DRIP_EMITTER' | 'DRENCH' | 'FOLIAR'>('DRENCH');
+  const [materialId, setMaterialId] = useState('');
+  const [materialName, setMaterialName] = useState('');
+  const [quantityApplied, setQuantityApplied] = useState('');
+  const [unit, setUnit] = useState('kg');
+  const [isExternalPurchase, setIsExternalPurchase] = useState(false);
+  const [ecSolution, setEcSolution] = useState('');
+  const [ecDrain, setEcDrain] = useState('');
+  const [phSolution, setPhSolution] = useState('');
+  const [tankCompositionA, setTankCompositionA] = useState('');
+  const [tankCompositionB, setTankCompositionB] = useState('');
+  const [pestTarget, setPestTarget] = useState('');
+  const [pestDensity, setPestDensity] = useState('');
+  const [biocontrolAgentName, setBiocontrolAgentName] = useState('');
+  const [biocontrolReleaseRate, setBiocontrolReleaseRate] = useState('');
+
   const [correctionReason, setCorrectionReason] = useState('');
   const [voidReason, setVoidReason] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
@@ -64,6 +89,25 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
       setActivityDate(log.activity_date || '');
       setDescription(log.description || '');
       setWaterVolumeLiters(log.water_volume_liters ? String(log.water_volume_liters) : '');
+      setFertigationMethod((log.fertigation_method as any) || (log.activity_type === 'IRRIGATION' ? 'DRIP_EMITTER' : 'DRENCH'));
+      setMaterialId(log.material_id || '');
+      setMaterialName(log.material_name || '');
+      setQuantityApplied(log.quantity_applied != null ? String(log.quantity_applied) : '');
+      setUnit(log.unit || 'kg');
+      setIsExternalPurchase(Boolean(log.is_external_purchase));
+      setEcSolution(log.ec_solution != null ? String(log.ec_solution) : '');
+      setEcDrain(log.ec_drain != null ? String(log.ec_drain) : '');
+      setPhSolution(log.ph_solution != null ? String(log.ph_solution) : '');
+      setTankCompositionA(
+        typeof log.tank_composition?.tank_a === 'string' ? log.tank_composition.tank_a : ''
+      );
+      setTankCompositionB(
+        typeof log.tank_composition?.tank_b === 'string' ? log.tank_composition.tank_b : ''
+      );
+      setPestTarget(log.pest_target || '');
+      setPestDensity(log.pest_density || '');
+      setBiocontrolAgentName(log.biocontrol_agent_name || '');
+      setBiocontrolReleaseRate(log.biocontrol_release_rate || '');
       setCorrectionReason('');
       setVoidReason('');
       setPhotos(Array.isArray(log.attachment_reference) ? log.attachment_reference.filter(Boolean) : []);
@@ -91,13 +135,17 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
     }
   }, [log, isOpen]);
 
-  const isSprayMode = log?.activity_type === 'SPRAYING' || tankMixItems.length > 0;
+  const actType = log?.activity_type || 'CARE';
+  const isSprayMode = actType === 'SPRAYING' || tankMixItems.length > 0;
+  const isFertMode = !isSprayMode && (actType === 'FERTILIZATION' || actType === 'FERTILIZING');
+  const isOtherDetailMode = !isSprayMode && !isFertMode;
+
   const { compatResult, isCheckingCompat, catalogIngredients } = useTankMixCompatibility({
-    enabled: Boolean(isOpen && log && isSprayMode && tab === 'CORRECT'),
+    enabled: Boolean(isOpen && log && (isSprayMode || actType === 'BIOCONTROL') && tab === 'CORRECT'),
     plotId: log?.plot_id,
     activityDate,
-    activityType: log?.activity_type || 'SPRAYING',
-    items: tankMixItems,
+    activityType: actType,
+    items: isSprayMode ? tankMixItems : [],
   });
 
   if (!isOpen || !log) return null;
@@ -109,6 +157,26 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
   const effectivePhi = Math.max(maxPhiDays, compatResult?.max_phi_days || 0);
   const safeHarvestDate = calculateSafeHarvestDate(activityDate, effectivePhi);
 
+  const handleSelectSingleMaterial = (id: string) => {
+    setMaterialId(id);
+    const found = warehouseMaterials.find((m) => m.id === id);
+    if (found) {
+      setMaterialName(found.name);
+      setUnit(found.usageUnit || found.unit || 'kg');
+    } else {
+      setMaterialName('');
+    }
+  };
+
+  const handleAppendDescriptionChip = (chipText: string) => {
+    setDescription((prev) => {
+      const trimmed = prev.trim();
+      if (!trimmed) return chipText;
+      if (trimmed.toLowerCase().includes(chipText.toLowerCase())) return prev;
+      return `${trimmed}. ${chipText}`;
+    });
+  };
+
   const handleCorrectSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -118,6 +186,14 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
       return;
     }
 
+    const tankComposition =
+      tankCompositionA.trim() || tankCompositionB.trim()
+        ? {
+            ...(tankCompositionA.trim() ? { tank_a: tankCompositionA.trim() } : {}),
+            ...(tankCompositionB.trim() ? { tank_b: tankCompositionB.trim() } : {}),
+          }
+        : undefined;
+
     try {
       setSubmitting(true);
       await correctAndResubmitFarmingLog(log.id, {
@@ -126,6 +202,36 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
         water_volume_liters: waterVolumeLiters ? parseFloat(waterVolumeLiters) : undefined,
         phi_days: effectivePhi,
         items: isSprayMode ? tankMixItems : undefined,
+        ...(isFertMode || actType === 'IRRIGATION' ? { fertigation_method: fertigationMethod } : {}),
+        ...(isFertMode || actType === 'LAND_PREPARATION' || actType === 'PLANTING'
+          ? {
+              material_id: materialId || undefined,
+              material_name: materialName || undefined,
+              quantity_applied: quantityApplied ? parseFloat(quantityApplied) : undefined,
+              unit: unit || undefined,
+              is_external_purchase: isExternalPurchase,
+            }
+          : {}),
+        ...(isFertMode
+          ? {
+              ec_solution: ecSolution ? parseFloat(ecSolution) : undefined,
+              ec_drain: ecDrain ? parseFloat(ecDrain) : undefined,
+              ph_solution: phSolution ? parseFloat(phSolution) : undefined,
+              tank_composition: tankComposition,
+            }
+          : {}),
+        ...(actType === 'IPM_SCOUTING'
+          ? {
+              pest_target: pestTarget.trim() || undefined,
+              pest_density: pestDensity.trim() || undefined,
+            }
+          : {}),
+        ...(actType === 'BIOCONTROL'
+          ? {
+              biocontrol_agent_name: biocontrolAgentName.trim() || undefined,
+              biocontrol_release_rate: biocontrolReleaseRate.trim() || undefined,
+            }
+          : {}),
         attachment_reference: photos.length > 0 ? photos : undefined,
         correction_reason: correctionReason.trim(),
       });
@@ -166,7 +272,8 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
           <div>
             <h3 className="text-sm font-black">Xử Lý Nhật Ký Sai Sót / Bị Từ Chối ICS</h3>
             <p className="text-[11px] text-slate-300 mt-0.5">
-              Thửa <span className="font-mono font-bold text-emerald-300">{log.plot_code}</span> &bull; Ngày {log.activity_date} &bull; Phiên bản sửa: {log.revision_count || 0}
+              Thửa <span className="font-mono font-bold text-emerald-300">{log.plot_code}</span> &bull;{' '}
+              {getActivityIcon(actType)} {getActivityFriendlyLabel(actType)} &bull; Ngày {formatVietnamDate(log.activity_date)} &bull; Phiên bản sửa: {log.revision_count || 0}
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-full hover:bg-slate-800 cursor-pointer">
@@ -206,7 +313,7 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
               </div>
               <div className="pt-2 border-t border-rose-200/80 text-[11px] text-rose-900 flex flex-wrap gap-x-4 gap-y-1">
                 <span><strong>Bước 1:</strong> Đọc kỹ lý do ở trên</span>
-                <span><strong>Bước 2:</strong> Sửa số/ngày/thuốc hoặc chọn tab <em>Đánh dấu Hủy</em> nếu bấm trùng</span>
+                <span><strong>Bước 2:</strong> Sửa đúng thông tin/thuốc/ảnh hoặc chọn tab <em>Đánh dấu Hủy</em> nếu bấm trùng</span>
                 <span><strong>Bước 3:</strong> Bấm chạm mẫu giải trình nhanh &amp; Gửi lại</span>
               </div>
             </div>
@@ -280,6 +387,70 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
                       return next;
                     })
                   }
+                />
+              )}
+
+              {isFertMode && (
+                <FieldFertigationSection
+                  warehouseMaterials={warehouseMaterials}
+                  materialsLoading={loadingMaterials}
+                  materialsError={materialsError}
+                  onRetryMaterials={() => void refetchMaterials()}
+                  fertigationMethod={fertigationMethod}
+                  onChangeFertigationMethod={setFertigationMethod}
+                  fertMaterialId={materialId}
+                  onSelectFertMaterial={handleSelectSingleMaterial}
+                  fertQuantityApplied={quantityApplied}
+                  onChangeFertQuantityApplied={setQuantityApplied}
+                  fertUnit={unit}
+                  onChangeFertUnit={setUnit}
+                  fertIsExternalPurchase={isExternalPurchase}
+                  onChangeFertIsExternalPurchase={setIsExternalPurchase}
+                  ecSolution={ecSolution}
+                  onChangeEcSolution={setEcSolution}
+                  ecDrain={ecDrain}
+                  onChangeEcDrain={setEcDrain}
+                  phSolution={phSolution}
+                  onChangePhSolution={setPhSolution}
+                  tankCompositionA={tankCompositionA}
+                  onChangeTankCompositionA={setTankCompositionA}
+                  tankCompositionB={tankCompositionB}
+                  onChangeTankCompositionB={setTankCompositionB}
+                />
+              )}
+
+              {isOtherDetailMode && (
+                <FieldActivityDetailSection
+                  activityType={actType}
+                  warehouseMaterials={warehouseMaterials}
+                  materialsLoading={loadingMaterials}
+                  materialsError={materialsError}
+                  onRetryMaterials={() => void refetchMaterials()}
+                  irrigationMethod={fertigationMethod}
+                  onChangeIrrigationMethod={setFertigationMethod}
+                  waterVolumeLiters={waterVolumeLiters}
+                  onChangeWaterVolumeLiters={setWaterVolumeLiters}
+                  pestTarget={pestTarget}
+                  onChangePestTarget={setPestTarget}
+                  pestDensity={pestDensity}
+                  onChangePestDensity={setPestDensity}
+                  biocontrolAgentName={biocontrolAgentName}
+                  onChangeBiocontrolAgentName={setBiocontrolAgentName}
+                  biocontrolReleaseRate={biocontrolReleaseRate}
+                  onChangeBiocontrolReleaseRate={setBiocontrolReleaseRate}
+                  compatResult={compatResult}
+                  isCheckingCompat={isCheckingCompat}
+                  prepMaterialId={materialId}
+                  onSelectPrepMaterial={handleSelectSingleMaterial}
+                  prepQuantity={quantityApplied}
+                  onChangePrepQuantity={setQuantityApplied}
+                  prepUnit={unit}
+                  onChangePrepUnit={setUnit}
+                  prepIsExternal={isExternalPurchase}
+                  onChangePrepIsExternal={setIsExternalPurchase}
+                  selectedPlotCode={log.plot_code || ''}
+                  description={description}
+                  onAppendDescriptionChip={handleAppendDescriptionChip}
                 />
               )}
 
@@ -361,8 +532,8 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
                   {[
                     'Ghi nhầm liều lượng / đơn vị, đã chỉnh đúng theo vỏ bao',
                     'Đã tách 2 thuốc thành 2 lần phun riêng biệt',
-                    'Ghi nhầm ngày thực hiện, đã chỉnh đúng ngày phun',
-                    'Đã bổ sung tên thuốc mua ngoài danh mục theo thực tế',
+                    'Ghi nhầm ngày thực hiện, đã chỉnh đúng ngày làm',
+                    'Đã bổ sung đầy đủ ảnh chụp và thông số thực tế ngoài vườn',
                   ].map((preset) => (
                     <button
                       key={preset}

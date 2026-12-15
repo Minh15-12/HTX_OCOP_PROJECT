@@ -24,6 +24,14 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Pagination } from '@/components/ui/Pagination';
 import { ACTIVITY_TYPES_META } from '@/types/agriculture';
 import type { FarmingLog } from '@/types/agriculture';
+import {
+  formatFarmerUnitLabel,
+  formatMethodVietnamese,
+  formatVietnamDate,
+  getActivityFriendlyLabel,
+  getActivityIcon,
+  isCleanPestDensity,
+} from './field/fieldActivityConfig';
 
 interface FarmingLogsTableProps {
   logsList: FarmingLog[];
@@ -131,12 +139,13 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                     <div className="flex items-center justify-between gap-2 mb-2">
                       <div className="flex items-center gap-1.5 font-black text-xs text-slate-900">
                         <Calendar className="w-4 h-4 text-emerald-700" />
-                        <span>{log.activity_date}</span>
+                        <span>{formatVietnamDate(log.activity_date)}</span>
                       </div>
                       <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold border ${actMeta.badgeClass}`}
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-extrabold border ${actMeta.badgeClass}`}
                       >
-                        {actMeta.label}
+                        <span>{getActivityIcon(log.activity_type)}</span>
+                        <span>{getActivityFriendlyLabel(log.activity_type, actMeta.label)}</span>
                       </span>
                     </div>
 
@@ -163,7 +172,7 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                     <th className="py-3 px-4">Ngày ghi</th>
                     <th className="py-3 px-4">Thửa đất</th>
                     <th className="py-3 px-4">Hoạt động</th>
-                    <th className="py-3 px-4">Vật tư & Liều lượng</th>
+                    <th className="py-3 px-4">Chi tiết &amp; Vật tư</th>
                     <th className="py-3 px-4">Cách ly PHI</th>
                     <th className="py-3 px-4">Thẩm định ICS</th>
                     <th className="py-3 px-4">Ảnh & GPS</th>
@@ -190,16 +199,17 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                         }`}
                       >
                         <td className="py-3 px-4 font-mono font-bold text-slate-900 whitespace-nowrap">
-                          {log.activity_date}
+                          {formatVietnamDate(log.activity_date)}
                         </td>
                         <td className="py-3 px-4 font-semibold text-slate-800">
                           {log.plot_name || log.plot_code || log.farm_plot_id}
                         </td>
                         <td className="py-3 px-4">
                           <span
-                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border ${actMeta.badgeClass}`}
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border ${actMeta.badgeClass}`}
                           >
-                            {actMeta.label}
+                            <span>{getActivityIcon(log.activity_type)}</span>
+                            <span>{getActivityFriendlyLabel(log.activity_type, actMeta.label)}</span>
                           </span>
                           {log.description && (
                             <p className="text-[11px] text-slate-500 mt-1 whitespace-normal break-words max-w-[220px]">
@@ -213,32 +223,65 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                               <div>
                                 {log.items!.length > 1 && (
                                   <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-black bg-purple-100 text-purple-800 border border-purple-200 mb-1">
-                                    Tank-Mix ({log.items!.length} món)
+                                    Pha chung ({log.items!.length} loại)
                                   </span>
                                 )}
                                 {log.items!.map((it, idx) => (
                                   <div key={idx} className="text-[11px] text-slate-800">
-                                    • {it.item_name || it.material_name} ({it.dosage_per_ha ? `${it.dosage_per_ha}/ha` : `${it.quantity_applied || ''} ${it.unit || ''}`})
+                                    • {it.material_name || it.item_name} (
+                                    {it.dosage_per_ha
+                                      ? `${it.dosage_per_ha}/ha`
+                                      : `${it.quantity_applied || ''} ${formatFarmerUnitLabel(it.unit)}`}
+                                    )
                                   </div>
                                 ))}
+                                {log.water_volume_liters ? (
+                                  <div className="text-[10.5px] text-sky-800 font-semibold">
+                                    💧 Pha {log.water_volume_liters} Lít nước
+                                  </div>
+                                ) : null}
+                              </div>
+                            ) : log.activity_type === 'IRRIGATION' ? (
+                              <div className="text-[11px] text-sky-900 font-semibold">
+                                💧 {formatMethodVietnamese(log.fertigation_method, 'IRRIGATION')}
+                                {log.water_volume_liters ? ` • ${log.water_volume_liters.toLocaleString('vi-VN')} Lít` : ''}
+                              </div>
+                            ) : log.activity_type === 'IPM_SCOUTING' ? (
+                              <div className="text-[11px]">
+                                {isCleanPestDensity(log.pest_density, log.pest_target) ? (
+                                  <span className="text-emerald-700 font-bold">✅ Vườn khỏe, sạch sâu bệnh</span>
+                                ) : (
+                                  <span className="text-purple-900 font-semibold">
+                                    🔍 {log.pest_target || 'Thăm vườn'}
+                                    {log.pest_density ? ` (${log.pest_density})` : ''}
+                                  </span>
+                                )}
+                              </div>
+                            ) : log.activity_type === 'BIOCONTROL' ? (
+                              <div className="text-[11px] text-teal-900 font-semibold">
+                                🐞 {log.biocontrol_agent_name || 'Thả thiên địch sinh học'}
+                                {log.biocontrol_release_rate ? ` • ${log.biocontrol_release_rate}` : ''}
                               </div>
                             ) : log.ec_solution ? (
                               <div className="text-[11px] font-mono font-bold text-teal-800">
-                                Dinh dưỡng Fertigation: EC {log.ec_solution} | pH {log.ph_solution || '6.0'}
+                                {log.material_name ? `${log.material_name} • ` : ''}EC {log.ec_solution} | pH {log.ph_solution || '6.0'}
                               </div>
                             ) : log.materials_used && log.materials_used.length > 0 ? (
                               log.materials_used.map((m: any, idx: number) => (
                                 <span key={idx}>
                                   {m.material_name || m.name} ({m.quantity || m.amount}{' '}
-                                  {m.unit || 'L'})
+                                  {formatFarmerUnitLabel(m.unit || 'L')})
                                 </span>
                               ))
                             ) : log.material_name ? (
                               <span>
-                                {log.material_name} ({log.quantity_applied || ''} {log.unit || ''})
+                                {log.material_name} ({log.quantity_applied || ''} {formatFarmerUnitLabel(log.unit)})
+                                {log.fertigation_method
+                                  ? ` • ${formatMethodVietnamese(log.fertigation_method, log.activity_type)}`
+                                  : ''}
                               </span>
                             ) : (
-                              <span className="text-slate-400 italic">Không dùng vật tư</span>
+                              <span className="text-slate-400 italic">Công việc thủ công (không dùng vật tư)</span>
                             )}
                           </div>
                         </td>
@@ -246,7 +289,7 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                           {hasQuarantine ? (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
                               <ShieldAlert className="w-3 h-3 text-rose-600" />
-                              {log.phi_days} ngày (đến {log.safe_harvest_date || 'N/A'})
+                              {log.phi_days} ngày (đến {formatVietnamDate(log.safe_harvest_date)})
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-medium bg-emerald-50 text-emerald-700">

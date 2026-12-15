@@ -16,6 +16,11 @@ import {
   Ban
 } from 'lucide-react';
 import type { FarmingLog } from '@/types/agriculture';
+import {
+  formatFarmerUnitLabel,
+  formatVietnamDate,
+  isCleanPestDensity,
+} from '../field/fieldActivityConfig';
 
 interface IpmPestControlTabProps {
   logs: FarmingLog[];
@@ -174,12 +179,13 @@ export const IpmPestControlTab: React.FC<IpmPestControlTabProps> = ({
                 <th className="py-3 px-4">Nhóm IRAC/FRAC</th>
                 <th className="py-3 px-4">Số Lô & Phiếu Kho</th>
                 <th className="py-3 px-4">Thời gian cách ly PHI</th>
+                <th className="py-3 px-4">Trạng thái ICS</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {ipmLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-400">
                     <ShieldAlert className="w-10 h-10 mx-auto text-slate-300 mb-2" />
                     <p className="font-medium text-slate-500">Chưa có bản ghi dịch hại hoặc BVTV nào</p>
                     <p className="text-xs text-slate-400 mt-1">Bấm nút "Ghi Nhật Ký IPM / BVTV" để bắt đầu theo dõi</p>
@@ -208,7 +214,7 @@ export const IpmPestControlTab: React.FC<IpmPestControlTabProps> = ({
                       className="hover:bg-slate-50/80 cursor-pointer transition"
                     >
                       <td className="py-3.5 px-4 font-mono font-medium text-slate-800 whitespace-nowrap">
-                        {log.activity_date}
+                        {formatVietnamDate(log.activity_date)}
                       </td>
                       <td className="py-3.5 px-4 font-semibold text-slate-800 whitespace-nowrap">
                         Thửa {log.plot_code}
@@ -216,15 +222,15 @@ export const IpmPestControlTab: React.FC<IpmPestControlTabProps> = ({
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         {isScouting ? (
                           <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-200">
-                            Điều tra IPM
+                            🔍 Thăm vườn &amp; Sâu bệnh
                           </span>
                         ) : isBiocontrol ? (
                           <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-teal-50 text-teal-700 border border-teal-200">
-                            Thả Thiên Địch
+                            🐞 Thả thiên địch
                           </span>
                         ) : (
                           <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                            Thuốc BVTV
+                            🛡️ Phun thuốc sâu bệnh
                           </span>
                         )}
                       </td>
@@ -234,10 +240,10 @@ export const IpmPestControlTab: React.FC<IpmPestControlTabProps> = ({
                             {log.pest_target || (isScouting ? 'Kiểm tra sinh vật hại' : isBiocontrol ? 'Phòng trừ sinh học' : 'Phun bảo vệ thực vật')}
                           </p>
                           <p
-                            className={`font-mono text-[11px] ${
-                              log.pest_density === 'KHÔNG_PHÁT_HIỆN' || !log.pest_density
+                            className={`text-[11px] ${
+                              isCleanPestDensity(log.pest_density, log.pest_target) || !log.pest_density
                                 ? 'text-emerald-600 font-semibold'
-                                : 'text-amber-700'
+                                : 'text-amber-700 font-semibold'
                             }`}
                           >
                             {log.pest_density || (isScouting ? 'Không phát hiện (Sạch sâu bệnh)' : '—')}
@@ -250,19 +256,19 @@ export const IpmPestControlTab: React.FC<IpmPestControlTabProps> = ({
                             <>
                               {log.items!.length > 1 && (
                                 <span className="inline-block px-2 py-0.5 rounded text-[10px] font-black bg-purple-100 text-purple-800 border border-purple-200">
-                                  Tank-Mix ({log.items!.length} thuốc)
+                                  Pha chung ({log.items!.length} thuốc)
                                 </span>
                               )}
                               {log.items!.map((it, idx) => (
                                 <div key={idx} className="leading-snug">
-                                  <span className="font-bold text-slate-900">• {it.item_name || it.material_name}</span>
+                                  <span className="font-bold text-slate-900">• {it.material_name || it.item_name}</span>
                                   <span className="text-slate-600 ml-1">
-                                    ({it.quantity_applied} {it.unit})
+                                    ({it.quantity_applied} {formatFarmerUnitLabel(it.unit)})
                                   </span>
                                   {it.active_ingredient && (
                                     <span className="block text-[11px] text-slate-500 pl-2.5">
                                       HC: {it.active_ingredient}
-                                      {it.phi_days ? ` • PHI ${it.phi_days}n` : ''}
+                                      {it.phi_days ? ` • Cách ly ${it.phi_days} ngày` : ''}
                                     </span>
                                   )}
                                 </div>
@@ -271,13 +277,22 @@ export const IpmPestControlTab: React.FC<IpmPestControlTabProps> = ({
                           ) : (
                             <>
                               <p className="font-semibold text-slate-800 break-words">
-                                {log.material_name || log.biocontrol_agent_name || (isScouting ? 'Khảo sát không dùng thuốc' : 'Chưa ghi tên vật tư')}
+                                {log.material_name || log.biocontrol_agent_name || (isScouting ? 'Thăm vườn không dùng thuốc' : 'Chưa ghi tên vật tư')}
                               </p>
                               <p className="text-slate-500 text-[11px]">
-                                Hoạt chất:{' '}
-                                <span className="font-semibold text-slate-700">
-                                  {log.active_ingredient || (isBiocontrol ? 'Thiên địch sinh học' : '—')}
-                                </span>
+                                {isBiocontrol ? (
+                                  <>
+                                    Mật độ thả:{' '}
+                                    <span className="font-semibold text-teal-800">
+                                      {log.biocontrol_release_rate || 'Thả theo khuyến nghị'}
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    Hoạt chất:{' '}
+                                    <span className="font-semibold text-slate-700">{log.active_ingredient || '—'}</span>
+                                  </>
+                                )}
                               </p>
                             </>
                           )}
@@ -320,11 +335,30 @@ export const IpmPestControlTab: React.FC<IpmPestControlTabProps> = ({
                               PHI: {log.phi_days} ngày
                             </span>
                             <p className="text-[11px] text-slate-500">
-                              An toàn: <span className="font-medium text-emerald-700">{log.safe_harvest_date || '—'}</span>
+                              An toàn: <span className="font-medium text-emerald-700">{formatVietnamDate(log.safe_harvest_date)}</span>
                             </p>
                           </div>
                         ) : (
                           <span className="text-xs text-slate-400 italic">0 ngày (An toàn)</span>
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 whitespace-nowrap text-xs">
+                        {(log.status || 'SUBMITTED').toUpperCase() === 'VERIFIED' ? (
+                          <span className="px-2 py-0.5 rounded-md font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                            Đã duyệt
+                          </span>
+                        ) : (log.status || '').toUpperCase() === 'REJECTED' ? (
+                          <span className="px-2 py-0.5 rounded-md font-bold bg-rose-50 text-rose-800 border border-rose-200">
+                            Từ chối
+                          </span>
+                        ) : (log.status || '').toUpperCase() === 'VOIDED' ? (
+                          <span className="px-2 py-0.5 rounded-md font-bold bg-slate-200 text-slate-700 line-through">
+                            Đã hủy
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-md font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                            Chờ duyệt
+                          </span>
                         )}
                       </td>
                     </tr>

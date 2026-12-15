@@ -14,6 +14,11 @@ import {
   Sparkles
 } from 'lucide-react';
 import type { FarmingLog } from '@/types/agriculture';
+import {
+  formatFarmerUnitLabel,
+  formatMethodVietnamese,
+  formatVietnamDate,
+} from '../field/fieldActivityConfig';
 
 interface FertigationLogTabProps {
   logs: FarmingLog[];
@@ -31,11 +36,12 @@ export const FertigationLogTab: React.FC<FertigationLogTabProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [methodFilter, setMethodFilter] = useState<string>('ALL');
 
-  // Lọc chỉ các log dinh dưỡng hoặc tưới phân
+  // Lọc các log bón phân, tưới nước & tưới phân Fertigation
   const fertigationLogs = logs.filter((log) => {
     const isFert =
       log.activity_type === 'FERTILIZATION' ||
       log.activity_type === 'FERTILIZING' ||
+      log.activity_type === 'IRRIGATION' ||
       Boolean(log.fertigation_method) ||
       Boolean(log.ec_solution) ||
       Boolean(log.tank_composition);
@@ -51,11 +57,20 @@ export const FertigationLogTab: React.FC<FertigationLogTabProps> = ({
       const matchMat = log.material_name?.toLowerCase().includes(term);
       const matchItems = log.items?.some((it) => it.material_name?.toLowerCase().includes(term));
       const matchLot = log.material_lot_number?.toLowerCase().includes(term);
-      return matchPlot || matchMat || matchItems || matchLot;
+      const matchDesc = log.description?.toLowerCase().includes(term);
+      return matchPlot || matchMat || matchItems || matchLot || matchDesc;
     }
 
     return true;
   });
+
+  // Tính trung bình thật từ dữ liệu mùa vụ (không giả lập số cứng)
+  const ecSolValues = fertigationLogs.map((l) => l.ec_solution).filter((v): v is number => typeof v === 'number' && v > 0);
+  const ecDrainValues = fertigationLogs.map((l) => l.ec_drain).filter((v): v is number => typeof v === 'number' && v > 0);
+  const phValues = fertigationLogs.map((l) => l.ph_solution).filter((v): v is number => typeof v === 'number' && v > 0);
+  const avgEcSol = ecSolValues.length > 0 ? (ecSolValues.reduce((a, b) => a + b, 0) / ecSolValues.length).toFixed(2) : null;
+  const avgEcDrain = ecDrainValues.length > 0 ? (ecDrainValues.reduce((a, b) => a + b, 0) / ecDrainValues.length).toFixed(2) : null;
+  const avgPh = phValues.length > 0 ? (phValues.reduce((a, b) => a + b, 0) / phValues.length).toFixed(2) : null;
 
   return (
     <div className="space-y-5">
@@ -76,8 +91,12 @@ export const FertigationLogTab: React.FC<FertigationLogTabProps> = ({
             <Beaker className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-xs text-slate-500 font-medium">EC Dung Dịch Chuẩn</p>
-            <p className="text-xl font-bold text-blue-600">1.8 - 2.2 <span className="text-xs font-normal text-slate-500">mS/cm</span></p>
+            <p className="text-xs text-slate-500 font-medium">EC Dung Dịch TB mùa vụ</p>
+            <p className="text-xl font-bold text-blue-600">
+              {avgEcSol ?? 'Chưa đo'}{' '}
+              {avgEcSol && <span className="text-xs font-normal text-slate-500">mS/cm</span>}
+            </p>
+            <p className="text-[10.5px] text-slate-400">Ngưỡng chuẩn: 1.8 – 2.2 mS/cm</p>
           </div>
         </div>
 
@@ -86,8 +105,12 @@ export const FertigationLogTab: React.FC<FertigationLogTabProps> = ({
             <Thermometer className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-xs text-slate-500 font-medium">EC Nước Thoát / Rễ</p>
-            <p className="text-xl font-bold text-purple-600">2.2 - 2.5 <span className="text-xs font-normal text-slate-500">mS/cm</span></p>
+            <p className="text-xs text-slate-500 font-medium">EC Nước Thoát TB mùa vụ</p>
+            <p className="text-xl font-bold text-purple-600">
+              {avgEcDrain ?? 'Chưa đo'}{' '}
+              {avgEcDrain && <span className="text-xs font-normal text-slate-500">mS/cm</span>}
+            </p>
+            <p className="text-[10.5px] text-slate-400">Ngưỡng chuẩn: 2.2 – 2.5 mS/cm</p>
           </div>
         </div>
 
@@ -96,8 +119,9 @@ export const FertigationLogTab: React.FC<FertigationLogTabProps> = ({
             <CheckCircle className="w-5 h-5" />
           </div>
           <div>
-            <p className="text-xs text-slate-500 font-medium">pH Dung Dịch Đạt Chuẩn</p>
-            <p className="text-xl font-bold text-teal-600">5.8 - 6.2</p>
+            <p className="text-xs text-slate-500 font-medium">pH Dung Dịch TB mùa vụ</p>
+            <p className="text-xl font-bold text-teal-600">{avgPh ?? 'Chưa đo'}</p>
+            <p className="text-[10.5px] text-slate-400">Ngưỡng chuẩn: 5.8 – 6.2</p>
           </div>
         </div>
       </div>
@@ -155,13 +179,14 @@ export const FertigationLogTab: React.FC<FertigationLogTabProps> = ({
                 <th className="py-3 px-4 text-center">pH Dung Dịch</th>
                 <th className="py-3 px-4">Thùng A & Thùng B / Phân bón</th>
                 <th className="py-3 px-4">Số Lô (Lot/LSX) & Phiếu Kho</th>
+                <th className="py-3 px-4">Trạng thái ICS</th>
                 <th className="py-3 px-4">Người thực hiện</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {fertigationLogs.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={9} className="py-12 text-center text-slate-400">
                     <Droplets className="w-10 h-10 mx-auto text-slate-300 mb-2" />
                     <p className="font-medium text-slate-500">Chưa có bản ghi dinh dưỡng & tưới phân nào</p>
                     <p className="text-xs text-slate-400 mt-1">Bấm nút "Thêm Lượt Dinh Dưỡng" để ghi nhận quy trình châm phân Fertigation</p>
@@ -169,18 +194,23 @@ export const FertigationLogTab: React.FC<FertigationLogTabProps> = ({
                 </tr>
               ) : (
                 fertigationLogs.map((log) => {
+                  const methodLabel = formatMethodVietnamese(log.fertigation_method, log.activity_type);
                   const methodBadge =
-                    log.fertigation_method === 'FOLIAR' ? (
+                    log.activity_type === 'IRRIGATION' ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-sky-50 text-sky-700 border border-sky-200">
+                        💧 {methodLabel !== '—' ? methodLabel : 'Tưới nước'}
+                      </span>
+                    ) : log.fertigation_method === 'FOLIAR' ? (
                       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-amber-50 text-amber-700 border border-amber-200">
-                        Phun qua lá
+                        {methodLabel}
                       </span>
                     ) : log.fertigation_method === 'DRENCH' ? (
                       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">
-                        Tưới gốc
+                        {methodLabel}
                       </span>
                     ) : log.fertigation_method === 'DRIP_EMITTER' ? (
                       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        Nhỏ giọt que ghim
+                        {methodLabel}
                       </span>
                     ) : (
                       <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
@@ -194,7 +224,8 @@ export const FertigationLogTab: React.FC<FertigationLogTabProps> = ({
                     (log.tank_composition && (log.tank_composition.tank_a || log.tank_composition.tank_b)
                       ? [log.tank_composition.tank_a, log.tank_composition.tank_b].filter(Boolean).join(' + ')
                       : null) ||
-                    '—';
+                    (log.activity_type === 'IRRIGATION' ? 'Tưới nước sạch' : '—');
+                  const statusUpper = (log.status || 'SUBMITTED').toUpperCase();
 
                   return (
                     <tr
@@ -203,7 +234,7 @@ export const FertigationLogTab: React.FC<FertigationLogTabProps> = ({
                       className="hover:bg-slate-50/80 cursor-pointer transition"
                     >
                       <td className="py-3.5 px-4 font-mono font-medium text-slate-800 whitespace-nowrap">
-                        {log.activity_date}
+                        {formatVietnamDate(log.activity_date)}
                       </td>
                       <td className="py-3.5 px-4 font-semibold text-slate-800 whitespace-nowrap">
                         Thửa {log.plot_code || '—'}
@@ -229,7 +260,9 @@ export const FertigationLogTab: React.FC<FertigationLogTabProps> = ({
                             Lượng dùng:{' '}
                             <span className="font-semibold text-slate-700">
                               {log.quantity_applied !== null && log.quantity_applied !== undefined
-                                ? `${log.quantity_applied} ${log.unit || ''}`.trim()
+                                ? `${log.quantity_applied} ${formatFarmerUnitLabel(log.unit)}`.trim()
+                                : log.water_volume_liters
+                                ? `${log.water_volume_liters.toLocaleString('vi-VN')} Lít nước`
                                 : '—'}
                             </span>
                           </p>
@@ -244,6 +277,25 @@ export const FertigationLogTab: React.FC<FertigationLogTabProps> = ({
                             {log.material_export_slip_code || (log.is_external_purchase ? 'Tự mua ngoài' : '—')}
                           </p>
                         </div>
+                      </td>
+                      <td className="py-3.5 px-4 whitespace-nowrap text-xs">
+                        {statusUpper === 'VERIFIED' ? (
+                          <span className="px-2 py-0.5 rounded-md font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                            Đã duyệt
+                          </span>
+                        ) : statusUpper === 'REJECTED' ? (
+                          <span className="px-2 py-0.5 rounded-md font-bold bg-rose-50 text-rose-800 border border-rose-200">
+                            Từ chối
+                          </span>
+                        ) : statusUpper === 'VOIDED' ? (
+                          <span className="px-2 py-0.5 rounded-md font-bold bg-slate-200 text-slate-700 line-through">
+                            Đã hủy
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-md font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                            Chờ duyệt
+                          </span>
+                        )}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap text-slate-600 text-xs">
                         {log.performer_name || '—'}
