@@ -1,10 +1,11 @@
-import React from 'react';
-import { Camera, MapPin, Mic, MicOff, Loader2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { Camera, MapPin, Mic, MicOff, Loader2, ZoomIn } from 'lucide-react';
 import type { ActivityType } from '@/types/agriculture';
 import {
   FIELD_ENTRY_ACTIVITY_MAP,
   FIELD_QUICK_NOTES_BY_ACTIVITY,
 } from './fieldActivityConfig';
+import { FieldPhotoLightbox } from './FieldPhotoLightbox';
 
 interface FieldGpsPhotoSectionProps {
   activityType: ActivityType;
@@ -57,6 +58,7 @@ export const FieldGpsPhotoSection: React.FC<FieldGpsPhotoSectionProps> = ({
   onPhotoCapture,
   onRemovePhoto,
 }) => {
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const quickNotes = FIELD_QUICK_NOTES_BY_ACTIVITY[activityType] || FIELD_QUICK_NOTES_BY_ACTIVITY.FERTILIZATION;
   const notePlaceholder =
     FIELD_ENTRY_ACTIVITY_MAP[activityType]?.notePlaceholder ||
@@ -222,24 +224,55 @@ export const FieldGpsPhotoSection: React.FC<FieldGpsPhotoSectionProps> = ({
           </div>
 
           {photos.length > 0 && (
-            <div className="flex gap-2.5 overflow-x-auto py-1">
-              {photos.map((p, idx) => (
-                <div key={idx} className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-300 shrink-0">
-                  <img src={p} alt="Ảnh thực địa" className="w-full h-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={() => onRemovePhoto(idx)}
-                    aria-label={`Xóa ảnh ${idx + 1}`}
-                    className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-slate-900/75 text-white flex items-center justify-center text-[10px] cursor-pointer"
+            <div className="space-y-1.5">
+              <div className="flex gap-2.5 overflow-x-auto py-1">
+                {photos.map((p, idx) => (
+                  <div
+                    key={idx}
+                    className="relative w-20 h-20 rounded-xl overflow-hidden border-2 border-slate-300 hover:border-emerald-500 shrink-0 group transition shadow-2xs"
                   >
-                    &times;
-                  </button>
-                </div>
-              ))}
+                    <button
+                      type="button"
+                      onClick={() => setLightboxIdx(idx)}
+                      aria-label={`Phóng to ảnh hiện trường ${idx + 1}`}
+                      className="w-full h-full block cursor-zoom-in relative"
+                    >
+                      <img src={p} alt={`Ảnh thực địa ${idx + 1}`} className="w-full h-full object-cover" />
+                      <span className="absolute inset-x-0 bottom-0 bg-slate-900/65 text-white text-[9.5px] font-bold py-0.5 flex items-center justify-center gap-0.5">
+                        <ZoomIn className="w-2.5 h-2.5" />
+                        <span>Phóng to</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemovePhoto(idx);
+                      }}
+                      aria-label={`Xóa ảnh ${idx + 1}`}
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/80 hover:bg-rose-600 text-white flex items-center justify-center text-xs font-bold cursor-pointer"
+                    >
+                      &times;
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Chạm trực tiếp vào ảnh để phóng to xem rõ nhãn thuốc / hiện trường trước khi gửi.
+              </p>
             </div>
           )}
         </div>
       </div>
+
+      <FieldPhotoLightbox
+        photos={photos}
+        activeIndex={lightboxIdx}
+        onClose={() => setLightboxIdx(null)}
+        onChangeIndex={(nextIdx) => setLightboxIdx(nextIdx)}
+        onDeletePhoto={onRemovePhoto}
+        title="Xem ảnh chụp tại ruộng"
+      />
     </>
   );
 };

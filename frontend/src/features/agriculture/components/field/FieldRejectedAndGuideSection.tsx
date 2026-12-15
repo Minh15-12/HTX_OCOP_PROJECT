@@ -114,6 +114,11 @@ export const FieldRejectedAndGuideSection: React.FC<FieldRejectedAndGuideSection
                       </span>
                       <span className="font-bold text-slate-800">{actLabel}</span>
                       <span className="text-slate-500 font-mono text-[11px]">&bull; {rl.activity_date}</span>
+                      {isManagerOrOfficer && rl.performer_name && (
+                        <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                          👤 {rl.performer_name}
+                        </span>
+                      )}
                     </div>
                     {materialSummary && (
                       <div className="text-[11px] font-semibold text-slate-700 break-words whitespace-normal">

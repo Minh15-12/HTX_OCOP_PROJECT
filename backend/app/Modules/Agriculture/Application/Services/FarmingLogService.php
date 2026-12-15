@@ -7,6 +7,7 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Modules\Agriculture\Application\DTOs\CreateFarmingLogDTO;
@@ -16,12 +17,14 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogItemModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\MemberPlotAssignmentModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 use Modules\Notification\Domain\Notifications\FieldLogPendingNotification;
+use Modules\Notification\Domain\Notifications\FieldLogRejectedNotification;
 
 class FarmingLogService
 {
@@ -107,6 +110,19 @@ class FarmingLogService
             $tenantId = $this->tenantContext->getCooperativeId();
             $query->whereHas('cropSeason.productionUnit', function ($q) use ($tenantId) {
                 $q->where('cooperative_id', $tenantId);
+            });
+        }
+
+        // Cô lập theo đúng xã viên: nông dân thuần (HTX_MEMBER) chỉ xem được nhật ký do chính mình ghi
+        // hoặc thuộc thửa đất được phân công trực tiếp; quản lý / kỹ sư / kiểm toán là trường hợp ngoại lệ xem toàn HTX.
+        $actor = auth()->user();
+        if ($actor instanceof UserModel && $this->isFarmerOnlyUser($actor)) {
+            $assignedPlotIds = $this->resolveAssignedPlotIdsForUser($actor->id);
+            $query->where(function ($q) use ($actor, $assignedPlotIds) {
+                $q->where('performed_by', $actor->id);
+                if (!empty($assignedPlotIds)) {
+                    $q->orWhereIn('plot_id', $assignedPlotIds);
+                }
             });
         }
 
@@ -199,6 +215,15 @@ class FarmingLogService
         $ownerCoopId = $log->cropSeason?->productionUnit?->cooperative_id;
         if ($this->tenantContext->hasTenant() && (!$ownerCoopId || $ownerCoopId !== $this->tenantContext->getCooperativeId())) {
             throw new DomainException('Bạn không có quyền truy cập nhật ký canh tác của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+        }
+
+        $actor = auth()->user();
+        if ($actor instanceof UserModel && $this->isFarmerOnlyUser($actor)) {
+            $assignedPlotIds = $this->resolveAssignedPlotIdsForUser($actor->id);
+            $isOwner = $log->performed_by === $actor->id || in_array($log->plot_id, $assignedPlotIds, true);
+            if (!$isOwner) {
+                throw new DomainException('Bạn không có quyền xem nhật ký canh tác của xã viên khác', 'FORBIDDEN', null, 403);
+            }
         }
 
         return $log;
@@ -1301,7 +1326,113 @@ class FarmingLogService
             cooperativeId: $log->cropSeason->productionUnit->cooperative_id
         );
 
-        return $log->fresh(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'phiCalculations']);
+        $freshLog = $log->fresh(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'phiCalculations']);
+        $this->notifyRejectedFieldLog($freshLog, $rejectionReason, $verifierId ?: (auth()->check() ? auth()->id() : null));
+
+        return $freshLog;
+    }
+
+    /**
+     * Xác định người dùng có phải nông dân thuần (HTX_MEMBER) không có quyền quản trị/kỹ thuật toàn HTX hay không.
+     */
+    private function isFarmerOnlyUser(?UserModel $user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        if (Gate::allows('AGRICULTURE.UPDATE') || Gate::allows('FARMING_LOG.UPDATE')) {
+            return false;
+        }
+
+        $supervisoryRoles = [
+            'SYSTEM_ADMIN',
+            'HTX_OWNER',
+            'HTX_DIRECTOR',
+            'HTX_SUPERVISOR',
+            'AGRICULTURE_OFFICER',
+            'HTX_STAFF',
+            'STOREKEEPER',
+            'ACCOUNTANT',
+            'AUDITOR',
+            'AUTHORITY',
+            'CRITERIA_ADMIN',
+            'KCS_OFFICER',
+        ];
+
+        $user->loadMissing('roles');
+        foreach ($supervisoryRoles as $roleCode) {
+            if ($user->hasRole($roleCode)) {
+                return false;
+            }
+        }
+
+        return $user->hasRole('HTX_MEMBER') || $user->hasRole('MEMBER');
+    }
+
+    /**
+     * Lấy danh sách ID các thửa đất được phân công trực tiếp cho tài khoản xã viên.
+     *
+     * @return array<int, string>
+     */
+    private function resolveAssignedPlotIdsForUser(string $userId): array
+    {
+        return MemberPlotAssignmentModel::whereHas('member', fn ($q) => $q->where('user_id', $userId))
+            ->pluck('plot_id')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Phát thông báo từ chối nhật ký đến ĐÚNG người nông dân tạo phiếu và xã viên phụ trách thửa đất đó.
+     */
+    private function notifyRejectedFieldLog(FarmingLogModel $log, string $rejectionReason, ?string $verifierId = null): void
+    {
+        try {
+            $coopId = $log->cropSeason?->productionUnit?->cooperative_id;
+            if (!$coopId) {
+                return;
+            }
+
+            $recipientIds = [];
+            if ($log->performed_by) {
+                $recipientIds[] = $log->performed_by;
+            }
+
+            $assignedUserIds = MemberPlotAssignmentModel::with('member:id,user_id')
+                ->where('plot_id', $log->plot_id)
+                ->get()
+                ->pluck('member.user_id')
+                ->filter()
+                ->all();
+
+            $recipientIds = array_values(array_unique(array_merge($recipientIds, $assignedUserIds)));
+            if ($verifierId) {
+                $recipientIds = array_values(array_filter($recipientIds, fn ($uid) => $uid !== $verifierId));
+            }
+            if (empty($recipientIds)) {
+                return;
+            }
+
+            $recipients = UserModel::where('cooperative_id', $coopId)
+                ->whereIn('id', $recipientIds)
+                ->get();
+
+            $notif = new FieldLogRejectedNotification(
+                log: $log,
+                rejectionReason: $rejectionReason,
+                plotCode: $log->plot?->plot_code,
+                verifierName: $log->verifier?->full_name
+            );
+
+            foreach ($recipients as $recipient) {
+                $recipient->notify(clone $notif);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Failed to notify rejected field log: '.$e->getMessage());
+        }
     }
 
     /**

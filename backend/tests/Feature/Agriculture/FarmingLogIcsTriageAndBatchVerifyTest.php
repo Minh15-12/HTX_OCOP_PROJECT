@@ -393,4 +393,74 @@ class FarmingLogIcsTriageAndBatchVerifyTest extends TestCase
             ])
             ->assertStatus(403);
     }
+
+    public function test_rejected_logs_and_notifications_are_scoped_strictly_to_responsible_farmer_except_officers(): void
+    {
+        $ctx = $this->setupTenantFixture();
+        $farmerRole = RoleModel::where('code', 'HTX_MEMBER')->firstOrFail();
+
+        // Create a second farmer inside the SAME cooperative (coopA)
+        $farmerA2 = UserModel::create([
+            'id' => (string) Str::uuid(),
+            'username' => 'farmer_ics_other_'.Str::random(5),
+            'email' => Str::random(5).'@ics.vn',
+            'password' => Hash::make('password123'),
+            'full_name' => 'Xã viên A2 (Khác thửa)',
+            'cooperative_id' => $ctx['coopA']->id,
+            'status' => 'ACTIVE',
+        ]);
+        $farmerA2->roles()->attach($farmerRole->id);
+
+        // Farmer A1 submits a log; Officer A rejects it
+        $logByA1 = FarmingLogModel::create([
+            'id' => (string) Str::uuid(),
+            'crop_season_id' => $ctx['seasonA']->id,
+            'plot_id' => $ctx['plotA']->id,
+            'activity_type' => 'FERTILIZATION',
+            'activity_date' => now()->toDateString(),
+            'description' => 'Bón phân đợt 1 bởi Xã viên A1',
+            'performed_by' => $ctx['farmerA']->id,
+            'status' => 'SUBMITTED',
+        ]);
+
+        $rejectRes = $this->actingAs($ctx['officerA'], 'sanctum')
+            ->postJson("/api/v1/farming-logs/{$logByA1->id}/reject", [
+                'rejection_reason' => 'Ảnh chụp bao phân bị mờ, vui lòng chụp lại rõ nét.',
+            ]);
+        $rejectRes->assertStatus(200);
+
+        // 1. Notification goes ONLY to farmerA (owner), NOT to farmerA2
+        $this->assertEquals(1, $ctx['farmerA']->notifications()->where('data->type', 'FIELD_LOG_REJECTED')->count());
+        $this->assertEquals(0, $farmerA2->notifications()->where('data->type', 'FIELD_LOG_REJECTED')->count());
+
+        // 2. GET /api/v1/farming-logs?status=REJECTED returns the rejected log for farmerA, EMPTY for farmerA2
+        $listA1 = $this->actingAs($ctx['farmerA'], 'sanctum')
+            ->getJson('/api/v1/farming-logs?status=REJECTED')
+            ->assertStatus(200);
+        $this->assertCount(1, $listA1->json('data'));
+        $this->assertSame($logByA1->id, $listA1->json('data.0.id'));
+
+        $listA2 = $this->actingAs($farmerA2, 'sanctum')
+            ->getJson('/api/v1/farming-logs?status=REJECTED')
+            ->assertStatus(200);
+        $this->assertCount(0, $listA2->json('data'));
+
+        // 3. Direct read (GET /{id}) & mutation (POST /{id}/correct) by farmerA2 are both blocked (403)
+        $this->actingAs($farmerA2, 'sanctum')
+            ->getJson("/api/v1/farming-logs/{$logByA1->id}")
+            ->assertStatus(403);
+
+        $this->actingAs($farmerA2, 'sanctum')
+            ->postJson("/api/v1/farming-logs/{$logByA1->id}/correct", [
+                'description' => 'Cố tình sửa phiếu người khác',
+                'correction_reason' => 'Thử truy cập trái phép',
+            ])
+            ->assertStatus(403);
+
+        // 4. Authorized exception: Officer A still sees all rejected logs in the cooperative
+        $listOfficer = $this->actingAs($ctx['officerA'], 'sanctum')
+            ->getJson('/api/v1/farming-logs?status=REJECTED')
+            ->assertStatus(200);
+        $this->assertCount(1, $listOfficer->json('data'));
+    }
 }

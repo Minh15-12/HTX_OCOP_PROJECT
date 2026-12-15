@@ -291,22 +291,52 @@ export const FieldLogEntryPage: React.FC = () => {
     return { plotGpsLat: lat, plotGpsLng: lng, plotBoundary: boundary };
   }, [activeRawPlot]);
 
+  // Tập hợp ID các thửa đất được phân công trực tiếp cho xã viên hiện tại (nếu có liên kết member_id/member_code)
+  const directlyAssignedPlotIds = useMemo(() => {
+    if (!isFarmer || (!user?.member_id && !user?.member_code)) {
+      return new Set<string>();
+    }
+    const ids = new Set<string>();
+    rawPlots.forEach((p) => {
+      const assigned = p.assignments?.some(
+        (a) =>
+          (user?.member_id && a.member_id === user.member_id) ||
+          (user?.member_code && a.member_code === user.member_code)
+      );
+      if (assigned) ids.add(p.id);
+    });
+    return ids;
+  }, [rawPlots, isFarmer, user]);
+
+  // Kiểm tra quyền sửa/hủy 1 bản ghi:
+  // - Ngoại lệ quản lý/kỹ sư: được xử lý hỗ trợ trên toàn HTX.
+  // - Nông dân: CHỈ bản ghi do chính mình tạo (performed_by === user.id) hoặc thuộc thửa được phân công trực tiếp.
+  const canCurrentUserEditLog = useMemo(() => {
+    return (log: FarmingLog): boolean => {
+      if (isManagerOrOfficer) return true;
+      if (user?.id && log.performed_by === user.id) return true;
+      if (directlyAssignedPlotIds.has(log.plot_id)) return true;
+      return false;
+    };
+  }, [isManagerOrOfficer, user?.id, directlyAssignedPlotIds]);
+
   // Filter recent logs for selected plot (newest created_at first so newly submitted logs appear immediately)
   const recentLogs = useMemo(() => {
+    const visiblePool = isFarmer ? allLogs.filter((l) => canCurrentUserEditLog(l)) : allLogs;
     const base = selectedPlot
-      ? allLogs.filter((l) => l.plot_id === selectedPlot.id || l.plot_code === selectedPlot.plot_code)
-      : allLogs;
-    const pool = base.length > 0 ? base : allLogs;
+      ? visiblePool.filter((l) => l.plot_id === selectedPlot.id || l.plot_code === selectedPlot.plot_code)
+      : visiblePool;
+    const pool = base.length > 0 ? base : visiblePool;
     return [...pool]
       .sort((a, b) => (b.created_at || b.activity_date || '').localeCompare(a.created_at || a.activity_date || ''))
       .slice(0, 5);
-  }, [allLogs, selectedPlot]);
+  }, [allLogs, selectedPlot, isFarmer, canCurrentUserEditLog]);
 
-  // Các nhật ký bị từ chối thẩm định ICS cần giải trình/sửa lại trên toàn bộ thửa phụ trách
+  // Các nhật ký bị từ chối thẩm định ICS cần giải trình/sửa lại:
+  // Nông dân CHỈ thấy đúng phiếu thuộc trách nhiệm của mình (không bao giờ lẫn phiếu người khác).
   const rejectedLogs = useMemo(() => {
-    const plotIds = new Set(plots.map((p) => p.id));
-    return allLogs.filter((l) => l.status === 'REJECTED' && (plotIds.size === 0 || plotIds.has(l.plot_id)));
-  }, [allLogs, plots]);
+    return allLogs.filter((l) => l.status === 'REJECTED' && canCurrentUserEditLog(l));
+  }, [allLogs, canCurrentUserEditLog]);
 
   const handleFormSubmit = async (payload: FarmingLogPayload) => {
     setIsSubmitting(true);
@@ -692,7 +722,7 @@ export const FieldLogEntryPage: React.FC = () => {
                       </div>
                     )}
 
-                    {(log.status === 'REJECTED' || log.status === 'SUBMITTED') && (
+                    {(log.status === 'REJECTED' || log.status === 'SUBMITTED') && canCurrentUserEditLog(log) && (
                       <button
                         type="button"
                         onClick={() => setEditingLogForCorrection(log)}

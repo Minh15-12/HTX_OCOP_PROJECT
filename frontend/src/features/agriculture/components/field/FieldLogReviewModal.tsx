@@ -1,5 +1,5 @@
-import React from 'react';
-import { CheckCircle2, MapPin, Camera, ShieldAlert, Calendar, ArrowLeft, Loader2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { CheckCircle2, MapPin, Camera, ShieldAlert, Calendar, ArrowLeft, Loader2, ZoomIn } from 'lucide-react';
 import type { FarmingLogPayload, TankMixCheckResult } from '@/types/agriculture';
 import { ACTIVITY_TYPES_META } from '@/types/agriculture';
 import {
@@ -8,6 +8,7 @@ import {
   getActivityFriendlyLabel,
   getActivityIcon,
 } from './fieldActivityConfig';
+import { FieldPhotoLightbox } from './FieldPhotoLightbox';
 
 interface FieldLogReviewModalProps {
   isOpen: boolean;
@@ -47,11 +48,13 @@ export const FieldLogReviewModal: React.FC<FieldLogReviewModalProps> = ({
   distanceToEdge,
   isSubmitting,
 }) => {
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   if (!isOpen || !payload) return null;
 
   const fallbackMeta = ACTIVITY_TYPES_META[payload.activity_type];
   const activityLabel = getActivityFriendlyLabel(payload.activity_type, fallbackMeta?.label);
-  const photoCount = payload.attachment_reference?.length || 0;
+  const photoList = Array.isArray(payload.attachment_reference) ? payload.attachment_reference : [];
+  const photoCount = photoList.length;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm animate-fade-in">
@@ -206,10 +209,30 @@ export const FieldLogReviewModal: React.FC<FieldLogReviewModalProps> = ({
               <Camera className="w-4 h-4 text-emerald-600 shrink-0" />
               <div>
                 <div className="font-bold text-slate-700">Ảnh chụp tại ruộng</div>
-                <div className="text-slate-500">{photoCount > 0 ? `${photoCount} ảnh` : 'Chưa có ảnh'}</div>
+                <div className="text-slate-500">{photoCount > 0 ? `${photoCount} ảnh (chạm để phóng to)` : 'Chưa có ảnh'}</div>
               </div>
             </div>
           </div>
+
+          {photoList.length > 0 && (
+            <div className="flex gap-2 overflow-x-auto py-1">
+              {photoList.map((src, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => setLightboxIdx(idx)}
+                  aria-label={`Phóng to ảnh xem trước ${idx + 1}`}
+                  className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-300 hover:border-emerald-500 shrink-0 cursor-zoom-in"
+                >
+                  <img src={src} alt={`Ảnh hiện trường ${idx + 1}`} className="w-full h-full object-cover" />
+                  <span className="absolute inset-x-0 bottom-0 bg-slate-900/65 text-white text-[9px] font-bold py-0.5 flex items-center justify-center gap-0.5">
+                    <ZoomIn className="w-2.5 h-2.5" />
+                    <span>Xem</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {payload.description && (
             <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 break-words whitespace-normal">
@@ -240,6 +263,14 @@ export const FieldLogReviewModal: React.FC<FieldLogReviewModalProps> = ({
           </button>
         </div>
       </div>
+
+      <FieldPhotoLightbox
+        photos={photoList}
+        activeIndex={lightboxIdx}
+        onClose={() => setLightboxIdx(null)}
+        onChangeIndex={(nextIdx) => setLightboxIdx(nextIdx)}
+        title="Xem trước ảnh trước khi gửi"
+      />
     </div>
   );
 };

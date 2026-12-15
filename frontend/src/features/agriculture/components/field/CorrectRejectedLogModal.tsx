@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { X, AlertTriangle, RotateCcw, Ban, Save, Loader2 } from 'lucide-react';
+import { X, AlertTriangle, RotateCcw, Ban, Save, Loader2, Camera, ZoomIn } from 'lucide-react';
 import type { FarmingLog, FarmingLogItem } from '@/types/agriculture';
 import {
   calculateSafeHarvestDate,
@@ -10,6 +10,8 @@ import {
 import { inventoryApi } from '@/services/inventoryApi';
 import { useToast } from '@/components/ui/ToastNotification';
 import { FieldTankMixSection } from './FieldTankMixSection';
+import { FieldPhotoLightbox } from './FieldPhotoLightbox';
+import { compressImage } from '../../utils/imageCompressor';
 import { useTankMixCompatibility } from '../../hooks/useTankMixCompatibility';
 import { useAuthStore } from '@/stores/authStore';
 
@@ -39,6 +41,9 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
   const [tankMixItems, setTankMixItems] = useState<FarmingLogItem[]>([]);
   const [correctionReason, setCorrectionReason] = useState('');
   const [voidReason, setVoidReason] = useState('');
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -61,6 +66,8 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
       setWaterVolumeLiters(log.water_volume_liters ? String(log.water_volume_liters) : '');
       setCorrectionReason('');
       setVoidReason('');
+      setPhotos(Array.isArray(log.attachment_reference) ? log.attachment_reference.filter(Boolean) : []);
+      setLightboxIdx(null);
       setErrorMsg(null);
       setTankMixItems(
         log.items && log.items.length > 0
@@ -119,6 +126,7 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
         water_volume_liters: waterVolumeLiters ? parseFloat(waterVolumeLiters) : undefined,
         phi_days: effectivePhi,
         items: isSprayMode ? tankMixItems : undefined,
+        attachment_reference: photos.length > 0 ? photos : undefined,
         correction_reason: correctionReason.trim(),
       });
       showToast('Đã lưu phiên bản giải trình và gửi lại ban ICS kiểm tra!', 'success');
@@ -275,6 +283,76 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
                 />
               )}
 
+              {/* Ảnh hiện trường: xem phóng to ảnh cũ hoặc chụp bổ sung/thay ảnh mới */}
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-700 inline-flex items-center gap-1.5">
+                    <Camera className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Ảnh hiện trường đính kèm ({photos.length})</span>
+                  </span>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-[11px] font-bold cursor-pointer">
+                    <Camera className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>{isCompressingPhoto ? 'Đang xử lý ảnh...' : 'Chụp / Thêm ảnh mới'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      disabled={isCompressingPhoto}
+                      onChange={async (ev) => {
+                        const file = ev.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          setIsCompressingPhoto(true);
+                          const compressed = await compressImage(file, 800, 800, 0.75);
+                          setPhotos((prev) => [...prev, compressed]);
+                        } catch {
+                          showToast('Lỗi khi xử lý ảnh mới. Vui lòng thử lại!', 'error');
+                        } finally {
+                          setIsCompressingPhoto(false);
+                        }
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                {photos.length > 0 ? (
+                  <div className="flex gap-2 overflow-x-auto py-1">
+                    {photos.map((src, idx) => (
+                      <div
+                        key={idx}
+                        className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-300 hover:border-emerald-500 shrink-0"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setLightboxIdx(idx)}
+                          aria-label={`Phóng to ảnh phiếu sửa ${idx + 1}`}
+                          className="w-full h-full block cursor-zoom-in relative"
+                        >
+                          <img src={src} alt={`Ảnh phiếu ${idx + 1}`} className="w-full h-full object-cover" />
+                          <span className="absolute inset-x-0 bottom-0 bg-slate-900/65 text-white text-[9px] font-bold py-0.5 flex items-center justify-center gap-0.5">
+                            <ZoomIn className="w-2.5 h-2.5" />
+                            <span>Xem</span>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                          aria-label={`Xóa ảnh phiếu ${idx + 1}`}
+                          className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-slate-900/80 hover:bg-rose-600 text-white flex items-center justify-center text-[10px] cursor-pointer"
+                        >
+                          &times;
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-slate-500">
+                    Chưa có ảnh đính kèm. Nếu kỹ sư báo ảnh mờ, hãy bấm &quot;Chụp / Thêm ảnh mới&quot;.
+                  </p>
+                )}
+              </div>
+
               <div>
                 <label className="block text-[11px] font-black text-emerald-900 mb-1.5">
                   Lý do chỉnh sửa &amp; Giải trình gửi Ban Kỹ thuật ICS *
@@ -370,6 +448,15 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
           )}
         </div>
       </div>
+
+      <FieldPhotoLightbox
+        photos={photos}
+        activeIndex={lightboxIdx}
+        onClose={() => setLightboxIdx(null)}
+        onChangeIndex={(nextIdx) => setLightboxIdx(nextIdx)}
+        onDeletePhoto={(idx) => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+        title="Ảnh hiện trường của nhật ký cần sửa"
+      />
     </div>
   );
 };
