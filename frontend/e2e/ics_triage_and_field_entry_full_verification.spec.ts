@@ -289,17 +289,17 @@ test.describe.serial(
       await page.getByRole('radio', { name: /Phun thuốc sâu bệnh/i }).click();
       await expect(page.getByText(/Kiểm tra An toàn Bình thuốc/i)).toBeVisible();
 
-      // Thêm dòng thứ 2 để pha chung 2 thuốc và mở ô nhập tay để kiểm thử cặp hoạt chất
+      // Thêm dòng thứ 2 để pha chung 2 thuốc và chuyển sang chế độ Tự mua ngoài tiệm (Nhập tay)
       await page.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i }).click();
-      const manualToggleBtns = page.getByRole('button', { name: /Nhập tay tên thuốc \/ hoạt chất/i });
-      await manualToggleBtns.nth(0).click();
-      await manualToggleBtns.nth(0).click();
+      const externalTabBtns = page.getByRole('button', { name: /Tự mua ngoài tiệm \(Nhập tay\)/i });
+      await externalTabBtns.nth(0).click();
+      await externalTabBtns.nth(1).click();
 
-      const activeIngredientInputs = page.locator('input[placeholder*="Tên hoạt chất trên nhãn"]');
+      const activeIngredientInputs = page.locator('input[placeholder*="VD: Abamectin"]');
       expect(await activeIngredientInputs.count()).toBeGreaterThanOrEqual(2);
 
       // 5a: Xung đột MỨC ĐỎ (Copper Hydroxide + Trichoderma) + kiểm tra mở TankMixConflictModal
-      const materialNameInputs = page.locator('input[placeholder*="Tên thuốc in trên vỏ chai"]');
+      const materialNameInputs = page.locator('input[placeholder*="VD: Radiant 60SC"]');
       await materialNameInputs.nth(0).fill('Norshield 86.2WG');
       await materialNameInputs.nth(1).fill('Trichoderma Bio-VT');
       await activeIngredientInputs.nth(0).fill('Copper Hydroxide');
@@ -583,9 +583,9 @@ test.describe.serial(
           await seasonDropdown.selectOption(mainActiveSeasonId).catch(() => {});
         }
         await s1.page.getByRole('radio', { name: /Phun thuốc sâu bệnh/i }).click();
-        await s1.page.getByLabel(/Tôi tự mua thuốc ngoài tiệm/i).check();
-        await s1.page.locator('input[placeholder*="Tên thuốc in trên vỏ chai"]').first().fill(extDrugName);
-        await s1.page.locator('input[placeholder*="Tên hoạt chất trên nhãn"]').first().fill(`HoatChatLa_${uid}`);
+        await s1.page.getByRole('button', { name: /Tự mua ngoài tiệm \(Nhập tay\)/i }).first().click();
+        await s1.page.locator('input[placeholder*="VD: Radiant 60SC"]').first().fill(extDrugName);
+        await s1.page.locator('input[placeholder*="VD: Abamectin"]').first().fill(`HoatChatLa_${uid}`);
         await s1.page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
         await s1.page.locator('input[placeholder*="Phun sáng sớm"]').fill(descYellow);
         await s1.page.locator('input[type="file"]').first().setInputFiles({
@@ -808,6 +808,7 @@ test.describe.serial(
       if (selectableOptVal) {
         await matDropdown.selectOption(selectableOptVal);
         await expect(firstCard.getByText('Tự điền theo Kho HTX')).toBeVisible();
+        await expect(firstCard.getByText(/Gợi ý cách ly từ Kho HTX|Chế phẩm sinh học \/ không cần cách ly/i)).toBeVisible();
         await expect(firstCard.locator('input[type="number"]').first()).toHaveAttribute('readonly', '');
       }
 
@@ -830,13 +831,14 @@ test.describe.serial(
       await page.getByRole('button', { name: 'Xóa thuốc thứ 3' }).click();
       await expect(page.getByText('Thuốc #3')).toBeHidden();
 
-      // Mở ô nhập tay cho thuốc #1 & #2 với xung đột Mức ĐỎ (bỏ chọn kho để mở khóa readOnly cho HTX_MEMBER)
-      await page.getByLabel(/Tôi tự mua thuốc ngoài tiệm/i).nth(0).check();
-      await page.getByLabel(/Tôi tự mua thuốc ngoài tiệm/i).nth(1).check();
-      await page.locator('input[placeholder*="Tên thuốc in trên vỏ chai"]').nth(0).fill(`Norshield Red ${uid}`);
-      await page.locator('input[placeholder*="Tên thuốc in trên vỏ chai"]').nth(1).fill(`Tricho Red ${uid}`);
-      await page.locator('input[placeholder*="Tên hoạt chất trên nhãn"]').nth(0).fill('Copper Hydroxide');
-      await page.locator('input[placeholder*="Tên hoạt chất trên nhãn"]').nth(1).fill('Trichoderma');
+      // Chuyển sang Tự mua ngoài tiệm (Nhập tay) cho thuốc #1 & #2 với xung đột Mức ĐỎ
+      const c5ExternalBtns = page.getByRole('button', { name: /Tự mua ngoài tiệm \(Nhập tay\)/i });
+      await c5ExternalBtns.nth(0).click();
+      await c5ExternalBtns.nth(1).click();
+      await page.locator('input[placeholder*="VD: Radiant 60SC"]').nth(0).fill(`Norshield Red ${uid}`);
+      await page.locator('input[placeholder*="VD: Radiant 60SC"]').nth(1).fill(`Tricho Red ${uid}`);
+      await page.locator('input[placeholder*="VD: Abamectin"]').nth(0).fill('Copper Hydroxide');
+      await page.locator('input[placeholder*="VD: Abamectin"]').nth(1).fill('Trichoderma');
       await expect(page.getByText(/ĐÈN ĐỎ NGUY HIỂM: KHÔNG ĐƯỢC PHA CHUNG BÌNH/i)).toBeVisible({ timeout: 10000 });
 
       await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();

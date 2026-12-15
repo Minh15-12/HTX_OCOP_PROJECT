@@ -236,10 +236,10 @@ test.describe.serial(
       // 4. Chuyển sang Phun thuốc sâu bệnh & kiểm tra các trường hợp không hợp lệ
       await page.getByRole('radio', { name: /Phun thuốc sâu bệnh/i }).click();
       await expect(page.getByRole('heading', { name: /Thuốc trừ sâu \/ bệnh đã phun/i })).toBeVisible();
-      await page.getByRole('button', { name: /Nhập tay tên thuốc \/ hoạt chất/i }).first().click();
+      await page.getByRole('button', { name: /Tự mua ngoài tiệm \(Nhập tay\)/i }).first().click();
 
       // Invalid: Bấm lưu khi chưa có GPS -> phải báo lỗi BR-FARM-003 GPS
-      const firstDrugNameInput = page.locator('input[placeholder*="Tên thuốc in trên vỏ chai"]').nth(0);
+      const firstDrugNameInput = page.locator('input[placeholder*="VD: Radiant 60SC"]').nth(0);
       await firstDrugNameInput.fill(tankMixDrug1);
       await page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' }).click();
       await expect(page.locator('[role="alert"]')).toContainText('bắt buộc bấm "Lấy vị trí tại ruộng"');
@@ -260,7 +260,7 @@ test.describe.serial(
       await expect(page.getByText(/Ảnh chụp tại ruộng \(1\)/)).toBeVisible({ timeout: 5000 });
 
       // Invalid: Hoạt chất cấm Thông tư 75/2025/TT-BNNMT (Chlorpyrifos Ethyl) -> cảnh báo & khóa nút nộp
-      const firstActiveInput = page.locator('input[placeholder*="Tên hoạt chất trên nhãn"]').nth(0);
+      const firstActiveInput = page.locator('input[placeholder*="VD: Abamectin"]').nth(0);
       await firstActiveInput.fill('Chlorpyrifos Ethyl');
       await expect(page.getByText(/ĐÈN ĐỎ KHÓA: THUỐC BỊ CẤM/i)).toBeVisible({ timeout: 10000 });
       await expect(page.getByRole('button', { name: /Không thể lưu \(Đang có thuốc BỊ CẤM\)/i })).toBeDisabled();
@@ -269,7 +269,7 @@ test.describe.serial(
       await page.locator('input[placeholder="VD: 200 lít"]').fill('200');
       await firstActiveInput.fill('Spinetoram');
       await expect(page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' })).toBeEnabled({ timeout: 10000 });
-      await page.locator('input[placeholder*="Mã nhóm thuốc nếu biết"]').nth(0).fill('IRAC 5');
+      await page.locator('input[placeholder*="VD: IRAC 5"]').nth(0).fill('IRAC 5');
       // Phi = 3, qty = 120ml, lot = LOT-TM1
       const itemCards = page.locator('.p-3\\.5.rounded-xl.bg-white');
       await itemCards.nth(0).locator('input[type="number"]').nth(0).fill('3');
@@ -280,17 +280,17 @@ test.describe.serial(
       // Bấm "Pha thêm thuốc khác vào chung bình"
       await page.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i }).click();
       await expect(page.getByText('Thuốc #2')).toBeVisible();
-      await page.getByRole('button', { name: /Nhập tay tên thuốc \/ hoạt chất/i }).first().click();
+      await page.getByRole('button', { name: /Tự mua ngoài tiệm \(Nhập tay\)/i }).nth(1).click();
 
       // Invalid: Để trống tên thuốc #2 -> phải chặn submit
-      await page.locator('input[placeholder*="Tên thuốc in trên vỏ chai"]').nth(1).fill('');
+      await page.locator('input[placeholder*="VD: Radiant 60SC"]').nth(1).fill('');
       await page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' }).click();
       await expect(page.locator('[role="alert"]')).toContainText('Thuốc #2 chưa có tên thuốc');
 
       // Nhập đủ thuốc #2 với PHI = 7 ngày -> MAX(3, 7) = 7 ngày
-      await page.locator('input[placeholder*="Tên thuốc in trên vỏ chai"]').nth(1).fill(tankMixDrug2);
-      await page.locator('input[placeholder*="Tên hoạt chất trên nhãn"]').nth(1).fill('Azoxystrobin');
-      await page.locator('input[placeholder*="Mã nhóm thuốc nếu biết"]').nth(1).fill('FRAC 11');
+      await page.locator('input[placeholder*="VD: Radiant 60SC"]').nth(1).fill(tankMixDrug2);
+      await page.locator('input[placeholder*="VD: Abamectin"]').nth(1).fill('Azoxystrobin');
+      await page.locator('input[placeholder*="VD: IRAC 5"]').nth(1).fill('FRAC 11');
       await itemCards.nth(1).locator('input[type="number"]').nth(0).fill('7');
       await itemCards.nth(1).locator('input[type="number"]').nth(1).fill('100');
       await itemCards.nth(1).locator('select').last().selectOption('ml');
@@ -421,16 +421,16 @@ test.describe.serial(
         mimeType: 'image/png',
         buffer: makeUniquePngBuffer(Number(UID) + 222),
       });
-      await modalForm.getByRole('button', { name: /Nhập tay tên thuốc \/ hoạt chất/i }).first().click();
-      await modalForm.locator('input[placeholder*="Tên thuốc in trên vỏ chai"]').nth(0).fill(tankMixDrugOffice1);
-      await modalForm.locator('input[placeholder*="Tên hoạt chất trên nhãn"]').nth(0).fill('Chitosan');
+      await modalForm.getByRole('button', { name: /Tự mua ngoài tiệm \(Nhập tay\)/i }).first().click();
+      await modalForm.locator('input[placeholder*="VD: Radiant 60SC"]').nth(0).fill(tankMixDrugOffice1);
+      await modalForm.locator('input[placeholder*="VD: Abamectin"]').nth(0).fill('Chitosan');
       await modalForm.locator('.p-3\\.5.rounded-xl.bg-white').nth(0).locator('input[type="number"]').nth(0).fill('2');
       await modalForm.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i }).click();
       await expect(modalForm.getByText('Thuốc #2')).toBeVisible();
-      await modalForm.getByRole('button', { name: /Nhập tay tên thuốc \/ hoạt chất/i }).first().click();
-      await modalForm.locator('input[placeholder*="Tên thuốc in trên vỏ chai"]').nth(1).fill(tankMixDrugOffice2);
-      await modalForm.locator('input[placeholder*="Tên hoạt chất trên nhãn"]').nth(1).fill('Azoxystrobin');
-      await modalForm.locator('input[placeholder*="Mã nhóm thuốc nếu biết"]').nth(1).fill('FRAC 11');
+      await modalForm.getByRole('button', { name: /Tự mua ngoài tiệm \(Nhập tay\)/i }).nth(1).click();
+      await modalForm.locator('input[placeholder*="VD: Radiant 60SC"]').nth(1).fill(tankMixDrugOffice2);
+      await modalForm.locator('input[placeholder*="VD: Abamectin"]').nth(1).fill('Azoxystrobin');
+      await modalForm.locator('input[placeholder*="VD: IRAC 5"]').nth(1).fill('FRAC 11');
       await modalForm.locator('.p-3\\.5.rounded-xl.bg-white').nth(1).locator('input[type="number"]').nth(0).fill('5');
       await expect(modalForm.getByText(/Đợi 5 ngày • Từ ngày/)).toBeVisible();
       await modalForm.getByRole('button', { name: 'Lưu Bản Ghi IPM / BVTV' }).click();
