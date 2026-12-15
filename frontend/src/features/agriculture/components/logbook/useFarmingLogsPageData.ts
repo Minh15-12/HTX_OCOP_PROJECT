@@ -483,11 +483,11 @@ export function useFarmingLogsPageData() {
     }
   };
 
-  const handleVerifyLog = async (log: FarmingLog) => {
+  const handleVerifyLog = async (log: FarmingLog, customNotes?: string) => {
     try {
       await verifyFarmingLog(log.id, {
         is_compliant: true,
-        notes: 'Thẩm định hợp chuẩn VietGAP TCVN 11892-1:2017',
+        notes: customNotes?.trim() || 'Thẩm định hợp chuẩn VietGAP TCVN 11892-1:2017',
       });
       showToast(`Đã thẩm định hợp chuẩn nhật ký ${log.log_code || log.id} thành công!`, 'success');
       invalidateLogQueries();

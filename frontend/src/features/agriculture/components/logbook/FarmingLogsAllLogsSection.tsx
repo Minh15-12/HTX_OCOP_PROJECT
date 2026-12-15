@@ -52,7 +52,7 @@ interface FarmingLogsAllLogsSectionProps {
   onOpenEditModal: (log: FarmingLog) => void;
   onOpenDeleteModal: (log: FarmingLog) => void;
   onSelectPhoto: (photo: string) => void;
-  onVerifyLog: (log: FarmingLog) => Promise<void> | void;
+  onVerifyLog: (log: FarmingLog, customNotes?: string) => Promise<void> | void;
   onOpenRejectModal: (log: FarmingLog) => void;
   onUnverifyLog: (log: FarmingLog) => void;
   onCorrectOrVoidLog: (log: FarmingLog) => void;

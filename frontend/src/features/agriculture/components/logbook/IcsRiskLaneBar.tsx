@@ -34,7 +34,7 @@ export const IcsRiskLaneBar: React.FC<IcsRiskLaneBarProps> = ({
             Phễu Phân Luồng Hậu Kiểm ICS (Triage 3 Luồng)
           </h3>
           <p className="text-[11px] text-slate-500">
-            Tự động chấm điểm 8 tiêu chí: Luồng Xanh có thể duyệt lô nhanh; Luồng Vàng &amp; Đỏ bắt buộc đối chiếu đơn lẻ.
+            Thuật toán chỉ sàng lọc &amp; xếp thứ tự ưu tiên để giảm tải — mọi quyết định Phê chuẩn / Từ chối đều do Kỹ sư trực tiếp kiểm duyệt.
           </p>
         </div>
 
@@ -133,7 +133,7 @@ export const IcsRiskLaneBar: React.FC<IcsRiskLaneBarProps> = ({
           </div>
           <div className="text-lg font-black text-emerald-800 mt-0.5">{counts.greenPending}</div>
           <div className="text-[10.5px] text-emerald-700 mt-0.5 leading-snug">
-            Đủ GPS + Ảnh thật hợp lệ &rarr; Duyệt lô hàng loạt trong 1 bấm
+            Ít rủi ro cơ bản (đủ GPS &amp; ảnh) &rarr; Mở xem kiểm mẫu trực tiếp rồi duyệt theo lô
           </div>
         </button>
       </div>

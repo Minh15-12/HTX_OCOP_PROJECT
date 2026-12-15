@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   X,
   Calendar,
@@ -22,10 +22,19 @@ import {
   Ban,
   FilePlus2,
   History,
+  ZoomIn,
+  Search,
+  Bug,
 } from 'lucide-react';
 import type { FarmingLog } from '@/types/agriculture';
 import { ACTIVITY_TYPES_META } from '@/types/agriculture';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
+import {
+  formatFarmerUnitLabel,
+  formatVietnamDate,
+  getActivityFriendlyLabel,
+} from './field/fieldActivityConfig';
+import { FieldPhotoLightbox } from './field/FieldPhotoLightbox';
 
 interface FarmingLogDetailModalProps {
   isOpen: boolean;
@@ -51,6 +60,7 @@ export const FarmingLogDetailModal: React.FC<FarmingLogDetailModalProps> = ({
   onAmend,
 }) => {
   const { activeCooperative } = useTenantContextStore();
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
   if (!isOpen || !log) return null;
 
@@ -58,6 +68,8 @@ export const FarmingLogDetailModal: React.FC<FarmingLogDetailModalProps> = ({
     label: log.activity_type,
     badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
   };
+  const friendlyActLabel = getActivityFriendlyLabel(log.activity_type, actMeta.label);
+  const photoList = Array.isArray(log.attachment_reference) ? log.attachment_reference.filter(Boolean) : [];
 
   const hasGps = log.gps_latitude && log.gps_longitude;
   const googleMapsUrl = hasGps
@@ -83,7 +95,7 @@ export const FarmingLogDetailModal: React.FC<FarmingLogDetailModalProps> = ({
               <span
                 className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border ${actMeta.badgeClass}`}
               >
-                {actMeta.label}
+                {friendlyActLabel}
               </span>
 
               {/* ICS Risk Tier */}
@@ -217,7 +229,9 @@ export const FarmingLogDetailModal: React.FC<FarmingLogDetailModalProps> = ({
                     {log.items.map((it, idx) => (
                       <tr key={idx} className="hover:bg-slate-50/50">
                         <td className="py-2 px-3 font-mono font-bold text-slate-400">{idx + 1}</td>
-                        <td className="py-2 px-3 font-bold text-slate-900">{it.item_name}</td>
+                        <td className="py-2 px-3 font-bold text-slate-900 break-words whitespace-normal">
+                          {it.material_name || it.item_name}
+                        </td>
                         <td className="py-2 px-3 text-slate-600">
                           {it.active_ingredient || 'Vi sinh / Hữu cơ'}
                           {it.resistance_group && (
@@ -225,7 +239,9 @@ export const FarmingLogDetailModal: React.FC<FarmingLogDetailModalProps> = ({
                           )}
                         </td>
                         <td className="py-2 px-3 font-semibold text-slate-800">
-                          {it.dosage_per_ha ? `${it.dosage_per_ha}/ha` : `${it.quantity_applied || ''} ${it.unit || ''}`}
+                          {it.dosage_per_ha
+                            ? `${it.dosage_per_ha}/ha`
+                            : `${it.quantity_applied || ''} ${formatFarmerUnitLabel(it.unit)}`}
                         </td>
                         <td className="py-2 px-3 font-mono text-[11px] text-slate-600">{it.material_lot_number || 'N/A'}</td>
                         <td className="py-2 px-3">
@@ -261,12 +277,12 @@ export const FarmingLogDetailModal: React.FC<FarmingLogDetailModalProps> = ({
                 <div>
                   <span className="text-slate-400 block text-[11px]">Khối lượng / Thể tích đã bón:</span>
                   <span className="font-black text-slate-900 text-sm">
-                    {log.quantity_applied ? `${log.quantity_applied} ${log.unit || ''}` : '-'}
+                    {log.quantity_applied ? `${log.quantity_applied} ${formatFarmerUnitLabel(log.unit)}` : '-'}
                   </span>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[11px]">Đơn vị tính:</span>
-                  <span className="font-medium text-slate-700">{log.unit || 'Lít'}</span>
+                  <span className="font-medium text-slate-700">{formatFarmerUnitLabel(log.unit || 'Lít')}</span>
                 </div>
               </div>
             ) : (
@@ -276,7 +292,55 @@ export const FarmingLogDetailModal: React.FC<FarmingLogDetailModalProps> = ({
             )}
           </div>
 
-          {/* Section 2.1: Tưới phân nhỏ giọt Fertigation Công nghệ cao */}
+          {/* Section 2.1: Thông tin Tưới / Bón phân / Thăm vườn / Thả thiên địch bổ sung từ ngoài đồng */}
+          {(log.fertigation_method || log.water_volume_liters || log.pest_target || log.biocontrol_agent_name) && (
+            <div className="bg-emerald-50/50 p-4 rounded-2xl border border-emerald-200/80 space-y-2.5 text-xs">
+              <h4 className="text-xs font-black text-emerald-950 uppercase tracking-wider flex items-center gap-1.5">
+                <Droplets className="w-4 h-4 text-emerald-700" />
+                Thông Tin Tác Nghiệp Ghi Nhận Ngoài Đồng
+              </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {log.fertigation_method && (
+                  <div className="bg-white p-2.5 rounded-xl border border-emerald-100">
+                    <span className="text-slate-400 block text-[10.5px]">Cách bón / Cách tưới:</span>
+                    <span className="font-bold text-slate-900">
+                      {log.fertigation_method === 'DRENCH'
+                        ? 'Bón gốc / Tưới gốc'
+                        : log.fertigation_method === 'DRIP_EMITTER'
+                        ? 'Tưới nhỏ giọt'
+                        : 'Phun qua lá / Phun mưa'}
+                    </span>
+                  </div>
+                )}
+                {log.water_volume_liters && (
+                  <div className="bg-white p-2.5 rounded-xl border border-emerald-100">
+                    <span className="text-slate-400 block text-[10.5px]">Lượng nước tưới / pha bình:</span>
+                    <span className="font-mono font-black text-sky-900">{log.water_volume_liters} Lít</span>
+                  </div>
+                )}
+                {log.pest_target && (
+                  <div className="bg-white p-2.5 rounded-xl border border-purple-200 sm:col-span-2 flex flex-wrap items-center gap-2">
+                    <Search className="w-4 h-4 text-purple-700 shrink-0" />
+                    <span>
+                      <strong>Kết quả thăm vườn:</strong> {log.pest_target}
+                      {log.pest_density ? ` — Mức độ: ${log.pest_density}` : ''}
+                    </span>
+                  </div>
+                )}
+                {log.biocontrol_agent_name && (
+                  <div className="bg-white p-2.5 rounded-xl border border-teal-200 sm:col-span-2 flex flex-wrap items-center gap-2">
+                    <Bug className="w-4 h-4 text-teal-700 shrink-0" />
+                    <span>
+                      <strong>Thiên địch đã thả:</strong> {log.biocontrol_agent_name}
+                      {log.biocontrol_release_rate ? ` (${log.biocontrol_release_rate})` : ''}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Section 2.2: Tưới phân nhỏ giọt Fertigation Công nghệ cao */}
           {(log.ec_solution || log.tank_composition) && (
             <div className="bg-teal-50/60 p-4 rounded-2xl border border-teal-200/80 space-y-3">
               <h4 className="text-xs font-black text-teal-900 uppercase tracking-wider flex items-center gap-1.5">
@@ -401,19 +465,30 @@ export const FarmingLogDetailModal: React.FC<FarmingLogDetailModalProps> = ({
               </div>
 
               <div>
-                <span className="text-slate-400 block text-[11px] mb-1">Ảnh minh chứng hiện trường:</span>
-                {log.attachment_reference && log.attachment_reference.length > 0 ? (
-                  <div className="space-y-2">
-                    <div className="h-32 w-full rounded-xl overflow-hidden border border-slate-200 bg-white relative group">
-                      <img
-                        src={log.attachment_reference[0]}
-                        alt="Minh chứng nhật ký"
-                        className="w-full h-full object-cover transition group-hover:scale-105"
-                      />
-                    </div>
-                    <span className="text-[11px] text-slate-500">
-                      Có {log.attachment_reference.length} tệp hình ảnh đính kèm
-                    </span>
+                <span className="text-slate-400 block text-[11px] mb-1">
+                  Ảnh minh chứng hiện trường ({photoList.length} ảnh — chạm để phóng to):
+                </span>
+                {photoList.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {photoList.map((src, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setLightboxIdx(idx)}
+                        aria-label={`Phóng to ảnh minh chứng ${idx + 1}`}
+                        className="relative w-24 h-24 rounded-xl overflow-hidden border border-slate-300 hover:border-emerald-500 bg-white group cursor-zoom-in"
+                      >
+                        <img
+                          src={src}
+                          alt={`Minh chứng nhật ký ${idx + 1}`}
+                          className="w-full h-full object-cover transition group-hover:scale-105"
+                        />
+                        <span className="absolute inset-x-0 bottom-0 bg-slate-900/65 text-white text-[9.5px] font-bold py-0.5 flex items-center justify-center gap-0.5">
+                          <ZoomIn className="w-2.5 h-2.5" />
+                          <span>Phóng to</span>
+                        </span>
+                      </button>
+                    ))}
                   </div>
                 ) : (
                   <span className="text-slate-400 italic">Không có ảnh đính kèm</span>
@@ -682,6 +757,14 @@ export const FarmingLogDetailModal: React.FC<FarmingLogDetailModalProps> = ({
           </button>
         </div>
       </div>
+
+      <FieldPhotoLightbox
+        photos={photoList}
+        activeIndex={lightboxIdx}
+        onClose={() => setLightboxIdx(null)}
+        onChangeIndex={(nextIdx) => setLightboxIdx(nextIdx)}
+        title={`Ảnh minh chứng • ${log.log_code || log.plot_code || 'Nhật ký canh tác'}`}
+      />
     </div>
   );
 };

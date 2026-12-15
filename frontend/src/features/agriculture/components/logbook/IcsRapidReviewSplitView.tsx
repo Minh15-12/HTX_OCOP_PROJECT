@@ -3,23 +3,29 @@ import {
   CheckCircle2,
   XCircle,
   AlertTriangle,
-  MapPin,
-  Camera,
-  ShieldAlert,
   Sparkles,
   History,
   Loader2,
+  ChevronDown,
+  ChevronUp,
+  ShieldAlert,
 } from 'lucide-react';
 import type { FarmingLog } from '@/types/agriculture';
 import { ACTIVITY_TYPES_META } from '@/types/agriculture';
 import { getFarmingLogById, rejectFarmingLog } from '@/services/farmingLogApi';
 import { promoteIngredientToCoopDictionary } from '@/services/agrochemicalApi';
 import { useToast } from '@/components/ui/ToastNotification';
+import {
+  formatVietnamDate,
+  getActivityFriendlyLabel,
+  getActivityIcon,
+} from '../field/fieldActivityConfig';
+import { FarmingLogContentSnapshot } from './FarmingLogContentSnapshot';
 
 interface IcsRapidReviewSplitViewProps {
   logs: FarmingLog[];
   isSeasonReadOnly: boolean;
-  onVerifyLog: (log: FarmingLog) => Promise<void> | void;
+  onVerifyLog: (log: FarmingLog, customNotes?: string) => Promise<void> | void;
   onSelectPhoto: (url: string) => void;
   onRefresh: () => void;
 }
@@ -31,7 +37,26 @@ const REJECT_REASON_CHIPS = [
   'Sai đơn vị / liều lượng hoặc tên hoạt chất so với xuất kho',
 ];
 
+const RED_EXCEPTION_APPROVE_CHIPS = [
+  'Đã kiểm tra thực địa & xác nhận sai số GPS do sóng yếu trong nhà màng',
+  'Đã gọi xác minh trực tiếp với xã viên & ghi nhận mở lấy mẫu KCS',
+  'Đã đối chiếu sổ xuất kho, chứng cứ thực tế hợp lệ',
+];
+
 const TIER_PRIORITY: Record<string, number> = { RED: 0, YELLOW: 1, GREEN: 2 };
+
+function getAnchorForPrecheckCode(code: string): string {
+  switch (code) {
+    case 'photo_evidence':
+      return 'ics-section-photos';
+    case 'gps_boundary':
+      return 'ics-section-gps';
+    case 'timestamp_grace':
+      return 'ics-section-description';
+    default:
+      return 'ics-section-materials';
+  }
+}
 
 export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = ({
   logs,
@@ -55,7 +80,9 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
   const [selectedId, setSelectedId] = useState<string>('');
   const [detailLog, setDetailLog] = useState<FarmingLog | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [showAllChecks, setShowAllChecks] = useState(false);
   const [rejectDraft, setRejectDraft] = useState('');
+  const [redApproveReason, setRedApproveReason] = useState('');
   const [submittingAction, setSubmittingAction] = useState(false);
   const [promotingItemId, setPromotingItemId] = useState<string | null>(null);
   const [promotePhi, setPromotePhi] = useState<number>(7);
@@ -76,6 +103,8 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
     let active = true;
     setLoadingDetail(true);
     setRejectDraft('');
+    setRedApproveReason('');
+    setShowAllChecks(false);
     void getFarmingLogById(selectedId)
       .then((res) => {
         if (active && res) setDetailLog(res);
@@ -92,7 +121,20 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
     };
   }, [selectedId]);
 
-  const currentLog = detailLog || queueLogs.find((l) => l.id === selectedId) || null;
+  const currentLog =
+    (detailLog?.id === selectedId ? detailLog : null) ||
+    queueLogs.find((l) => l.id === selectedId) ||
+    null;
+  const checks = currentLog?.precheck_results?.checks || [];
+  const flaggedChecks = checks.filter((c) => c.status === 'FAIL' || c.status === 'WARN');
+  const isRedTier = currentLog?.ics_risk_tier === 'RED';
+
+  const scrollToSection = (sectionId: string) => {
+    const el = document.getElementById(sectionId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
 
   const advanceNext = () => {
     const idx = queueLogs.findIndex((l) => l.id === selectedId);
@@ -104,9 +146,18 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
 
   const handleQuickApprove = async () => {
     if (!currentLog) return;
+    if (isRedTier && redApproveReason.trim().length < 5) {
+      showToast(
+        'Phiếu đang có cảnh báo Luồng Đỏ: Vui lòng ghi hoặc chọn lý do xác nhận duyệt ngoại lệ (tối thiểu 5 ký tự) trước khi phê chuẩn!',
+        'warning'
+      );
+      return;
+    }
     try {
       setSubmittingAction(true);
-      await onVerifyLog(currentLog);
+      const notes = isRedTier ? `[Duyệt ngoại lệ Luồng Đỏ] ${redApproveReason.trim()}` : undefined;
+      await onVerifyLog(currentLog, notes);
+      setRedApproveReason('');
       advanceNext();
     } finally {
       setSubmittingAction(false);
@@ -122,7 +173,7 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
     try {
       setSubmittingAction(true);
       await rejectFarmingLog(currentLog.id, { rejection_reason: rejectDraft.trim() });
-      showToast('Đã từ chối nhật ký và yêu cầu xã viên giải trình.', 'success');
+      showToast('Đã từ chối nhật ký và gửi thông báo về máy xã viên.', 'success');
       setRejectDraft('');
       onRefresh();
       advanceNext();
@@ -174,9 +225,9 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
       <div className="lg:col-span-4 rounded-2xl border border-slate-200 bg-white overflow-hidden">
         <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between text-xs font-black">
           <span>Hàng đợi Hậu kiểm ({queueLogs.length})</span>
-          <span className="text-[10px] font-normal text-slate-300">Đỏ → Vàng → Xanh</span>
+          <span className="text-[10px] font-normal text-slate-300">Ưu tiên Đỏ → Vàng → Xanh</span>
         </div>
-        <div className="divide-y divide-slate-100 max-h-[640px] overflow-y-auto">
+        <div className="divide-y divide-slate-100 max-h-[700px] overflow-y-auto">
           {queueLogs.map((item) => {
             const tier = item.ics_risk_tier || 'YELLOW';
             const isActive = currentLog?.id === item.id;
@@ -192,7 +243,7 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
               >
                 <div className="flex items-center justify-between gap-2 mb-1">
                   <span className="font-mono text-xs font-black text-slate-900">
-                    {item.plot_code} &bull; {item.activity_date}
+                    {item.plot_code} &bull; {formatVietnamDate(item.activity_date)}
                   </span>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
@@ -206,11 +257,21 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
                     {tier}
                   </span>
                 </div>
-                <div className="text-xs font-bold text-slate-800 break-words">{actLabel}</div>
-                <div className="text-[11px] text-slate-500 mt-0.5 flex items-center justify-between gap-1">
-                  <span>{item.performer_name || 'Xã viên'}</span>
-                  {item.precheck_results && (
-                    <span className="font-mono font-bold text-slate-700">{item.precheck_results.score}đ</span>
+                <div className="text-xs font-bold text-slate-800 break-words flex items-center gap-1">
+                  <span>{getActivityIcon(item.activity_type)}</span>
+                  <span>{actLabel}</span>
+                </div>
+                {item.description && (
+                  <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{item.description}</p>
+                )}
+                <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between gap-1">
+                  <span>👤 {item.performer_name || 'Xã viên'}</span>
+                  {item.precheck_results?.summary_flags && item.precheck_results.summary_flags.length > 0 ? (
+                    <span className="text-[10px] font-bold text-rose-700">
+                      {item.precheck_results.summary_flags.length} điểm cần soi
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-bold text-emerald-700">Không cờ bất thường</span>
                   )}
                 </div>
               </button>
@@ -219,22 +280,29 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
         </div>
       </div>
 
-      {/* Right Rapid Inspector (65%) */}
+      {/* Right Rapid Inspector (65%) — PHƯƠNG ÁN 1: Dải tóm tắt điểm bất thường ở đỉnh + Nội dung thật tô màu tại chỗ */}
       <div className="lg:col-span-8 rounded-2xl border border-slate-200 bg-white p-5 space-y-4 text-xs">
         {loadingDetail && !detailLog ? (
           <div className="p-10 flex items-center justify-center gap-2 text-slate-500 font-bold">
             <Loader2 className="w-5 h-5 animate-spin text-emerald-600" />
-            <span>Đang tải chứng cứ &amp; kết quả 8 điểm Pre-check...</span>
+            <span>Đang tải đầy đủ nội dung nhật ký &amp; chứng cứ thực địa...</span>
           </div>
         ) : currentLog ? (
           <>
+            {/* Header phiếu */}
             <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-mono text-sm font-black text-slate-900">{currentLog.plot_code}</span>
                   <span className="text-slate-400">&bull;</span>
-                  <span className="font-bold text-emerald-800">
-                    {ACTIVITY_TYPES_META[currentLog.activity_type]?.label || currentLog.activity_type}
+                  <span className="font-black text-emerald-900 inline-flex items-center gap-1">
+                    <span>{getActivityIcon(currentLog.activity_type)}</span>
+                    <span>
+                      {getActivityFriendlyLabel(
+                        currentLog.activity_type,
+                        ACTIVITY_TYPES_META[currentLog.activity_type]?.label
+                      )}
+                    </span>
                   </span>
                   {currentLog.revision_count ? (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800">
@@ -242,100 +310,129 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
                     </span>
                   ) : null}
                 </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Ngày thực hiện: <strong>{currentLog.activity_date}</strong> &bull; Người nộp:{' '}
+                <p className="text-[11.5px] text-slate-600 mt-0.5">
+                  Ngày làm: <strong>{formatVietnamDate(currentLog.activity_date)}</strong> &bull; Người ghi:{' '}
                   <strong>{currentLog.performer_name || 'Xã viên'}</strong>
                 </p>
               </div>
-              {currentLog.precheck_results && (
-                <div className="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-mono font-black text-xs">
-                  Pre-check: {currentLog.precheck_results.score}/100 ({currentLog.ics_risk_tier})
+              <span
+                className={`px-3 py-1 rounded-xl font-black text-[11px] border ${
+                  currentLog.ics_risk_tier === 'RED'
+                    ? 'bg-rose-100 text-rose-900 border-rose-300'
+                    : currentLog.ics_risk_tier === 'GREEN'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-amber-100 text-amber-900 border-amber-300'
+                }`}
+              >
+                {currentLog.ics_risk_tier === 'RED'
+                  ? '🔴 Ưu tiên soi kỹ (Luồng Đỏ)'
+                  : currentLog.ics_risk_tier === 'GREEN'
+                  ? '🟢 Ít rủi ro (Luồng Xanh)'
+                  : '🟡 Cần rà soát (Luồng Vàng)'}
+              </span>
+            </div>
+
+            {/* PHƯƠNG ÁN 1 — DẢI TÓM TẮT SÀNG LỌC GỌN (CHỈ HIỆN ĐIỂM BẤT THƯỜNG, BẤM ĐỂ NHẢY TỚI ĐÚNG CHỖ) */}
+            <div
+              className={`p-3 rounded-2xl border space-y-2 ${
+                flaggedChecks.some((c) => c.status === 'FAIL')
+                  ? 'bg-rose-50/90 border-rose-300 text-rose-950'
+                  : flaggedChecks.length > 0
+                  ? 'bg-amber-50/90 border-amber-300 text-amber-950'
+                  : 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-black flex items-center gap-1.5 text-[11.5px]">
+                  {flaggedChecks.length > 0 ? (
+                    <>
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>
+                        Gợi ý sàng lọc tự động — Cần kỹ sư soi trực tiếp {flaggedChecks.length} điểm:
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span>
+                        Sàng lọc tự động: 8/8 tiêu chí cơ bản đạt — Kỹ sư đọc nhanh nội dung &amp; ảnh bên dưới để quyết định.
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {checks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllChecks((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold underline cursor-pointer shrink-0"
+                  >
+                    <span>{showAllChecks ? 'Thu gọn 8 tiêu chí' : `Xem đủ ${checks.length} tiêu chí`}</span>
+                    {showAllChecks ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </button>
+                )}
+              </div>
+
+              {flaggedChecks.length > 0 && (
+                <div className="space-y-1.5">
+                  {flaggedChecks.map((chk) => (
+                    <button
+                      key={chk.code}
+                      type="button"
+                      onClick={() => scrollToSection(getAnchorForPrecheckCode(chk.code))}
+                      title="Bấm để nhảy tới mục tương ứng bên dưới"
+                      className={`w-full text-left px-3 py-1.5 rounded-xl text-[11px] font-bold border transition flex items-start justify-between gap-2 cursor-pointer ${
+                        chk.status === 'FAIL'
+                          ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-700'
+                          : 'bg-amber-100/90 hover:bg-amber-200/80 text-amber-950 border-amber-300'
+                      }`}
+                    >
+                      <span className="flex items-start gap-2 min-w-0 break-words">
+                        <span
+                          className={`mt-1 w-2 h-2 rounded-full shrink-0 ${
+                            chk.status === 'FAIL' ? 'bg-white' : 'bg-amber-600'
+                          }`}
+                        />
+                        <span>
+                          <strong className="font-black">{chk.label}:</strong>{' '}
+                          <span className="font-medium">{chk.detail}</span>
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-black shrink-0 underline opacity-90">Soi ngay &darr;</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Bảng đầy đủ 8 tiêu chí thu gọn mặc định */}
+              {showAllChecks && checks.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-current/15">
+                  {checks.map((chk) => (
+                    <div
+                      key={chk.code}
+                      className={`p-2 rounded-xl border text-[11px] bg-white/90 ${
+                        chk.status === 'FAIL'
+                          ? 'border-rose-300 text-rose-950'
+                          : chk.status === 'WARN'
+                          ? 'border-amber-300 text-amber-950'
+                          : 'border-emerald-200 text-emerald-950'
+                      }`}
+                    >
+                      <div className="font-black flex items-center justify-between gap-1">
+                        <span>{chk.label}</span>
+                        <span className="font-mono text-[10px]">{chk.status}</span>
+                      </div>
+                      <p className="mt-0.5 opacity-90 break-words whitespace-normal">{chk.detail}</p>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
 
-            {/* 8-Point Pre-Check Matrix */}
-            {currentLog.precheck_results?.checks && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {currentLog.precheck_results.checks.map((chk) => (
-                  <div
-                    key={chk.code}
-                    className={`p-2.5 rounded-xl border text-[11px] ${
-                      chk.status === 'FAIL'
-                        ? 'bg-rose-50 border-rose-300 text-rose-950'
-                        : chk.status === 'WARN'
-                        ? 'bg-amber-50 border-amber-300 text-amber-950'
-                        : 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
-                    }`}
-                  >
-                    <div className="font-black flex items-center justify-between gap-1">
-                      <span>{chk.label}</span>
-                      <span className="font-mono text-[10px]">{chk.status}</span>
-                    </div>
-                    <p className="mt-0.5 opacity-90 break-words">{chk.detail}</p>
-                  </div>
-                ))}
-              </div>
-            )}
+            {/* NỘI DUNG THẬT ĐẦY ĐỦ NÔNG DÂN GHI NGOÀI ĐỒNG + INLINE HIGHLIGHT + PHÓNG TO ẢNH */}
+            <FarmingLogContentSnapshot log={currentLog} onSelectPhotoExternal={onSelectPhoto} />
 
-            {/* Duplicate Photo SHA-256 Warning & Photos + GPS */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
-              <div className="space-y-2">
-                <div className="font-bold text-slate-700 flex items-center gap-1.5">
-                  <Camera className="w-4 h-4 text-emerald-600" />
-                  <span>Ảnh hiện trường ({currentLog.attachment_reference?.length || 0})</span>
-                </div>
-                {currentLog.attachments?.some((a) => a.is_duplicate_hash) && (
-                  <div className="p-2 rounded-xl bg-rose-100 border border-rose-300 text-rose-900 font-bold text-[11px]">
-                    ⛔ CẢNH BÁO TRÙNG MÃ BĂM SHA-256! Ảnh này giống hệt ảnh của nhật ký khác trong HTX.
-                  </div>
-                )}
-                {currentLog.attachment_reference && currentLog.attachment_reference.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {currentLog.attachment_reference.map((src, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => onSelectPhoto(src)}
-                        className="w-24 h-24 rounded-xl overflow-hidden border border-slate-300 hover:scale-105 transition cursor-pointer"
-                      >
-                        <img src={src} alt={`Minh chứng ${i + 1}`} className="w-full h-full object-cover" />
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <span className="text-slate-400 italic">Không đính kèm hình ảnh</span>
-                )}
-              </div>
-
-              <div className="space-y-2">
-                <div className="font-bold text-slate-700 flex items-center gap-1.5">
-                  <MapPin className="w-4 h-4 text-emerald-600" />
-                  <span>Geofencing GPS &amp; PHI</span>
-                </div>
-                <div className="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1 text-[11px]">
-                  <div>
-                    Tọa độ:{' '}
-                    <span className="font-mono font-bold">
-                      {currentLog.gps_latitude
-                        ? `${currentLog.gps_latitude.toFixed(5)}, ${currentLog.gps_longitude?.toFixed(5)}`
-                        : 'Chưa gắn GPS'}
-                    </span>
-                  </div>
-                  <div>
-                    Cách mép thửa:{' '}
-                    <strong className={currentLog.is_gps_verified === false ? 'text-rose-700' : 'text-emerald-700'}>
-                      {currentLog.gps_distance_to_edge_meters ?? 0} m
-                    </strong>
-                  </div>
-                  <div>
-                    PHI: <strong>{currentLog.phi_days || 0} ngày</strong> (An toàn: {currentLog.safe_harvest_date})
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Unknown Material Promotion Section */}
+            {/* Khối chuẩn hóa thuốc mới mua ngoài vào Từ điển HTX */}
             {currentLog.items &&
               currentLog.items.some((it) => it.is_unknown_material || (it.is_external_purchase && !it.ingredient_id)) && (
                 <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 space-y-2">
@@ -380,7 +477,7 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
                 </div>
               )}
 
-            {/* Revision History Diff */}
+            {/* Lịch sử giải trình sửa sai */}
             {currentLog.revisions && currentLog.revisions.length > 0 && (
               <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
                 <div className="font-black text-indigo-950 flex items-center gap-1.5">
@@ -403,12 +500,45 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
               </div>
             )}
 
-            {/* 1-Click Reject & Approve Actions */}
+            {/* Quyết định kiểm duyệt bằng tay của Kỹ sư */}
             {!isSeasonReadOnly && (
               <div className="pt-3 border-t border-slate-200 space-y-3">
+                {/* Chốt kiểm soát ngoại lệ cho phiếu Luồng Đỏ */}
+                {isRedTier && (
+                  <div className="p-3 rounded-2xl bg-rose-50/70 border border-rose-300 space-y-2">
+                    <div className="font-black text-rose-900 flex items-center gap-1.5 text-[11.5px]">
+                      <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>Xác nhận tay (nếu Kỹ sư vẫn quyết định Phê chuẩn phiếu Luồng Đỏ này):</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {RED_EXCEPTION_APPROVE_CHIPS.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => setRedApproveReason(chip)}
+                          className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold border transition cursor-pointer ${
+                            redApproveReason === chip
+                              ? 'bg-emerald-700 text-white border-emerald-700'
+                              : 'bg-white hover:bg-emerald-50 text-slate-700 border-slate-300'
+                          }`}
+                        >
+                          + {chip}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="text"
+                      value={redApproveReason}
+                      onChange={(e) => setRedApproveReason(e.target.value)}
+                      placeholder="Ghi lý do xác nhận duyệt ngoại lệ (bắt buộc nếu chọn Phê chuẩn)..."
+                      className="w-full rounded-xl border border-rose-300 bg-white px-3 py-2 text-xs font-medium"
+                    />
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1.5">
-                    Chọn nhanh lý do từ chối (nếu có sai sót):
+                    Chọn nhanh lý do từ chối (gửi thẳng về máy xã viên sửa lại):
                   </label>
                   <div className="flex flex-wrap gap-1.5 mb-2">
                     {REJECT_REASON_CHIPS.map((chip) => (

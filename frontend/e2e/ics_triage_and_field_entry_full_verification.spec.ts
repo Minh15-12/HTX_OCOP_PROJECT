@@ -712,8 +712,11 @@ test.describe.serial(
         await expect(batchModal).toBeVisible({ timeout: 10000 });
         await expect(batchModal.getByText(descGreen)).toBeVisible();
 
+        // Không được phép có bất kỳ bản ghi nào bị tự động tích "Đã kiểm mẫu" khi vừa mở modal!
+        await expect(batchModal.locator('button:has-text("Đã kiểm mẫu")')).toHaveCount(0);
+
         // Bỏ tick toàn bộ checkbox trừ dòng descGreen (chú ý keep descGreen checked!)
-        const rowItems = batchModal.locator('div.p-3.rounded-2xl');
+        const rowItems = batchModal.locator('div.rounded-2xl.border.transition.overflow-hidden');
         const itemCount = await rowItems.count();
         for (let i = 0; i < itemCount; i += 1) {
           const row = rowItems.nth(i);
@@ -723,17 +726,15 @@ test.describe.serial(
             await cb.uncheck();
           }
         }
-        // Tắt hết nút Đã kiểm mẫu đang enabled để chứng minh nút Ký Duyệt Lô bị khóa khi chưa đủ spot-check!
-        const spotActiveBtn = batchModal.locator('button:not([disabled]):has-text("Đã kiểm mẫu")');
-        while ((await spotActiveBtn.count()) > 0) {
-          await spotActiveBtn.first().click();
-        }
         const batchSubmitBtn = batchModal.getByRole('button', { name: /Ký Duyệt Lô \(1 bản ghi\)/i });
         await expect(batchSubmitBtn).toBeDisabled();
 
-        // Bật kiểm mẫu lại cho đúng dòng Phiếu A -> nút mở khóa và duyệt 1 bản ghi thành công!
+        // Bắt buộc mở xem nội dung & ảnh thực tế qua "Xem & Kiểm mẫu", rồi bấm "Xác nhận đã đọc & khớp thực tế"
         const targetRow = rowItems.filter({ hasText: descGreen }).first();
-        await targetRow.getByRole('button', { name: 'Chọn kiểm mẫu' }).click();
+        await targetRow.getByRole('button', { name: /Xem & Kiểm mẫu/i }).click();
+        const confirmSpotBtn = targetRow.getByRole('button', { name: /Xác nhận đã đọc & khớp thực tế/i });
+        await expect(confirmSpotBtn).toBeVisible();
+        await confirmSpotBtn.click();
         await expect(batchSubmitBtn).toBeEnabled();
 
         const batchResp = s5.page.waitForResponse(
