@@ -764,7 +764,7 @@ class FarmingLogService
         }
 
         $plot = $log->plot ?? $this->plotService->getPlotById($log->plot_id);
-        $compatResult = !empty($itemsForEval)
+        $compatResult = (!empty($itemsForEval) || strtoupper($actType) === 'BIOCONTROL')
             ? $this->compatibilityService->evaluate($itemsForEval, $plot->id, $actDate->format('Y-m-d'), $coopId, $actType, $log->id)
             : [
                 'overall_severity' => 'SAFE',
@@ -851,6 +851,33 @@ class FarmingLogService
         if ($dto->isExternalPurchase !== null) {
             $updates['is_external_purchase'] = $dto->isExternalPurchase;
         }
+        if ($dto->fertigationMethod !== null) {
+            $updates['fertigation_method'] = $dto->fertigationMethod;
+        }
+        if ($dto->ecSolution !== null) {
+            $updates['ec_solution'] = $dto->ecSolution;
+        }
+        if ($dto->ecDrain !== null) {
+            $updates['ec_drain'] = $dto->ecDrain;
+        }
+        if ($dto->phSolution !== null) {
+            $updates['ph_solution'] = $dto->phSolution;
+        }
+        if ($dto->tankComposition !== null) {
+            $updates['tank_composition'] = $dto->tankComposition;
+        }
+        if ($dto->pestTarget !== null) {
+            $updates['pest_target'] = $dto->pestTarget;
+        }
+        if ($dto->pestDensity !== null) {
+            $updates['pest_density'] = $dto->pestDensity;
+        }
+        if ($dto->biocontrolAgentName !== null) {
+            $updates['biocontrol_agent_name'] = $dto->biocontrolAgentName;
+        }
+        if ($dto->biocontrolReleaseRate !== null) {
+            $updates['biocontrol_release_rate'] = $dto->biocontrolReleaseRate;
+        }
 
         $hasItemsUpdate = is_array($dto->items);
         $maxItemPhi = 0;
@@ -906,6 +933,9 @@ class FarmingLogService
                             'resistance_group' => $resolved['resistance_group'] ?? ($item['resistance_group'] ?? null),
                             'compatibility_tags_snapshot' => $resolved['compatibility_tags'] ?? null,
                             'quantity_applied' => $item['quantity_applied'] ?? 1,
+                            'dose_per_tank' => $resolved['dose_per_tank'] ?? ($item['dose_per_tank'] ?? null),
+                            'tank_capacity_liters' => $resolved['tank_capacity_liters'] ?? ($item['tank_capacity_liters'] ?? null),
+                            'tank_count' => $resolved['tank_count'] ?? ($item['tank_count'] ?? null),
                             'unit' => $item['unit'] ?? 'Lít',
                             'phi_days' => max((int) ($item['phi_days'] ?? 0), (int) ($resolved['server_phi_days'] ?? 0)),
                             'is_external_purchase' => (bool) ($item['is_external_purchase'] ?? $log->is_external_purchase),

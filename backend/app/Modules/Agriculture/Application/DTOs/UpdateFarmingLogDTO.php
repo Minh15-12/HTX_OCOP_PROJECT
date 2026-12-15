@@ -25,6 +25,15 @@ class UpdateFarmingLogDTO extends BaseDTO
         public readonly ?string $materialLotNumber = null,
         public readonly ?string $materialExportSlipCode = null,
         public readonly ?float $waterVolumeLiters = null,
-        public readonly ?bool $isExternalPurchase = null
+        public readonly ?bool $isExternalPurchase = null,
+        public readonly ?string $fertigationMethod = null,
+        public readonly ?float $ecSolution = null,
+        public readonly ?float $ecDrain = null,
+        public readonly ?float $phSolution = null,
+        public readonly ?array $tankComposition = null,
+        public readonly ?string $pestTarget = null,
+        public readonly ?string $pestDensity = null,
+        public readonly ?string $biocontrolAgentName = null,
+        public readonly ?string $biocontrolReleaseRate = null
     ) {}
 }

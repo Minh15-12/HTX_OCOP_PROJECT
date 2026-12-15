@@ -175,7 +175,16 @@ class FarmingLogController extends BaseController
             materialLotNumber: $request->input('material_lot_number'),
             materialExportSlipCode: $request->input('material_export_slip_code'),
             waterVolumeLiters: $request->filled('water_volume_liters') ? (float) $request->input('water_volume_liters') : null,
-            isExternalPurchase: $request->has('is_external_purchase') ? $request->boolean('is_external_purchase') : null
+            isExternalPurchase: $request->has('is_external_purchase') ? $request->boolean('is_external_purchase') : null,
+            fertigationMethod: $request->input('fertigation_method'),
+            ecSolution: $request->filled('ec_solution') ? (float) $request->input('ec_solution') : null,
+            ecDrain: $request->filled('ec_drain') ? (float) $request->input('ec_drain') : null,
+            phSolution: $request->filled('ph_solution') ? (float) $request->input('ph_solution') : null,
+            tankComposition: $request->has('tank_composition') ? $request->input('tank_composition') : null,
+            pestTarget: $request->input('pest_target'),
+            pestDensity: $request->input('pest_density'),
+            biocontrolAgentName: $request->input('biocontrol_agent_name'),
+            biocontrolReleaseRate: $request->input('biocontrol_release_rate')
         );
 
         $log = $this->logService->updateLog($id, $dto);
