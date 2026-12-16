@@ -1195,10 +1195,11 @@ class FarmingLogService
         }
 
         $spotCheckedValidCount = count(array_intersect($logIds, $spotCheckedIds));
-        $requiredSpotCount = (int) ceil(count($logIds) * ($policy->batchSpotCheckPercent / 100.0));
-        if ($requiredSpotCount > 0 && $spotCheckedValidCount < $requiredSpotCount) {
+        // Quy tắc kiểm duyệt thủ công 100%: mọi nhật ký (kể cả Luồng Xanh) đều bắt buộc kỹ sư mở kiểm tra trực tiếp 100%.
+        $requiredSpotCount = count($logIds);
+        if ($spotCheckedValidCount < $requiredSpotCount) {
             throw new DomainException(
-                "Theo quy chế HTX (tối thiểu {$policy->batchSpotCheckPercent}%), vui lòng kiểm tra mẫu đối chiếu ít nhất {$requiredSpotCount} nhật ký trong lô trước khi ký duyệt.",
+                "Mọi nhật ký (kể cả Luồng Xanh) đều bắt buộc kỹ sư mở kiểm tra trực tiếp 100% ({$requiredSpotCount}/{$requiredSpotCount} phiếu) trước khi phê chuẩn.",
                 'ERR_SPOT_CHECK_INSUFFICIENT',
                 ['required_spot_count' => $requiredSpotCount, 'provided' => $spotCheckedValidCount],
                 422

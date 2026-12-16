@@ -276,11 +276,11 @@ class FarmingLogIcsTriageAndBatchVerifyTest extends TestCase
             ])
             ->assertStatus(403);
 
-        // 2. Insufficient spot-checks denied (422)
+        // 2. Partial spot-check (< 100%) denied (422 ERR_SPOT_CHECK_INSUFFICIENT — mọi phiếu kể cả Luồng Xanh phải kiểm 100%)
         $this->actingAs($ctx['officerA'], 'sanctum')
             ->postJson('/api/v1/farming-logs/batch-verify', [
                 'log_ids' => [$g1->id, $g2->id],
-                'spot_checked_ids' => [],
+                'spot_checked_ids' => [$g1->id],
             ])
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'ERR_SPOT_CHECK_INSUFFICIENT');
@@ -289,7 +289,7 @@ class FarmingLogIcsTriageAndBatchVerifyTest extends TestCase
         $this->actingAs($ctx['officerA'], 'sanctum')
             ->postJson('/api/v1/farming-logs/batch-verify', [
                 'log_ids' => [$g1->id, $y1->id],
-                'spot_checked_ids' => [$g1->id],
+                'spot_checked_ids' => [$g1->id, $y1->id],
             ])
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'ERR_BATCH_VERIFY_RISK_VIOLATION');
@@ -312,12 +312,12 @@ class FarmingLogIcsTriageAndBatchVerifyTest extends TestCase
             ])
             ->assertStatus(403);
 
-        // 6. Clean GREEN batch succeeds & writes batch_verify_id + audit event
+        // 6. Clean GREEN batch succeeds ONLY when 100% logs are reviewed & writes batch_verify_id + audit event
         $ok = $this->actingAs($ctx['officerA'], 'sanctum')
             ->postJson('/api/v1/farming-logs/batch-verify', [
                 'log_ids' => [$g1->id, $g2->id],
-                'spot_checked_ids' => [$g1->id],
-                'notes' => 'Kiểm tra ngẫu nhiên đạt chuẩn',
+                'spot_checked_ids' => [$g1->id, $g2->id],
+                'notes' => 'Đã kiểm tra trực tiếp 100% từng phiếu Luồng Xanh đạt chuẩn',
             ]);
         $ok->assertStatus(200);
         $ok->assertJsonPath('data.verified_count', 2);
