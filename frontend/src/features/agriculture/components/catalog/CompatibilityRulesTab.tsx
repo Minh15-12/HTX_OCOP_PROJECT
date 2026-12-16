@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Lock, Plus, ShieldAlert, AlertTriangle, CheckCircle2, X, Loader2 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Lock, Plus, ShieldAlert, AlertTriangle, CheckCircle2, X, Loader2, Search } from 'lucide-react';
 import type { AgrochemicalIngredient, TankMixRule } from '@/types/agriculture';
 import { createCompatibilityRule, toggleCompatibilityRule } from '@/services/agrochemicalApi';
 import { useToast } from '@/components/ui/ToastNotification';
@@ -24,6 +24,27 @@ export const CompatibilityRulesTab: React.FC<CompatibilityRulesTabProps> = ({
   const { showToast } = useToast();
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterMatchType, setFilterMatchType] = useState<string>('ALL');
+  const [filterSeverity, setFilterSeverity] = useState<string>('ALL');
+  const [filterScope, setFilterScope] = useState<'ALL' | 'LOCKED' | 'COOP'>('ALL');
+
+  const filteredRules = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return rules.filter((r) => {
+      if (filterMatchType !== 'ALL' && r.match_type !== filterMatchType) return false;
+      if (filterSeverity !== 'ALL' && r.severity !== filterSeverity) return false;
+      if (filterScope === 'LOCKED' && !r.is_system_locked) return false;
+      if (filterScope === 'COOP' && r.is_system_locked) return false;
+      if (!q) return true;
+      return (
+        (r.rule_code || '').toLowerCase().includes(q) ||
+        (r.left_key || '').toLowerCase().includes(q) ||
+        (r.right_key || '').toLowerCase().includes(q) ||
+        (r.reason || '').toLowerCase().includes(q)
+      );
+    });
+  }, [rules, searchTerm, filterMatchType, filterSeverity, filterScope]);
 
   const [matchType, setMatchType] = useState<'TAG_PAIR' | 'FORMULATION_PAIR' | 'INGREDIENT_PAIR' | 'TEMPORAL_WINDOW'>('INGREDIENT_PAIR');
   const [leftKey, setLeftKey] = useState('');
@@ -104,8 +125,55 @@ export const CompatibilityRulesTab: React.FC<CompatibilityRulesTabProps> = ({
         )}
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 print:hidden">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Tìm mã luật, thẻ tương kỵ, hoạt chất, lý do..."
+            className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs"
+          />
+        </div>
+        <select
+          value={filterMatchType}
+          onChange={(e) => setFilterMatchType(e.target.value)}
+          className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"
+        >
+          <option value="ALL">Mọi kiểu luật</option>
+          <option value="TAG_PAIR">Cặp nhóm (TAG_PAIR)</option>
+          <option value="TEMPORAL_WINDOW">Cách ly thời gian (TEMPORAL)</option>
+          <option value="FORMULATION_PAIR">Dạng thuốc (FORMULATION)</option>
+          <option value="INGREDIENT_PAIR">Cặp hoạt chất (INGREDIENT)</option>
+        </select>
+        <select
+          value={filterSeverity}
+          onChange={(e) => setFilterSeverity(e.target.value)}
+          className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"
+        >
+          <option value="ALL">Mọi mức độ</option>
+          <option value="CRITICAL_CONFLICT">🔴 CRITICAL_CONFLICT</option>
+          <option value="CAUTION">🟡 CAUTION</option>
+        </select>
+        <select
+          value={filterScope}
+          onChange={(e) => setFilterScope(e.target.value as any)}
+          className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"
+        >
+          <option value="ALL">Mọi phạm vi</option>
+          <option value="LOCKED">🔒 Khóa Hệ thống</option>
+          <option value="COOP">Mở rộng / HTX</option>
+        </select>
+      </div>
+
+      {filteredRules.length === 0 ? (
+        <div className="p-8 text-center text-xs text-slate-500 border border-dashed border-slate-200 rounded-2xl">
+          Không tìm thấy quy tắc tương kỵ nào khớp với bộ lọc hiện tại.
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {rules.map((rule) => {
+        {filteredRules.map((rule) => {
           const isCritical = rule.severity === 'CRITICAL_CONFLICT';
           return (
             <div
@@ -174,6 +242,7 @@ export const CompatibilityRulesTab: React.FC<CompatibilityRulesTabProps> = ({
           );
         })}
       </div>
+      )}
 
       {isAddOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm text-xs">

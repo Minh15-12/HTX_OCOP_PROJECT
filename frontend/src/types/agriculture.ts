@@ -327,6 +327,7 @@ export interface AgrochemicalIngredient {
   recommended_dose_min?: number | null;
   recommended_dose_max?: number | null;
   dose_unit?: string | null;
+  mrl_limits?: Record<string, any> | null;
   crop_scopes?: string[] | null;
   safety_notes?: string | null;
   is_active: boolean;

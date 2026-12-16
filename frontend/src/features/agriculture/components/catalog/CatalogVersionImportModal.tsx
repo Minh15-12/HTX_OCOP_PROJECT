@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { unzipSync, strFromU8 } from 'fflate';
 import {
   X,
   FileSpreadsheet,
@@ -8,6 +9,7 @@ import {
   CheckCircle2,
   Loader2,
   Send,
+  Download,
 } from 'lucide-react';
 import type { AgrochemicalIngredient } from '@/types/agriculture';
 import {
@@ -15,6 +17,7 @@ import {
   importPreviewCatalogVersion,
   publishCatalogVersion,
 } from '@/services/agrochemicalApi';
+import { exportToExcel } from '@/utils/exportUtils';
 import { useToast } from '@/components/ui/ToastNotification';
 
 interface CatalogVersionImportModalProps {
@@ -53,6 +56,129 @@ const SAMPLE_JSON_SNIPPET = JSON.stringify(
   null,
   2
 );
+
+function parseXlsxBufferToRows(buffer: ArrayBuffer): IngredientImportRow[] {
+  const files = unzipSync(new Uint8Array(buffer));
+  const parser = new DOMParser();
+
+  // Read sharedStrings if present
+  const sharedStrings: string[] = [];
+  if (files['xl/sharedStrings.xml']) {
+    const ssXml = parser.parseFromString(strFromU8(files['xl/sharedStrings.xml']), 'application/xml');
+    const siNodes = Array.from(ssXml.getElementsByTagName('si'));
+    for (const si of siNodes) {
+      const tNodes = Array.from(si.getElementsByTagName('t'));
+      sharedStrings.push(tNodes.map((n) => n.textContent || '').join(''));
+    }
+  }
+
+  const sheetKey = Object.keys(files).find((k) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(k));
+  if (!sheetKey) {
+    throw new Error('Không tìm thấy trang tính hợp lệ trong tệp Excel (.xlsx).');
+  }
+
+  const sheetXml = parser.parseFromString(strFromU8(files[sheetKey]), 'application/xml');
+  const rowNodes = Array.from(sheetXml.getElementsByTagName('row'));
+  const table: string[][] = [];
+
+  const colRefToIdx = (ref: string): number => {
+    const letters = ref.replace(/[0-9]/g, '').toUpperCase();
+    let idx = 0;
+    for (let i = 0; i < letters.length; i += 1) {
+      idx = idx * 26 + (letters.charCodeAt(i) - 64);
+    }
+    return Math.max(0, idx - 1);
+  };
+
+  for (const rNode of rowNodes) {
+    const cells = Array.from(rNode.getElementsByTagName('c'));
+    const rowVals: string[] = [];
+    for (const c of cells) {
+      const ref = c.getAttribute('r') || '';
+      const colIdx = ref ? colRefToIdx(ref) : rowVals.length;
+      const type = c.getAttribute('t');
+      let val = '';
+      if (type === 's') {
+        const vNode = c.getElementsByTagName('v')[0];
+        const ssIdx = Number(vNode?.textContent ?? -1);
+        val = ssIdx >= 0 ? (sharedStrings[ssIdx] ?? '') : '';
+      } else if (type === 'inlineStr') {
+        const tNode = c.getElementsByTagName('t')[0];
+        val = tNode?.textContent ?? '';
+      } else {
+        const vNode = c.getElementsByTagName('v')[0];
+        val = vNode?.textContent ?? '';
+      }
+      rowVals[colIdx] = val.trim();
+    }
+    if (rowVals.some((v) => v && v.trim() !== '')) {
+      table.push(rowVals);
+    }
+  }
+
+  if (table.length === 0) return [];
+  const headerIdx = table.findIndex((r) =>
+    r.some((c) => c && (c.toLowerCase().includes('canonical') || c.toLowerCase().includes('hoạt chất')))
+  );
+  const dataRows = headerIdx >= 0 ? table.slice(headerIdx + 1) : table;
+
+  const result: IngredientImportRow[] = [];
+  for (const cols of dataRows) {
+    const name = (cols[0] || '').trim();
+    if (!name) continue;
+    const statusRaw = (cols[1] || 'ALLOWED').trim().toUpperCase();
+    const catRaw = (cols[2] || 'CHEMICAL').trim().toUpperCase();
+    result.push({
+      canonical_name: name,
+      regulatory_status: (['ALLOWED', 'BANNED', 'RESTRICTED'].includes(statusRaw)
+        ? statusRaw
+        : 'ALLOWED') as 'ALLOWED' | 'BANNED' | 'RESTRICTED',
+      category: (['CHEMICAL', 'BIO', 'MINERAL', 'FERTILIZER', 'ADJUVANT'].includes(catRaw)
+        ? catRaw
+        : 'CHEMICAL') as any,
+      resistance_group: cols[3]?.trim() || undefined,
+      formulation: cols[4]?.trim().toUpperCase() || undefined,
+      default_phi_days: Number(cols[5] ?? 0) || 0,
+      recommended_dose_min: cols[6] ? Number(cols[6]) : undefined,
+      recommended_dose_max: cols[7] ? Number(cols[7]) : undefined,
+      dose_unit: cols[8]?.trim() || undefined,
+      compatibility_tags: cols[9]
+        ? cols[9].split(/[;,]/).map((t) => t.trim().toUpperCase()).filter(Boolean)
+        : undefined,
+      safety_notes: cols[10]?.trim() || undefined,
+    });
+  }
+  return result;
+}
+
+const TEMPLATE_EXCEL_ROWS = [
+  {
+    canonical_name: 'Chlorpyrifos-ethyl',
+    regulatory_status: 'BANNED',
+    category: 'CHEMICAL',
+    resistance_group: 'IRAC 1B',
+    formulation: 'EC',
+    default_phi_days: 0,
+    recommended_dose_min: '',
+    recommended_dose_max: '',
+    dose_unit: '',
+    compatibility_tags: 'CHEM_INSECTICIDE',
+    safety_notes: 'Hoạt chất cấm sử dụng tại Việt Nam theo Thông tư mới',
+  },
+  {
+    canonical_name: 'Azoxystrobin',
+    regulatory_status: 'ALLOWED',
+    category: 'CHEMICAL',
+    resistance_group: 'FRAC 11',
+    formulation: 'SC',
+    default_phi_days: 7,
+    recommended_dose_min: 300,
+    recommended_dose_max: 400,
+    dose_unit: 'ml/ha',
+    compatibility_tags: 'CHEM_FUNGICIDE;BROAD_FUNGICIDE',
+    safety_notes: 'Phòng trừ thán thư, phấn trắng trên ớt chuông nhà màng',
+  },
+];
 
 function parseIngredientInput(rawText: string): IngredientImportRow[] {
   const trimmed = rawText.trim();
@@ -143,13 +269,50 @@ export const CatalogVersionImportModal: React.FC<CatalogVersionImportModalProps>
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const isXlsx = file.name.toLowerCase().endsWith('.xlsx');
     const reader = new FileReader();
     reader.onload = () => {
-      setRawInput(String(reader.result || ''));
-      setPreviewResult(null);
-      setParseError(null);
+      try {
+        if (isXlsx && reader.result instanceof ArrayBuffer) {
+          const parsedRows = parseXlsxBufferToRows(reader.result);
+          if (parsedRows.length === 0) {
+            setParseError('File Excel không có dòng hoạt chất hợp lệ (cột đầu phải là canonical_name).');
+            return;
+          }
+          setRawInput(JSON.stringify(parsedRows, null, 2));
+          showToast(`Đã đọc ${parsedRows.length} hoạt chất từ file Excel ${file.name}!`, 'success');
+        } else {
+          setRawInput(String(reader.result || ''));
+        }
+        setPreviewResult(null);
+        setParseError(null);
+      } catch (err: any) {
+        setParseError(err?.message || 'Không thể đọc tệp Excel/JSON/CSV đã tải lên.');
+      }
     };
-    reader.readAsText(file);
+    if (isXlsx) {
+      reader.readAsArrayBuffer(file);
+    } else {
+      reader.readAsText(file);
+    }
+  };
+
+  const handleDownloadExcelTemplate = () => {
+    exportToExcel(TEMPLATE_EXCEL_ROWS, 'Mau_Import_Thong_Tu_BVTV', 'DanhMucBVTV');
+    showToast('Đã tải file mẫu Excel (.xlsx) chuẩn nhập Thông tư BVTV!', 'success');
+  };
+
+  const handleDownloadCsvTemplate = () => {
+    const header = 'canonical_name,regulatory_status,category,resistance_group,formulation,default_phi_days';
+    const csv = `${header}\nChlorpyrifos-ethyl,BANNED,CHEMICAL,IRAC 1B,EC,0\nAzoxystrobin,ALLOWED,CHEMICAL,FRAC 11,SC,7`;
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Mau_Import_Thong_Tu_BVTV.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Đã tải file mẫu CSV chuẩn nhập Thông tư BVTV!', 'success');
   };
 
   const handleRunPreview = async () => {
@@ -306,9 +469,25 @@ export const CatalogVersionImportModal: React.FC<CatalogVersionImportModalProps>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="font-bold text-slate-800 flex items-center gap-1.5">
                 <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
-                <span>Danh sách hoạt chất cập nhật (JSON Array hoặc CSV)</span>
+                <span>Danh sách hoạt chất cập nhật (Excel .xlsx, CSV hoặc JSON)</span>
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleDownloadExcelTemplate}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Mẫu .xlsx</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadCsvTemplate}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Mẫu .csv</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -317,14 +496,14 @@ export const CatalogVersionImportModal: React.FC<CatalogVersionImportModalProps>
                   }}
                   className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer"
                 >
-                  Nạp mẫu JSON
+                  Nạp JSON mẫu
                 </button>
                 <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
-                  <span>Tải file .json / .csv</span>
+                  <span>Tải .xlsx / .csv / .json</span>
                   <input
                     type="file"
-                    accept=".json,.csv,.txt"
+                    accept=".xlsx,.json,.csv,.txt"
                     onChange={handleFileUpload}
                     className="hidden"
                   />

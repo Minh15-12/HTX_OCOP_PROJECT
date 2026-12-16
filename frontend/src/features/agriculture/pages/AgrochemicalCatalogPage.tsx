@@ -15,12 +15,17 @@ import {
   Send,
   Loader2,
   BookOpen,
+  GitCompare,
+  Eye,
+  Package,
 } from 'lucide-react';
 import {
   fetchCatalogIngredients,
   fetchCatalogVersions,
   fetchCompatibilityRules,
+  fetchWarehouseCatalogAudit,
   publishCatalogVersion,
+  type WarehouseCatalogAuditData,
 } from '@/services/agrochemicalApi';
 import type { AgrochemicalIngredient, CatalogVersion, TankMixRule } from '@/types/agriculture';
 import { useAuthStore } from '@/stores/authStore';
@@ -30,11 +35,15 @@ import { exportToExcel } from '@/utils/exportUtils';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
 import { getVietnamDateString } from '@/utils/formatters';
 import { CatalogVersionImportModal } from '../components/catalog/CatalogVersionImportModal';
+import { CatalogVersionDiffModal } from '../components/catalog/CatalogVersionDiffModal';
 import { PromoteIngredientModal } from '../components/catalog/PromoteIngredientModal';
 import { CompatibilityRulesTab } from '../components/catalog/CompatibilityRulesTab';
 import { IcsPolicyConfigForm } from '../components/catalog/IcsPolicyConfigForm';
+import { IngredientDetailDrawer } from '../components/catalog/IngredientDetailDrawer';
+import { WarehouseCatalogAuditBanner } from '../components/catalog/WarehouseCatalogAuditBanner';
+import { TankMixSimulatorPanel } from '../components/catalog/TankMixSimulatorPanel';
 
-type CatalogTabKey = 'versions' | 'ingredients' | 'rules' | 'ics_policy';
+type CatalogTabKey = 'versions' | 'ingredients' | 'rules' | 'simulator' | 'ics_policy';
 
 export const AgrochemicalCatalogPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -49,10 +58,14 @@ export const AgrochemicalCatalogPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<CatalogTabKey>('versions');
   const [selectedDate, setSelectedDate] = useState<string>(getVietnamDateString());
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ALLOWED' | 'BANNED' | 'RESTRICTED'>('ALL');
+  const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [scopeFilter, setScopeFilter] = useState<'ALL' | 'NATIONAL' | 'COOP'>('ALL');
   const [search, setSearch] = useState('');
 
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isPromoteOpen, setIsPromoteOpen] = useState(false);
+  const [selectedIngredient, setSelectedIngredient] = useState<AgrochemicalIngredient | null>(null);
+  const [diffVersion, setDiffVersion] = useState<CatalogVersion | null>(null);
   const [publishingId, setPublishingId] = useState<string | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
@@ -87,22 +100,35 @@ export const AgrochemicalCatalogPage: React.FC = () => {
     queryFn: fetchCompatibilityRules,
   });
 
+  const { data: warehouseAudit } = useQuery<WarehouseCatalogAuditData>({
+    queryKey: ['agrochemical-warehouse-audit'],
+    queryFn: fetchWarehouseCatalogAudit,
+  });
+
   const refreshAll = () => {
     queryClient.invalidateQueries({ queryKey: ['agrochemical-versions'] });
     queryClient.invalidateQueries({ queryKey: ['agrochemical-ingredients'] });
     queryClient.invalidateQueries({ queryKey: ['agrochemical-rules'] });
+    queryClient.invalidateQueries({ queryKey: ['agrochemical-warehouse-audit'] });
   };
 
   const filteredIngredients = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return ingredients;
-    return ingredients.filter(
-      (ing) =>
+    return ingredients.filter((ing) => {
+      if (categoryFilter !== 'ALL' && (ing.category || '').toUpperCase() !== categoryFilter) {
+        return false;
+      }
+      if (scopeFilter === 'NATIONAL' && ing.cooperative_id) return false;
+      if (scopeFilter === 'COOP' && !ing.cooperative_id) return false;
+      if (!q) return true;
+      return (
         ing.canonical_name.toLowerCase().includes(q) ||
         (ing.resistance_group || '').toLowerCase().includes(q) ||
-        (ing.aliases || []).some((a) => a.toLowerCase().includes(q))
-    );
-  }, [ingredients, search]);
+        (ing.aliases || []).some((a) => a.toLowerCase().includes(q)) ||
+        (ing.crop_scopes || []).some((c) => String(c).toLowerCase().includes(q))
+      );
+    });
+  }, [ingredients, search, categoryFilter, scopeFilter]);
 
   const handlePublish = async (ver: CatalogVersion) => {
     if (!isSystemAdmin) return;
@@ -243,6 +269,7 @@ export const AgrochemicalCatalogPage: React.FC = () => {
           { key: 'versions', label: `Phiên bản Thông tư (${versions.length})` },
           { key: 'ingredients', label: `Hoạt chất hợp chuẩn & Cấm (${ingredients.length})` },
           { key: 'rules', label: `Ma trận Tương kỵ Tank-Mix (${rules.length})` },
+          { key: 'simulator', label: 'Mô phỏng Phối trộn (Simulator)' },
           { key: 'ics_policy', label: 'Quy chế & Ngưỡng Hậu kiểm ICS' },
         ].map((t) => (
           <button
@@ -329,17 +356,28 @@ export const AgrochemicalCatalogPage: React.FC = () => {
                       </p>
                     </div>
 
-                    {isSystemAdmin && (ver.status === 'DRAFT' || ver.status === 'SCHEDULED') && (
+                    <div className="flex flex-wrap items-center gap-2 print:hidden">
                       <button
                         type="button"
-                        disabled={publishingId === ver.id}
-                        onClick={() => handlePublish(ver)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50 print:hidden"
+                        onClick={() => setDiffVersion(ver)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
                       >
-                        {publishingId === ver.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                        <span>Ban hành chính thức</span>
+                        <GitCompare className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>So sánh Diff</span>
                       </button>
-                    )}
+
+                      {isSystemAdmin && (ver.status === 'DRAFT' || ver.status === 'SCHEDULED') && (
+                        <button
+                          type="button"
+                          disabled={publishingId === ver.id}
+                          onClick={() => handlePublish(ver)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          {publishingId === ver.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                          <span>Ban hành chính thức</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -350,19 +388,26 @@ export const AgrochemicalCatalogPage: React.FC = () => {
         {/* TAB 2: INGREDIENTS */}
         {activeTab === 'ingredients' && (
           <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-3 print:hidden">
+            <WarehouseCatalogAuditBanner
+              audit={warehouseAudit}
+              ingredients={ingredients}
+              canManageCoop={canManageCoop}
+              onLinked={refreshAll}
+            />
+
+            <div className="flex flex-wrap items-center gap-2.5 print:hidden">
               <div className="relative flex-1 min-w-[220px]">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Tìm hoạt chất, biệt dược, mã kháng IRAC/FRAC..."
+                  placeholder="Tìm hoạt chất, biệt dược, cây trồng, mã IRAC/FRAC..."
                   className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs"
                 />
               </div>
               <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs">
-                <span className="font-bold text-slate-500">Hiệu lực tại ngày:</span>
+                <span className="font-bold text-slate-500">Hiệu lực:</span>
                 <input
                   type="date"
                   value={selectedDate}
@@ -373,12 +418,32 @@ export const AgrochemicalCatalogPage: React.FC = () => {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as any)}
-                className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"
+                className="px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"
               >
-                <option value="ALL">Tất cả trạng thái</option>
-                <option value="ALLOWED">✅ ALLOWED (Được phép)</option>
-                <option value="RESTRICTED">⚠ RESTRICTED (Hạn chế)</option>
-                <option value="BANNED">🚫 BANNED (Cấm lưu hành)</option>
+                <option value="ALL">Mọi pháp quy</option>
+                <option value="ALLOWED">✅ ALLOWED</option>
+                <option value="RESTRICTED">⚠ RESTRICTED</option>
+                <option value="BANNED">🚫 BANNED</option>
+              </select>
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className="px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"
+              >
+                <option value="ALL">Mọi nhóm chế phẩm</option>
+                <option value="BIO">Sinh học (BIO)</option>
+                <option value="CHEMICAL">Hóa học (CHEMICAL)</option>
+                <option value="MINERAL">Khoáng (MINERAL)</option>
+                <option value="FERTILIZER">Phân lá (FERTILIZER)</option>
+              </select>
+              <select
+                value={scopeFilter}
+                onChange={(e) => setScopeFilter(e.target.value as any)}
+                className="px-2.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold"
+              >
+                <option value="ALL">Mọi phạm vi</option>
+                <option value="NATIONAL">Danh mục Quốc gia</option>
+                <option value="COOP">Từ điển riêng HTX</option>
               </select>
             </div>
 
@@ -402,11 +467,15 @@ export const AgrochemicalCatalogPage: React.FC = () => {
                       <th className="p-2.5 border border-slate-200 font-black min-w-[100px]">IRAC / Dạng</th>
                       <th className="p-2.5 border border-slate-200 font-black min-w-[80px]">PHI mặc định</th>
                       <th className="p-2.5 border border-slate-200 font-black min-w-[130px]">Liều khuyến cáo</th>
-                      <th className="p-2.5 border border-slate-200 font-black min-w-[180px]">Đặc tính &amp; An toàn</th>
+                      <th className="p-2.5 border border-slate-200 font-black min-w-[180px]">Đặc tính, MRL &amp; An toàn</th>
+                      <th className="p-2.5 border border-slate-200 font-black text-center min-w-[90px] print:hidden">Chi tiết</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredIngredients.map((ing) => (
+                    {filteredIngredients.map((ing) => {
+                      const linkedMats = warehouseAudit?.linked_materials_by_ingredient?.[ing.id] || [];
+                      const hasMrl = Boolean(ing.mrl_limits && Object.keys(ing.mrl_limits).length > 0);
+                      return (
                       <tr key={ing.id} className="hover:bg-slate-50 print:break-inside-avoid">
                         <td className="p-2.5 border border-slate-200 whitespace-normal break-words">
                           <strong className="text-slate-900 block">{ing.canonical_name}</strong>
@@ -415,11 +484,24 @@ export const AgrochemicalCatalogPage: React.FC = () => {
                               Biệt dược: {ing.aliases.join(', ')}
                             </span>
                           )}
-                          {ing.cooperative_id && (
-                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
-                              Từ điển riêng HTX
-                            </span>
-                          )}
+                          <div className="flex flex-wrap items-center gap-1 mt-1">
+                            {ing.cooperative_id && (
+                              <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                Từ điển riêng HTX
+                              </span>
+                            )}
+                            {linkedMats.length > 0 && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                <Package className="w-2.5 h-2.5" />
+                                {linkedMats.length} SKU kho
+                              </span>
+                            )}
+                            {hasMrl && (
+                              <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                                Có MRL
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="p-2.5 border border-slate-200 whitespace-normal break-words">
                           <span
@@ -454,10 +536,26 @@ export const AgrochemicalCatalogPage: React.FC = () => {
                               [{ing.compatibility_tags.join(', ')}]
                             </div>
                           )}
+                          {Array.isArray(ing.crop_scopes) && ing.crop_scopes.length > 0 && (
+                            <div className="text-[10px] text-emerald-800 font-semibold mb-0.5">
+                              Cây trồng: {ing.crop_scopes.join(', ')}
+                            </div>
+                          )}
                           {ing.safety_notes || '—'}
                         </td>
+                        <td className="p-2.5 border border-slate-200 text-center print:hidden">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedIngredient(ing)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-emerald-50 hover:border-emerald-300 text-slate-700 hover:text-emerald-800 font-bold text-[11px] cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>{ing.cooperative_id && canManageCoop ? 'Xem / Sửa' : 'Chi tiết'}</span>
+                          </button>
+                        </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -480,7 +578,10 @@ export const AgrochemicalCatalogPage: React.FC = () => {
           </>
         )}
 
-        {/* TAB 4: DYNAMIC ICS POLICY CONFIG */}
+        {/* TAB 4: TANK-MIX SIMULATOR */}
+        {activeTab === 'simulator' && <TankMixSimulatorPanel ingredients={ingredients} />}
+
+        {/* TAB 5: DYNAMIC ICS POLICY CONFIG */}
         {activeTab === 'ics_policy' && (
           <IcsPolicyConfigForm canEdit={canManageCoop} onSavedAndRecalculated={refreshAll} />
         )}
@@ -492,10 +593,27 @@ export const AgrochemicalCatalogPage: React.FC = () => {
         onSuccess={refreshAll}
       />
 
+      <CatalogVersionDiffModal
+        targetVersion={diffVersion}
+        allVersions={versions}
+        onClose={() => setDiffVersion(null)}
+      />
+
       <PromoteIngredientModal
         isOpen={isPromoteOpen}
         onClose={() => setIsPromoteOpen(false)}
         onSuccess={refreshAll}
+      />
+
+      <IngredientDetailDrawer
+        ingredient={selectedIngredient}
+        rules={rules}
+        linkedMaterials={
+          selectedIngredient ? warehouseAudit?.linked_materials_by_ingredient?.[selectedIngredient.id] || [] : []
+        }
+        canManageCoop={canManageCoop}
+        onClose={() => setSelectedIngredient(null)}
+        onUpdated={refreshAll}
       />
     </div>
   );

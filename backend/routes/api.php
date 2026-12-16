@@ -247,8 +247,12 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::post('/agrochemical-catalog/versions/import-preview', [AgrochemicalCatalogController::class, 'previewImport'])->name('api.agrochem.versions.preview');
     Route::post('/agrochemical-catalog/versions', [AgrochemicalCatalogController::class, 'createVersion'])->name('api.agrochem.versions.store');
     Route::post('/agrochemical-catalog/versions/{id}/publish', [AgrochemicalCatalogController::class, 'publishVersion'])->name('api.agrochem.versions.publish');
+    Route::get('/agrochemical-catalog/versions/{id}/diff', [AgrochemicalCatalogController::class, 'versionDiff'])->name('api.agrochem.versions.diff');
+    Route::get('/agrochemical-catalog/warehouse-audit', [AgrochemicalCatalogController::class, 'warehouseAudit'])->name('api.agrochem.warehouse-audit');
     Route::get('/agrochemical-catalog/ingredients', [AgrochemicalCatalogController::class, 'ingredients'])->name('api.agrochem.ingredients.index');
     Route::post('/agrochemical-catalog/ingredients/promote', [AgrochemicalCatalogController::class, 'promoteIngredient'])->name('api.agrochem.ingredients.promote');
+    Route::patch('/agrochemical-catalog/ingredients/{id}', [AgrochemicalCatalogController::class, 'updateIngredient'])->name('api.agrochem.ingredients.update');
+    Route::delete('/agrochemical-catalog/ingredients/{id}', [AgrochemicalCatalogController::class, 'deactivateIngredient'])->name('api.agrochem.ingredients.deactivate');
     Route::get('/agrochemical-catalog/rules', [AgrochemicalCatalogController::class, 'rules'])->name('api.agrochem.rules.index');
     Route::post('/agrochemical-catalog/rules', [AgrochemicalCatalogController::class, 'createRule'])->name('api.agrochem.rules.store');
     Route::patch('/agrochemical-catalog/rules/{id}', [AgrochemicalCatalogController::class, 'toggleRule'])->name('api.agrochem.rules.toggle');

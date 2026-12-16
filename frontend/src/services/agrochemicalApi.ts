@@ -126,3 +126,114 @@ export async function recalculatePendingIcs(): Promise<{
   const res: any = await apiClient.post('/agriculture/ics-policy/recalculate-pending', {});
   return res?.data?.data ?? res?.data ?? res;
 }
+
+export interface WarehouseCatalogAuditData {
+  linked_materials_by_ingredient: Record<
+    string,
+    Array<{
+      id: string;
+      sku: string;
+      name: string;
+      category: string;
+      unit: string;
+      usage_unit?: string | null;
+      regulatory_status: string;
+    }>
+  >;
+  unlinked_pesticide_materials: Array<{
+    id: string;
+    sku: string;
+    name: string;
+    unit: string;
+    active_ingredient_text?: string | null;
+    phi_days?: number | null;
+    suggested_ingredient_id?: string | null;
+    suggested_ingredient_name?: string | null;
+  }>;
+  unlinked_count: number;
+  linked_materials_count: number;
+  restricted_materials_count: number;
+  expiring_or_expired_batches_count: number;
+}
+
+export async function fetchWarehouseCatalogAudit(): Promise<WarehouseCatalogAuditData> {
+  const res: any = await apiClient.get('/agrochemical-catalog/warehouse-audit');
+  return res?.data?.data ?? res?.data ?? {
+    linked_materials_by_ingredient: {},
+    unlinked_pesticide_materials: [],
+    unlinked_count: 0,
+    linked_materials_count: 0,
+    restricted_materials_count: 0,
+    expiring_or_expired_batches_count: 0,
+  };
+}
+
+export interface CatalogVersionDiffResult {
+  target_version: {
+    id: string;
+    version_code: string;
+    legal_document_no?: string | null;
+    name: string;
+    effective_from?: string | null;
+    status: string;
+    total_ingredients: number;
+  };
+  base_version: {
+    id: string;
+    version_code: string;
+    legal_document_no?: string | null;
+    name: string;
+    effective_from?: string | null;
+    status: string;
+    total_ingredients: number;
+  } | null;
+  added: Array<{ canonical_name: string; regulatory_status: string; default_phi_days: number; category: string }>;
+  removed: Array<{ canonical_name: string; regulatory_status: string }>;
+  status_changed: Array<{ canonical_name: string; from_status: string; to_status: string; is_newly_banned: boolean }>;
+  phi_changed: Array<{ canonical_name: string; from_phi: number; to_phi: number }>;
+  summary: {
+    added_count: number;
+    removed_count: number;
+    status_changed_count: number;
+    newly_banned_count: number;
+    phi_changed_count: number;
+  };
+}
+
+export async function fetchCatalogVersionDiff(
+  versionId: string,
+  compareToId?: string
+): Promise<CatalogVersionDiffResult> {
+  const res: any = await apiClient.get(`/agrochemical-catalog/versions/${versionId}/diff`, {
+    params: compareToId ? { compare_to: compareToId } : undefined,
+  });
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+export async function updateCooperativeIngredient(
+  id: string,
+  payload: {
+    canonical_name?: string;
+    aliases?: string[];
+    regulatory_status?: 'ALLOWED' | 'RESTRICTED';
+    category?: 'BIO' | 'CHEMICAL' | 'MINERAL' | 'FERTILIZER' | 'ADJUVANT';
+    resistance_group?: string | null;
+    formulation?: string | null;
+    compatibility_tags?: string[];
+    default_phi_days?: number;
+    recommended_dose_min?: number | null;
+    recommended_dose_max?: number | null;
+    dose_unit?: string | null;
+    crop_scopes?: string[];
+    safety_notes?: string | null;
+    is_active?: boolean;
+  }
+): Promise<AgrochemicalIngredient> {
+  const res: any = await apiClient.patch(`/agrochemical-catalog/ingredients/${id}`, payload);
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+export async function deactivateCooperativeIngredient(id: string): Promise<AgrochemicalIngredient> {
+  const res: any = await apiClient.delete(`/agrochemical-catalog/ingredients/${id}`);
+  return res?.data?.data ?? res?.data ?? res;
+}

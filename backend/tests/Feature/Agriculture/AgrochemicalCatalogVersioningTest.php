@@ -7,6 +7,8 @@ use Database\Seeders\AgrochemicalCatalogSeeder;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Modules\Agriculture\Application\Services\AgrochemicalCatalogService;
+use Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\PesticideCatalogVersionModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
@@ -240,5 +242,88 @@ class AgrochemicalCatalogVersioningTest extends TestCase
         $this->actingAs($officer2, 'sanctum')
             ->patchJson("/api/v1/agrochemical-catalog/rules/{$coop1RuleId}", ['is_active' => false])
             ->assertStatus(403);
+
+        // --- Phase 3 assertions: Edit / Soft-Deactivate Cooperative Ingredient, Warehouse Audit, Version Diff ---
+        $coop1IngredientId = $promoteRes->json('data.id');
+        $nationalIng = PesticideActiveIngredientModel::whereNull('cooperative_id')->firstOrFail();
+
+        // 1. National ingredient is immutable via cooperative PATCH endpoint (403)
+        $this->actingAs($officer1, 'sanctum')
+            ->patchJson("/api/v1/agrochemical-catalog/ingredients/{$nationalIng->id}", ['default_phi_days' => 1])
+            ->assertStatus(403);
+
+        // 2. Cross-tenant officer2 cannot edit or deactivate coop1's ingredient (403)
+        $this->actingAs($officer2, 'sanctum')
+            ->patchJson("/api/v1/agrochemical-catalog/ingredients/{$coop1IngredientId}", ['default_phi_days' => 9])
+            ->assertStatus(403);
+        $this->actingAs($officer2, 'sanctum')
+            ->deleteJson("/api/v1/agrochemical-catalog/ingredients/{$coop1IngredientId}")
+            ->assertStatus(403);
+
+        // 3. Updating with banned alias is blocked (422)
+        $this->actingAs($officer1, 'sanctum')
+            ->patchJson("/api/v1/agrochemical-catalog/ingredients/{$coop1IngredientId}", [
+                'aliases' => ['Chlorpyrifos-ethyl'],
+            ])
+            ->assertStatus(422);
+
+        // 4. Valid cooperative update persists + writes audit log
+        $this->actingAs($officer1, 'sanctum')
+            ->patchJson("/api/v1/agrochemical-catalog/ingredients/{$coop1IngredientId}", [
+                'default_phi_days' => 10,
+                'regulatory_status' => 'RESTRICTED',
+                'crop_scopes' => ['Ớt chuông', 'Cà chua'],
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.default_phi_days', 10)
+            ->assertJsonPath('data.regulatory_status', 'RESTRICTED');
+
+        $this->assertDatabaseHas('audit_events', [
+            'action' => 'AGROCHEM_COOP_INGREDIENT_UPDATED',
+            'entity_id' => $coop1IngredientId,
+            'cooperative_id' => $coop1->id,
+        ]);
+
+        // 5. Warehouse audit isolates tenants and detects unlinked pesticides with fuzzy suggestion
+        $abamectin = PesticideActiveIngredientModel::where('canonical_name', 'Abamectin')->firstOrFail();
+        MaterialModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop1->id,
+            'sku' => 'BVTV-UNLINKED-01',
+            'name' => 'Thuốc trừ sâu Abamectin 1.8EC',
+            'category' => 'PESTICIDE',
+            'unit' => 'chai_1L',
+            'status' => 'ACTIVE',
+            'safety_information' => ['active_ingredient' => 'Abamectin'],
+        ]);
+
+        $audit1 = $this->actingAs($officer1, 'sanctum')
+            ->getJson('/api/v1/agrochemical-catalog/warehouse-audit')
+            ->assertStatus(200);
+        $this->assertSame(1, (int) $audit1->json('data.unlinked_count'));
+        $this->assertSame($abamectin->id, $audit1->json('data.unlinked_pesticide_materials.0.suggested_ingredient_id'));
+
+        $audit2 = $this->actingAs($officer2, 'sanctum')
+            ->getJson('/api/v1/agrochemical-catalog/warehouse-audit')
+            ->assertStatus(200);
+        $this->assertSame(0, (int) $audit2->json('data.unlinked_count'));
+
+        // 6. Soft deactivate keeps DB record (R-SYS-002) with is_active = false
+        $this->actingAs($officer1, 'sanctum')
+            ->deleteJson("/api/v1/agrochemical-catalog/ingredients/{$coop1IngredientId}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.is_active', false);
+
+        $this->assertDatabaseHas('pesticide_active_ingredients', [
+            'id' => $coop1IngredientId,
+            'is_active' => false,
+        ]);
+
+        // 7. Version diff endpoint returns valid structure
+        $activeVer = PesticideCatalogVersionModel::where('status', 'PUBLISHED')->firstOrFail();
+        $this->actingAs($officer1, 'sanctum')
+            ->getJson("/api/v1/agrochemical-catalog/versions/{$activeVer->id}/diff")
+            ->assertStatus(200)
+            ->assertJsonPath('data.target_version.id', $activeVer->id);
     }
 }

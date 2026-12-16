@@ -891,4 +891,363 @@ class AgrochemicalCatalogService
             ])->values()->all(),
         ];
     }
+
+    /**
+     * Cập nhật hoạt chất thuộc Từ điển riêng của HTX (chặn sửa danh mục Quốc gia hoặc HTX khác).
+     */
+    public function updateCooperativeIngredient(
+        string $id,
+        array $data,
+        string $cooperativeId,
+        ?string $actorId = null
+    ): PesticideActiveIngredientModel {
+        $ingredient = PesticideActiveIngredientModel::find($id);
+        if (!$ingredient) {
+            throw new DomainException('Hoạt chất không tồn tại trong hệ thống', 'INGREDIENT_NOT_FOUND', null, 404);
+        }
+
+        if ($ingredient->cooperative_id === null) {
+            throw new DomainException(
+                'Không được sửa trực tiếp hoạt chất thuộc Danh mục Pháp lý Quốc gia. Hãy tạo bản ghi mở rộng riêng cho HTX.',
+                'ERR_NATIONAL_INGREDIENT_IMMUTABLE',
+                null,
+                403
+            );
+        }
+
+        if ($ingredient->cooperative_id !== $cooperativeId) {
+            throw new DomainException(
+                'Bạn không có quyền chỉnh sửa hoạt chất thuộc Từ điển riêng của Hợp tác xã khác',
+                'UNAUTHORIZED_TENANT_ACCESS',
+                null,
+                403
+            );
+        }
+
+        $candidateTerms = [];
+        if (isset($data['canonical_name']) && trim((string) $data['canonical_name']) !== '') {
+            $candidateTerms[] = (string) $data['canonical_name'];
+        }
+        if (isset($data['aliases']) && is_array($data['aliases'])) {
+            foreach ($data['aliases'] as $alias) {
+                if (is_string($alias) && trim($alias) !== '') {
+                    $candidateTerms[] = $alias;
+                }
+            }
+        }
+        foreach ($candidateTerms as $term) {
+            $banned = $this->detectBannedIngredient($term, now(), $cooperativeId);
+            if ($banned) {
+                throw new DomainException(
+                    "Tên hoạt chất hoặc biệt dược [{$term}] chứa hoạt chất CẤM [{$banned['canonical_name']}] theo {$banned['legal_document_no']}",
+                    'ERR_PROHIBITED_SUBSTANCE_PROMOTE',
+                    $banned,
+                    422
+                );
+            }
+        }
+
+        $before = $ingredient->toArray();
+        $updates = [];
+
+        if (array_key_exists('canonical_name', $data) && trim((string) $data['canonical_name']) !== '') {
+            $updates['canonical_name'] = trim((string) $data['canonical_name']);
+            $updates['normalized_name'] = mb_strtolower($updates['canonical_name']);
+        }
+        if (array_key_exists('aliases', $data)) {
+            $updates['aliases'] = array_values(array_unique(array_filter(array_map(
+                fn ($a) => mb_strtolower(trim((string) $a)),
+                is_array($data['aliases']) ? $data['aliases'] : []
+            ))));
+        }
+        if (array_key_exists('regulatory_status', $data)) {
+            $updates['regulatory_status'] = strtoupper((string) $data['regulatory_status']);
+        }
+        if (array_key_exists('category', $data)) {
+            $updates['category'] = strtoupper((string) $data['category']);
+        }
+        if (array_key_exists('resistance_group', $data)) {
+            $updates['resistance_group'] = $data['resistance_group'] ? trim((string) $data['resistance_group']) : null;
+        }
+        if (array_key_exists('formulation', $data)) {
+            $updates['formulation'] = $data['formulation'] ? strtoupper(trim((string) $data['formulation'])) : null;
+        }
+        if (array_key_exists('compatibility_tags', $data)) {
+            $updates['compatibility_tags'] = array_values(array_unique(array_filter(array_map(
+                fn ($t) => strtoupper(trim((string) $t)),
+                is_array($data['compatibility_tags']) ? $data['compatibility_tags'] : []
+            ))));
+        }
+        if (array_key_exists('default_phi_days', $data)) {
+            $updates['default_phi_days'] = max(0, (int) $data['default_phi_days']);
+        }
+        if (array_key_exists('recommended_dose_min', $data)) {
+            $updates['recommended_dose_min'] = $data['recommended_dose_min'] !== null ? (float) $data['recommended_dose_min'] : null;
+        }
+        if (array_key_exists('recommended_dose_max', $data)) {
+            $updates['recommended_dose_max'] = $data['recommended_dose_max'] !== null ? (float) $data['recommended_dose_max'] : null;
+        }
+        if (array_key_exists('dose_unit', $data)) {
+            $updates['dose_unit'] = $data['dose_unit'] ? trim((string) $data['dose_unit']) : null;
+        }
+        if (array_key_exists('crop_scopes', $data)) {
+            $updates['crop_scopes'] = array_values(array_filter(array_map(
+                fn ($c) => trim((string) $c),
+                is_array($data['crop_scopes']) ? $data['crop_scopes'] : []
+            )));
+        }
+        if (array_key_exists('mrl_limits', $data)) {
+            $updates['mrl_limits'] = is_array($data['mrl_limits']) ? $data['mrl_limits'] : null;
+        }
+        if (array_key_exists('safety_notes', $data)) {
+            $updates['safety_notes'] = $data['safety_notes'] !== null ? trim((string) $data['safety_notes']) : null;
+        }
+        if (array_key_exists('is_active', $data)) {
+            $updates['is_active'] = (bool) $data['is_active'];
+        }
+
+        if (!empty($updates)) {
+            $ingredient->update($updates);
+            AgrochemicalCacheKeys::bumpTenantVersionHash($cooperativeId);
+
+            $this->auditService->log(
+                action: 'AGROCHEM_COOP_INGREDIENT_UPDATED',
+                entityType: 'PesticideActiveIngredient',
+                entityId: $ingredient->id,
+                before: $before,
+                after: $ingredient->fresh()->toArray(),
+                actorId: $actorId,
+                cooperativeId: $cooperativeId
+            );
+        }
+
+        return $ingredient->fresh();
+    }
+
+    /**
+     * Ngừng kích hoạt mềm (Soft Deactivate) hoạt chất thuộc Từ điển riêng HTX — cấm Hard Delete (R-SYS-002).
+     */
+    public function deactivateCooperativeIngredient(
+        string $id,
+        string $cooperativeId,
+        ?string $actorId = null
+    ): PesticideActiveIngredientModel {
+        $ingredient = $this->updateCooperativeIngredient($id, ['is_active' => false], $cooperativeId, $actorId);
+
+        $this->auditService->log(
+            action: 'AGROCHEM_COOP_INGREDIENT_DEACTIVATED',
+            entityType: 'PesticideActiveIngredient',
+            entityId: $ingredient->id,
+            after: ['canonical_name' => $ingredient->canonical_name, 'is_active' => false],
+            actorId: $actorId,
+            cooperativeId: $cooperativeId
+        );
+
+        return $ingredient;
+    }
+
+    /**
+     * Đối soát liên kết giữa Kho Vật tư HTX (materials) và Kho Tri thức BVTV.
+     * Cô lập tuyệt đối theo cooperative_id.
+     */
+    public function getWarehouseCatalogAudit(string $cooperativeId): array
+    {
+        $materials = MaterialModel::with('batches')
+            ->where('cooperative_id', $cooperativeId)
+            ->where('status', 'ACTIVE')
+            ->get();
+
+        $activeIngredients = $this->getIngredientsForDate(now(), $cooperativeId);
+
+        $linkedByIngredient = [];
+        $unlinkedPesticides = [];
+        $restrictedCount = 0;
+        $expiringSoonCount = 0;
+        $today = now()->startOfDay();
+
+        foreach ($materials as $mat) {
+            $safety = is_array($mat->safety_information) ? $mat->safety_information : [];
+            $isBiocontrolAgent = (bool) ($safety['is_biocontrol_agent'] ?? false);
+            $catUpper = strtoupper((string) $mat->category);
+            $isPesticide = str_contains($catUpper, 'PEST') || str_contains($catUpper, 'BVTV');
+
+            if (strtoupper((string) ($mat->regulatory_status ?? '')) === 'REGULATORY_RESTRICTED') {
+                $restrictedCount++;
+            }
+
+            foreach ($mat->batches as $b) {
+                if ((float) $b->quantity > 0 && $b->expired_at) {
+                    $diff = (int) $today->diffInDays($b->expired_at->startOfDay(), false);
+                    if ($diff <= 30) {
+                        $expiringSoonCount++;
+                    }
+                }
+            }
+
+            if ($mat->active_ingredient_id) {
+                $linkedByIngredient[$mat->active_ingredient_id][] = [
+                    'id' => $mat->id,
+                    'sku' => $mat->sku,
+                    'name' => $mat->name,
+                    'category' => $mat->category,
+                    'unit' => $mat->unit,
+                    'usage_unit' => $mat->usage_unit,
+                    'regulatory_status' => $mat->regulatory_status ?? 'COMPLIANT',
+                ];
+            } elseif ($isPesticide && !$isBiocontrolAgent) {
+                // Attempt fuzzy match suggestion from active catalog
+                $searchBlob = mb_strtolower($mat->name.' '.((string) ($safety['active_ingredient'] ?? '')));
+                $suggested = $activeIngredients->first(function ($ing) use ($searchBlob) {
+                    if ($ing->regulatory_status === 'BANNED') {
+                        return false;
+                    }
+                    if (str_contains($searchBlob, mb_strtolower($ing->canonical_name))) {
+                        return true;
+                    }
+                    foreach (is_array($ing->aliases) ? $ing->aliases : [] as $al) {
+                        $alNorm = mb_strtolower(trim((string) $al));
+                        if (mb_strlen($alNorm) >= 3 && str_contains($searchBlob, $alNorm)) {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                });
+
+                $unlinkedPesticides[] = [
+                    'id' => $mat->id,
+                    'sku' => $mat->sku,
+                    'name' => $mat->name,
+                    'unit' => $mat->unit,
+                    'active_ingredient_text' => $safety['active_ingredient'] ?? null,
+                    'phi_days' => isset($safety['phi_days']) ? (int) $safety['phi_days'] : null,
+                    'suggested_ingredient_id' => $suggested?->id,
+                    'suggested_ingredient_name' => $suggested?->canonical_name,
+                ];
+            }
+        }
+
+        return [
+            'linked_materials_by_ingredient' => $linkedByIngredient,
+            'unlinked_pesticide_materials' => $unlinkedPesticides,
+            'unlinked_count' => count($unlinkedPesticides),
+            'linked_materials_count' => collect($linkedByIngredient)->flatten(1)->count(),
+            'restricted_materials_count' => $restrictedCount,
+            'expiring_or_expired_batches_count' => $expiringSoonCount,
+        ];
+    }
+
+    /**
+     * So sánh chi tiết thay đổi (Diff) giữa 2 phiên bản Thông tư Danh mục BVTV Quốc gia.
+     */
+    public function diffVersions(string $versionId, ?string $compareToId = null): array
+    {
+        $target = PesticideCatalogVersionModel::find($versionId);
+        if (!$target) {
+            throw new DomainException('Không tìm thấy phiên bản danh mục cần so sánh', 'CATALOG_VERSION_NOT_FOUND', null, 404);
+        }
+
+        $base = null;
+        if ($compareToId) {
+            $base = PesticideCatalogVersionModel::find($compareToId);
+        } else {
+            $base = PesticideCatalogVersionModel::where('id', '!=', $target->id)
+                ->where(function ($q) use ($target) {
+                    $q->whereDate('effective_from', '<', $target->effective_from)
+                        ->orWhere(function ($q2) use ($target) {
+                            $q2->whereDate('effective_from', '=', $target->effective_from)
+                                ->where('created_at', '<', $target->created_at);
+                        });
+                })
+                ->orderByDesc('effective_from')
+                ->orderByDesc('created_at')
+                ->first();
+        }
+
+        $targetRows = PesticideActiveIngredientModel::where('catalog_version_id', $target->id)
+            ->whereNull('cooperative_id')
+            ->get()
+            ->keyBy('normalized_name');
+
+        $baseRows = $base
+            ? PesticideActiveIngredientModel::where('catalog_version_id', $base->id)
+                ->whereNull('cooperative_id')
+                ->get()
+                ->keyBy('normalized_name')
+            : collect();
+
+        $added = [];
+        $removed = [];
+        $statusChanged = [];
+        $phiChanged = [];
+
+        foreach ($targetRows as $norm => $row) {
+            if (!$baseRows->has($norm)) {
+                $added[] = [
+                    'canonical_name' => $row->canonical_name,
+                    'regulatory_status' => $row->regulatory_status,
+                    'default_phi_days' => (int) $row->default_phi_days,
+                    'category' => $row->category,
+                ];
+                continue;
+            }
+            $prev = $baseRows->get($norm);
+            if ($prev->regulatory_status !== $row->regulatory_status) {
+                $statusChanged[] = [
+                    'canonical_name' => $row->canonical_name,
+                    'from_status' => $prev->regulatory_status,
+                    'to_status' => $row->regulatory_status,
+                    'is_newly_banned' => $row->regulatory_status === 'BANNED' && $prev->regulatory_status !== 'BANNED',
+                ];
+            }
+            if ((int) $prev->default_phi_days !== (int) $row->default_phi_days) {
+                $phiChanged[] = [
+                    'canonical_name' => $row->canonical_name,
+                    'from_phi' => (int) $prev->default_phi_days,
+                    'to_phi' => (int) $row->default_phi_days,
+                ];
+            }
+        }
+
+        foreach ($baseRows as $norm => $prev) {
+            if (!$targetRows->has($norm)) {
+                $removed[] = [
+                    'canonical_name' => $prev->canonical_name,
+                    'regulatory_status' => $prev->regulatory_status,
+                ];
+            }
+        }
+
+        return [
+            'target_version' => [
+                'id' => $target->id,
+                'version_code' => $target->version_code,
+                'legal_document_no' => $target->legal_document_no,
+                'name' => $target->name,
+                'effective_from' => $target->effective_from?->format('Y-m-d'),
+                'status' => $target->status,
+                'total_ingredients' => $targetRows->count(),
+            ],
+            'base_version' => $base ? [
+                'id' => $base->id,
+                'version_code' => $base->version_code,
+                'legal_document_no' => $base->legal_document_no,
+                'name' => $base->name,
+                'effective_from' => $base->effective_from?->format('Y-m-d'),
+                'status' => $base->status,
+                'total_ingredients' => $baseRows->count(),
+            ] : null,
+            'added' => $added,
+            'removed' => $removed,
+            'status_changed' => $statusChanged,
+            'phi_changed' => $phiChanged,
+            'summary' => [
+                'added_count' => count($added),
+                'removed_count' => count($removed),
+                'status_changed_count' => count($statusChanged),
+                'newly_banned_count' => count(array_filter($statusChanged, fn ($c) => $c['is_newly_banned'])),
+                'phi_changed_count' => count($phiChanged),
+            ],
+        ];
+    }
 }

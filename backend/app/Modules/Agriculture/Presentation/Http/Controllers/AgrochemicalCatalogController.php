@@ -15,6 +15,7 @@ use Modules\Agriculture\Presentation\Http\Requests\CreateAgrochemicalVersionRequ
 use Modules\Agriculture\Presentation\Http\Requests\ImportPreviewAgrochemicalRequest;
 use Modules\Agriculture\Presentation\Http\Requests\PromoteAgrochemicalIngredientRequest;
 use Modules\Agriculture\Presentation\Http\Requests\StoreCompatibilityRuleRequest;
+use Modules\Agriculture\Presentation\Http\Requests\UpdateCooperativeIngredientRequest;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 
@@ -118,6 +119,94 @@ class AgrochemicalCatalogController extends BaseController
         return ApiResponse::success(
             data: $published,
             message: 'Phát hành phiên bản danh mục nông dược và kích hoạt quét kho vật tư thành công'
+        );
+    }
+
+    public function versionDiff(string $id, Request $request): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.READ') && !Gate::allows('FARMING_LOG.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem so sánh phiên bản Thông tư', status: 403);
+        }
+
+        $compareTo = $request->filled('compare_to') ? (string) $request->input('compare_to') : null;
+
+        return ApiResponse::success(
+            data: $this->catalogService->diffVersions($id, $compareTo),
+            message: 'Lấy báo cáo so sánh phiên bản danh mục thành công'
+        );
+    }
+
+    public function warehouseAudit(): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.READ') && !Gate::allows('INVENTORY.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem đối soát vật tư kho với Kho tri thức BVTV', status: 403);
+        }
+
+        $coopId = $this->resolveCooperativeId();
+        if (!$coopId) {
+            return ApiResponse::success(
+                data: [
+                    'linked_materials_by_ingredient' => [],
+                    'unlinked_pesticide_materials' => [],
+                    'unlinked_count' => 0,
+                    'linked_materials_count' => 0,
+                    'restricted_materials_count' => 0,
+                    'expiring_or_expired_batches_count' => 0,
+                ],
+                message: 'Không xác định HTX đang chọn'
+            );
+        }
+
+        return ApiResponse::success(
+            data: $this->catalogService->getWarehouseCatalogAudit($coopId),
+            message: 'Lấy dữ liệu đối soát Kho Vật tư và Kho Tri thức BVTV thành công'
+        );
+    }
+
+    public function updateIngredient(string $id, UpdateCooperativeIngredientRequest $request): JsonResponse
+    {
+        if (!$this->canManageCooperativeCatalog()) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền chỉnh sửa hoạt chất trong Từ điển riêng HTX', status: 403);
+        }
+
+        $coopId = $this->resolveCooperativeId();
+        if (!$coopId) {
+            return ApiResponse::error('TENANT_REQUIRED', 'Không xác định được Hợp tác xã để cập nhật hoạt chất', status: 400);
+        }
+
+        $updated = $this->catalogService->updateCooperativeIngredient(
+            $id,
+            $request->validated(),
+            $coopId,
+            auth()->id()
+        );
+
+        return ApiResponse::success(
+            data: $updated,
+            message: 'Cập nhật hoạt chất Từ điển riêng HTX thành công'
+        );
+    }
+
+    public function deactivateIngredient(string $id): JsonResponse
+    {
+        if (!$this->canManageCooperativeCatalog()) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền ngừng kích hoạt hoạt chất trong Từ điển riêng HTX', status: 403);
+        }
+
+        $coopId = $this->resolveCooperativeId();
+        if (!$coopId) {
+            return ApiResponse::error('TENANT_REQUIRED', 'Không xác định được Hợp tác xã', status: 400);
+        }
+
+        $deactivated = $this->catalogService->deactivateCooperativeIngredient(
+            $id,
+            $coopId,
+            auth()->id()
+        );
+
+        return ApiResponse::success(
+            data: $deactivated,
+            message: 'Đã ngừng kích hoạt (lưu trữ mềm) hoạt chất khỏi Từ điển riêng HTX'
         );
     }
 
