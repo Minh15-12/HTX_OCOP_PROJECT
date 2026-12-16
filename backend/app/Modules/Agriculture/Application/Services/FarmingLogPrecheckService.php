@@ -976,6 +976,18 @@ class FarmingLogPrecheckService
         if (in_array($u, ['kg', 'kilogram', 'kilograms', 'kilo'], true)) {
             return [$qty * 1000.0, 'MASS', 'g'];
         }
+        // Support cooperative warehouse pack units such as chai_1L, can_5L, goi_1kg, bao_25kg, hop_500ml
+        if (preg_match('/^[a-z0-9]+_(\d+(?:\.\d+)?)(ml|l|g|kg)$/i', $u, $m)) {
+            $packFactor = (float) $m[1];
+            $packUnit = strtolower($m[2]);
+
+            return match ($packUnit) {
+                'ml' => [$qty * $packFactor, 'VOL', 'ml'],
+                'l' => [$qty * $packFactor * 1000.0, 'VOL', 'ml'],
+                'g' => [$qty * $packFactor, 'MASS', 'g'],
+                'kg' => [$qty * $packFactor * 1000.0, 'MASS', 'g'],
+            };
+        }
 
         return [$qty, 'RAW', $unit ?: 'đv'];
     }

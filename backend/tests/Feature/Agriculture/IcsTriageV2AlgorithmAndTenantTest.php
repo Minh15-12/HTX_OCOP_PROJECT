@@ -404,6 +404,55 @@ class IcsTriageV2AlgorithmAndTenantTest extends TestCase
         $this->assertSame(2000, (int) $quotaCheck['metrics']['issued_qty']);
         $this->assertSame(250, (int) $quotaCheck['metrics']['logged_qty']);
 
+        // Also confirm cooperative warehouse pack unit (chai_1L -> 1000 ml) normalizes against ml
+        $packMaterial = MaterialModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $ctx['coopA']->id,
+            'sku' => 'MAT-PACK-1L',
+            'name' => 'Neem Oil Sinh hoc 1L',
+            'category' => 'PESTICIDE',
+            'unit' => 'chai_1L',
+            'status' => 'ACTIVE',
+        ]);
+        $packIssue = StockIssueModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $ctx['coopA']->id,
+            'issue_number' => 'XK-PACK-002',
+            'issue_date' => now()->subDay()->toDateString(),
+            'crop_season_id' => $ctx['seasonA']->id,
+            'status' => 'ISSUED',
+            'total_amount' => 400000,
+            'created_by' => $ctx['officerA']->id,
+        ]);
+        StockIssueLineModel::create([
+            'id' => (string) Str::uuid(),
+            'stock_issue_id' => $packIssue->id,
+            'material_id' => $packMaterial->id,
+            'quantity' => 2.0, // 2 x chai_1L = 2000 ml
+            'unit_price' => 200000,
+            'line_amount' => 400000,
+        ]);
+        $packRes = $this->actingAs($ctx['farmerA'], 'sanctum')
+            ->postJson('/api/v1/farming-logs', [
+                'crop_season_id' => $ctx['seasonA']->id,
+                'plot_id' => $ctx['plotWithPolygon']->id,
+                'activity_type' => 'SPRAYING',
+                'activity_date' => now()->toDateString(),
+                'gps_lat' => 11.94050,
+                'gps_lng' => 108.45850,
+                'attachment_reference' => [$this->makePatternPngDataUrl()],
+                'items' => [[
+                    'material_id' => $packMaterial->id,
+                    'material_name' => 'Neem Oil Sinh hoc 1L',
+                    'quantity_applied' => 300,
+                    'unit' => 'ml',
+                ]],
+            ])->assertStatus(201);
+        $packQuota = collect($packRes->json('data.precheck_results.checks'))->firstWhere('code', 'stock_quota_reconciliation');
+        $this->assertSame('PASS', $packQuota['status']);
+        $this->assertSame(2000, (int) $packQuota['metrics']['issued_qty']);
+        $this->assertSame(300, (int) $packQuota['metrics']['logged_qty']);
+
         // Verify attachment_reference returned signed streaming URL instead of raw Base64
         $streamUrl = $res->json('data.attachment_reference.0');
         $this->assertIsString($streamUrl);
