@@ -10,7 +10,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import type { ActivityType, FarmingLogItem, FarmingLogPayload } from '@/types/agriculture';
-import { createFarmingLog, calculateSafeHarvestDate } from '@/services/farmingLogApi';
+import { createFarmingLog, calculateSafeHarvestDate, fetchMemberIssuedMaterials } from '@/services/farmingLogApi';
 import { fetchAllPlots } from '@/services/farmPlotApi';
 import { fetchCropSeasons, CropSeason } from '@/services/cropSeasonApi';
 import { inventoryApi } from '@/services/inventoryApi';
@@ -45,7 +45,7 @@ const createEmptyTankMixItem = (): FarmingLogItem => ({
   item_type: 'PESTICIDE',
   active_ingredient: '',
   resistance_group: '',
-  quantity_applied: 100,
+  quantity_applied: 0,
   unit: 'ml',
   phi_days: 0,
   is_external_purchase: false,
@@ -75,6 +75,9 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
   // Tank-Mix (SPRAYING)
   const [tankMixItems, setTankMixItems] = useState<FarmingLogItem[]>([createEmptyTankMixItem()]);
   const [waterVolumeLiters, setWaterVolumeLiters] = useState<string>('');
+  const [applicationEquipment, setApplicationEquipment] = useState<string>('Bình điện đeo vai 16-20L');
+  const [treatedAreaM2, setTreatedAreaM2] = useState<string>('');
+  const [ppeWeatherConfirmed, setPpeWeatherConfirmed] = useState<boolean>(true);
 
   // Bón phân / Tưới / Vật tư đơn
   const [fertigationMethod, setFertigationMethod] = useState<'DRIP_EMITTER' | 'DRENCH' | 'FOLIAR'>('DRENCH');
@@ -157,6 +160,17 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
   const isSprayMode = activityType === 'SPRAYING';
   const isFertMode = activityType === 'FERTILIZATION' || activityType === 'FERTILIZING';
   const isOtherDetailMode = !isSprayMode && !isFertMode;
+
+  const { data: issuedMaterials = [] } = useQuery({
+    queryKey: ['member-issued-materials', 'quick-log', cropSeasonId, plotId],
+    queryFn: () =>
+      fetchMemberIssuedMaterials({
+        crop_season_id: cropSeasonId || undefined,
+        plot_id: plotId || undefined,
+      }),
+    enabled: Boolean(isOpen && isSprayMode && (cropSeasonId || plotId)),
+    staleTime: 60_000,
+  });
 
   const { compatResult, isCheckingCompat, catalogIngredients } = useTankMixCompatibility({
     enabled: Boolean(isOpen && (isSprayMode || activityType === 'BIOCONTROL')),
@@ -288,9 +302,17 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
     }
 
     if (isSprayMode) {
+      if (!pestTarget.trim()) {
+        setValidationError('Theo chuẩn VietGAP, vui lòng chạm chọn ít nhất 1 đối tượng sâu/bệnh mục tiêu (lý do phun).');
+        return;
+      }
       for (let i = 0; i < tankMixItems.length; i++) {
         if (!tankMixItems[i].material_name?.trim()) {
           setValidationError(`Vui lòng chọn hoặc nhập tên thuốc cho Thuốc #${i + 1}.`);
+          return;
+        }
+        if (Number(tankMixItems[i].quantity_applied) <= 0 || isNaN(Number(tankMixItems[i].quantity_applied))) {
+          setValidationError(`Vui lòng nhập lượng thuốc đã dùng lớn hơn 0 cho Thuốc #${i + 1}.`);
           return;
         }
       }
@@ -329,10 +351,14 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
               items: tankMixItems,
               material_id: tankMixItems[0]?.material_id || undefined,
               material_name: tankMixItems[0]?.material_name || undefined,
+              material_lot_number: tankMixItems[0]?.material_lot_number || undefined,
+              material_export_slip_code: tankMixItems[0]?.material_export_slip_code || undefined,
               quantity_applied: tankMixItems[0]?.quantity_applied,
               unit: tankMixItems[0]?.unit || 'ml',
               phi_days: maxPhiDays,
               water_volume_liters: waterVolumeLiters ? parseFloat(waterVolumeLiters) : undefined,
+              pest_target: pestTarget.trim() || undefined,
+              application_equipment: applicationEquipment.trim() || undefined,
               is_external_purchase: tankMixItems.some((it) => it.is_external_purchase),
             }
           : {
@@ -450,6 +476,7 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
             <FieldTankMixSection
               tankMixItems={tankMixItems}
               warehouseMaterials={materials}
+              issuedMaterials={issuedMaterials}
               materialsLoading={loadingMaterials}
               materialsError={materialsError}
               onRetryMaterials={() => void refetchMaterials()}
@@ -458,6 +485,23 @@ export const QuickMobileLogModal: React.FC<QuickMobileLogModalProps> = ({
               safeHarvestDate={safeHarvestDate}
               waterVolumeLiters={waterVolumeLiters}
               onChangeWaterVolumeLiters={setWaterVolumeLiters}
+              pestTarget={pestTarget}
+              onChangePestTarget={setPestTarget}
+              applicationEquipment={applicationEquipment}
+              onChangeApplicationEquipment={setApplicationEquipment}
+              treatedAreaM2={treatedAreaM2}
+              onChangeTreatedAreaM2={setTreatedAreaM2}
+              ppeWeatherConfirmed={ppeWeatherConfirmed}
+              onChangePpeWeatherConfirmed={setPpeWeatherConfirmed}
+              plotAreaM2={
+                selectedPlotObj?.area
+                  ? Number(selectedPlotObj.area) < 100
+                    ? Number(selectedPlotObj.area) * 10000
+                    : Number(selectedPlotObj.area)
+                  : undefined
+              }
+              plotCode={selectedPlotObj?.plot_code}
+              cropName={(seasons.find((s) => s.id === cropSeasonId) as any)?.crop_name}
               compatibilityResult={compatResult}
               isCheckingCompatibility={isCheckingCompat}
               isMemberRole={isMemberRole}

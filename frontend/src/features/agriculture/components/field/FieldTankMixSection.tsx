@@ -7,20 +7,26 @@ import {
   Calculator,
   Package,
   Store,
-  Clock,
-  CheckCircle2,
 } from 'lucide-react';
 import type {
   AgrochemicalIngredient,
   FarmingLogItem,
   TankMixCheckResult,
 } from '@/types/agriculture';
+import type { MemberIssuedMaterial } from '@/services/farmingLogApi';
+import { resolveFieldUsageUnit } from '../../constants/agrochemicalTaxonomy';
 import { formatFarmerUnitLabel, formatVietnamDate } from './fieldActivityConfig';
 import { FieldTankMixSafetyPanel } from './FieldTankMixSafetyPanel';
+import { FieldPesticideFactCard } from './FieldPesticideFactCard';
+import {
+  FieldSprayPestTargetBar,
+  FieldSprayVietgapDefaultsBar,
+} from './FieldSprayVietgapContextBar';
 
 interface FieldTankMixSectionProps {
   tankMixItems: FarmingLogItem[];
   warehouseMaterials: any[];
+  issuedMaterials?: MemberIssuedMaterial[];
   materialsLoading?: boolean;
   materialsError?: boolean;
   onRetryMaterials?: () => void;
@@ -29,6 +35,17 @@ interface FieldTankMixSectionProps {
   safeHarvestDate: string;
   waterVolumeLiters?: string;
   onChangeWaterVolumeLiters?: (v: string) => void;
+  pestTarget?: string;
+  onChangePestTarget?: (v: string) => void;
+  applicationEquipment?: string;
+  onChangeApplicationEquipment?: (v: string) => void;
+  treatedAreaM2?: string;
+  onChangeTreatedAreaM2?: (v: string) => void;
+  ppeWeatherConfirmed?: boolean;
+  onChangePpeWeatherConfirmed?: (v: boolean) => void;
+  plotAreaM2?: number;
+  plotCode?: string;
+  cropName?: string;
   compatibilityResult?: TankMixCheckResult | null;
   isCheckingCompatibility?: boolean;
   isMemberRole?: boolean;
@@ -40,20 +57,27 @@ interface FieldTankMixSectionProps {
 }
 
 function getCompatibleUnits(selectedMat: any, currentUnit?: string): string[] {
-  const base = String(selectedMat?.usageUnit || selectedMat?.unit || currentUnit || '').toLowerCase();
+  const normalizedUsage = resolveFieldUsageUnit(selectedMat?.unit, selectedMat?.usageUnit);
+  const base = String(normalizedUsage || currentUnit || '').toLowerCase();
   if (['ml', 'lít', 'lit', 'l', 'cc'].includes(base)) {
-    return Array.from(new Set([currentUnit, selectedMat?.usageUnit, 'ml', 'Lít'].filter(Boolean) as string[]));
+    return Array.from(new Set(['ml', 'Lít', currentUnit && !/^[a-z0-9]+_\d+/i.test(currentUnit) ? currentUnit : null].filter(Boolean) as string[]));
   }
   if (['g', 'kg', 'gr', 'gram', 'gói', 'goi'].includes(base)) {
-    return Array.from(new Set([currentUnit, selectedMat?.usageUnit, 'g', 'Kg', 'Gói'].filter(Boolean) as string[]));
+    return Array.from(new Set(['g', 'Kg', currentUnit && !/^[a-z0-9]+_\d+/i.test(currentUnit) ? currentUnit : null].filter(Boolean) as string[]));
   }
   return Array.from(
     new Set(
-      [currentUnit, selectedMat?.usageUnit, selectedMat?.unit, 'ml', 'Lít', 'g', 'Kg', 'Chai', 'Gói'].filter(
+      [normalizedUsage, currentUnit && !/^[a-z0-9]+_\d+/i.test(currentUnit) ? currentUnit : null, 'ml', 'Lít', 'g', 'Kg', 'Chai', 'Gói'].filter(
         Boolean
       ) as string[]
     )
   );
+}
+
+function isBiocontrolLiveInsect(mat: any): boolean {
+  if (mat?.isBiocontrolAgent) return true;
+  const nameLower = String(mat?.name || '').toLowerCase();
+  return nameLower.includes('orius') || nameLower.includes('thiên địch') || nameLower.includes('bọ xít bắt mồi');
 }
 
 /**
@@ -88,6 +112,7 @@ function resolveWarehouseMaterialPhi(
 export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
   tankMixItems,
   warehouseMaterials,
+  issuedMaterials = [],
   materialsLoading = false,
   materialsError = false,
   onRetryMaterials,
@@ -96,6 +121,17 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
   safeHarvestDate,
   waterVolumeLiters,
   onChangeWaterVolumeLiters,
+  pestTarget = '',
+  onChangePestTarget,
+  applicationEquipment = 'Bình điện đeo vai 16-20L',
+  onChangeApplicationEquipment,
+  treatedAreaM2 = '',
+  onChangeTreatedAreaM2,
+  ppeWeatherConfirmed = true,
+  onChangePpeWeatherConfirmed,
+  plotAreaM2,
+  plotCode,
+  cropName,
   compatibilityResult,
   isCheckingCompatibility = false,
   isMemberRole = false,
@@ -110,11 +146,20 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
 
   const sprayMaterials = useMemo(() => {
     const filtered = warehouseMaterials.filter((m: any) => {
+      if (isBiocontrolLiveInsect(m)) return false;
       const cat = String(m.rawCategory || m.category || '').toUpperCase();
       return cat.includes('PESTICIDE') || cat.includes('BVTV') || cat.includes('THUỐC') || cat.includes('SINH HỌC');
     });
-    return filtered.length > 0 ? filtered : warehouseMaterials;
+    return filtered.length > 0 ? filtered : warehouseMaterials.filter((m: any) => !isBiocontrolLiveInsect(m));
   }, [warehouseMaterials]);
+
+  const issuedSprayMaterials = useMemo(() => {
+    return issuedMaterials.filter((im) => {
+      if (im.is_biocontrol_agent) return false;
+      const cat = String(im.material_category || '').toUpperCase();
+      return cat.includes('PESTICIDE') || cat.includes('BVTV') || cat.includes('THUỐC');
+    });
+  }, [issuedMaterials]);
 
   const quickSuggestions = useMemo(() => {
     return catalogIngredients
@@ -132,11 +177,16 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
           <div>
             <h4 className="text-xs font-black uppercase tracking-wider">Thuốc trừ sâu / bệnh đã phun</h4>
             <p className="text-[11px] text-rose-800/90 font-medium">
-              Chọn đúng nguồn thuốc (Kho HTX hoặc Mua ngoài) — hệ thống tự kiểm tra thuốc cấm, xung đột &amp; ngày cách ly
+              Chọn đúng nguồn thuốc (Kho HTX hoặc Mua ngoài) — hệ thống tự kiểm tra thuốc cấm, xung đột, liều chuẩn &amp; ngày cách ly
             </p>
           </div>
         </div>
       </div>
+
+      {/* Bắt buộc theo VietGAP: Đối tượng dịch hại mục tiêu (1 chạm theo chip) */}
+      {onChangePestTarget && (
+        <FieldSprayPestTargetBar pestTarget={pestTarget} onChangePestTarget={onChangePestTarget} />
+      )}
 
       {/* Lượng nước pha bình */}
       {onChangeWaterVolumeLiters && (
@@ -317,26 +367,62 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                       )}
 
                       <select
-                        value={item.material_id || ''}
-                        disabled={materialsLoading || sprayMaterials.length === 0}
+                        value={
+                          item.material_id
+                            ? item.material_export_slip_code &&
+                              issuedSprayMaterials.some(
+                                (im) =>
+                                  im.material_id === item.material_id &&
+                                  im.issue_code === item.material_export_slip_code
+                              )
+                              ? `ISSUED::${item.material_export_slip_code}::${item.material_id}`
+                              : `MAT::${item.material_id}`
+                            : ''
+                        }
+                        disabled={materialsLoading || (sprayMaterials.length === 0 && issuedSprayMaterials.length === 0)}
                         onChange={(e) => {
-                          const mat = sprayMaterials.find((m: any) => m.id === e.target.value);
-                          if (!mat) {
+                          const rawVal = e.target.value;
+                          if (!rawVal) {
                             onUpdateItem(idx, 'material_id', '');
                             onUpdateItem(idx, 'material_name', '');
                             onUpdateItem(idx, 'active_ingredient', '');
                             onUpdateItem(idx, 'resistance_group', '');
+                            onUpdateItem(idx, 'material_lot_number', '');
+                            onUpdateItem(idx, 'material_export_slip_code', '');
                             onUpdateItem(idx, 'phi_days', 0);
                             return;
                           }
+
+                          let mat: any = null;
+                          let pickedIssued: MemberIssuedMaterial | undefined;
+                          if (rawVal.startsWith('ISSUED::')) {
+                            const [, slipCode, matId] = rawVal.split('::');
+                            pickedIssued = issuedSprayMaterials.find(
+                              (im) => im.issue_code === slipCode && im.material_id === matId
+                            );
+                            mat = sprayMaterials.find((m: any) => m.id === matId) || warehouseMaterials.find((m: any) => m.id === matId);
+                          } else {
+                            const matId = rawVal.replace(/^MAT::/, '');
+                            mat = sprayMaterials.find((m: any) => m.id === matId);
+                            pickedIssued = issuedSprayMaterials.find((im) => im.material_id === matId);
+                          }
+
+                          if (!mat) return;
                           const resolved = resolveWarehouseMaterialPhi(mat, catalogIngredients);
+                          const cleanUsageUnit = resolveFieldUsageUnit(mat.unit, mat.usageUnit);
+                          const fefoBatch = Array.isArray(mat.batches)
+                            ? mat.batches.find((b: any) => Number(b.quantity) > 0) || mat.batches[0]
+                            : null;
+
                           onUpdateItem(idx, 'material_id', mat.id);
                           onUpdateItem(idx, 'material_name', mat.name);
                           onUpdateItem(idx, 'active_ingredient', resolved.activeIngredient);
                           onUpdateItem(idx, 'resistance_group', resolved.resistanceGroup);
-                          onUpdateItem(idx, 'unit', mat.usageUnit || mat.unit || 'ml');
-                          onUpdateItem(idx, 'phi_days', resolved.phiDays);
+                          onUpdateItem(idx, 'unit', cleanUsageUnit);
+                          onUpdateItem(idx, 'phi_days', Math.max(resolved.phiDays, pickedIssued?.phi_days ?? 0));
                           onUpdateItem(idx, 'is_external_purchase', false);
+                          onUpdateItem(idx, 'material_lot_number', pickedIssued?.batch_number || fefoBatch?.batch_code || '');
+                          onUpdateItem(idx, 'material_export_slip_code', pickedIssued?.issue_code || '');
                         }}
                         className="w-full rounded-xl border border-emerald-300 bg-emerald-50/30 px-3 py-2 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed"
                       >
@@ -349,54 +435,74 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                             ? '-- Kho HTX chưa có thuốc (chuyển sang "Tự mua ngoài tiệm") --'
                             : '-- Chọn thuốc từ Kho HTX --'}
                         </option>
-                        {sprayMaterials.map((m: any) => {
-                          const restricted = m.regulatoryStatus === 'REGULATORY_RESTRICTED';
-                          const resolved = resolveWarehouseMaterialPhi(m, catalogIngredients);
-                          const phiHint =
-                            resolved.phiDays > 0
-                              ? `Cách ly ${resolved.phiDays} ngày`
-                              : 'Không cần cách ly (0 ngày)';
-                          return (
-                            <option key={m.id} value={m.id} disabled={restricted}>
-                              {restricted ? '⛔ [ĐÌNH CHỈ] ' : ''}
-                              {m.name} — {phiHint} • Kho còn: {m.stockQty ?? 0} {formatFarmerUnitLabel(m.unit)}
-                            </option>
-                          );
-                        })}
+
+                        {issuedSprayMaterials.length > 0 && (
+                          <optgroup label="★ Thuốc HTX đã xuất cho bạn vụ này (Tự điền Lô &amp; Phiếu XK)">
+                            {issuedSprayMaterials.map((im) => {
+                              const restricted = im.regulatory_status === 'REGULATORY_RESTRICTED';
+                              return (
+                                <option
+                                  key={`ISSUED::${im.issue_code}::${im.material_id}`}
+                                  value={`ISSUED::${im.issue_code}::${im.material_id}`}
+                                  disabled={restricted}
+                                >
+                                  {restricted ? '⛔ [ĐÌNH CHỈ] ' : im.is_expired ? '⚠ [HẾT HẠN] ' : '✓ '}
+                                  {im.material_name} — {im.issue_code}
+                                  {im.batch_number ? ` • Lô ${im.batch_number}` : ''} • Còn {im.remaining_usage_quantity.toLocaleString('vi-VN')} {im.usage_unit}
+                                </option>
+                              );
+                            })}
+                          </optgroup>
+                        )}
+
+                        <optgroup label="Danh mục Thuốc BVTV chuẩn trong Kho HTX">
+                          {sprayMaterials.map((m: any) => {
+                            const restricted = m.regulatoryStatus === 'REGULATORY_RESTRICTED';
+                            const resolved = resolveWarehouseMaterialPhi(m, catalogIngredients);
+                            const phiHint =
+                              resolved.phiDays > 0
+                                ? `Cách ly ${resolved.phiDays} ngày`
+                                : 'Cách ly 0 ngày';
+                            return (
+                              <option key={`MAT::${m.id}`} value={`MAT::${m.id}`} disabled={restricted}>
+                                {restricted ? '⛔ [ĐÌNH CHỈ] ' : ''}
+                                {m.name} — {phiHint}
+                                {!isMemberRole ? ` • Kho còn: ${m.stockQty ?? 0} ${formatFarmerUnitLabel(m.unit)}` : ''}
+                              </option>
+                            );
+                          })}
+                        </optgroup>
                       </select>
 
-                      {/* Thẻ gợi ý hoạt chất & cách ly ngay sau khi chọn thuốc từ Kho HTX */}
+                      {/* Thẻ Hồ sơ Thuốc Chi Tiết ngay sau khi chọn thuốc từ Kho HTX */}
                       {isWarehouseSelected ? (
-                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-[11px]">
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-slate-700">
-                            <span className="break-words whitespace-normal">
-                              <strong>Hoạt chất:</strong> {item.active_ingredient || 'Theo danh mục Kho HTX'}
-                              {!isMemberRole && item.resistance_group ? ` • Nhóm: ${item.resistance_group}` : ''}
-                            </span>
-                            <span className="text-[10.5px] font-bold text-emerald-700 inline-flex items-center gap-1 shrink-0">
-                              <Lock className="w-3 h-3" />
-                              Tự điền theo Kho HTX
-                            </span>
-                          </div>
-                          {itemEffectivePhi > 0 ? (
-                            <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 font-bold flex items-center gap-1.5">
-                              <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                              <span>
-                                Gợi ý cách ly từ Kho HTX: Đợi ít nhất <strong>{itemEffectivePhi} ngày</strong> sau phun mới được thu hoạch.
-                              </span>
-                            </div>
-                          ) : (
-                            <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-semibold flex items-center gap-1.5">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                              <span>
-                                Chế phẩm sinh học / không cần cách ly (<strong>0 ngày</strong>) — không khóa ngày thu hoạch.
-                              </span>
-                            </div>
+                        <FieldPesticideFactCard
+                          item={item}
+                          selectedMat={selectedMat}
+                          matchedIngredient={catalogIngredients.find(
+                            (ing) =>
+                              (selectedMat?.activeIngredientId && ing.id === selectedMat.activeIngredientId) ||
+                              (item.active_ingredient &&
+                                ing.canonical_name.toLowerCase() === item.active_ingredient.toLowerCase().trim())
                           )}
-                        </div>
+                          matchedIssued={issuedSprayMaterials.find(
+                            (im) =>
+                              im.material_id === item.material_id &&
+                              (!item.material_export_slip_code || im.issue_code === item.material_export_slip_code)
+                          )}
+                          itemEffectivePhi={itemEffectivePhi}
+                          isMemberRole={isMemberRole}
+                          plotAreaM2={plotAreaM2}
+                          plotCode={plotCode}
+                          cropName={cropName}
+                          onApplySuggestedDose={(qty, unit) => {
+                            onUpdateItem(idx, 'quantity_applied', qty);
+                            onUpdateItem(idx, 'unit', unit);
+                          }}
+                        />
                       ) : (
                         <p className="text-[11px] text-slate-500">
-                          Khi chọn thuốc ở trên, hệ thống sẽ tự điền hoạt chất và gợi ý số ngày cách ly theo chuẩn Kho HTX. Nếu thuốc bạn phun không có trong danh sách, hãy bấm <strong>&ldquo;Tự mua ngoài tiệm (Nhập tay)&rdquo;</strong> ở trên.
+                          Khi chọn thuốc ở trên, hệ thống sẽ tự hiện <strong>hoạt chất, liều chuẩn theo diện tích thửa, số lô, phiếu xuất kho &amp; ngày cách ly</strong>. Nếu thuốc không có trong kho, hãy bấm <strong>&ldquo;Tự mua ngoài tiệm (Nhập tay)&rdquo;</strong>.
                         </p>
                       )}
                     </>
@@ -588,8 +694,8 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                 </div>
               )}
 
-              {/* Lượng dùng, Đơn vị & Số lô */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              {/* Lượng dùng, Đơn vị, Số lô & Phiếu XK */}
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
                 <div>
                   <label className="text-[11px] font-bold text-slate-600 block mb-1">
                     Tổng lượng thuốc đã dùng <span className="text-rose-500">*</span>
@@ -598,8 +704,9 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                     type="number"
                     step="0.01"
                     min="0.01"
-                    value={item.quantity_applied}
-                    onChange={(e) => onUpdateItem(idx, 'quantity_applied', parseFloat(e.target.value) || 0)}
+                    value={item.quantity_applied || ''}
+                    placeholder="Nhập lượng (VD: 200)"
+                    onChange={(e) => onUpdateItem(idx, 'quantity_applied', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)}
                     className="w-full rounded-xl border border-slate-300 px-3 py-1.5 font-mono font-bold text-slate-800"
                   />
                 </div>
@@ -618,12 +725,22 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-slate-600 block mb-1">Số lô trên vỏ chai (nếu có)</label>
+                  <label className="text-[11px] font-bold text-slate-600 block mb-1">Số lô trên vỏ chai</label>
                   <input
                     type="text"
                     value={item.material_lot_number || ''}
                     onChange={(e) => onUpdateItem(idx, 'material_lot_number', e.target.value)}
-                    placeholder="VD: LOT-2026-01"
+                    placeholder="Tự điền từ Kho hoặc nhập..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600 block mb-1">Mã phiếu xuất kho</label>
+                  <input
+                    type="text"
+                    value={item.material_export_slip_code || ''}
+                    onChange={(e) => onUpdateItem(idx, 'material_export_slip_code', e.target.value)}
+                    placeholder={isExternalMode ? 'Mua ngoài (trống)' : 'VD: PXK-...'}
                     className="w-full rounded-xl border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-800"
                   />
                 </div>
@@ -644,6 +761,19 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
           </button>
         )}
       </div>
+
+      {/* Thông số VietGAP mặc định thông minh (Thiết bị phun, Phạm vi xử lý, Bảo hộ PPE) */}
+      {onChangeApplicationEquipment && onChangePpeWeatherConfirmed && (
+        <FieldSprayVietgapDefaultsBar
+          applicationEquipment={applicationEquipment}
+          onChangeApplicationEquipment={onChangeApplicationEquipment}
+          plotAreaM2={plotAreaM2}
+          treatedAreaM2={treatedAreaM2}
+          onChangeTreatedAreaM2={onChangeTreatedAreaM2}
+          ppeWeatherConfirmed={ppeWeatherConfirmed}
+          onChangePpeWeatherConfirmed={onChangePpeWeatherConfirmed}
+        />
+      )}
 
       {/* Bảng Đèn Giao Thông Kiểm Tra An Toàn — LUÔN HIỂN THỊ */}
       <FieldTankMixSafetyPanel

@@ -7,6 +7,7 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Inventory\Application\DTOs\CreateMaterialDTO;
@@ -168,7 +169,12 @@ class MaterialService
         }
 
         // Prohibited active ingredient check (MARD banned PPP list)
-        $this->validateProhibitedSubstances($dto->name, $dto->safetyInformation);
+        $resolvedSafety = $this->resolveLinkedIngredientSafety(
+            $dto->activeIngredientId,
+            $dto->safetyInformation ?? [],
+            $coopId
+        );
+        $this->validateProhibitedSubstances($dto->name, $resolvedSafety);
 
         $domainEntity = new Material(
             id: (string) Str::uuid(),
@@ -177,7 +183,7 @@ class MaterialService
             name: $dto->name,
             category: $dto->category,
             unit: $dto->unit,
-            safetyInformation: $dto->safetyInformation,
+            safetyInformation: $resolvedSafety,
             reorderThreshold: $dto->reorderThreshold,
             status: 'ACTIVE'
         );
@@ -204,6 +210,7 @@ class MaterialService
             'unit' => $domainEntity->unit,
             'usage_unit' => $dto->usageUnit ?: $domainEntity->unit,
             'conversion_factor' => $dto->conversionFactor > 0 ? $dto->conversionFactor : 1.0,
+            'active_ingredient_id' => $dto->activeIngredientId,
             'safety_information' => $domainEntity->safetyInformation,
             'reorder_threshold' => $domainEntity->reorderThreshold,
             'status' => $domainEntity->status,
@@ -255,6 +262,15 @@ class MaterialService
         }
         if ($dto->isDurableTool !== null) {
             $updates['is_durable_tool'] = $dto->isDurableTool;
+        }
+        if ($dto->hasActiveIngredientId) {
+            $updates['active_ingredient_id'] = $dto->activeIngredientId;
+            $baseSafety = $updates['safety_information'] ?? ($material->safety_information ?? []);
+            $updates['safety_information'] = $this->resolveLinkedIngredientSafety(
+                $dto->activeIngredientId,
+                is_array($baseSafety) ? $baseSafety : [],
+                $material->cooperative_id
+            );
         }
 
         if (!empty($updates)) {
@@ -317,5 +333,56 @@ class MaterialService
                 422
             );
         }
+    }
+
+    private function resolveLinkedIngredientSafety(?string $ingredientId, array $safetyInformation, string $cooperativeId): array
+    {
+        if (!$ingredientId) {
+            return $safetyInformation;
+        }
+
+        $ingredient = PesticideActiveIngredientModel::find($ingredientId);
+        if (!$ingredient) {
+            throw new DomainException('Hoạt chất liên kết không tồn tại trong Kho Tri thức BVTV', 'INGREDIENT_NOT_FOUND', null, 404);
+        }
+
+        if ($ingredient->cooperative_id !== null && $ingredient->cooperative_id !== $cooperativeId) {
+            throw new DomainException('Không được phép liên kết hoạt chất thuộc Từ điển riêng của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+        }
+
+        if (strtoupper((string) $ingredient->regulatory_status) === 'BANNED') {
+            throw new DomainException(
+                "Hoạt chất [{$ingredient->canonical_name}] thuộc danh mục CẤM lưu hành, không thể gắn vào vật tư Kho HTX",
+                'ERR_SUPPLY_PROHIBITED_SUBSTANCE',
+                null,
+                422
+            );
+        }
+
+        $explicitPhi = isset($safetyInformation['phi_days']) && is_numeric($safetyInformation['phi_days'])
+            ? (int) $safetyInformation['phi_days']
+            : 0;
+        $safetyInformation['active_ingredient'] = $ingredient->canonical_name;
+        $safetyInformation['phi_days'] = max($explicitPhi, (int) $ingredient->default_phi_days);
+        if ($ingredient->formulation) {
+            $safetyInformation['formulation'] = $ingredient->formulation;
+        }
+        if ($ingredient->resistance_group) {
+            $safetyInformation['resistance_group'] = $ingredient->resistance_group;
+        }
+        if (is_array($ingredient->compatibility_tags) && !empty($ingredient->compatibility_tags)) {
+            $safetyInformation['compatibility_tags'] = array_values($ingredient->compatibility_tags);
+        }
+        if ($ingredient->recommended_dose_min !== null) {
+            $safetyInformation['recommended_dose_min'] = (float) $ingredient->recommended_dose_min;
+        }
+        if ($ingredient->recommended_dose_max !== null) {
+            $safetyInformation['recommended_dose_max'] = (float) $ingredient->recommended_dose_max;
+        }
+        if ($ingredient->dose_unit) {
+            $safetyInformation['dose_unit'] = $ingredient->dose_unit;
+        }
+
+        return $safetyInformation;
     }
 }

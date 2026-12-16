@@ -73,7 +73,8 @@ class MaterialController extends BaseController
             accountCode: $request->input('account_code'),
             isDurableTool: $request->has('is_durable_tool') ? $request->boolean('is_durable_tool') : null,
             usageUnit: $request->input('usage_unit'),
-            conversionFactor: $request->filled('conversion_factor') ? (float) $request->input('conversion_factor') : 1.0
+            conversionFactor: $request->filled('conversion_factor') ? (float) $request->input('conversion_factor') : 1.0,
+            activeIngredientId: $request->filled('active_ingredient_id') ? (string) $request->input('active_ingredient_id') : null
         );
 
         $material = $this->materialService->createMaterial($dto);
@@ -101,7 +102,9 @@ class MaterialController extends BaseController
             accountCode: $request->input('account_code'),
             isDurableTool: $request->has('is_durable_tool') ? $request->boolean('is_durable_tool') : null,
             usageUnit: $request->input('usage_unit'),
-            conversionFactor: $request->filled('conversion_factor') ? (float) $request->input('conversion_factor') : null
+            conversionFactor: $request->filled('conversion_factor') ? (float) $request->input('conversion_factor') : null,
+            activeIngredientId: $request->filled('active_ingredient_id') ? (string) $request->input('active_ingredient_id') : null,
+            hasActiveIngredientId: $request->exists('active_ingredient_id')
         );
 
         $material = $this->materialService->updateMaterial($id, $dto);

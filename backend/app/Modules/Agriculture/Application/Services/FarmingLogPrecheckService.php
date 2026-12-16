@@ -961,7 +961,7 @@ class FarmingLogPrecheckService
      *
      * @return array{0: float, 1: string, 2: string}
      */
-    private function normalizeQuantityUnit(float $qty, string $unit): array
+    public function normalizeQuantityUnit(float $qty, string $unit): array
     {
         $u = mb_strtolower(trim($unit));
         if (in_array($u, ['ml', 'cc'], true)) {

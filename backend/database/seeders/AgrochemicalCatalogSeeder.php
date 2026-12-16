@@ -647,6 +647,33 @@ class AgrochemicalCatalogSeeder extends Seeder
                 ]);
             }
         }
+
+        // 6. Normalize packaging usage_unit / conversion_factor and flag live biocontrol insect agents
+        $unitNormalizations = [
+            'MAT-BVTV-01' => ['usage_unit' => 'ml', 'conversion_factor' => 1000.0, 'bio_agent' => false],
+            'MAT-BVTV-02' => ['usage_unit' => 'g', 'conversion_factor' => 1000.0, 'bio_agent' => false],
+            'MAT-BVTV-03' => ['usage_unit' => 'g', 'conversion_factor' => 1000.0, 'bio_agent' => false],
+            'MAT-BVTV-04' => ['usage_unit' => 'con', 'conversion_factor' => 500.0, 'bio_agent' => true],
+            'MAT-PHAN-01' => ['usage_unit' => 'kg', 'conversion_factor' => 25.0, 'bio_agent' => false],
+            'MAT-PHAN-02' => ['usage_unit' => 'kg', 'conversion_factor' => 25.0, 'bio_agent' => false],
+            'MAT-PHAN-03' => ['usage_unit' => 'ml', 'conversion_factor' => 5000.0, 'bio_agent' => false],
+            'MAT-PHAN-04' => ['usage_unit' => 'kg', 'conversion_factor' => 10.0, 'bio_agent' => false],
+            'MAT-PHAN-05' => ['usage_unit' => 'kg', 'conversion_factor' => 25.0, 'bio_agent' => false],
+        ];
+        foreach ($unitNormalizations as $sku => $cfg) {
+            $mats = MaterialModel::withoutTenantScope()->where('sku', $sku)->get();
+            foreach ($mats as $mat) {
+                $safety = is_array($mat->safety_information) ? $mat->safety_information : [];
+                if ($cfg['bio_agent']) {
+                    $safety['is_biocontrol_agent'] = true;
+                }
+                $mat->update([
+                    'usage_unit' => $mat->usage_unit ?: $cfg['usage_unit'],
+                    'conversion_factor' => ((float) ($mat->conversion_factor ?? 1.0)) <= 1.0 ? $cfg['conversion_factor'] : $mat->conversion_factor,
+                    'safety_information' => $safety,
+                ]);
+            }
+        }
     }
 
     private function upsertNationalIngredient(string $versionId, array $data): PesticideActiveIngredientModel

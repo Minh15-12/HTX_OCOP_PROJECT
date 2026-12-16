@@ -183,6 +183,46 @@ export async function fetchFarmingLogs(params?: {
   return combined.map(normalizeFarmingLogItem);
 }
 
+export interface MemberIssuedMaterial {
+  issue_id: string;
+  issue_code: string;
+  issue_date?: string | null;
+  member_id?: string | null;
+  crop_season_id?: string | null;
+  material_id: string;
+  material_sku: string;
+  material_name: string;
+  material_category: string;
+  unit: string;
+  usage_unit: string;
+  conversion_factor: number;
+  batch_id?: string | null;
+  batch_number?: string | null;
+  expired_at?: string | null;
+  days_until_expiry?: number | null;
+  is_expired: boolean;
+  issued_quantity: number;
+  issued_usage_quantity: number;
+  used_usage_quantity: number;
+  remaining_usage_quantity: number;
+  active_ingredient_id?: string | null;
+  active_ingredient?: string | null;
+  phi_days: number;
+  formulation?: string | null;
+  dosage?: string | null;
+  regulatory_status: string;
+  is_biocontrol_agent: boolean;
+}
+
+export async function fetchMemberIssuedMaterials(params?: {
+  crop_season_id?: string;
+  plot_id?: string;
+}): Promise<MemberIssuedMaterial[]> {
+  const res: any = await apiClient.get('/farming-logs/member-issued-materials', { params });
+  const data = res?.data?.data ?? res?.data ?? [];
+  return Array.isArray(data) ? data : [];
+}
+
 /**
  * Create a new farming log compliant with TCVN 12850:2019 & TT 17/2021/TT-BNNPTNT.
  * Enforces BR-FARM-003: GPS is mandatory for Spraying activity!

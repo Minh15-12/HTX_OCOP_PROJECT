@@ -592,4 +592,120 @@ class IcsTriageV2AlgorithmAndTenantTest extends TestCase
         ]);
         $this->assertSame($ctx['coopA']->id, $mapRes->json('data.cooperative_id'));
     }
+
+    public function test_member_issued_materials_endpoint_and_material_ingredient_linkage_with_tenant_isolation(): void
+    {
+        $ctx = $this->setupFixture();
+
+        $storeRole = RoleModel::firstOrCreate(['code' => 'STOREKEEPER'], ['id' => (string) Str::uuid(), 'name' => 'Thủ kho']);
+        foreach (['INVENTORY.READ', 'INVENTORY.CREATE', 'INVENTORY.UPDATE'] as $code) {
+            $perm = PermissionModel::firstOrCreate(['code' => $code], ['id' => (string) Str::uuid(), 'name' => $code, 'module' => 'Inventory']);
+            $storeRole->permissions()->syncWithoutDetaching([$perm->id]);
+        }
+        $storekeeperA = UserModel::create([
+            'id' => (string) Str::uuid(),
+            'username' => 'store_v2_'.Str::random(5),
+            'email' => Str::random(5).'@store.vn',
+            'password' => Hash::make('password123'),
+            'full_name' => 'Thủ kho V2 A',
+            'cooperative_id' => $ctx['coopA']->id,
+            'status' => 'ACTIVE',
+        ]);
+        $storekeeperA->roles()->attach($storeRole->id);
+
+        // 1. Linking active_ingredient_id on Material creation auto-enriches safety_information
+        $abamectin = \Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel::where('canonical_name', 'Abamectin')->firstOrFail();
+        $banned = \Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel::where('regulatory_status', 'BANNED')->firstOrFail();
+
+        // Linking a BANNED ingredient must be blocked (422)
+        $this->actingAs($storekeeperA, 'sanctum')
+            ->postJson('/api/v1/materials', [
+                'sku' => 'BVTV-BAN-01',
+                'name' => 'Thuốc thử bị cấm',
+                'category' => 'PESTICIDE',
+                'unit' => 'chai_1L',
+                'usage_unit' => 'ml',
+                'conversion_factor' => 1000,
+                'active_ingredient_id' => $banned->id,
+            ])->assertStatus(422);
+
+        // Linking a private ingredient of Coop B from Coop A must be blocked (403)
+        $coopBPrivate = \Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel::create([
+            'id' => (string) Str::uuid(),
+            'catalog_version_id' => $abamectin->catalog_version_id,
+            'cooperative_id' => $ctx['coopB']->id,
+            'canonical_name' => 'CoopBPrivateAct',
+            'normalized_name' => 'coopbprivateact',
+            'regulatory_status' => 'ALLOWED',
+            'category' => 'CHEMICAL',
+            'default_phi_days' => 5,
+            'is_active' => true,
+        ]);
+        $this->actingAs($storekeeperA, 'sanctum')
+            ->postJson('/api/v1/materials', [
+                'sku' => 'BVTV-X-TENANT',
+                'name' => 'Thuốc chéo tenant',
+                'category' => 'PESTICIDE',
+                'unit' => 'chai_1L',
+                'active_ingredient_id' => $coopBPrivate->id,
+            ])->assertStatus(403);
+
+        // Valid creation linked to national Abamectin
+        $createMatRes = $this->actingAs($storekeeperA, 'sanctum')
+            ->postJson('/api/v1/materials', [
+                'sku' => 'BVTV-ABA-01',
+                'name' => 'Abamectin 3.6EC Chai 1L',
+                'category' => 'PESTICIDE',
+                'unit' => 'chai_1L',
+                'usage_unit' => 'ml',
+                'conversion_factor' => 1000,
+                'active_ingredient_id' => $abamectin->id,
+                'safety_information' => ['dosage' => '15ml / bình 16L trừ bọ trĩ'],
+            ])->assertStatus(201);
+
+        $matId = $createMatRes->json('data.id');
+        $this->assertSame($abamectin->id, $createMatRes->json('data.active_ingredient_id'));
+        $this->assertSame('Abamectin', $createMatRes->json('data.safety_information.active_ingredient'));
+        $this->assertSame(7, (int) $createMatRes->json('data.safety_information.phi_days'));
+
+        // 2. Seed an approved stock issue of 1 chai_1L (= 1000 ml) + batch for Coop A
+        $issue = StockIssueModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $ctx['coopA']->id,
+            'issue_number' => 'PXK-TEST-ABA-01',
+            'issue_date' => now()->format('Y-m-d'),
+            'crop_season_id' => $ctx['seasonA']->id,
+            'status' => 'APPROVED',
+            'total_amount' => 250000,
+            'created_by' => $ctx['officerA']->id,
+        ]);
+        StockIssueLineModel::create([
+            'id' => (string) Str::uuid(),
+            'stock_issue_id' => $issue->id,
+            'material_id' => $matId,
+            'quantity' => 1,
+            'unit_price' => 250000,
+            'batch_code' => 'LOT-ABA-2026',
+            'line_amount' => 250000,
+        ]);
+
+        // Officer A sees the issued material with 1000 ml usage quota + batch + slip code
+        $issuedRes = $this->actingAs($ctx['officerA'], 'sanctum')
+            ->getJson("/api/v1/farming-logs/member-issued-materials?crop_season_id={$ctx['seasonA']->id}&plot_id={$ctx['plotWithPolygon']->id}")
+            ->assertStatus(200);
+
+        $rows = $issuedRes->json('data');
+        $this->assertNotEmpty($rows);
+        $first = collect($rows)->firstWhere('issue_code', 'PXK-TEST-ABA-01');
+        $this->assertNotNull($first);
+        $this->assertSame('LOT-ABA-2026', $first['batch_number']);
+        $this->assertSame('ml', $first['usage_unit']);
+        $this->assertEquals(1000.0, (float) $first['remaining_usage_quantity']);
+
+        // Tenant Isolation: Officer B MUST NOT see Coop A's issued stock
+        $issuedBRes = $this->actingAs($ctx['officerB'], 'sanctum')
+            ->getJson("/api/v1/farming-logs/member-issued-materials?crop_season_id={$ctx['seasonA']->id}&plot_id={$ctx['plotWithPolygon']->id}")
+            ->assertStatus(200);
+        $this->assertEmpty($issuedBRes->json('data'));
+    }
 }

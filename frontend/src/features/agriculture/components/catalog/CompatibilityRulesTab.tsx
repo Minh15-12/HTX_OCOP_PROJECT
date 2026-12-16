@@ -1,17 +1,23 @@
 import React, { useState } from 'react';
 import { Lock, Plus, ShieldAlert, AlertTriangle, CheckCircle2, X, Loader2 } from 'lucide-react';
-import type { TankMixRule } from '@/types/agriculture';
+import type { AgrochemicalIngredient, TankMixRule } from '@/types/agriculture';
 import { createCompatibilityRule, toggleCompatibilityRule } from '@/services/agrochemicalApi';
 import { useToast } from '@/components/ui/ToastNotification';
+import {
+  COMPATIBILITY_TAG_OPTIONS,
+  FORMULATION_OPTIONS,
+} from '../../constants/agrochemicalTaxonomy';
 
 interface CompatibilityRulesTabProps {
   rules: TankMixRule[];
+  ingredients?: AgrochemicalIngredient[];
   canManageRules: boolean;
   onRefresh: () => void;
 }
 
 export const CompatibilityRulesTab: React.FC<CompatibilityRulesTabProps> = ({
   rules,
+  ingredients = [],
   canManageRules,
   onRefresh,
 }) => {
@@ -186,13 +192,17 @@ export const CompatibilityRulesTab: React.FC<CompatibilityRulesTabProps> = ({
                 <label className="block font-bold text-slate-700 mb-1">Kiểu đối chiếu (*)</label>
                 <select
                   value={matchType}
-                  onChange={(e) => setMatchType(e.target.value as any)}
+                  onChange={(e) => {
+                    setMatchType(e.target.value as any);
+                    setLeftKey('');
+                    setRightKey('');
+                  }}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold"
                 >
-                  <option value="INGREDIENT_PAIR">Cặp Hoạt chất (INGREDIENT_PAIR)</option>
-                  <option value="TAG_PAIR">Cặp Nhóm đặc tính (TAG_PAIR)</option>
+                  <option value="TAG_PAIR">Cặp Nhóm đặc tính chuẩn (TAG_PAIR)</option>
+                  <option value="TEMPORAL_WINDOW">Cách ly thời gian theo nhóm (TEMPORAL_WINDOW)</option>
                   <option value="FORMULATION_PAIR">Cặp Dạng thuốc (FORMULATION_PAIR)</option>
-                  <option value="TEMPORAL_WINDOW">Cách ly thời gian (TEMPORAL_WINDOW)</option>
+                  <option value="INGREDIENT_PAIR">Cặp Hoạt chất cụ thể (INGREDIENT_PAIR)</option>
                 </select>
               </div>
               <div>
@@ -208,25 +218,94 @@ export const CompatibilityRulesTab: React.FC<CompatibilityRulesTabProps> = ({
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Khóa vế trái (*)</label>
-                <input
-                  type="text"
-                  required
-                  value={leftKey}
-                  onChange={(e) => setLeftKey(e.target.value)}
-                  placeholder="VD: COPPER hoặc AZOXYSTROBIN"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono uppercase"
-                />
+                {matchType === 'TAG_PAIR' || matchType === 'TEMPORAL_WINDOW' ? (
+                  <select
+                    required
+                    value={leftKey}
+                    onChange={(e) => setLeftKey(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold bg-white"
+                  >
+                    <option value="">-- Chọn thẻ chuẩn --</option>
+                    {COMPATIBILITY_TAG_OPTIONS.map((t) => (
+                      <option key={t.code} value={t.code}>
+                        {t.label} ({t.code})
+                      </option>
+                    ))}
+                  </select>
+                ) : matchType === 'FORMULATION_PAIR' ? (
+                  <select
+                    required
+                    value={leftKey}
+                    onChange={(e) => setLeftKey(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono bg-white"
+                  >
+                    <option value="">-- Chọn dạng thuốc --</option>
+                    {FORMULATION_OPTIONS.map((f) => (
+                      <option key={f.code} value={f.code}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <>
+                    <input
+                      type="text"
+                      required
+                      list="agrochem-ingredient-key-list"
+                      value={leftKey}
+                      onChange={(e) => setLeftKey(e.target.value)}
+                      placeholder="Chọn hoặc nhập tên hoạt chất..."
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono uppercase"
+                    />
+                    <datalist id="agrochem-ingredient-key-list">
+                      {ingredients.map((ing) => (
+                        <option key={ing.id} value={ing.canonical_name.toUpperCase()} />
+                      ))}
+                    </datalist>
+                  </>
+                )}
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">Khóa vế phải (*)</label>
-                <input
-                  type="text"
-                  required
-                  value={rightKey}
-                  onChange={(e) => setRightKey(e.target.value)}
-                  placeholder="VD: FOSETYL_AL"
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono uppercase"
-                />
+                {matchType === 'TAG_PAIR' || matchType === 'TEMPORAL_WINDOW' ? (
+                  <select
+                    required
+                    value={rightKey}
+                    onChange={(e) => setRightKey(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold bg-white"
+                  >
+                    <option value="">-- Chọn thẻ chuẩn --</option>
+                    {COMPATIBILITY_TAG_OPTIONS.map((t) => (
+                      <option key={t.code} value={t.code}>
+                        {t.label} ({t.code})
+                      </option>
+                    ))}
+                  </select>
+                ) : matchType === 'FORMULATION_PAIR' ? (
+                  <select
+                    required
+                    value={rightKey}
+                    onChange={(e) => setRightKey(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono bg-white"
+                  >
+                    <option value="">-- Chọn dạng thuốc --</option>
+                    {FORMULATION_OPTIONS.map((f) => (
+                      <option key={f.code} value={f.code}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    required
+                    list="agrochem-ingredient-key-list"
+                    value={rightKey}
+                    onChange={(e) => setRightKey(e.target.value)}
+                    placeholder="Chọn hoặc nhập tên hoạt chất..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono uppercase"
+                  />
+                )}
               </div>
               {matchType === 'TEMPORAL_WINDOW' && (
                 <div className="col-span-2">

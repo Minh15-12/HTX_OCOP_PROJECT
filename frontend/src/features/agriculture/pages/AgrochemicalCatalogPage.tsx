@@ -475,7 +475,7 @@ export const AgrochemicalCatalogPage: React.FC = () => {
                 {(rulesError as any)?.message || 'Không thể tải danh sách quy tắc tương kỵ Tank-Mix.'}
               </div>
             ) : (
-              <CompatibilityRulesTab rules={rules} canManageRules={canManageCoop} onRefresh={refreshAll} />
+              <CompatibilityRulesTab rules={rules} ingredients={ingredients} canManageRules={canManageCoop} onRefresh={refreshAll} />
             )}
           </>
         )}

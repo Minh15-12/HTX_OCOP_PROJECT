@@ -22,8 +22,11 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredi
 use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\MaterialBatchModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueLineModel;
 use Modules\Notification\Domain\Notifications\FieldLogPendingNotification;
 use Modules\Notification\Domain\Notifications\FieldLogRejectedNotification;
 
@@ -2058,5 +2061,186 @@ class FarmingLogService
 
             return $log->fresh(['items', 'attachments']);
         });
+    }
+
+    /**
+     * Lấy danh sách vật tư (thuốc BVTV / phân bón) đã được HTX xuất kho hợp lệ cho xã viên / thửa đất trong mùa vụ.
+     * Tuân thủ Nguyên tắc A: cô lập tuyệt đối theo cooperative_id và member_id từ phiên đăng nhập.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getMemberIssuedMaterials(?string $cropSeasonId = null, ?string $plotId = null): array
+    {
+        $coopId = $this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null;
+        if (!$coopId) {
+            return [];
+        }
+
+        $actor = auth()->user();
+        $targetMemberIds = [];
+
+        if ($actor instanceof UserModel && $this->isFarmerOnlyUser($actor)) {
+            $memberId = MemberModel::where('cooperative_id', $coopId)
+                ->where('user_id', $actor->id)
+                ->value('id');
+            if (!$memberId) {
+                return [];
+            }
+            $targetMemberIds = [$memberId];
+        } elseif ($plotId) {
+            $plot = FarmPlotModel::where('id', $plotId)
+                ->whereHas('productionUnit', fn ($q) => $q->where('cooperative_id', $coopId))
+                ->first();
+            if ($plot) {
+                $targetMemberIds = MemberPlotAssignmentModel::where('farm_plot_id', $plot->id)
+                    ->where('status', 'ACTIVE')
+                    ->pluck('member_id')
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all();
+            }
+        }
+
+        $linesQuery = StockIssueLineModel::with(['stockIssue', 'material'])
+            ->whereHas('stockIssue', function ($q) use ($coopId, $cropSeasonId, $targetMemberIds) {
+                $q->where('cooperative_id', $coopId)
+                    ->whereIn('status', ['APPROVED', 'COMPLETED', 'ISSUED']);
+                if ($cropSeasonId) {
+                    $q->where(function ($sq) use ($cropSeasonId) {
+                        $sq->where('crop_season_id', $cropSeasonId)
+                            ->orWhereNull('crop_season_id');
+                    });
+                }
+                if (!empty($targetMemberIds)) {
+                    $q->whereIn('member_id', $targetMemberIds);
+                }
+            });
+
+        $lines = $linesQuery->get()->sortByDesc(fn ($l) => (string) ($l->stockIssue?->issue_date ?? ''));
+        if ($lines->isEmpty()) {
+            return [];
+        }
+
+        $materialIds = $lines->pluck('material_id')->filter()->unique()->values()->all();
+
+        // Preload batches for expiry lookup (tenant-scoped)
+        $batchesByMat = MaterialBatchModel::where('cooperative_id', $coopId)
+            ->whereIn('material_id', $materialIds)
+            ->orderBy('expired_at')
+            ->get()
+            ->groupBy('material_id');
+
+        // Preload already logged usage in this season for these materials (tenant-scoped)
+        $usedQuery = FarmingLogItemModel::with('farmingLog')
+            ->whereIn('material_id', $materialIds)
+            ->whereHas('farmingLog', function ($q) use ($coopId, $cropSeasonId, $plotId) {
+                $q->whereNotIn('status', ['VOIDED', 'REJECTED'])
+                    ->whereHas('cropSeason.productionUnit', fn ($uq) => $uq->where('cooperative_id', $coopId));
+                if ($cropSeasonId) {
+                    $q->where('crop_season_id', $cropSeasonId);
+                }
+                if ($plotId) {
+                    $q->where('plot_id', $plotId);
+                }
+            });
+
+        $usedItems = $usedQuery->get();
+        $usedBySlipAndMat = [];
+        $usedByMat = [];
+        foreach ($usedItems as $uItem) {
+            [$normQty, $dim] = $this->precheckService->normalizeQuantityUnit(
+                (float) $uItem->quantity_applied,
+                (string) ($uItem->unit ?? '')
+            );
+            $slipKey = strtoupper(trim((string) ($uItem->material_export_slip_code ?? '')));
+            $matId = (string) $uItem->material_id;
+            $usedByMat[$matId][$dim] = ($usedByMat[$matId][$dim] ?? 0.0) + $normQty;
+            if ($slipKey !== '') {
+                $usedBySlipAndMat[$slipKey.'|'.$matId][$dim] = ($usedBySlipAndMat[$slipKey.'|'.$matId][$dim] ?? 0.0) + $normQty;
+            }
+        }
+
+        $today = now()->startOfDay();
+        $result = [];
+
+        foreach ($lines as $line) {
+            $issue = $line->stockIssue;
+            $mat = $line->material;
+            if (!$issue || !$mat) {
+                continue;
+            }
+
+            $safety = is_array($mat->safety_information) ? $mat->safety_information : [];
+            $conv = (float) ($mat->conversion_factor ?? 1.0);
+            $issuedQty = (float) $line->quantity;
+
+            // Compute usage quantity in base ml / g if possible
+            if ($conv > 1.0 && !empty($mat->usage_unit)) {
+                $rawUsageQty = $issuedQty * $conv;
+                $rawUsageUnit = (string) $mat->usage_unit;
+                [$issuedBaseQty, $baseDim, $baseUnit] = $this->precheckService->normalizeQuantityUnit($rawUsageQty, $rawUsageUnit);
+            } else {
+                [$issuedBaseQty, $baseDim, $baseUnit] = $this->precheckService->normalizeQuantityUnit($issuedQty, (string) ($mat->unit ?? ''));
+            }
+
+            $slipCode = (string) ($issue->issue_number ?? $issue->issue_code ?? '');
+            $slipKey = strtoupper(trim($slipCode)).'|'.$mat->id;
+            $usedBaseQty = $usedBySlipAndMat[$slipKey][$baseDim]
+                ?? $usedByMat[$mat->id][$baseDim]
+                ?? 0.0;
+            $remainingBaseQty = max(0.0, round($issuedBaseQty - $usedBaseQty, 2));
+
+            // Resolve batch + expiry
+            $matBatches = $batchesByMat->get($mat->id, collect());
+            $batch = null;
+            if (!empty($line->batch_code)) {
+                $batch = $matBatches->first(fn ($b) => strcasecmp((string) $b->batch_number, (string) $line->batch_code) === 0);
+            }
+            if (!$batch) {
+                $batch = $matBatches->first(fn ($b) => (float) $b->quantity > 0 && ($b->expired_at === null || $b->expired_at->gte($today)))
+                    ?? $matBatches->first(fn ($b) => (float) $b->quantity > 0)
+                    ?? $matBatches->first();
+            }
+
+            $batchNumber = $line->batch_code ?: ($batch?->batch_number ?? null);
+            $expiredAt = $batch?->expired_at?->format('Y-m-d')
+                ?? (isset($safety['expiry_date']) && is_string($safety['expiry_date']) ? $safety['expiry_date'] : null);
+            $daysUntilExpiry = $expiredAt ? (int) $today->diffInDays(Carbon::parse($expiredAt)->startOfDay(), false) : null;
+            $isExpired = $daysUntilExpiry !== null && $daysUntilExpiry < 0;
+
+            $result[] = [
+                'issue_id' => $issue->id,
+                'issue_code' => $slipCode,
+                'issue_date' => $issue->issue_date ? Carbon::parse($issue->issue_date)->format('Y-m-d') : null,
+                'member_id' => $issue->member_id,
+                'crop_season_id' => $issue->crop_season_id,
+                'material_id' => $mat->id,
+                'material_sku' => $mat->sku,
+                'material_name' => $mat->name,
+                'material_category' => $mat->category,
+                'unit' => $mat->unit,
+                'usage_unit' => $baseUnit,
+                'conversion_factor' => $conv,
+                'batch_id' => $batch?->id,
+                'batch_number' => $batchNumber,
+                'expired_at' => $expiredAt,
+                'days_until_expiry' => $daysUntilExpiry,
+                'is_expired' => $isExpired,
+                'issued_quantity' => round($issuedQty, 4),
+                'issued_usage_quantity' => round($issuedBaseQty, 2),
+                'used_usage_quantity' => round($usedBaseQty, 2),
+                'remaining_usage_quantity' => $remainingBaseQty,
+                'active_ingredient_id' => $mat->active_ingredient_id,
+                'active_ingredient' => $safety['active_ingredient'] ?? null,
+                'phi_days' => isset($safety['phi_days']) ? (int) $safety['phi_days'] : 0,
+                'formulation' => $safety['formulation'] ?? null,
+                'dosage' => $safety['dosage'] ?? null,
+                'regulatory_status' => $mat->regulatory_status ?? 'COMPLIANT',
+                'is_biocontrol_agent' => (bool) ($safety['is_biocontrol_agent'] ?? false),
+            ];
+        }
+
+        return array_values($result);
     }
 }

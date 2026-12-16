@@ -45,10 +45,10 @@ export const VietgapPestSection: React.FC<VietgapPestSectionProps> = ({
               <th className="p-1.5 border border-slate-300 text-center">STT</th>
               <th className="p-1.5 border border-slate-300 text-center">Ngày phun</th>
               <th className="p-1.5 border border-slate-300 text-center">Thửa</th>
-              <th className="p-1.5 border border-slate-300">Tên thuốc / Tank-Mix</th>
+              <th className="p-1.5 border border-slate-300">Tên thuốc &amp; Dịch hại</th>
               <th className="p-1.5 border border-slate-300">Hoạt chất &amp; IRAC</th>
               <th className="p-1.5 border border-slate-300 text-center">Liều dùng</th>
-              <th className="p-1.5 border border-slate-300 text-center">Số lô</th>
+              <th className="p-1.5 border border-slate-300 text-center">Số lô &amp; Phiếu XK</th>
               <th className="p-1.5 border border-slate-300 text-center">Cách ly PHI &amp; Ngày an toàn</th>
               <th className="p-1.5 border border-slate-300">Người phun</th>
               <th className="p-1.5 border border-slate-300 text-center">ICS Duyệt</th>
@@ -86,6 +86,16 @@ export const VietgapPestSection: React.FC<VietgapPestSectionProps> = ({
                     ) : (
                       l.material_name || 'Chế phẩm sinh học'
                     )}
+                    {l.pest_target && (
+                      <div className="text-[8.5px] font-semibold text-rose-800 mt-0.5">
+                        Trị: {l.pest_target}
+                      </div>
+                    )}
+                    {l.application_equipment && (
+                      <div className="text-[8px] font-normal text-slate-500">
+                        TB: {l.application_equipment}
+                      </div>
+                    )}
                   </td>
                   <td className="p-1.5 border border-slate-300 break-words whitespace-normal text-slate-700 leading-tight text-[9px]">
                     {l.items && l.items.length > 0 ? (
@@ -116,11 +126,23 @@ export const VietgapPestSection: React.FC<VietgapPestSectionProps> = ({
                     {l.items && l.items.length > 0 ? (
                       <div className="space-y-1">
                         {l.items.map((it, i) => (
-                          <div key={i}>{it.material_lot_number || '—'}</div>
+                          <div key={i}>
+                            <div>{it.material_lot_number || '—'}</div>
+                            {it.material_export_slip_code && (
+                              <div className="text-[7.5px] text-emerald-800 font-bold">
+                                {it.material_export_slip_code}
+                              </div>
+                            )}
+                          </div>
                         ))}
                       </div>
                     ) : (
-                      l.material_lot_number || l.material_batch_number || '—'
+                      <div>
+                        <div>{l.material_lot_number || l.material_batch_number || '—'}</div>
+                        {l.material_export_slip_code && (
+                          <div className="text-[7.5px] text-emerald-800 font-bold">{l.material_export_slip_code}</div>
+                        )}
+                      </div>
                     )}
                   </td>
                   <td className="p-1.5 border border-slate-300 text-center leading-tight">

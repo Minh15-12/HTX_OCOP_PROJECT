@@ -100,15 +100,23 @@ export const FieldLogReviewModal: React.FC<FieldLogReviewModalProps> = ({
                 {payload.items.map((it, i) => (
                   <li
                     key={i}
-                    className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-rose-100"
+                    className="flex flex-col gap-1 bg-white px-2.5 py-1.5 rounded-xl border border-rose-100"
                   >
-                    <span className="font-bold text-slate-900 break-words whitespace-normal">
-                      {it.material_name}
-                      {it.active_ingredient ? ` (${it.active_ingredient})` : ''}
-                    </span>
-                    <span className="font-mono font-black text-rose-800 shrink-0">
-                      {it.quantity_applied} {formatFarmerUnitLabel(it.unit)}
-                    </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900 break-words whitespace-normal">
+                        {it.material_name}
+                        {it.active_ingredient ? ` (${it.active_ingredient})` : ''}
+                      </span>
+                      <span className="font-mono font-black text-rose-800 shrink-0">
+                        {it.quantity_applied} {formatFarmerUnitLabel(it.unit)}
+                      </span>
+                    </div>
+                    {(it.material_lot_number || it.material_export_slip_code) && (
+                      <div className="text-[10.5px] font-mono text-slate-600 flex flex-wrap gap-2">
+                        {it.material_lot_number && <span>Lô: {it.material_lot_number}</span>}
+                        {it.material_export_slip_code && <span>Phiếu XK: {it.material_export_slip_code}</span>}
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -128,6 +136,7 @@ export const FieldLogReviewModal: React.FC<FieldLogReviewModalProps> = ({
           {(payload.fertigation_method ||
             payload.water_volume_liters ||
             payload.pest_target ||
+            payload.application_equipment ||
             payload.biocontrol_agent_name) && (
             <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5 text-[11.5px]">
               {payload.fertigation_method && (
@@ -146,11 +155,17 @@ export const FieldLogReviewModal: React.FC<FieldLogReviewModalProps> = ({
               )}
               {payload.pest_target && (
                 <div className="break-words whitespace-normal">
-                  <span className="text-slate-500 font-semibold">Tình trạng sâu bệnh: </span>
+                  <span className="text-slate-500 font-semibold">Đối tượng sâu/bệnh: </span>
                   <strong className="text-slate-900">
                     {payload.pest_target}
                     {payload.pest_density ? ` (${payload.pest_density})` : ''}
                   </strong>
+                </div>
+              )}
+              {payload.application_equipment && (
+                <div className="break-words whitespace-normal">
+                  <span className="text-slate-500 font-semibold">Thiết bị phun: </span>
+                  <strong className="text-slate-900">{payload.application_equipment}</strong>
                 </div>
               )}
               {payload.biocontrol_agent_name && (

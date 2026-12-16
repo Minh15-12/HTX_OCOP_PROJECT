@@ -2,6 +2,10 @@ import React, { useState } from 'react';
 import { X, FlaskConical, Loader2, AlertTriangle, Plus } from 'lucide-react';
 import { promoteIngredientToCoopDictionary } from '@/services/agrochemicalApi';
 import { useToast } from '@/components/ui/ToastNotification';
+import {
+  COMPATIBILITY_TAG_OPTIONS,
+  FORMULATION_OPTIONS,
+} from '../../constants/agrochemicalTaxonomy';
 
 interface PromoteIngredientModalProps {
   isOpen: boolean;
@@ -17,11 +21,11 @@ export const PromoteIngredientModal: React.FC<PromoteIngredientModalProps> = ({
   const { showToast } = useToast();
   const [canonicalName, setCanonicalName] = useState('');
   const [aliasesRaw, setAliasesRaw] = useState('');
-  const [regulatoryStatus, setRegulatoryStatus] = useState<'ALLOWED' | 'RESTRICTED' | 'BANNED'>('ALLOWED');
+  const [regulatoryStatus, setRegulatoryStatus] = useState<'ALLOWED' | 'RESTRICTED'>('ALLOWED');
   const [category, setCategory] = useState<'CHEMICAL' | 'BIO' | 'MINERAL' | 'FERTILIZER' | 'ADJUVANT'>('CHEMICAL');
   const [resistanceGroup, setResistanceGroup] = useState('');
   const [formulation, setFormulation] = useState('SC');
-  const [tagsRaw, setTagsRaw] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [defaultPhiDays, setDefaultPhiDays] = useState('7');
   const [doseMin, setDoseMin] = useState('');
   const [doseMax, setDoseMax] = useState('');
@@ -57,10 +61,7 @@ export const PromoteIngredientModal: React.FC<PromoteIngredientModalProps> = ({
         category,
         resistance_group: resistanceGroup.trim() || undefined,
         formulation: formulation.trim() || undefined,
-        compatibility_tags: tagsRaw
-          .split(',')
-          .map((s) => s.trim().toUpperCase())
-          .filter(Boolean),
+        compatibility_tags: selectedTags,
         default_phi_days: Math.max(0, Number(defaultPhiDays) || 0),
         recommended_dose_min: doseMin ? Number(doseMin) : null,
         recommended_dose_max: doseMax ? Number(doseMax) : null,
@@ -145,13 +146,15 @@ export const PromoteIngredientModal: React.FC<PromoteIngredientModalProps> = ({
               <label className="block font-bold text-slate-700 mb-1">Trạng thái pháp quy</label>
               <select
                 value={regulatoryStatus}
-                onChange={(e) => setRegulatoryStatus(e.target.value as any)}
+                onChange={(e) => setRegulatoryStatus(e.target.value as 'ALLOWED' | 'RESTRICTED')}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 font-semibold"
               >
                 <option value="ALLOWED">ALLOWED (Được phép lưu hành)</option>
                 <option value="RESTRICTED">RESTRICTED (Hạn chế có điều kiện)</option>
-                <option value="BANNED">BANNED (Cấm sử dụng)</option>
               </select>
+              <p className="text-[10px] text-slate-500 mt-0.5">
+                Danh mục CẤM (BANNED) chỉ cập nhật qua Phiên bản Thông tư của Quản trị Hệ thống.
+              </p>
             </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">Nhóm chế phẩm</label>
@@ -179,13 +182,18 @@ export const PromoteIngredientModal: React.FC<PromoteIngredientModalProps> = ({
             </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">Dạng thuốc (Formulation)</label>
-              <input
-                type="text"
+              <select
                 value={formulation}
-                onChange={(e) => setFormulation(e.target.value.toUpperCase())}
-                placeholder="WP, WG, SC, SL, EC..."
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
-              />
+                onChange={(e) => setFormulation(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono bg-white"
+              >
+                <option value="">-- Chọn dạng thuốc --</option>
+                {FORMULATION_OPTIONS.map((f) => (
+                  <option key={f.code} value={f.code}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">Thời gian cách ly mặc định (PHI - ngày) (*)</label>
@@ -199,15 +207,37 @@ export const PromoteIngredientModal: React.FC<PromoteIngredientModalProps> = ({
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 font-bold"
               />
             </div>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Thẻ tương tác Tank-Mix (tags)</label>
-              <input
-                type="text"
-                value={tagsRaw}
-                onChange={(e) => setTagsRaw(e.target.value)}
-                placeholder="ALKALINE, COPPER, SULFUR, LIVE_MICROBE..."
-                className="w-full rounded-xl border border-slate-300 px-3 py-2 font-mono"
-              />
+            <div className="sm:col-span-2">
+              <label className="block font-bold text-slate-700 mb-1">
+                Thẻ tương tác Tank-Mix chuẩn hệ thống ({selectedTags.length} đã chọn)
+              </label>
+              <p className="text-[10.5px] text-slate-500 mb-1.5">
+                Chọn đúng thẻ chuẩn để động cơ Tank-Mix tự động phát hiện tương kỵ hóa lý &amp; bảo vệ thiên địch.
+              </p>
+              <div className="flex flex-wrap gap-1.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200 max-h-36 overflow-y-auto">
+                {COMPATIBILITY_TAG_OPTIONS.map((tag) => {
+                  const active = selectedTags.includes(tag.code);
+                  return (
+                    <button
+                      key={tag.code}
+                      type="button"
+                      title={tag.hint}
+                      onClick={() =>
+                        setSelectedTags((prev) =>
+                          prev.includes(tag.code) ? prev.filter((c) => c !== tag.code) : [...prev, tag.code]
+                        )
+                      }
+                      className={`px-2 py-1 rounded-lg text-[10.5px] font-bold border transition cursor-pointer ${
+                        active
+                          ? 'bg-emerald-700 text-white border-emerald-700'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-emerald-50 hover:border-emerald-300'
+                      }`}
+                    >
+                      {tag.label} <span className="font-mono opacity-80">({tag.code})</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">Liều khuyến cáo Min / Max</label>

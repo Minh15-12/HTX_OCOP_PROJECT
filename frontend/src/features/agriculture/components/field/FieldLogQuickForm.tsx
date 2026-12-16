@@ -18,6 +18,8 @@ interface FieldLogQuickFormProps {
   selectedPlotId: string;
   selectedPlotCode: string;
   selectedSeasonId: string;
+  plotAreaM2?: number;
+  cropName?: string;
   plotGpsLat?: number;
   plotGpsLng?: number;
   plotBoundary?: any[];
@@ -35,6 +37,8 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
   selectedPlotId,
   selectedPlotCode,
   selectedSeasonId,
+  plotAreaM2,
+  cropName,
   plotGpsLat,
   plotGpsLng,
   expectedHarvestStart,
@@ -216,6 +220,7 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
             <FieldTankMixSection
               tankMixItems={form.tankMixItems}
               warehouseMaterials={form.warehouseMaterials}
+              issuedMaterials={form.issuedMaterials}
               materialsLoading={form.loadingMaterials}
               materialsError={form.materialsError}
               onRetryMaterials={() => void form.refetchMaterials()}
@@ -224,6 +229,17 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
               safeHarvestDate={form.safeHarvestDate}
               waterVolumeLiters={form.waterVolumeLiters}
               onChangeWaterVolumeLiters={form.setWaterVolumeLiters}
+              pestTarget={form.pestTarget}
+              onChangePestTarget={form.setPestTarget}
+              applicationEquipment={form.applicationEquipment}
+              onChangeApplicationEquipment={form.setApplicationEquipment}
+              treatedAreaM2={form.treatedAreaM2}
+              onChangeTreatedAreaM2={form.setTreatedAreaM2}
+              ppeWeatherConfirmed={form.ppeWeatherConfirmed}
+              onChangePpeWeatherConfirmed={form.setPpeWeatherConfirmed}
+              plotAreaM2={plotAreaM2}
+              plotCode={selectedPlotCode}
+              cropName={cropName}
               compatibilityResult={form.compatResult}
               isCheckingCompatibility={form.isCheckingCompat}
               isMemberRole={form.isMemberRole}

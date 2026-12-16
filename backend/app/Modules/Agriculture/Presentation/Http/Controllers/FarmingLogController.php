@@ -98,6 +98,21 @@ class FarmingLogController extends BaseController
         );
     }
 
+    public function memberIssuedMaterials(Request $request): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.READ') && !Gate::allows('FARMING_LOG.CREATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem danh sách vật tư đã xuất kho', status: 403);
+        }
+
+        $cropSeasonId = $request->filled('crop_season_id') ? (string) $request->input('crop_season_id') : null;
+        $plotId = $request->filled('plot_id') ? (string) $request->input('plot_id') : null;
+
+        return ApiResponse::success(
+            data: $this->logService->getMemberIssuedMaterials($cropSeasonId, $plotId),
+            message: 'Lấy danh sách vật tư HTX đã xuất kho cho xã viên thành công'
+        );
+    }
+
     public function store(CreateFarmingLogRequest $request): JsonResponse
     {
         if (!Gate::allows('AGRICULTURE.CREATE') && !Gate::allows('FARMING_LOG.CREATE')) {

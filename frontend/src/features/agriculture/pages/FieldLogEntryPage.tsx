@@ -574,6 +574,8 @@ export const FieldLogEntryPage: React.FC = () => {
             selectedPlotId={selectedPlot.id}
             selectedPlotCode={selectedPlot.plot_code}
             selectedSeasonId={selectedSeasonId}
+            plotAreaM2={selectedPlot.area_m2}
+            cropName={(activeSeason as any)?.crop_name || selectedPlot.crop_name}
             plotGpsLat={plotGpsLat}
             plotGpsLng={plotGpsLng}
             plotBoundary={plotBoundary}

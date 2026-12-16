@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import type { ActivityType, FarmingLogPayload, FarmingLogItem } from '@/types/agriculture';
 import { compressImage } from '../../utils/imageCompressor';
-import { calculateSafeHarvestDate } from '@/services/farmingLogApi';
+import { calculateSafeHarvestDate, fetchMemberIssuedMaterials } from '@/services/farmingLogApi';
 import { fetchIcsPolicy } from '@/services/agrochemicalApi';
 import { inventoryApi } from '@/services/inventoryApi';
 import { useQuery } from '@tanstack/react-query';
@@ -103,6 +103,15 @@ export function useFieldLogQuickForm({
 
   // Phun thuốc (SPRAYING)
   const [waterVolumeLiters, setWaterVolumeLiters] = useState<string>('');
+  const [applicationEquipment, setApplicationEquipment] = useState<string>(() => {
+    try {
+      return localStorage.getItem('htx_last_spray_equipment') || 'Bình điện đeo vai 16-20L';
+    } catch {
+      return 'Bình điện đeo vai 16-20L';
+    }
+  });
+  const [treatedAreaM2, setTreatedAreaM2] = useState<string>('');
+  const [ppeWeatherConfirmed, setPpeWeatherConfirmed] = useState<boolean>(true);
   const [tankMixItems, setTankMixItems] = useState<FarmingLogItem[]>([
     {
       material_id: '',
@@ -110,13 +119,22 @@ export function useFieldLogQuickForm({
       item_type: 'PESTICIDE',
       active_ingredient: '',
       resistance_group: '',
-      quantity_applied: 100,
+      quantity_applied: 0,
       unit: 'ml',
       phi_days: 0,
       material_lot_number: '',
       material_export_slip_code: '',
     },
   ]);
+
+  const handleChangeApplicationEquipment = (val: string) => {
+    setApplicationEquipment(val);
+    try {
+      localStorage.setItem('htx_last_spray_equipment', val);
+    } catch {
+      // ignore storage quota errors
+    }
+  };
 
   const [gpsLatitude, setGpsLatitude] = useState<number | null>(null);
   const [gpsLongitude, setGpsLongitude] = useState<number | null>(null);
@@ -169,6 +187,17 @@ export function useFieldLogQuickForm({
   } = useQuery({
     queryKey: ['materials', 'for-field-log'],
     queryFn: () => inventoryApi.getMaterials(),
+  });
+
+  const { data: issuedMaterials = [] } = useQuery({
+    queryKey: ['member-issued-materials', selectedSeasonId, selectedPlotId],
+    queryFn: () =>
+      fetchMemberIssuedMaterials({
+        crop_season_id: selectedSeasonId || undefined,
+        plot_id: selectedPlotId || undefined,
+      }),
+    enabled: Boolean(activityType === 'SPRAYING' && (selectedSeasonId || selectedPlotId)),
+    staleTime: 60_000,
   });
 
   const { catalogIngredients, compatResult, isCheckingCompat, setCompatResult } = useTankMixCompatibility({
@@ -229,10 +258,19 @@ export function useFieldLogQuickForm({
     ];
 
     if (activityType === 'SPRAYING') {
-      const hasValidSpray = tankMixItems.some((it) => Boolean(it.material_name && it.material_name.trim()));
+      const hasValidSpray = tankMixItems.some(
+        (it) => Boolean(it.material_name && it.material_name.trim()) && Number(it.quantity_applied) > 0
+      );
+      checks.push({
+        id: 'pest',
+        label: pestTarget.trim() ? `Dịch hại: ${pestTarget.trim().slice(0, 22)}` : 'Chưa chọn sâu/bệnh',
+        done: Boolean(pestTarget.trim()),
+        required: true,
+        targetId: 'field-step-detail',
+      });
       checks.push({
         id: 'drug',
-        label: hasValidSpray ? `Đã chọn ${tankMixItems.length} thuốc` : 'Chưa chọn thuốc',
+        label: hasValidSpray ? `Đã chọn ${tankMixItems.length} thuốc` : 'Chưa chọn thuốc & lượng',
         done: hasValidSpray && !bannedViolation,
         required: true,
         targetId: 'field-step-detail',
@@ -386,7 +424,7 @@ export function useFieldLogQuickForm({
         item_type: 'PESTICIDE',
         active_ingredient: '',
         resistance_group: '',
-        quantity_applied: 100,
+        quantity_applied: 0,
         unit: 'ml',
         phi_days: 0,
         material_lot_number: '',
@@ -433,7 +471,7 @@ export function useFieldLogQuickForm({
           item_type: 'PESTICIDE',
           active_ingredient: '',
           resistance_group: '',
-          quantity_applied: 100,
+          quantity_applied: 0,
           unit: 'ml',
           phi_days: 0,
           material_lot_number: '',
@@ -490,12 +528,23 @@ export function useFieldLogQuickForm({
     const selectedPrepMat = warehouseMaterials.find((m) => m.id === prepMaterialId);
     const isPrepOrPlant = activityType === 'LAND_PREPARATION' || activityType === 'PLANTING';
 
+    const sprayContextSuffix: string[] = [];
+    if (activityType === 'SPRAYING') {
+      if (treatedAreaM2 && Number(treatedAreaM2) > 0) {
+        sprayContextSuffix.push(`Phạm vi phun cục bộ: ${treatedAreaM2} m²`);
+      }
+      if (ppeWeatherConfirmed) {
+        sprayContextSuffix.push('Đã xác nhận bảo hộ PPE & điều kiện thời tiết VietGAP');
+      }
+    }
+    const mergedDescription = [description.trim(), ...sprayContextSuffix].filter(Boolean).join(' | ');
+
     return {
       crop_season_id: selectedSeasonId,
       plot_id: selectedPlotId,
       activity_type: activityType,
       activity_date: activityDate,
-      description: description.trim() || undefined,
+      description: mergedDescription || undefined,
       voice_raw_text: voiceRawText.trim() || undefined,
       gps_latitude: gpsLatitude || undefined,
       gps_longitude: gpsLongitude || undefined,
@@ -554,9 +603,14 @@ export function useFieldLogQuickForm({
           : activityType === 'IRRIGATION' && irrigationWaterLiters
           ? parseFloat(irrigationWaterLiters)
           : undefined,
-      // Thăm vườn & sâu bệnh
-      pest_target: activityType === 'IPM_SCOUTING' && pestTarget.trim() ? pestTarget.trim() : undefined,
+      // Thăm vườn & sâu bệnh / Đối tượng phun thuốc BVTV (VietGAP bắt buộc)
+      pest_target:
+        (activityType === 'IPM_SCOUTING' || activityType === 'SPRAYING') && pestTarget.trim()
+          ? pestTarget.trim()
+          : undefined,
       pest_density: activityType === 'IPM_SCOUTING' && pestDensity.trim() ? pestDensity.trim() : undefined,
+      application_equipment:
+        activityType === 'SPRAYING' && applicationEquipment.trim() ? applicationEquipment.trim() : undefined,
       // Thả thiên địch
       biocontrol_agent_name:
         activityType === 'BIOCONTROL' && biocontrolAgentName.trim() ? biocontrolAgentName.trim() : undefined,
@@ -564,6 +618,9 @@ export function useFieldLogQuickForm({
         activityType === 'BIOCONTROL' && biocontrolReleaseRate.trim() ? biocontrolReleaseRate.trim() : undefined,
       // Phun thuốc
       items: activityType === 'SPRAYING' ? tankMixItems : undefined,
+      material_lot_number: activityType === 'SPRAYING' ? tankMixItems[0]?.material_lot_number || undefined : undefined,
+      material_export_slip_code:
+        activityType === 'SPRAYING' ? tankMixItems[0]?.material_export_slip_code || undefined : undefined,
       phi_days: maxPhiDays,
     };
   };
@@ -630,6 +687,10 @@ export function useFieldLogQuickForm({
       }
     }
     if (activityType === 'SPRAYING') {
+      if (!pestTarget.trim()) {
+        setValidationError('Theo chuẩn VietGAP, vui lòng chạm chọn ít nhất 1 đối tượng sâu/bệnh mục tiêu (lý do phun)!');
+        return;
+      }
       if (tankMixItems.length === 0) {
         setValidationError('Hãy chọn ít nhất 1 loại thuốc trong bình phun!');
         return;
@@ -829,8 +890,15 @@ export function useFieldLogQuickForm({
     // Spraying
     waterVolumeLiters,
     setWaterVolumeLiters,
+    applicationEquipment,
+    setApplicationEquipment: handleChangeApplicationEquipment,
+    treatedAreaM2,
+    setTreatedAreaM2,
+    ppeWeatherConfirmed,
+    setPpeWeatherConfirmed,
     tankMixItems,
     warehouseMaterials,
+    issuedMaterials,
     loadingMaterials,
     materialsError,
     refetchMaterials,

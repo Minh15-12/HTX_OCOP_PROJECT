@@ -23,6 +23,7 @@ class UpdateMaterialRequest extends FormRequest
             'is_durable_tool' => ['nullable', 'boolean'],
             'safety_information' => ['nullable', 'array'],
             'reorder_threshold' => ['nullable', 'numeric', 'gte:0'],
+            'active_ingredient_id' => ['nullable', 'uuid', 'exists:pesticide_active_ingredients,id'],
             'status' => ['nullable', 'string', 'in:ACTIVE,INACTIVE'],
         ];
     }
