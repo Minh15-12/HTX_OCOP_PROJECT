@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use Database\Seeders\Support\IcsDemoMediaAndGeoHelper;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -407,18 +408,16 @@ class RichOperationalDatasetSeeder extends Seeder
                 ]);
 
                 if (!DB::table('farming_logs')->where('plot_id', $pXv003->id)->where('activity_date', '2026-11-04')->exists()) {
+                    $logId = (string) Str::uuid();
                     DB::table('farming_logs')->insert([
-                        'id' => (string) Str::uuid(),
+                        'id' => $logId,
                         'crop_season_id' => $seasonCurrent->id,
                         'plot_id' => $pXv003->id,
                         'activity_type' => 'PEST_CONTROL',
                         'activity_date' => '2026-11-04',
                         'description' => 'Phun phòng trừ bọ trĩ sinh học đợt 4 bằng chế phẩm Neem Oil 1000EC (Liều 25ml/bình 16L). Khóa an toàn PHI 10 ngày (đến 2026-11-14).',
                         'performed_by' => $adminUser?->id,
-                        'attachment_reference' => json_encode([
-                            'photo_url' => 'https://images.unsplash.com/photo-1592417817098-8f3d6910985b?auto=format&fit=crop&w=800&q=80',
-                            'safe_harvest_date' => $safeDateXv003,
-                        ]),
+                        'attachment_reference' => json_encode([]),
                         'material_id' => $materials['MAT-BVTV-01']->id ?? null,
                         'material_batch_number' => 'LOT-NEEM-2025-01',
                         'quantity_applied' => 2.0,
@@ -429,6 +428,7 @@ class RichOperationalDatasetSeeder extends Seeder
                         'created_at' => $now,
                         'updated_at' => $now,
                     ]);
+                    IcsDemoMediaAndGeoHelper::attachRealisticEvidenceForExistingLog($logId, $coopId, 'PEST_CONTROL', 'Neem Oil 1000EC', '2026-11-04', 401);
                 }
             }
 
@@ -447,18 +447,16 @@ class RichOperationalDatasetSeeder extends Seeder
                 ]);
 
                 if (!DB::table('farming_logs')->where('plot_id', $pXv017->id)->where('activity_date', '2026-11-02')->exists()) {
+                    $logId = (string) Str::uuid();
                     DB::table('farming_logs')->insert([
-                        'id' => (string) Str::uuid(),
+                        'id' => $logId,
                         'crop_season_id' => $seasonCurrent->id,
                         'plot_id' => $pXv017->id,
                         'activity_type' => 'PEST_CONTROL',
                         'activity_date' => '2026-11-02',
                         'description' => 'Phun phòng trừ nấm phấn trắng sinh học Trichoderma. Khóa an toàn PHI 14 ngày (đến 2026-11-16).',
                         'performed_by' => $adminUser?->id,
-                        'attachment_reference' => json_encode([
-                            'photo_url' => 'https://images.unsplash.com/photo-1592417817098-8f3d6910985b?auto=format&fit=crop&w=800&q=80',
-                            'safe_harvest_date' => $safeDateXv017,
-                        ]),
+                        'attachment_reference' => json_encode([]),
                         'material_id' => $materials['MAT-BVTV-01']->id ?? null,
                         'material_batch_number' => 'LOT-NEEM-2025-01',
                         'quantity_applied' => 1.5,
@@ -469,6 +467,7 @@ class RichOperationalDatasetSeeder extends Seeder
                         'created_at' => $now,
                         'updated_at' => $now,
                     ]);
+                    IcsDemoMediaAndGeoHelper::attachRealisticEvidenceForExistingLog($logId, $coopId, 'PEST_CONTROL', 'Trichoderma', '2026-11-02', 402);
                 }
             }
 
@@ -500,18 +499,16 @@ class RichOperationalDatasetSeeder extends Seeder
                 ]);
 
                 if (!DB::table('farming_logs')->where('plot_id', $pDasar->id)->where('activity_date', '2026-11-01')->exists()) {
+                    $logId = (string) Str::uuid();
                     DB::table('farming_logs')->insert([
-                        'id' => (string) Str::uuid(),
+                        'id' => $logId,
                         'crop_season_id' => $seasonCurrent->id,
                         'plot_id' => $pDasar->id,
                         'activity_type' => 'PEST_CONTROL',
                         'activity_date' => '2026-11-01',
                         'description' => 'Phun phòng trừ bọ trĩ sinh học đợt 3 bằng chế phẩm Neem Oil 1000EC. Khóa an toàn PHI 14 ngày (đến 2026-11-15).',
                         'performed_by' => $adminUser?->id,
-                        'attachment_reference' => json_encode([
-                            'photo_url' => 'https://images.unsplash.com/photo-1592417817098-8f3d6910985b?auto=format&fit=crop&w=800&q=80',
-                            'safe_harvest_date' => $safeDateDasar,
-                        ]),
+                        'attachment_reference' => json_encode([]),
                         'material_id' => $materials['MAT-BVTV-01']->id ?? null,
                         'material_batch_number' => 'LOT-NEEM-2025-01',
                         'quantity_applied' => 2.0,
@@ -522,6 +519,7 @@ class RichOperationalDatasetSeeder extends Seeder
                         'created_at' => $now,
                         'updated_at' => $now,
                     ]);
+                    IcsDemoMediaAndGeoHelper::attachRealisticEvidenceForExistingLog($logId, $coopId, 'PEST_CONTROL', 'Neem Oil 1000EC', '2026-11-01', 403);
                 }
             }
 
@@ -558,19 +556,16 @@ class RichOperationalDatasetSeeder extends Seeder
                     ->exists();
 
                 if (!$monLogExists) {
+                    $logId = (string) Str::uuid();
                     DB::table('farming_logs')->insert([
-                        'id' => (string) Str::uuid(),
+                        'id' => $logId,
                         'crop_season_id' => $seasonCurrent->id,
                         'plot_id' => $pRed->id,
                         'activity_type' => 'MONITORING',
                         'activity_date' => '2026-10-29',
                         'description' => 'Đo độ ngọt Brix bằng khúc xạ kế Atago đạt 8.9°Bx, kiểm tra dư lượng bằng Test kit Quick Lab âm tính. Đã hết hạn cách ly PHI, an toàn 100% để thu hoạch xuất xưởng.',
                         'performed_by' => $adminUser?->id,
-                        'attachment_reference' => json_encode([
-                            'photo_url' => 'https://images.unsplash.com/photo-1563565375-f3fdfdbefa83?auto=format&fit=crop&w=800&q=80',
-                            'brix' => 8.9,
-                            'quick_lab' => 'PASSED',
-                        ]),
+                        'attachment_reference' => json_encode([]),
                         'material_id' => null,
                         'material_batch_number' => null,
                         'quantity_applied' => null,
@@ -581,6 +576,7 @@ class RichOperationalDatasetSeeder extends Seeder
                         'created_at' => $now,
                         'updated_at' => $now,
                     ]);
+                    IcsDemoMediaAndGeoHelper::attachRealisticEvidenceForExistingLog($logId, $coopId, 'MONITORING', 'Đo độ ngọt Brix Atago', '2026-10-29', 404);
                 }
             }
         }

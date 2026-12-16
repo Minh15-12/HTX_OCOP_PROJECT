@@ -9,7 +9,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import type { FarmingLog, ActivityType, FarmingLogItem } from '@/types/agriculture';
-import { updateFarmingLog, calculateSafeHarvestDate } from '@/services/farmingLogApi';
+import { updateFarmingLog, calculateSafeHarvestDate, resolveFarmingLogPhotoUrls } from '@/services/farmingLogApi';
 import { inventoryApi } from '@/services/inventoryApi';
 import { useToast } from '@/components/ui/ToastNotification';
 import { FieldTankMixSection } from './field/FieldTankMixSection';
@@ -106,7 +106,7 @@ export const EditFarmingLogModal: React.FC<EditFarmingLogModalProps> = ({
       setPestDensity(log.pest_density || '');
       setBiocontrolAgentName(log.biocontrol_agent_name || '');
       setBiocontrolReleaseRate(log.biocontrol_release_rate || '');
-      setPhotos(Array.isArray(log.attachment_reference) ? log.attachment_reference.filter(Boolean) : []);
+      setPhotos(resolveFarmingLogPhotoUrls(log));
       setLightboxIdx(null);
       setTankMixItems(
         log.items && log.items.length > 0

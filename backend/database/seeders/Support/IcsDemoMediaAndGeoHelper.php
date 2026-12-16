@@ -3,6 +3,8 @@
 namespace Database\Seeders\Support;
 
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+use Modules\Agriculture\Application\Services\FarmingLogAttachmentService;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 
 /**
@@ -39,6 +41,87 @@ class IcsDemoMediaAndGeoHelper
         }
 
         return 'data:image/jpeg;base64,'.base64_encode($binary);
+    }
+
+    /**
+     * Map any VietGAP farming activity type (and Vietnamese description hints)
+     * to the closest realistic greenhouse photo asset.
+     */
+    public static function resolveAssetForActivity(string $activityType, string $description = ''): string
+    {
+        $type = strtoupper(trim($activityType));
+        $desc = mb_strtolower($description);
+
+        if (str_contains($desc, 'brix') || str_contains($desc, 'độ ngọt') || str_contains($desc, 'khúc xạ') || str_contains($desc, 'quang trắc')) {
+            return '11_brix_refractometer_check.jpg';
+        }
+        if (str_contains($desc, 'bẫy dính') || str_contains($desc, '5 điểm') || str_contains($desc, 'mật độ')) {
+            return '02_ipm_sticky_traps.jpg';
+        }
+        if (str_contains($desc, 'orius') || str_contains($desc, 'swirskii') || str_contains($desc, 'thiên địch')) {
+            return '04_biocontrol_orius_leaf.jpg';
+        }
+        if (str_contains($desc, 'metarhizium') || str_contains($desc, 'trichoderma') || str_contains($desc, 'bao bì') || str_contains($desc, 'mua ngoài')) {
+            return '06_external_pesticide_packaging.jpg';
+        }
+
+        return match ($type) {
+            'LAND_PREPARATION', 'SOIL_TILLAGE', 'SUBSTRATE_MIXING' => '09_land_prep_cocopeat.jpg',
+            'PLANTING' => '10_seedling_planting_palermo.jpg',
+            'MONITORING' => '11_brix_refractometer_check.jpg',
+            'HARVEST' => '07_harvest_crates_palermo.jpg',
+            'FERTILIZATION', 'FERTILIZING', 'IRRIGATION', 'WATERING' => '03_drip_fertigation_ec_meter.jpg',
+            'IPM_SCOUTING' => '02_ipm_sticky_traps.jpg',
+            'BIOCONTROL' => '04_biocontrol_orius_leaf.jpg',
+            'SPRAYING', 'PEST_CONTROL', 'PHUN_THUOC' => '05_spraying_backpack_tankmix.jpg',
+            default => '01_greenhouse_pruning.jpg',
+        };
+    }
+
+    /**
+     * Attach a realistic activity-matched JPEG image with matching EXIF date to a farming log,
+     * storing it cleanly on MinIO/local disk without triggering false dHash collisions.
+     */
+    public static function attachRealisticEvidenceForExistingLog(
+        string $logId,
+        string $coopId,
+        string $activityType,
+        string $description = '',
+        mixed $activityDate = null,
+        int $variantSeed = 101
+    ): void {
+        $asset = self::resolveAssetForActivity($activityType, $description);
+        $capturedAt = $activityDate
+            ? Carbon::parse($activityDate)->setTime(9 + ($variantSeed % 7), ($variantSeed * 13) % 55)
+            : now()->subDays(2)->setTime(9, 15);
+
+        $dataUrl = self::buildEvidenceDataUrl(
+            assetFile: $asset,
+            exifCapturedAt: $capturedAt,
+            distinctCropVariant: $variantSeed
+        );
+
+        DB::table('farming_log_attachments')->where('farming_log_id', $logId)->delete();
+
+        $service = app(FarmingLogAttachmentService::class);
+        $stored = $service->processAndStore(
+            logId: $logId,
+            cooperativeId: $coopId,
+            rawReferences: [$dataUrl],
+            defaultRole: 'FIELD_EVIDENCE',
+            phashHammingThreshold: -1
+        );
+
+        $paths = array_values(array_filter(array_map(
+            static fn (array $r) => $r['storage_path'] ?? null,
+            $stored['records'] ?? []
+        )));
+
+        if (!empty($paths)) {
+            DB::table('farming_logs')->where('id', $logId)->update([
+                'attachment_reference' => json_encode($paths),
+            ]);
+        }
     }
 
     /**

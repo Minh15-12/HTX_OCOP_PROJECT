@@ -23,6 +23,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Pagination } from '@/components/ui/Pagination';
 import { ACTIVITY_TYPES_META } from '@/types/agriculture';
 import type { FarmingLog } from '@/types/agriculture';
+import { resolveFarmingLogPhotoUrls } from '@/services/farmingLogApi';
 import {
   formatFarmerUnitLabel,
   formatMethodVietnamese,
@@ -411,23 +412,26 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                         </td>
                         <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
                           <div className="flex items-center gap-1.5">
-                            {log.attachment_reference && log.attachment_reference.length > 0 ? (
-                              <button
-                                onClick={() => onSelectPhoto(log.attachment_reference![0])}
-                                className="w-7 h-7 rounded-lg overflow-hidden border border-slate-200 hover:scale-110 transition-transform shrink-0"
-                                title="Bấm để xem ảnh phóng to"
-                              >
-                                <img
-                                  src={log.attachment_reference[0]}
-                                  alt="Minh chứng"
-                                  className="w-full h-full object-cover"
-                                />
-                              </button>
-                            ) : (
-                              <span className="w-7 h-7 rounded-lg bg-slate-100 flex items-center justify-center text-slate-300">
-                                <Camera className="w-3.5 h-3.5" />
-                              </span>
-                            )}
+                            {(() => {
+                              const thumbUrl = resolveFarmingLogPhotoUrls(log)[0];
+                              return thumbUrl ? (
+                                <button
+                                  onClick={() => onSelectPhoto(thumbUrl)}
+                                  className="w-7 h-7 rounded-lg overflow-hidden border border-slate-200 hover:scale-110 transition-transform shrink-0"
+                                  title="Bấm để xem ảnh phóng to"
+                                >
+                                  <img
+                                    src={thumbUrl}
+                                    alt="Minh chứng"
+                                    className="w-full h-full object-cover"
+                                  />
+                                </button>
+                              ) : (
+                                <span className="w-7 h-7 rounded-lg bg-slate-100 flex items-center justify-center text-slate-300">
+                                  <Camera className="w-3.5 h-3.5" />
+                                </span>
+                              );
+                            })()}
                             {log.gps_latitude && (
                               <span
                                 className={`p-1 rounded-md text-[10px] font-mono flex items-center border ${

@@ -139,7 +139,8 @@ class IcsTriageAndTankMixDemoSeeder extends Seeder
             'ingAbamectin' => IcsDemoScenarioSupport::findIngredient('Abamectin'),
         ]);
 
-        // Dọn trước các bản ghi demo cũ (ics-demo-2026-01..23) để tránh đứt chuỗi dHash/SHA-256 khi seed lại
+        // Dọn rác E2E test cũ (nếu có) và các bản ghi demo ics-demo-2026-* trước khi nạp mới
+        $cleanedE2e = IcsDemoScenarioSupport::cleanupLegacyE2eArtifacts();
         foreach ($specs as $spec) {
             IcsDemoScenarioSupport::purgeExistingDemoLog($spec['client_uuid']);
         }
@@ -194,11 +195,17 @@ class IcsTriageAndTankMixDemoSeeder extends Seeder
             }
         }
 
+        // Bổ sung ảnh thật theo đúng loại công việc cho toàn bộ nhật ký cũ chưa có file MinIO/dHash
+        $backfilledCount = IcsDemoScenarioSupport::backfillLegacyLogsWithoutRealAttachments($coopId);
+        $policyService->recalculatePendingLogs($coopId);
+
         $this->command?->info(sprintf(
-            'Đã seed thành công 23 bản ghi ICS v2 sát thực tế (SUBMITTED: %d Xanh, %d Vàng, %d Đỏ; 2 Từ chối; 2 Lịch sử False-Positive).',
+            'Đã seed thành công 23 bản ghi ICS v2 (SUBMITTED: %d Xanh, %d Vàng, %d Đỏ; 2 Từ chối; 2 False-Positive), backfill ảnh thật cho %d nhật ký cũ và dọn %d bản ghi E2E.',
             $tierCounts['GREEN'],
             $tierCounts['YELLOW'],
-            $tierCounts['RED']
+            $tierCounts['RED'],
+            $backfilledCount,
+            $cleanedE2e
         ));
     }
 

@@ -14,6 +14,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import type { FarmingLog, PrecheckCriterion } from '@/types/agriculture';
+import { resolveFarmingLogPhotoUrls } from '@/services/farmingLogApi';
 import { formatVietnamDate } from '../../field/fieldActivityConfig';
 import { IcsPlotGeofenceMiniMap } from './IcsPlotGeofenceMiniMap';
 
@@ -59,9 +60,8 @@ function computeTenFieldsStatus(log: FarmingLog): Array<{ key: string; label: st
     (log.quantity_applied !== undefined && log.quantity_applied !== null && log.quantity_applied > 0) ||
     items.some((it) => Number(it.quantity_applied || 0) > 0);
   const hasGps = log.gps_latitude !== undefined && log.gps_latitude !== null && log.gps_longitude !== null;
-  const hasPhotos =
-    (Array.isArray(log.attachment_reference) && log.attachment_reference.filter(Boolean).length > 0) ||
-    (Array.isArray(log.attachments) && log.attachments.length > 0);
+  const resolvedPhotos = resolveFarmingLogPhotoUrls(log);
+  const hasPhotos = resolvedPhotos.length > 0;
 
   return [
     { key: 'activity', label: 'Hoạt động', ok: Boolean(log.activity_type) },
@@ -99,10 +99,7 @@ export const IcsFailedChecksDiffCol: React.FC<IcsFailedChecksDiffColProps> = ({
   const tenFields = computeTenFieldsStatus(log);
   const missingFields = tenFields.filter((f) => !f.ok);
 
-  const currentPhotoUrl =
-    log.attachments?.find((a) => a.url)?.url ||
-    (Array.isArray(log.attachment_reference) ? log.attachment_reference.find(Boolean) : undefined) ||
-    null;
+  const currentPhotoUrl = resolveFarmingLogPhotoUrls(log)[0] || null;
 
   const duplicateAtt = log.attachments?.find((a) => a.is_duplicate_hash || a.is_near_duplicate_phash);
   const duplicateSource = duplicateAtt?.duplicate_source;

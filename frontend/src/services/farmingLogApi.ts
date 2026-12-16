@@ -90,6 +90,47 @@ function normalizeFarmingLogItem(log: any): FarmingLog {
   };
 }
 
+/**
+ * Resolve usable image URLs for a farming log from structured attachments first,
+ * falling back cleanly to normalized attachment_reference arrays or legacy { photo_url } objects.
+ */
+export function resolveFarmingLogPhotoUrls(
+  log?: Pick<FarmingLog, 'attachments' | 'attachment_reference'> | null
+): string[] {
+  if (!log) return [];
+
+  const fromAttachments = Array.isArray(log.attachments)
+    ? log.attachments.map((a) => a?.url).filter((u): u is string => typeof u === 'string' && u.trim() !== '')
+    : [];
+  if (fromAttachments.length > 0) {
+    return fromAttachments;
+  }
+
+  const raw = log.attachment_reference as any;
+  if (!raw) return [];
+  if (typeof raw === 'string') {
+    const val = raw.trim();
+    return val && (val.startsWith('http') || val.startsWith('/') || val.startsWith('data:')) ? [val] : [];
+  }
+  if (!Array.isArray(raw) && typeof raw === 'object' && typeof raw.photo_url === 'string') {
+    const val = raw.photo_url.trim();
+    return val ? [val] : [];
+  }
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item: any) =>
+        typeof item === 'string'
+          ? item.trim()
+          : typeof item === 'object' && item !== null
+            ? String(item.url || item.photo_url || item.data || '').trim()
+            : ''
+      )
+      .filter((u) => u !== '' && (u.startsWith('http') || u.startsWith('/') || u.startsWith('data:')));
+  }
+
+  return [];
+}
+
 function extractPagedRows(res: any): { rows: any[]; lastPage: number } {
   const rows = Array.isArray(res?.data) ? res.data : Array.isArray(res?.data?.data) ? res.data.data : [];
   const lastPage = Number(res?.meta?.last_page ?? res?.data?.meta?.last_page ?? 1);

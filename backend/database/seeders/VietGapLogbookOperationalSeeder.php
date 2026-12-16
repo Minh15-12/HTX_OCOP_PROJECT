@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use Database\Seeders\Support\IcsDemoMediaAndGeoHelper;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -229,15 +230,22 @@ class VietGapLogbookOperationalSeeder extends Seeder
             ],
         ];
 
-        foreach ($sampleLogs as $logData) {
+        foreach ($sampleLogs as $idx => $logData) {
+            $logId = (string) Str::uuid();
             DB::table('farming_logs')->insert(array_merge([
-                'id' => (string) Str::uuid(),
-                'attachment_reference' => json_encode([
-                    'https://images.unsplash.com/photo-1592417817098-8f3d6910985b?auto=format&fit=crop&w=800&q=80',
-                ]),
+                'id' => $logId,
+                'attachment_reference' => json_encode([]),
                 'created_at' => $now,
                 'updated_at' => $now,
             ], $logData));
+            IcsDemoMediaAndGeoHelper::attachRealisticEvidenceForExistingLog(
+                logId: $logId,
+                coopId: $coopId,
+                activityType: (string) ($logData['activity_type'] ?? 'CARE'),
+                description: (string) ($logData['description'] ?? ''),
+                activityDate: $logData['activity_date'] ?? null,
+                variantSeed: 300 + $idx
+            );
         }
 
         // 6. Cập nhật và Thêm Harvests chia nhiều đợt hái rải vụ chuẩn VietGAP

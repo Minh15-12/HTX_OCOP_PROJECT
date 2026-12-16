@@ -18,6 +18,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { Pagination } from '@/components/ui/Pagination';
 import { ACTIVITY_TYPES_META } from '@/types/agriculture';
 import type { FarmingLog } from '@/types/agriculture';
+import { resolveFarmingLogPhotoUrls } from '@/services/farmingLogApi';
 import {
   formatFarmerUnitLabel,
   formatVietnamDate,
@@ -365,9 +366,7 @@ export const IcsUnifiedTriageTable: React.FC<IcsUnifiedTriageTableProps> = ({
                   const checks = log.precheck_results?.checks || [];
                   const failedChecks = checks.filter((c) => c.status === 'FAIL' || c.status === 'WARN');
                   const unverifiableCount = log.precheck_results?.unverifiable_count ?? 0;
-                  const photoUrl =
-                    log.attachments?.find((a) => a.url)?.url ||
-                    (Array.isArray(log.attachment_reference) ? log.attachment_reference.find(Boolean) : undefined);
+                  const photoUrl = resolveFarmingLogPhotoUrls(log)[0];
 
                   return (
                     <React.Fragment key={log.id}>

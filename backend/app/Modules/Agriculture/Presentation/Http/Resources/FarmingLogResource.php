@@ -168,53 +168,55 @@ class FarmingLogResource extends JsonResource
     }
 
     /**
-     * Replace multi-megabyte inline Base64 image strings with signed streaming URLs
-     * when stored attachment records exist, preserving backward compatibility for plain URLs.
+     * Replace multi-megabyte inline Base64 image strings, raw storage paths, and legacy
+     * {"photo_url": ...} objects with signed streaming URLs when stored attachment records
+     * exist, preserving backward compatibility for plain external URLs.
      */
     private function resolveLightweightAttachmentReferences(): ?array
     {
         $rawRefs = $this->attachment_reference;
-        if (!is_array($rawRefs) || empty($rawRefs)) {
-            if ($this->relationLoaded('attachments') && $this->attachments->isNotEmpty()) {
-                $urls = $this->attachments
-                    ->map(fn ($att) => FarmingLogAttachmentService::generateSignedStreamUrl($att))
-                    ->filter()
-                    ->values()
-                    ->all();
+        $hasAttachments = $this->relationLoaded('attachments') && $this->attachments->isNotEmpty();
+        $streamQueue = $hasAttachments
+            ? $this->attachments
+                ->map(fn ($att) => FarmingLogAttachmentService::generateSignedStreamUrl($att))
+                ->filter()
+                ->values()
+            : collect();
 
-                return !empty($urls) ? $urls : $rawRefs;
+        if ($hasAttachments && $streamQueue->isNotEmpty()) {
+            if (!is_array($rawRefs) || empty($rawRefs) || array_key_exists('photo_url', $rawRefs)) {
+                return $streamQueue->all();
             }
 
-            return $rawRefs;
-        }
+            $resolved = [];
+            $attIdx = 0;
 
-        if (!$this->relationLoaded('attachments') || $this->attachments->isEmpty()) {
-            return $rawRefs;
-        }
+            foreach ($rawRefs as $entry) {
+                $strVal = is_array($entry)
+                    ? (string) ($entry['url'] ?? $entry['photo_url'] ?? $entry['data'] ?? $entry['path'] ?? '')
+                    : (string) $entry;
 
-        $streamQueue = $this->attachments
-            ->map(fn ($att) => FarmingLogAttachmentService::generateSignedStreamUrl($att))
-            ->values();
+                $isHttp = str_starts_with($strVal, 'http://') || str_starts_with($strVal, 'https://');
+                $isApiStream = str_starts_with($strVal, '/api/');
 
-        $resolved = [];
-        $attIdx = 0;
-
-        foreach ($rawRefs as $entry) {
-            $strVal = is_array($entry)
-                ? (string) ($entry['url'] ?? $entry['data'] ?? $entry['path'] ?? '')
-                : (string) $entry;
-
-            if (str_starts_with($strVal, 'data:') && isset($streamQueue[$attIdx]) && $streamQueue[$attIdx]) {
-                $resolved[] = $streamQueue[$attIdx];
-                $attIdx++;
-            } else {
-                $resolved[] = $entry;
-                if (isset($streamQueue[$attIdx])) {
+                if (!$isHttp && !$isApiStream && isset($streamQueue[$attIdx])) {
+                    $resolved[] = $streamQueue[$attIdx];
+                    $attIdx++;
+                } elseif ($strVal !== '') {
+                    $resolved[] = $strVal;
                     $attIdx++;
                 }
             }
+
+            return !empty($resolved) ? $resolved : $streamQueue->all();
         }
 
-        return $resolved;
+        if (is_array($rawRefs) && array_key_exists('photo_url', $rawRefs)) {
+            $url = trim((string) ($rawRefs['photo_url'] ?? ''));
+
+            return $url !== '' ? [$url] : [];
+        }
+
+        return is_array($rawRefs) ? array_values($rawRefs) : $rawRefs;
     }
 }

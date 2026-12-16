@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use Database\Seeders\Support\IcsDemoMediaAndGeoHelper;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -604,18 +605,17 @@ class HtxTanTienFullSystemSeeder extends Seeder
             [$seasonCompletedId, 'PLOT-TT-XV001-02', 'HARVEST', '2025-10-20', 'Thu hoạch dứt điểm vụ Thu Đông 2025 bàn giao siêu thị', 'MAT-BAOBI-01', 250, 0],
         ];
 
-        foreach ($logActivities as $log) {
+        foreach ($logActivities as $idx => $log) {
+            $logId = (string) Str::uuid();
             DB::table('farming_logs')->insert([
-                'id' => (string) Str::uuid(),
+                'id' => $logId,
                 'crop_season_id' => $log[0],
                 'plot_id' => $plotIds[$log[1]],
                 'activity_type' => $log[2],
                 'activity_date' => $log[3],
                 'description' => $log[4],
                 'performed_by' => $adminUserId,
-                'attachment_reference' => json_encode([
-                    'photo_url' => 'https://images.unsplash.com/photo-1592417817098-8f3d6910985b?auto=format&fit=crop&w=800&q=80',
-                ]),
+                'attachment_reference' => json_encode([]),
                 'material_id' => $log[5] ? $matIds[$log[5]] : null,
                 'material_batch_number' => $log[5] ? 'BATCH-DEFAULT-2025' : null,
                 'quantity_applied' => $log[6],
@@ -626,6 +626,14 @@ class HtxTanTienFullSystemSeeder extends Seeder
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
+            IcsDemoMediaAndGeoHelper::attachRealisticEvidenceForExistingLog(
+                logId: $logId,
+                coopId: $coopId,
+                activityType: (string) $log[2],
+                description: (string) $log[4],
+                activityDate: $log[3],
+                variantSeed: 200 + $idx
+            );
         }
 
         // 12. Products (3 Dòng sản phẩm Ớt chuông Sweet Palermo OCOP đạt 4 sao & tiềm năng 5 sao)

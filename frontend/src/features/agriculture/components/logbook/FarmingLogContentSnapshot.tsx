@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import type { FarmingLog } from '@/types/agriculture';
 import { ACTIVITY_TYPES_META } from '@/types/agriculture';
+import { resolveFarmingLogPhotoUrls } from '@/services/farmingLogApi';
 import {
   formatFarmerUnitLabel,
   formatMethodVietnamese,
@@ -38,6 +39,7 @@ interface FarmingLogContentSnapshotProps {
   log: FarmingLog;
   compact?: boolean;
   showHeader?: boolean;
+  hidePhotos?: boolean;
   idPrefix?: string;
   onSelectPhotoExternal?: (url: string) => void;
 }
@@ -46,6 +48,7 @@ export const FarmingLogContentSnapshot: React.FC<FarmingLogContentSnapshotProps>
   log,
   compact = false,
   showHeader = false,
+  hidePhotos = false,
   idPrefix = 'ics-section',
 }) => {
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
@@ -86,7 +89,7 @@ export const FarmingLogContentSnapshot: React.FC<FarmingLogContentSnapshotProps>
   const friendlyActLabel = getActivityFriendlyLabel(log.activity_type, actMeta?.label);
   const actIcon = getActivityIcon(log.activity_type);
 
-  const photos = Array.isArray(log.attachment_reference) ? log.attachment_reference.filter(Boolean) : [];
+  const photos = resolveFarmingLogPhotoUrls(log);
   const items = Array.isArray(log.items) ? log.items : [];
   const hasGps = Boolean(log.gps_latitude && log.gps_longitude);
   const googleMapsUrl = hasGps ? `https://www.google.com/maps?q=${log.gps_latitude},${log.gps_longitude}` : null;
@@ -485,52 +488,54 @@ export const FarmingLogContentSnapshot: React.FC<FarmingLogContentSnapshotProps>
       </div>
 
       {/* PHẦN 3: VỊ TRÍ RUỘNG (GPS) & ẢNH CHỤP HIỆN TRƯỜNG (Đồng bộ 1:1 Bước 3 ngoài đồng) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {/* Ảnh hiện trường */}
-        <div
-          id={`${idPrefix}-photos`}
-          className={`p-3 rounded-2xl border-2 space-y-2 ${
-            hasDuplicatePhoto ? 'bg-rose-50/80 border-rose-400' : 'bg-slate-50 border-slate-200'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 font-black text-slate-800">
-            <span className="inline-flex items-center gap-1.5">
-              <Camera className="w-4 h-4 text-emerald-600" />
-              <span>3a. Ảnh hiện trường ({photos.length})</span>
-            </span>
-            {photos.length > 0 && (
-              <span className="text-[10.5px] font-medium text-slate-500">Chạm ảnh để phóng to</span>
+      <div className={hidePhotos ? 'grid grid-cols-1 gap-3' : 'grid grid-cols-1 sm:grid-cols-2 gap-3'}>
+        {/* Ảnh hiện trường (ẩn khi Cột 3 của Khung Ngang 3 Vùng đã hiển thị ảnh phóng to) */}
+        {!hidePhotos && (
+          <div
+            id={`${idPrefix}-photos`}
+            className={`p-3 rounded-2xl border-2 space-y-2 ${
+              hasDuplicatePhoto ? 'bg-rose-50/80 border-rose-400' : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 font-black text-slate-800">
+              <span className="inline-flex items-center gap-1.5">
+                <Camera className="w-4 h-4 text-emerald-600" />
+                <span>3a. Ảnh hiện trường ({photos.length})</span>
+              </span>
+              {photos.length > 0 && (
+                <span className="text-[10.5px] font-medium text-slate-500">Chạm ảnh để phóng to</span>
+              )}
+            </div>
+
+            {hasDuplicatePhoto && (
+              <div className="p-2 rounded-xl bg-rose-100 border border-rose-300 text-rose-900 font-bold text-[11px] break-words whitespace-normal">
+                ⛔ CẢNH BÁO TRÙNG MÃ BĂM SHA-256! Ảnh này trùng với nhật ký khác trong HTX.
+              </div>
+            )}
+
+            {photos.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {photos.map((src, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => setLightboxIdx(i)}
+                    aria-label={`Phóng to ảnh hiện trường ${i + 1}`}
+                    className="relative w-20 h-20 rounded-xl overflow-hidden border-2 border-slate-300 hover:border-emerald-500 transition cursor-zoom-in shrink-0"
+                  >
+                    <img src={src} alt={`Minh chứng ${i + 1}`} className="w-full h-full object-cover" />
+                    <span className="absolute inset-x-0 bottom-0 bg-slate-900/65 text-white text-[9px] font-bold py-0.5 flex items-center justify-center gap-0.5">
+                      <ZoomIn className="w-2.5 h-2.5" />
+                      <span>Phóng to</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="text-slate-400 italic text-[11px] block">Không đính kèm hình ảnh</span>
             )}
           </div>
-
-          {hasDuplicatePhoto && (
-            <div className="p-2 rounded-xl bg-rose-100 border border-rose-300 text-rose-900 font-bold text-[11px] break-words whitespace-normal">
-              ⛔ CẢNH BÁO TRÙNG MÃ BĂM SHA-256! Ảnh này trùng với nhật ký khác trong HTX.
-            </div>
-          )}
-
-          {photos.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
-              {photos.map((src, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  onClick={() => setLightboxIdx(i)}
-                  aria-label={`Phóng to ảnh hiện trường ${i + 1}`}
-                  className="relative w-20 h-20 rounded-xl overflow-hidden border-2 border-slate-300 hover:border-emerald-500 transition cursor-zoom-in shrink-0"
-                >
-                  <img src={src} alt={`Minh chứng ${i + 1}`} className="w-full h-full object-cover" />
-                  <span className="absolute inset-x-0 bottom-0 bg-slate-900/65 text-white text-[9px] font-bold py-0.5 flex items-center justify-center gap-0.5">
-                    <ZoomIn className="w-2.5 h-2.5" />
-                    <span>Phóng to</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <span className="text-slate-400 italic text-[11px] block">Không đính kèm hình ảnh</span>
-          )}
-        </div>
+        )}
 
         {/* Vị trí GPS & Cách ly */}
         <div

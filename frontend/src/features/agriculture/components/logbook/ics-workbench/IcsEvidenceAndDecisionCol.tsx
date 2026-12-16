@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { FarmingLog, PrecheckCriterion } from '@/types/agriculture';
 import { promoteIngredientToCoopDictionary } from '@/services/agrochemicalApi';
+import { resolveFarmingLogPhotoUrls } from '@/services/farmingLogApi';
 import { useToast } from '@/components/ui/ToastNotification';
 import { FieldPhotoLightbox } from '../../field/FieldPhotoLightbox';
 
@@ -88,11 +89,10 @@ export const IcsEvidenceAndDecisionCol: React.FC<IcsEvidenceAndDecisionColProps>
   const [promotingItemId, setPromotingItemId] = useState<string | null>(null);
   const [promotePhi, setPromotePhi] = useState<number>(7);
 
-  const photos = useMemo(() => {
-    const attUrls = (log.attachments || []).map((a) => a.url).filter((u): u is string => Boolean(u));
-    if (attUrls.length > 0) return attUrls;
-    return Array.isArray(log.attachment_reference) ? log.attachment_reference.filter(Boolean) : [];
-  }, [log.attachments, log.attachment_reference]);
+  const photos = useMemo(
+    () => resolveFarmingLogPhotoUrls(log),
+    [log.attachments, log.attachment_reference]
+  );
 
   useEffect(() => {
     setActivePhotoIdx(0);

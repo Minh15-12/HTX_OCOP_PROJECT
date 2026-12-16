@@ -57,12 +57,13 @@ class IcsDemoScenarioCatalog
         $imgGreen3 = IcsDemoMediaAndGeoHelper::buildEvidenceDataUrl('03_drip_fertigation_ec_meter.jpg', now()->subDay()->setTime(10, 5));
         $imgGreen4 = IcsDemoMediaAndGeoHelper::buildEvidenceDataUrl('04_biocontrol_orius_leaf.jpg', now()->subDay()->setTime(16, 20));
         $imgGreen5 = IcsDemoMediaAndGeoHelper::buildEvidenceDataUrl('07_harvest_crates_palermo.jpg', now()->setTime(7, 30));
-        $imgGreen6 = IcsDemoMediaAndGeoHelper::buildEvidenceDataUrl('01_greenhouse_pruning.jpg', now()->subDay()->setTime(14, 10), distinctCropVariant: 11);
+        $imgGreen5Brix = IcsDemoMediaAndGeoHelper::buildEvidenceDataUrl('11_brix_refractometer_check.jpg', now()->setTime(7, 35));
+        $imgGreen6 = IcsDemoMediaAndGeoHelper::buildEvidenceDataUrl('09_land_prep_cocopeat.jpg', now()->subDay()->setTime(14, 10));
 
         $imgYellow1 = IcsDemoMediaAndGeoHelper::buildEvidenceDataUrl('05_spraying_backpack_tankmix.jpg', now()->setTime(8, 40));
         $imgYellow2 = IcsDemoMediaAndGeoHelper::buildEvidenceDataUrl('06_external_pesticide_packaging.jpg', now()->subDay()->setTime(15, 25));
         $imgYellow3 = IcsDemoMediaAndGeoHelper::buildEvidenceDataUrl('05_spraying_backpack_tankmix.jpg', now()->setTime(9, 45), distinctCropVariant: 12);
-        $imgYellow4 = IcsDemoMediaAndGeoHelper::buildEvidenceDataUrl('01_greenhouse_pruning.jpg', now()->setTime(11, 20), distinctCropVariant: 13);
+        $imgYellow4 = IcsDemoMediaAndGeoHelper::buildEvidenceDataUrl('10_seedling_planting_palermo.jpg', now()->setTime(11, 20));
         $imgYellow5 = IcsDemoMediaAndGeoHelper::buildEvidenceDataUrl('03_drip_fertigation_ec_meter.jpg', now()->subDays(3)->setTime(15, 35), distinctCropVariant: 14);
         $imgYellow6NearDup = IcsDemoMediaAndGeoHelper::buildEvidenceDataUrl('02_ipm_sticky_traps.jpg', now()->subDays(6)->setTime(10, 0), makeNearDuplicateVariant: true);
         $imgYellow7 = IcsDemoMediaAndGeoHelper::buildEvidenceDataUrl('04_biocontrol_orius_leaf.jpg', now()->setTime(13, 15), distinctCropVariant: 15);
@@ -169,11 +170,11 @@ class IcsDemoScenarioCatalog
                 'application_equipment' => 'Sọt nhựa HDPE VietGAP & cân sàn hiệu chuẩn',
             ]), [
                 'client_uuid' => 'ics-demo-2026-05',
-                'images' => [$imgGreen5],
+                'images' => [$imgGreen5, $imgGreen5Brix],
             ]),
-            array_merge($base($plotD, $farmer1, 'CARE', $yesterday, '[ICS Xanh #6] Hạ dây, vệ sinh lá già tầng gốc tạo thông thoáng nhà màng khu D.', $gpsD, [
-                'growth_stage' => 'FRUIT_DEVELOPMENT',
-                'application_equipment' => 'Dao cắt lá chuyên dụng khử khuẩn',
+            array_merge($base($plotD, $farmer1, 'LAND_PREPARATION', $yesterday, '[ICS Xanh #6] Xử lý giá thể xơ dừa, trải màng phủ và làm luống nhà màng khu D.', $gpsD, [
+                'growth_stage' => 'SEEDLING',
+                'application_equipment' => 'Cuốc xới & hệ thống tưới xả chát',
             ]), [
                 'client_uuid' => 'ics-demo-2026-06',
                 'images' => [$imgGreen6],
@@ -286,9 +287,9 @@ class IcsDemoScenarioCatalog
                     ],
                 ],
             ]),
-            array_merge($base($plotD, $farmer1, 'CARE', $today, '[ICS Vàng #4] Chỉnh dây treo ngọn cuối luống sát vách tôn nhà màng (GPS nhiễu lệch rìa 86.5m).', $gpsEdgeYellow, [
-                'growth_stage' => 'FLOWERING',
-                'application_equipment' => 'Kẹp thân nhựa VietGAP',
+            array_merge($base($plotD, $farmer1, 'PLANTING', $today, '[ICS Vàng #4] Dặm cây giống Sweet Palermo mới cuối luống sát vách tôn nhà màng (GPS nhiễu lệch rìa 86.5m).', $gpsEdgeYellow, [
+                'growth_stage' => 'SEEDLING',
+                'application_equipment' => 'Khay ươm 84 lỗ & bay trồng giá thể',
             ]), [
                 'client_uuid' => 'ics-demo-2026-10',
                 'images' => [$imgYellow4],

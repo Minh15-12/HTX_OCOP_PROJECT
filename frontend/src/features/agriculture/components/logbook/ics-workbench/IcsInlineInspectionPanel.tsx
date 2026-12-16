@@ -111,6 +111,7 @@ export const IcsInlineInspectionPanel: React.FC<IcsInlineInspectionPanelProps> =
             log={log}
             compact
             showHeader={false}
+            hidePhotos
             idPrefix={`inline-${log.id}`}
             onSelectPhotoExternal={onSelectPhoto}
           />

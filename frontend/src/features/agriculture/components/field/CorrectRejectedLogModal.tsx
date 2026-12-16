@@ -5,6 +5,7 @@ import type { FarmingLog, FarmingLogItem } from '@/types/agriculture';
 import {
   calculateSafeHarvestDate,
   correctAndResubmitFarmingLog,
+  resolveFarmingLogPhotoUrls,
   voidFarmingLog,
 } from '@/services/farmingLogApi';
 import { inventoryApi } from '@/services/inventoryApi';
@@ -110,7 +111,7 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
       setBiocontrolReleaseRate(log.biocontrol_release_rate || '');
       setCorrectionReason('');
       setVoidReason('');
-      setPhotos(Array.isArray(log.attachment_reference) ? log.attachment_reference.filter(Boolean) : []);
+      setPhotos(resolveFarmingLogPhotoUrls(log));
       setLightboxIdx(null);
       setErrorMsg(null);
       setTankMixItems(
