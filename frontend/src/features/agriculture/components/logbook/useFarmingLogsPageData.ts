@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   fetchFarmingLogs,
   deleteFarmingLog,
@@ -139,16 +139,7 @@ export function useFarmingLogsPageData() {
     }
   }, [plots, selectedPlotId]);
 
-  // Query Nhật Ký Canh Tác
-  const { data: rawLogsList = [], isLoading } = useQuery<FarmingLog[]>({
-    queryKey: ['farming-logs', search, selectedActivity],
-    queryFn: async () =>
-      fetchFarmingLogs({
-        search: search.trim() || undefined,
-        activity_type: selectedActivity !== 'ALL' ? selectedActivity : undefined,
-      }),
-  });
-
+  // Tự động chọn mùa vụ đang hoạt động ngay khi danh sách mùa vụ tải xong (tránh tải toàn bộ lịch sử mọi mùa vụ)
   useEffect(() => {
     if (paramSeasonId) {
       setSelectedSeasonId(paramSeasonId);
@@ -158,29 +149,28 @@ export function useFarmingLogsPageData() {
 
     const activeSeasons = seasons.filter((s) => s.status === 'ACTIVE');
     const pool = activeSeasons.length > 0 ? activeSeasons : seasons;
-
-    if (!isLoading && rawLogsList.length > 0) {
-      let bestSeason = pool[0];
-      let bestScore = -1;
-      for (const season of pool) {
-        const seasonLogs = rawLogsList.filter((l) => l.crop_season_id === season.id);
-        const actionCount = seasonLogs.filter((l) => {
-          const st = (l.status || 'SUBMITTED').toUpperCase();
-          return st === 'SUBMITTED' || st === 'REJECTED';
-        }).length;
-        const score = actionCount * 10000 + seasonLogs.length;
-        if (score > bestScore) {
-          bestScore = score;
-          bestSeason = season;
-        }
-      }
-      if (bestSeason && bestSeason.id !== selectedSeasonId) {
-        setSelectedSeasonId(bestSeason.id);
-      }
-    } else if (selectedSeasonId === 'ALL' && pool[0]) {
+    if (selectedSeasonId === 'ALL' && pool[0]) {
       setSelectedSeasonId(pool[0].id);
     }
-  }, [paramSeasonId, seasons, rawLogsList, isLoading, hasUserPickedSeason, selectedSeasonId]);
+  }, [paramSeasonId, seasons, hasUserPickedSeason, selectedSeasonId]);
+
+  // Query Nhật Ký Canh Tác (lọc đúng theo mùa vụ đang chọn + giữ dữ liệu mượt không nháy trắng)
+  const {
+    data: rawLogsList = [],
+    isLoading,
+    error: logsError,
+    refetch: refetchLogs,
+  } = useQuery<FarmingLog[]>({
+    queryKey: ['farming-logs', selectedSeasonId, search, selectedActivity],
+    queryFn: async () =>
+      fetchFarmingLogs({
+        crop_season_id: selectedSeasonId !== 'ALL' ? selectedSeasonId : undefined,
+        search: search.trim() || undefined,
+        activity_type: selectedActivity !== 'ALL' ? selectedActivity : undefined,
+      }),
+    enabled: seasons.length > 0 || selectedSeasonId !== 'ALL',
+    placeholderData: keepPreviousData,
+  });
 
   const currentSeason =
     seasons.find((s) => s.id === selectedSeasonId) || seasons.find((s) => s.status === 'ACTIVE') || seasons[0];
@@ -752,6 +742,8 @@ export function useFarmingLogsPageData() {
     plots,
     logsList,
     isLoading,
+    logsError,
+    refetchLogs,
     icsSummary,
     filteredAllLogs,
     seasonHarvests,

@@ -4,6 +4,7 @@ namespace Modules\Agriculture\Presentation\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Modules\Agriculture\Application\Services\FarmingLogAttachmentService;
 
 class FarmingLogResource extends JsonResource
 {
@@ -63,18 +64,53 @@ class FarmingLogResource extends JsonResource
             'rejection_reason' => $this->rejection_reason,
             'hash_sha256' => $this->hash_sha256,
             'prev_hash' => $this->prev_hash,
-            'attachment_reference' => $this->attachment_reference,
+            'attachment_reference' => $this->resolveLightweightAttachmentReferences(),
             'attachments' => $this->whenLoaded('attachments', function () {
-                return $this->attachments->map(fn ($att) => [
-                    'id' => $att->id,
-                    'role' => $att->attachment_role ?? $att->role,
-                    'file_name' => $att->file_name ?? ($att->storage_path ? basename((string) $att->storage_path) : null),
-                    'mime_type' => $att->mime_type,
-                    'sha256_hash' => $att->sha256_hash,
-                    'is_duplicate_hash' => (bool) $att->is_duplicate_hash,
-                    'duplicate_of_log_id' => $att->duplicate_of_log_id,
-                    'captured_at' => ($att->captured_at ?? $att->created_at)?->toIso8601String(),
-                ])->values();
+                return $this->attachments->map(function ($att) {
+                    $streamUrl = FarmingLogAttachmentService::generateSignedStreamUrl($att);
+                    $dupLog = $att->relationLoaded('duplicateOfLog') ? $att->duplicateOfLog : null;
+                    $dupCoopId = $dupLog?->cropSeason?->productionUnit?->cooperative_id ?? $att->cooperative_id;
+                    $dupPreviewUrl = null;
+
+                    if ($dupLog && $dupCoopId === $att->cooperative_id) {
+                        if ($dupLog->relationLoaded('attachments') && $dupLog->attachments->isNotEmpty()) {
+                            $matchedAtt = $dupLog->attachments->firstWhere('sha256_hash', $att->sha256_hash)
+                                ?? $dupLog->attachments->first();
+                            if ($matchedAtt) {
+                                $dupPreviewUrl = FarmingLogAttachmentService::generateSignedStreamUrl($matchedAtt);
+                            }
+                        }
+                        if (!$dupPreviewUrl && is_array($dupLog->attachment_reference) && !empty($dupLog->attachment_reference[0])) {
+                            $firstRef = $dupLog->attachment_reference[0];
+                            if (is_string($firstRef) && !str_starts_with($firstRef, 'data:')) {
+                                $dupPreviewUrl = $firstRef;
+                            }
+                        }
+                    }
+
+                    return [
+                        'id' => $att->id,
+                        'role' => $att->attachment_role ?? $att->role,
+                        'file_name' => $att->file_name ?? ($att->storage_path ? basename((string) $att->storage_path) : null),
+                        'mime_type' => $att->mime_type,
+                        'url' => $streamUrl,
+                        'sha256_hash' => $att->sha256_hash,
+                        'dhash_64' => $att->dhash_64 ?? null,
+                        'exif_captured_at' => isset($att->exif_captured_at) && $att->exif_captured_at
+                            ? ($att->exif_captured_at instanceof \DateTimeInterface ? $att->exif_captured_at->toIso8601String() : (string) $att->exif_captured_at)
+                            : null,
+                        'is_duplicate_hash' => (bool) $att->is_duplicate_hash,
+                        'duplicate_of_log_id' => $att->duplicate_of_log_id,
+                        'duplicate_source' => ($dupLog && $dupCoopId === $att->cooperative_id) ? [
+                            'log_id' => $dupLog->id,
+                            'plot_code' => $dupLog->plot?->plot_code,
+                            'activity_date' => $dupLog->activity_date?->format('Y-m-d'),
+                            'activity_type' => $dupLog->activity_type,
+                            'preview_url' => $dupPreviewUrl,
+                        ] : null,
+                        'captured_at' => ($att->captured_at ?? $att->created_at)?->toIso8601String(),
+                    ];
+                })->values();
             }),
             'material_id' => $this->material_id,
             'material_name' => $this->material?->name ?? ($this->relationLoaded('items') ? $this->items->first()?->material_name : null),
@@ -113,5 +149,56 @@ class FarmingLogResource extends JsonResource
         }
 
         return null;
+    }
+
+    /**
+     * Replace multi-megabyte inline Base64 image strings with signed streaming URLs
+     * when stored attachment records exist, preserving backward compatibility for plain URLs.
+     */
+    private function resolveLightweightAttachmentReferences(): ?array
+    {
+        $rawRefs = $this->attachment_reference;
+        if (!is_array($rawRefs) || empty($rawRefs)) {
+            if ($this->relationLoaded('attachments') && $this->attachments->isNotEmpty()) {
+                $urls = $this->attachments
+                    ->map(fn ($att) => FarmingLogAttachmentService::generateSignedStreamUrl($att))
+                    ->filter()
+                    ->values()
+                    ->all();
+
+                return !empty($urls) ? $urls : $rawRefs;
+            }
+
+            return $rawRefs;
+        }
+
+        if (!$this->relationLoaded('attachments') || $this->attachments->isEmpty()) {
+            return $rawRefs;
+        }
+
+        $streamQueue = $this->attachments
+            ->map(fn ($att) => FarmingLogAttachmentService::generateSignedStreamUrl($att))
+            ->values();
+
+        $resolved = [];
+        $attIdx = 0;
+
+        foreach ($rawRefs as $entry) {
+            $strVal = is_array($entry)
+                ? (string) ($entry['url'] ?? $entry['data'] ?? $entry['path'] ?? '')
+                : (string) $entry;
+
+            if (str_starts_with($strVal, 'data:') && isset($streamQueue[$attIdx]) && $streamQueue[$attIdx]) {
+                $resolved[] = $streamQueue[$attIdx];
+                $attIdx++;
+            } else {
+                $resolved[] = $entry;
+                if (isset($streamQueue[$attIdx])) {
+                    $attIdx++;
+                }
+            }
+        }
+
+        return $resolved;
     }
 }

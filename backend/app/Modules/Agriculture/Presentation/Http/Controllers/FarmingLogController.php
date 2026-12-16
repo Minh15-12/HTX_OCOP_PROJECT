@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Modules\Agriculture\Application\DTOs\CreateFarmingLogDTO;
 use Modules\Agriculture\Application\DTOs\UpdateFarmingLogDTO;
+use Modules\Agriculture\Application\Services\FarmingLogAttachmentService;
 use Modules\Agriculture\Application\Services\FarmingLogCorrectionService;
 use Modules\Agriculture\Application\Services\FarmingLogService;
 use Modules\Agriculture\Application\Services\TankMixCompatibilityService;
@@ -29,7 +30,8 @@ class FarmingLogController extends BaseController
     public function __construct(
         private readonly FarmingLogService $logService,
         private readonly TankMixCompatibilityService $compatibilityService,
-        private readonly FarmingLogCorrectionService $correctionService
+        private readonly FarmingLogCorrectionService $correctionService,
+        private readonly FarmingLogAttachmentService $attachmentService
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -39,6 +41,7 @@ class FarmingLogController extends BaseController
         }
 
         $filters = $request->only([
+            'search',
             'crop_season_id',
             'plot_id',
             'activity_type',
@@ -393,6 +396,18 @@ class FarmingLogController extends BaseController
                 ? 'Đã ghi nhận Bút toán Đính chính và phát hiện CẢNH BÁO PHI ảnh hưởng lô thu hoạch!'
                 : 'Đã ghi nhận Bút toán Đính chính bất biến thành công',
             status: 201
+        );
+    }
+
+    /**
+     * Stream ảnh hiện trường đã ký HMAC (tách chuỗi Base64 khỏi JSON danh sách).
+     */
+    public function attachmentStream(string $id, Request $request)
+    {
+        return $this->attachmentService->streamAttachmentFile(
+            attachmentId: $id,
+            expectedCoopId: $request->query('coop') ? (string) $request->query('coop') : null,
+            expectedLogId: $request->query('log') ? (string) $request->query('log') : null
         );
     }
 }

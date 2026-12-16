@@ -97,11 +97,14 @@ class FarmingLogService
             'plot',
             'performer',
             'verifier',
+            'voidedBy',
             'material',
             'items.material',
-            'attachments',
+            'attachments.duplicateOfLog.plot',
+            'attachments.duplicateOfLog.attachments',
             'revisions.corrector',
-            'amendments',
+            'amendments.creator',
+            'amendments.approver',
             'materialUsages',
             'phiCalculations',
         ]);
@@ -128,6 +131,31 @@ class FarmingLogService
 
         if (!empty($filters['crop_season_id'])) {
             $query->where('crop_season_id', $filters['crop_season_id']);
+        }
+
+        if (!empty($filters['search']) && is_string($filters['search'])) {
+            $keyword = '%'.trim($filters['search']).'%';
+            $query->where(function ($q) use ($keyword) {
+                $q->where('description', 'like', $keyword)
+                    ->orWhere('active_ingredient', 'like', $keyword)
+                    ->orWhere('material_lot_number', 'like', $keyword)
+                    ->orWhere('material_batch_number', 'like', $keyword)
+                    ->orWhere('activity_type', 'like', $keyword)
+                    ->orWhereHas('plot', function ($pq) use ($keyword) {
+                        $pq->where('plot_code', 'like', $keyword)
+                            ->orWhere('name', 'like', $keyword);
+                    })
+                    ->orWhereHas('performer', function ($uq) use ($keyword) {
+                        $uq->where('full_name', 'like', $keyword);
+                    })
+                    ->orWhereHas('material', function ($mq) use ($keyword) {
+                        $mq->where('name', 'like', $keyword);
+                    })
+                    ->orWhereHas('items', function ($iq) use ($keyword) {
+                        $iq->where('material_name', 'like', $keyword)
+                            ->orWhere('active_ingredient', 'like', $keyword);
+                    });
+            });
         }
 
         if (!empty($filters['plot_id'])) {
@@ -199,7 +227,8 @@ class FarmingLogService
             'verifier',
             'material',
             'items.material',
-            'attachments',
+            'attachments.duplicateOfLog.plot',
+            'attachments.duplicateOfLog.attachments',
             'revisions.corrector',
             'amendments.creator',
             'amendments.approver',

@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
 /**
@@ -231,5 +232,102 @@ class FarmingLogAttachmentService
         }
 
         throw new DomainException('Không thể lưu tệp ảnh hiện trường vào kho lưu trữ.', 'ERR_ATTACHMENT_STORAGE_FAILED', null, 500);
+    }
+
+    /**
+     * Build a relative HMAC-signed streaming URL for a stored binary attachment
+     * so JSON list responses do not serialize multi-megabyte Base64 strings.
+     */
+    public static function generateSignedStreamUrl(object $attachment, int $expirationMinutes = 240): ?string
+    {
+        $path = trim((string) ($attachment->storage_path ?? ''));
+        $mime = strtolower((string) ($attachment->mime_type ?? ''));
+
+        if ($path === '') {
+            return null;
+        }
+
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://') || str_starts_with($path, '/')) {
+            return $path;
+        }
+
+        if (str_starts_with($path, 'data:')) {
+            return $path;
+        }
+
+        if (!str_starts_with($mime, 'image/')) {
+            return null;
+        }
+
+        return URL::temporarySignedRoute(
+            'api.farming-logs.attachments.stream',
+            now()->addMinutes($expirationMinutes),
+            [
+                'id' => (string) $attachment->id,
+                'log' => (string) $attachment->farming_log_id,
+                'coop' => (string) $attachment->cooperative_id,
+            ],
+            false
+        );
+    }
+
+    /**
+     * Stream physical attachment image after verifying tenant-bound HMAC query params and SHA-256 integrity.
+     */
+    public function streamAttachmentFile(string $attachmentId, ?string $expectedCoopId, ?string $expectedLogId)
+    {
+        if (!$expectedCoopId || !$expectedLogId || !Schema::hasTable('farming_log_attachments')) {
+            throw new DomainException('Yêu cầu truy cập ảnh hiện trường thiếu thông tin định danh hợp lệ.', 'ERR_INVALID_ATTACHMENT_SIGNATURE', null, 403);
+        }
+
+        $record = DB::table('farming_log_attachments')
+            ->where('id', $attachmentId)
+            ->where('cooperative_id', $expectedCoopId)
+            ->where('farming_log_id', $expectedLogId)
+            ->first();
+
+        if (!$record) {
+            throw new DomainException('Ảnh minh chứng hiện trường không tồn tại hoặc không thuộc Hợp tác xã được cấp phép.', 'ATTACHMENT_NOT_FOUND', null, 404);
+        }
+
+        $path = (string) $record->storage_path;
+        if ($path === '' || str_contains($path, '..') || str_starts_with($path, '/') || str_starts_with($path, '\\')) {
+            throw new DomainException('Đường dẫn lưu trữ ảnh hiện trường không hợp lệ.', 'INVALID_FILE_REFERENCE', null, 400);
+        }
+
+        $disk = (string) ($record->storage_disk ?: config('filesystems.evidence_disk', 'local'));
+        if (!Storage::disk($disk)->exists($path)) {
+            if ($disk !== 'local' && Storage::disk('local')->exists($path)) {
+                $disk = 'local';
+            } else {
+                throw new DomainException('Tệp ảnh vật lý không tồn tại trên kho lưu trữ.', 'FILE_NOT_FOUND', null, 404);
+            }
+        }
+
+        if (!empty($record->sha256_hash) && preg_match('/^[a-f0-9]{64}$/i', (string) $record->sha256_hash) === 1) {
+            $bytes = Storage::disk($disk)->get($path);
+            $actualHash = hash('sha256', (string) $bytes);
+            if (!hash_equals(strtolower((string) $record->sha256_hash), $actualHash)) {
+                throw new DomainException(
+                    'Ảnh hiện trường vật lý không khớp mã băm SHA-256 gốc.',
+                    'ATTACHMENT_CHECKSUM_MISMATCH',
+                    null,
+                    409
+                );
+            }
+        }
+
+        $safeName = preg_replace('/[\r\n\x00-\x1F"]+/', '_', basename($path)) ?: 'evidence.jpg';
+
+        return Storage::disk($disk)->response(
+            $path,
+            $safeName,
+            [
+                'Content-Type' => $record->mime_type ?: 'image/jpeg',
+                'X-Content-Type-Options' => 'nosniff',
+                'Content-Security-Policy' => "default-src 'none'; img-src 'self' data:; sandbox",
+                'Cache-Control' => 'private, max-age=3600',
+            ]
+        );
     }
 }

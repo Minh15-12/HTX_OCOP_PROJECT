@@ -74,10 +74,14 @@ Route::middleware('throttle:public-trace')->group(function () {
     Route::get('/crops', [CropController::class, 'index'])->name('api.crops.public-index');
 });
 
-// Cryptographically Signed Evidence File Streaming (Protected via HMAC signature and expiration timestamp)
+// Cryptographically Signed Evidence & Field Log Attachment Streaming (Protected via HMAC signature and expiration timestamp)
 Route::get('/ocop/evidences/{id}/file-stream', [EvidenceController::class, 'fileStream'])
     ->name('api.ocop.evidences.file-stream')
     ->middleware('signed');
+
+Route::get('/farming-logs/attachments/{id}/file-stream', [FarmingLogController::class, 'attachmentStream'])
+    ->name('api.farming-logs.attachments.stream')
+    ->middleware('signed:relative');
 
 // Authentication Routes (Public / Protected)
 Route::prefix('auth')->group(function () {
