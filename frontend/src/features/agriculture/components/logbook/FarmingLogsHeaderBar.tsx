@@ -94,6 +94,7 @@ export const FarmingLogsHeaderBar: React.FC<FarmingLogsHeaderBarProps> = ({
               onChange={(e) => onSelectSeasonId(e.target.value)}
               className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer"
             >
+              <option value="ALL">Tất cả mùa vụ ({seasons.length} vụ)</option>
               {seasons.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name} ({s.crop})

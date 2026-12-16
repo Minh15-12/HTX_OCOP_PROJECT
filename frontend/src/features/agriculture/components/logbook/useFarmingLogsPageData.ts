@@ -30,6 +30,7 @@ import type {
 import { exportToExcel } from '@/utils/exportUtils';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { useCropSeasonContextStore } from '@/stores/cropSeasonContextStore';
 import { useToast } from '@/components/ui/ToastNotification';
 import { useAuthStore } from '@/stores/authStore';
 import type { LogbookTabKey } from '../../pages/FarmingLogsPage';
@@ -59,6 +60,7 @@ export function useFarmingLogsPageData() {
     'AGRICULTURE_OFFICER',
   ]);
   const { activeCooperative } = useTenantContextStore();
+  const { selectedSeasonId: globalSeasonId, setSelectedSeasonId: setGlobalSeasonId } = useCropSeasonContextStore();
   const [isExportingCoverPdf, setIsExportingCoverPdf] = useState<boolean>(false);
   const [searchParams] = useSearchParams();
   const paramSeasonId = searchParams.get('season_id') || searchParams.get('seasonId');
@@ -75,11 +77,14 @@ export function useFarmingLogsPageData() {
   );
   const [search, setSearch] = useState('');
   const [selectedActivity, setSelectedActivity] = useState<string>('ALL');
-  const [selectedSeasonId, setSelectedSeasonId] = useState<string>(paramSeasonId || 'ALL');
+  const [selectedSeasonId, setSelectedSeasonId] = useState<string>(
+    paramSeasonId || (globalSeasonId && globalSeasonId !== 'all' ? globalSeasonId : 'ALL')
+  );
   const [hasUserPickedSeason, setHasUserPickedSeason] = useState<boolean>(false);
   const handleUserSelectSeasonId = (id: string) => {
     setHasUserPickedSeason(true);
     setSelectedSeasonId(id);
+    setGlobalSeasonId(id === 'ALL' ? 'all' : id);
   };
   const [selectedPlotId, setSelectedPlotId] = useState<string>('');
   const [icsStatusFilter, setIcsStatusFilter] = useState<IcsStatusFilter>(
@@ -154,20 +159,19 @@ export function useFarmingLogsPageData() {
     }
   }, [plots, selectedPlotId]);
 
-  // Tự động chọn mùa vụ đang hoạt động ngay khi danh sách mùa vụ tải xong (tránh tải toàn bộ lịch sử mọi mùa vụ)
+  // Đồng bộ lựa chọn mùa vụ với URL hoặc thanh Header toàn cục (mặc định giữ "Tất cả mùa vụ" để khớp badge hậu kiểm ICS)
   useEffect(() => {
     if (paramSeasonId) {
       setSelectedSeasonId(paramSeasonId);
       return;
     }
-    if (seasons.length === 0 || hasUserPickedSeason) return;
+    if (hasUserPickedSeason) return;
 
-    const activeSeasons = seasons.filter((s) => s.status === 'ACTIVE');
-    const pool = activeSeasons.length > 0 ? activeSeasons : seasons;
-    if (selectedSeasonId === 'ALL' && pool[0]) {
-      setSelectedSeasonId(pool[0].id);
+    const synced = !globalSeasonId || globalSeasonId === 'all' ? 'ALL' : globalSeasonId;
+    if (synced !== selectedSeasonId) {
+      setSelectedSeasonId(synced);
     }
-  }, [paramSeasonId, seasons, hasUserPickedSeason, selectedSeasonId]);
+  }, [paramSeasonId, globalSeasonId, hasUserPickedSeason, selectedSeasonId]);
 
   // Query Nhật Ký Canh Tác (lọc đúng theo mùa vụ đang chọn + giữ dữ liệu mượt không nháy trắng)
   const {
@@ -187,8 +191,23 @@ export function useFarmingLogsPageData() {
     placeholderData: keepPreviousData,
   });
 
-  const currentSeason =
-    seasons.find((s) => s.id === selectedSeasonId) || seasons.find((s) => s.status === 'ACTIVE') || seasons[0];
+  const currentSeason = useMemo(() => {
+    if (selectedSeasonId !== 'ALL') {
+      const exact = seasons.find((s) => s.id === selectedSeasonId);
+      if (exact) return exact;
+    }
+    if (rawLogsList.length > 0) {
+      const counts = new Map<string, number>();
+      for (const l of rawLogsList) {
+        if (l.crop_season_id) counts.set(l.crop_season_id, (counts.get(l.crop_season_id) || 0) + 1);
+      }
+      const bestActive = seasons
+        .filter((s) => s.status === 'ACTIVE')
+        .sort((a, b) => (counts.get(b.id) || 0) - (counts.get(a.id) || 0))[0];
+      if (bestActive && (counts.get(bestActive.id) || 0) > 0) return bestActive;
+    }
+    return seasons.find((s) => s.status === 'ACTIVE') || seasons[0];
+  }, [seasons, selectedSeasonId, rawLogsList]);
   const isSeasonReadOnly = currentSeason?.status === 'COMPLETED' || currentSeason?.logbook_status === 'FROZEN_ARCHIVED';
 
   const logsList = useMemo(() => {
