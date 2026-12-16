@@ -319,7 +319,7 @@ class FarmingLogPrecheckService
             ];
         }
 
-        if ($gpsDist > $policy->gpsToleranceMeters || $log->is_gps_verified === false) {
+        if ($gpsDist > $policy->gpsToleranceMeters) {
             return [
                 'code' => 'gps_boundary',
                 'label' => 'Định vị GPS tại ranh giới thửa đất',

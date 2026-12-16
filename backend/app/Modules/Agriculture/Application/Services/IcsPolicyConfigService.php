@@ -153,10 +153,15 @@ class IcsPolicyConfigService
                 $tier = $precheck['ics_risk_tier'] ?? 'YELLOW';
                 $tierCounts[$tier] = ($tierCounts[$tier] ?? 0) + 1;
 
+                $recomputedGpsVerified = $log->gps_distance_to_edge_meters !== null
+                    ? ((float) $log->gps_distance_to_edge_meters <= $policy->gpsToleranceMeters)
+                    : (bool) $log->is_gps_verified;
+
                 $log->update([
                     'ics_risk_tier' => $tier,
                     'precheck_results' => $precheck,
                     'ics_policy_snapshot' => $policy->toArray(),
+                    'is_gps_verified' => $recomputedGpsVerified,
                 ]);
                 $updated++;
             }
