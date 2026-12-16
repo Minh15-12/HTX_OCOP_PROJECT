@@ -253,6 +253,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::patch('/agrochemical-catalog/rules/{id}', [AgrochemicalCatalogController::class, 'toggleRule'])->name('api.agrochem.rules.toggle');
     Route::get('/agriculture/ics-policy', [AgrochemicalCatalogController::class, 'showIcsPolicy'])->name('api.agriculture.ics-policy.show');
     Route::put('/agriculture/ics-policy', [AgrochemicalCatalogController::class, 'updateIcsPolicy'])->name('api.agriculture.ics-policy.update');
+    Route::post('/agriculture/ics-policy/recalculate-pending', [AgrochemicalCatalogController::class, 'recalculatePendingIcs'])->name('api.agriculture.ics-policy.recalculate');
 
     // Harvest & Lot APIs (Section 19 of 12_API_SPECIFICATION.md)
     Route::get('/harvests', [HarvestController::class, 'index'])->name('api.harvests.index');

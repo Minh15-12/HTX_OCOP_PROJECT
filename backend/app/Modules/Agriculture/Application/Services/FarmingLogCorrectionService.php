@@ -163,7 +163,7 @@ class FarmingLogCorrectionService
             }
         }
 
-        $isBackdated = $newActDate->diffInHours(now(), false) > $policy->backdateGraceHours;
+        $isBackdated = max(0.0, $newActDate->copy()->endOfDay()->diffInMinutes(now(), false) / 60.0) > $policy->backdateGraceHours;
         $snapshotBefore = $log->load('items')->toArray();
 
         return DB::transaction(function () use (
@@ -280,25 +280,31 @@ class FarmingLogCorrectionService
             }
 
             $attachmentDupSources = [];
+            $attachmentNearDupSources = [];
             if (array_key_exists('attachment_reference', $payload) && is_array($payload['attachment_reference'])) {
                 $log->attachments()->delete();
                 $attRes = $this->attachmentService->processAndStore(
                     $log->id,
                     $coopId,
                     $payload['attachment_reference'],
-                    $log->is_external_purchase ? 'LABEL_PHOTO' : 'FIELD_EVIDENCE'
+                    $log->is_external_purchase ? 'LABEL_PHOTO' : 'FIELD_EVIDENCE',
+                    $policy->phashHammingWarnThreshold
                 );
                 $attachmentDupSources = $attRes['duplicate_sources'] ?? [];
+                $attachmentNearDupSources = $attRes['near_duplicate_sources'] ?? [];
             } else {
                 $attachmentDupSources = $log->attachments()->where('is_duplicate_hash', true)->get()->toArray();
+                $attachmentNearDupSources = $log->attachments()->where('is_near_duplicate_phash', true)->get()->toArray();
             }
 
             $log->load(['items', 'attachments']);
 
             $precheck = $this->precheckService->evaluate($log, $policy, [
                 'duplicate_hashes' => $attachmentDupSources,
+                'near_duplicate_hashes' => $attachmentNearDupSources,
                 'attachment_count' => is_array($log->attachment_reference) ? count($log->attachment_reference) : 0,
                 'has_unknown_material' => (bool) ($compatResult['has_unknown_material'] ?? false),
+                'dose_metrics' => $compatResult['dose_metrics'] ?? [],
             ]);
 
             $log->update([

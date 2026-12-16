@@ -23,6 +23,8 @@ class FarmingLogResource extends JsonResource
             'ics_risk_tier' => $this->ics_risk_tier ?? 'YELLOW',
             'precheck_results' => $this->precheck_results,
             'ics_policy_snapshot' => $this->ics_policy_snapshot,
+            'ics_review_metadata' => $this->ics_review_metadata,
+            'client_captured_at' => $this->client_captured_at?->toIso8601String(),
             'requires_kcs_lab' => (bool) $this->requires_kcs_lab,
             'revision_count' => (int) ($this->revision_count ?? 0),
             'void_reason' => $this->void_reason,
@@ -100,6 +102,8 @@ class FarmingLogResource extends JsonResource
                             ? ($att->exif_captured_at instanceof \DateTimeInterface ? $att->exif_captured_at->toIso8601String() : (string) $att->exif_captured_at)
                             : null,
                         'is_duplicate_hash' => (bool) $att->is_duplicate_hash,
+                        'is_near_duplicate_phash' => (bool) ($att->is_near_duplicate_phash ?? false),
+                        'phash_hamming_distance' => $att->phash_hamming_distance ?? null,
                         'duplicate_of_log_id' => $att->duplicate_of_log_id,
                         'duplicate_source' => ($dupLog && $dupCoopId === $att->cooperative_id) ? [
                             'log_id' => $dupLog->id,
@@ -124,6 +128,18 @@ class FarmingLogResource extends JsonResource
             'gps_longitude' => $this->gps_longitude ? (float) $this->gps_longitude : null,
             'gps_distance_to_edge_meters' => $this->gps_distance_to_edge_meters ? (float) $this->gps_distance_to_edge_meters : null,
             'is_gps_verified' => (bool) $this->is_gps_verified,
+            'plot_geofence' => $this->whenLoaded('plot', function () {
+                if (!$this->plot) {
+                    return null;
+                }
+
+                return [
+                    'boundary_coordinates' => $this->plot->boundary_coordinates,
+                    'geometry_geojson' => $this->plot->geometry_geojson,
+                    'center_lat' => $this->plot->gps_lat ?? $this->plot->latitude ?? null,
+                    'center_lng' => $this->plot->gps_lng ?? $this->plot->longitude ?? null,
+                ];
+            }),
             'items' => FarmingLogItemResource::collection($this->whenLoaded('items')),
             'revisions' => FarmingLogRevisionResource::collection($this->whenLoaded('revisions')),
             'amendments' => FarmingLogAmendmentResource::collection($this->whenLoaded('amendments')),

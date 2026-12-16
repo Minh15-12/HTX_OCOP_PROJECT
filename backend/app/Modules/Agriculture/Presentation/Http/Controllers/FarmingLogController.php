@@ -141,7 +141,8 @@ class FarmingLogController extends BaseController
             isExternalPurchase: $request->boolean('is_external_purchase', false),
             materialName: $request->input('material_name'),
             conflictAcknowledged: $request->boolean('conflict_acknowledged', false),
-            conflictAcknowledgementNote: $request->input('conflict_acknowledgement_note')
+            conflictAcknowledgementNote: $request->input('conflict_acknowledgement_note'),
+            clientCapturedAt: $request->input('client_captured_at')
         );
 
         $log = $this->logService->createLog($dto);
@@ -221,7 +222,12 @@ class FarmingLogController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền thẩm định nhật ký canh tác', status: 403);
         }
 
-        $log = $this->logService->verifyLog($id, auth()->id(), $request->input('notes'));
+        $log = $this->logService->verifyLog(
+            id: $id,
+            verifierId: auth()->id(),
+            notes: $request->input('notes'),
+            dismissedChecks: $request->input('dismissed_checks')
+        );
 
         return ApiResponse::success(
             data: new FarmingLogResource($log),

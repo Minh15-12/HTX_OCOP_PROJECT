@@ -106,8 +106,10 @@ class TankMixCompatibilityService
             );
         }
 
-        // 5. Dose sanity guard (overdose > 1.5x recommended max)
-        $warnings = array_merge($warnings, $this->evaluateDoseSanity($resolvedItems, $plotAreaHa));
+        // 5. Dose sanity guard & structured metrics
+        $doseEval = $this->evaluateDoseSanity($resolvedItems, $plotAreaHa);
+        $warnings = array_merge($warnings, $doseEval['warnings']);
+        $doseMetrics = $doseEval['metrics'];
 
         // Sort warnings by severity descending
         usort($warnings, function (array $a, array $b) {
@@ -152,6 +154,7 @@ class TankMixCompatibilityService
             'has_unknown_material' => $hasUnknownMaterial,
             'requires_jar_test' => count($resolvedItems) >= 2 && in_array($overall, [CompatibilitySeverity::CAUTION, CompatibilitySeverity::CRITICAL_CONFLICT], true),
             'warnings' => array_values($warnings),
+            'dose_metrics' => $doseMetrics,
             'wales_order' => $walesOrder,
             'resolved_items' => $resolvedItems,
         ];
@@ -300,6 +303,7 @@ class TankMixCompatibilityService
             'is_restricted_material' => $material?->regulatory_status === 'REGULATORY_RESTRICTED',
             'restricted_reason' => $material?->restricted_reason,
             'banned_match' => $bannedMatch,
+            'recommended_dose_min' => $ingredient?->recommended_dose_min !== null ? (float) $ingredient->recommended_dose_min : null,
             'recommended_dose_max' => $ingredient?->recommended_dose_max !== null ? (float) $ingredient->recommended_dose_max : null,
             'dose_unit' => $ingredient?->dose_unit,
             'category' => $ingredient?->category ?? $material?->category,
@@ -607,16 +611,18 @@ class TankMixCompatibilityService
 
     /**
      * @param  array<int, array<string, mixed>>  $items
-     * @return array<int, array<string, mixed>>
+     * @return array{warnings: array<int, array<string, mixed>>, metrics: array<int, array<string, mixed>>}
      */
     private function evaluateDoseSanity(array $items, float $plotAreaHa): array
     {
         if ($plotAreaHa <= 0) {
-            return [];
+            return ['warnings' => [], 'metrics' => []];
         }
 
         $warnings = [];
+        $metrics = [];
         foreach ($items as $item) {
+            $minDose = $item['recommended_dose_min'] ?? null;
             $maxDose = $item['recommended_dose_max'];
             $doseUnit = strtolower((string) ($item['dose_unit'] ?? ''));
             $qty = (float) ($item['quantity_applied'] ?? 0);
@@ -630,17 +636,32 @@ class TankMixCompatibilityService
                 continue;
             }
 
-            $impliedRatePerHa = $baseQty / $plotAreaHa;
+            $impliedRatePerHa = round($baseQty / $plotAreaHa, 2);
+            $maxRatio = round($impliedRatePerHa / $maxDose, 2);
+            $minRatio = ($minDose && $minDose > 0) ? round($impliedRatePerHa / $minDose, 2) : null;
+
+            $metrics[] = [
+                'material_name' => $item['material_name'],
+                'plot_area_ha' => round($plotAreaHa, 4),
+                'implied_rate_per_ha' => $impliedRatePerHa,
+                'recommended_min' => $minDose,
+                'recommended_max' => $maxDose,
+                'dose_unit' => $item['dose_unit'],
+                'max_ratio' => $maxRatio,
+                'min_ratio' => $minRatio,
+            ];
+
             if ($impliedRatePerHa > ($maxDose * 1.5)) {
                 $warnings[] = [
                     'rule_code' => 'SYS_DOSE_SANITY_OVERDOSE',
                     'severity' => CompatibilitySeverity::CAUTION->value,
                     'pair' => [$item['material_name']],
                     'reason' => sprintf(
-                        "Liều lượng thực tế của '%s' ước tính %.1f %s (vượt quá 1.5x ngưỡng khuyến cáo tối đa %.1f %s trên %.2f ha). Có thể gây cháy lá hoặc vượt MRL.",
+                        "Liều lượng thực tế của '%s' ước tính %.1f %s (vượt %.2fx ngưỡng khuyến cáo tối đa %.1f %s trên %.2f ha). Có thể gây cháy lá hoặc vượt MRL.",
                         $item['material_name'],
                         $impliedRatePerHa,
                         $item['dose_unit'],
+                        $maxRatio,
                         $maxDose,
                         $item['dose_unit'],
                         $plotAreaHa
@@ -652,7 +673,7 @@ class TankMixCompatibilityService
             }
         }
 
-        return $warnings;
+        return ['warnings' => $warnings, 'metrics' => $metrics];
     }
 
     private function convertQtyToDoseBaseUnit(float $qty, string $inputUnit, string $targetDoseUnit): ?float
@@ -668,10 +689,26 @@ class TankMixCompatibilityService
             };
         }
 
+        if (str_starts_with($target, 'l/') || str_starts_with($target, 'lít/')) {
+            return match ($u) {
+                'ml', 'cc' => $qty / 1000.0,
+                'l', 'lít', 'lit', 'liter' => $qty,
+                default => null,
+            };
+        }
+
         if (str_starts_with($target, 'g/')) {
             return match ($u) {
                 'g', 'gr', 'gram' => $qty,
                 'kg', 'kilogram' => $qty * 1000.0,
+                default => null,
+            };
+        }
+
+        if (str_starts_with($target, 'kg/')) {
+            return match ($u) {
+                'g', 'gr', 'gram' => $qty / 1000.0,
+                'kg', 'kilogram' => $qty,
                 default => null,
             };
         }

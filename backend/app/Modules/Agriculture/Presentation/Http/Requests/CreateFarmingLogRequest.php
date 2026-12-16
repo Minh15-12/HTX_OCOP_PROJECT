@@ -66,6 +66,7 @@ class CreateFarmingLogRequest extends FormRequest
             'items.*.material_export_slip_code' => ['nullable', 'string', 'max:100'],
             'conflict_acknowledged' => ['nullable', 'boolean'],
             'conflict_acknowledgement_note' => ['nullable', 'string', 'max:1000'],
+            'client_captured_at' => ['nullable', 'date'],
         ];
     }
 

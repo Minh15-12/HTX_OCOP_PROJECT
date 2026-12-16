@@ -206,9 +206,11 @@ class AgrochemicalCatalogController extends BaseController
         }
 
         $coopId = $this->resolveCooperativeId();
+        $data = $this->icsPolicyService->getForCooperative($coopId)->toArray();
+        $data['false_positive_stats'] = $coopId ? $this->icsPolicyService->getFalsePositiveStats($coopId) : [];
 
         return ApiResponse::success(
-            data: $this->icsPolicyService->getForCooperative($coopId)->toArray(),
+            data: $data,
             message: 'Lấy cấu hình ngưỡng hậu kiểm ICS thành công'
         );
     }
@@ -225,10 +227,31 @@ class AgrochemicalCatalogController extends BaseController
         }
 
         $updated = $this->icsPolicyService->updateForCooperative($coopId, $request->all());
+        $data = $updated->toArray();
+        $data['false_positive_stats'] = $this->icsPolicyService->getFalsePositiveStats($coopId);
 
         return ApiResponse::success(
-            data: $updated->toArray(),
+            data: $data,
             message: 'Cập nhật ngưỡng hậu kiểm ICS thành công'
+        );
+    }
+
+    public function recalculatePendingIcs(): JsonResponse
+    {
+        if (!$this->canManageCooperativeCatalog()) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền chấm lại luồng hậu kiểm ICS của HTX', status: 403);
+        }
+
+        $coopId = $this->resolveCooperativeId();
+        if (!$coopId) {
+            return ApiResponse::error('TENANT_REQUIRED', 'Không xác định được Hợp tác xã', status: 400);
+        }
+
+        $result = $this->icsPolicyService->recalculatePendingLogs($coopId);
+
+        return ApiResponse::success(
+            data: $result,
+            message: "Đã chấm lại phân luồng cho {$result['recalculated_count']} nhật ký đang chờ hậu kiểm"
         );
     }
 

@@ -429,8 +429,11 @@ class FarmingLogService
             );
         }
 
-        // 4. Kiểm tra quy tắc Ghi trễ nhật ký theo Grace Period động (COOP_POLICY)
-        $diffHours = $actDate->diffInHours(now(), false);
+        // 4. Kiểm tra quy tắc Ghi trễ nhật ký theo Grace Period động (tính từ cuối ngày activity_date 23:59:59 để tránh phạt oan)
+        $actEnd = $actDate->copy()->endOfDay();
+        $capturedAt = $dto->clientCapturedAt ? Carbon::parse($dto->clientCapturedAt) : null;
+        $referenceTime = $capturedAt ?: now();
+        $diffHours = max(0.0, $actEnd->diffInMinutes($referenceTime, false) / 60.0);
         $isBackdated = $diffHours > $policy->backdateGraceHours;
 
         // Phân tách trách nhiệm (SoD - Luật HTX 2023 & VietGAP TCVN 11892-1:2017):
@@ -487,6 +490,7 @@ class FarmingLogService
             $coopId,
             $policy,
             $actDate,
+            $capturedAt,
             $isBackdated,
             $status,
             $effectivePhi,
@@ -532,6 +536,7 @@ class FarmingLogService
                 'verified_by' => $status === 'VERIFIED' ? (auth()->id() ?: null) : null,
                 'verified_at' => $status === 'VERIFIED' ? now() : null,
                 'activity_date' => $actDate->format('Y-m-d'),
+                'client_captured_at' => $capturedAt,
                 'description' => $harvestConflictWarning ? ($harvestConflictWarning.($dto->description ? "\n".$dto->description : '')) : $dto->description,
                 'voice_raw_text' => $dto->voiceRawText,
                 'performed_by' => $resolvedPerformerId,
@@ -606,26 +611,34 @@ class FarmingLogService
                 ]);
             }
 
-            // Lưu file đính kèm & kiểm tra trùng SHA-256 trong cùng HTX
-            $attachmentResult = ['records' => [], 'has_duplicate_hash' => false, 'duplicate_sources' => []];
+            // Lưu file đính kèm & kiểm tra trùng SHA-256 / dHash trong cùng HTX
+            $attachmentResult = [
+                'records' => [],
+                'has_duplicate_hash' => false,
+                'duplicate_sources' => [],
+                'near_duplicate_sources' => [],
+            ];
             if (!empty($dto->attachmentReference) && is_array($dto->attachmentReference)) {
                 $defaultRole = $dto->isExternalPurchase ? 'LABEL_PHOTO' : 'FIELD_EVIDENCE';
                 $attachmentResult = $this->attachmentService->processAndStore(
                     $log->id,
                     $coopId,
                     $dto->attachmentReference,
-                    $defaultRole
+                    $defaultRole,
+                    $policy->phashHammingWarnThreshold
                 );
             }
 
             $log->load(['items', 'attachments']);
 
-            // Chấm điểm Pre-check 8 tiêu chí phân luồng XANH / VÀNG / ĐỎ
+            // Chấm điểm Pre-check phân luồng XANH / VÀNG / ĐỎ
             $precheck = $this->precheckService->evaluate($log, $policy, [
                 'duplicate_hashes' => $attachmentResult['duplicate_sources'] ?? [],
+                'near_duplicate_hashes' => $attachmentResult['near_duplicate_sources'] ?? [],
                 'attachment_count' => is_array($dto->attachmentReference) ? count($dto->attachmentReference) : 0,
                 'harvest_conflict_warning' => $harvestConflictWarning,
                 'has_unknown_material' => (bool) ($compatResult['has_unknown_material'] ?? false),
+                'dose_metrics' => $compatResult['dose_metrics'] ?? [],
             ]);
 
             $effectiveStatus = $log->status;
@@ -688,7 +701,8 @@ class FarmingLogService
                 'verifier',
                 'material',
                 'items',
-                'attachments',
+                'attachments.duplicateOfLog.plot',
+                'attachments.duplicateOfLog.attachments',
                 'phiCalculations',
             ]);
         });
@@ -1136,8 +1150,10 @@ class FarmingLogService
 
     /**
      * Duyệt thẩm định nhật ký canh tác (Hệ thống Kiểm soát Nội bộ - ICS)
+     *
+     * @param  array<int, string>|null  $dismissedChecks
      */
-    public function verifyLog(string $id, ?string $verifierId, ?string $notes = null): FarmingLogModel
+    public function verifyLog(string $id, ?string $verifierId, ?string $notes = null, ?array $dismissedChecks = null): FarmingLogModel
     {
         $log = $this->getLogById($id);
 
@@ -1163,11 +1179,26 @@ class FarmingLogService
             );
         }
 
+        $cleanedDismissed = is_array($dismissedChecks)
+            ? array_values(array_unique(array_filter(array_map('strval', $dismissedChecks))))
+            : [];
+
+        $existingMeta = is_array($log->ics_review_metadata) ? $log->ics_review_metadata : [];
+        if (!empty($cleanedDismissed) || $notes) {
+            $existingMeta = array_merge($existingMeta, [
+                'dismissed_checks' => $cleanedDismissed,
+                'review_notes' => $notes,
+                'reviewed_by' => $actorVerifierId,
+                'reviewed_at' => now()->toIso8601String(),
+            ]);
+        }
+
         $log->update([
             'status' => 'VERIFIED',
             'verified_by' => $actorVerifierId,
             'verified_at' => now(),
             'rejection_reason' => null,
+            'ics_review_metadata' => !empty($existingMeta) ? $existingMeta : null,
         ]);
 
         // Khôi phục trạng thái cách ly PHI nếu nhật ký này từng bị từ chối trước đó
@@ -1182,11 +1213,29 @@ class FarmingLogService
             action: 'FARMING_LOG_VERIFIED',
             entityType: 'FarmingLog',
             entityId: $log->id,
-            after: ['status' => 'VERIFIED', 'notes' => $notes],
+            after: [
+                'status' => 'VERIFIED',
+                'notes' => $notes,
+                'dismissed_checks' => $cleanedDismissed,
+            ],
             cooperativeId: $log->cropSeason->productionUnit->cooperative_id
         );
 
-        return $log->fresh(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'attachments', 'phiCalculations']);
+        return $log->fresh([
+            'cropSeason.productionUnit',
+            'plot',
+            'performer',
+            'verifier',
+            'voidedBy',
+            'material',
+            'items.material',
+            'attachments.duplicateOfLog.plot',
+            'attachments.duplicateOfLog.attachments',
+            'revisions.corrector',
+            'amendments.creator',
+            'amendments.approver',
+            'phiCalculations',
+        ]);
     }
 
     /**
@@ -1577,7 +1626,8 @@ class FarmingLogService
                     isExternalPurchase: (bool) ($itemData['is_external_purchase'] ?? false),
                     materialName: $itemData['material_name'] ?? null,
                     conflictAcknowledged: (bool) ($itemData['conflict_acknowledged'] ?? false),
-                    conflictAcknowledgementNote: $itemData['conflict_acknowledgement_note'] ?? null
+                    conflictAcknowledgementNote: $itemData['conflict_acknowledgement_note'] ?? null,
+                    clientCapturedAt: $itemData['client_captured_at'] ?? null
                 );
 
                 $created = $this->createLog($dto);
