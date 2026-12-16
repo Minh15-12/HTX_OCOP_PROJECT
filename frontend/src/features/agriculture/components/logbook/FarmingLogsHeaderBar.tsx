@@ -13,7 +13,6 @@ import {
   ListOrdered,
   Printer,
   Columns2,
-  CheckCheck,
 } from 'lucide-react';
 import type { CropSeason } from '@/services/cropSeasonApi';
 import type { LogbookTabKey } from '../../pages/FarmingLogsPage';
@@ -179,20 +178,10 @@ export const FarmingLogsHeaderBar: React.FC<FarmingLogsHeaderBarProps> = ({
                 <button
                   type="button"
                   onClick={onOpenSplitView}
-                  className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-[11.5px] inline-flex items-center gap-1.5 transition cursor-pointer shadow-2xs whitespace-nowrap"
+                  className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-[11.5px] inline-flex items-center gap-1.5 transition cursor-pointer shadow-2xs whitespace-nowrap"
                 >
                   <Columns2 className="w-3.5 h-3.5" />
-                  <span>Mở Soát Nhanh 2 Cột (Đỏ &rarr; Vàng)</span>
-                </button>
-              )}
-              {!isSeasonReadOnly && onOpenGreenBatch && (icsSummary.greenPending ?? 0) > 0 && (
-                <button
-                  type="button"
-                  onClick={onOpenGreenBatch}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-[11.5px] inline-flex items-center gap-1.5 transition cursor-pointer shadow-2xs whitespace-nowrap"
-                >
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  <span>Duyệt Lô Luồng Xanh ({icsSummary.greenPending})</span>
+                  <span>Mở Soát Nhanh 2 Cột (Đỏ &rarr; Vàng &rarr; Xanh)</span>
                 </button>
               )}
               {icsSummary.pendingCount > 0 && (
@@ -238,7 +227,7 @@ export const FarmingLogsHeaderBar: React.FC<FarmingLogsHeaderBarProps> = ({
               onClick={() => (onQuickFilterTier ? onQuickFilterTier('GREEN') : onQuickFilterPending())}
               className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-900 font-black transition cursor-pointer"
             >
-              🟢 {icsSummary.greenPending ?? 0} Luồng Xanh (Duyệt lô nhanh)
+              🟢 {icsSummary.greenPending ?? 0} Luồng Xanh (Ít rủi ro • Duyệt từng phiếu)
             </button>
             {(icsSummary.rejectedCount ?? 0) > 0 && (
               <button

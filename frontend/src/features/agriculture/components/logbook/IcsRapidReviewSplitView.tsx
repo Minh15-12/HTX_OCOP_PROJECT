@@ -8,6 +8,8 @@ import {
   Loader2,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   ShieldAlert,
 } from 'lucide-react';
 import type { FarmingLog } from '@/types/agriculture';
@@ -69,7 +71,9 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
 }) => {
   const { showToast } = useToast();
 
-  const queueLogs = useMemo(() => {
+  const [laneTab, setLaneTab] = useState<'ALL' | 'RED' | 'YELLOW' | 'GREEN'>('ALL');
+
+  const allPendingLogs = useMemo(() => {
     return [...logs]
       .filter((l) => (l.status || 'SUBMITTED') === 'SUBMITTED')
       .sort(
@@ -78,6 +82,20 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
           (TIER_PRIORITY[b.ics_risk_tier || 'YELLOW'] ?? 1)
       );
   }, [logs]);
+
+  const laneCounts = useMemo(() => {
+    return {
+      ALL: allPendingLogs.length,
+      RED: allPendingLogs.filter((l) => l.ics_risk_tier === 'RED').length,
+      YELLOW: allPendingLogs.filter((l) => (l.ics_risk_tier || 'YELLOW') === 'YELLOW').length,
+      GREEN: allPendingLogs.filter((l) => l.ics_risk_tier === 'GREEN').length,
+    };
+  }, [allPendingLogs]);
+
+  const queueLogs = useMemo(() => {
+    if (laneTab === 'ALL') return allPendingLogs;
+    return allPendingLogs.filter((l) => (l.ics_risk_tier || 'YELLOW') === laneTab);
+  }, [allPendingLogs, laneTab]);
 
   const [selectedId, setSelectedId] = useState<string>('');
   const [detailLog, setDetailLog] = useState<FarmingLog | null>(null);
@@ -211,7 +229,15 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
     }
   };
 
-  if (queueLogs.length === 0) {
+  const currentIndex = queueLogs.findIndex((l) => l.id === selectedId);
+  const goPrev = () => {
+    if (currentIndex > 0) setSelectedId(queueLogs[currentIndex - 1].id);
+  };
+  const goNext = () => {
+    if (currentIndex >= 0 && currentIndex < queueLogs.length - 1) setSelectedId(queueLogs[currentIndex + 1].id);
+  };
+
+  if (allPendingLogs.length === 0) {
     return (
       <div className="p-10 text-center rounded-2xl bg-emerald-50/70 border border-emerald-200 text-emerald-900 space-y-2">
         <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
@@ -225,67 +251,96 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
       {/* Left Queue (35%) */}
       <div className="lg:col-span-4 rounded-2xl border border-slate-200 bg-white overflow-hidden">
-        <div className="px-4 py-3 bg-slate-900 text-white flex items-center justify-between text-xs font-black">
-          <span>Hàng đợi Hậu kiểm ({queueLogs.length})</span>
-          <span className="text-[10px] font-normal text-slate-300">Ưu tiên Đỏ → Vàng → Xanh</span>
-        </div>
-        <div className="divide-y divide-slate-100 max-h-[700px] overflow-y-auto">
-          {queueLogs.map((item) => {
-            const tier = item.ics_risk_tier || 'YELLOW';
-            const isActive = currentLog?.id === item.id;
-            const actLabel = getActivityFriendlyLabel(
-              item.activity_type,
-              ACTIVITY_TYPES_META[item.activity_type]?.label || item.activity_type
-            );
-            return (
+        <div className="px-4 py-3 bg-slate-900 text-white space-y-2">
+          <div className="flex items-center justify-between text-xs font-black">
+            <span>Hàng đợi Hậu kiểm ({queueLogs.length}/{allPendingLogs.length})</span>
+            <span className="text-[10px] font-normal text-slate-300">Kiểm 100% Đỏ → Vàng → Xanh</span>
+          </div>
+          <div className="grid grid-cols-4 gap-1 text-[10.5px] font-black">
+            {(
+              [
+                { key: 'ALL', label: `Tất cả (${laneCounts.ALL})`, activeCls: 'bg-white text-slate-900' },
+                { key: 'RED', label: `Đỏ (${laneCounts.RED})`, activeCls: 'bg-rose-600 text-white' },
+                { key: 'YELLOW', label: `Vàng (${laneCounts.YELLOW})`, activeCls: 'bg-amber-500 text-slate-950' },
+                { key: 'GREEN', label: `Xanh (${laneCounts.GREEN})`, activeCls: 'bg-emerald-600 text-white' },
+              ] as const
+            ).map((t) => (
               <button
-                key={item.id}
+                key={t.key}
                 type="button"
-                onClick={() => setSelectedId(item.id)}
-                className={`w-full p-3.5 text-left transition cursor-pointer ${
-                  isActive ? 'bg-emerald-50 border-l-4 border-l-emerald-700' : 'hover:bg-slate-50'
+                onClick={() => setLaneTab(t.key)}
+                className={`px-1.5 py-1 rounded-lg transition cursor-pointer ${
+                  laneTab === t.key ? t.activeCls : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <span className="font-mono text-xs font-black text-slate-900">
-                    {item.plot_code} &bull; {formatVietnamDate(item.activity_date)}
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
-                      tier === 'RED'
-                        ? 'bg-rose-100 text-rose-800 border-rose-300'
-                        : tier === 'GREEN'
-                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                        : 'bg-amber-100 text-amber-800 border-amber-300'
-                    }`}
-                  >
-                    {tier}
-                  </span>
-                </div>
-                <div className="text-xs font-bold text-slate-800 break-words flex items-center gap-1">
-                  <span>{getActivityIcon(item.activity_type)}</span>
-                  <span>{actLabel}</span>
-                </div>
-                {item.description && (
-                  <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{item.description}</p>
-                )}
-                <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between gap-1">
-                  <span>👤 {item.performer_name || 'Xã viên'}</span>
-                  {item.precheck_results?.summary_flags && item.precheck_results.summary_flags.length > 0 ? (
-                    <span className="text-[10px] font-bold text-rose-700">
-                      {item.precheck_results.summary_flags.length} điểm cần soi
-                    </span>
-                  ) : (
-                    <span className="text-[10px] font-bold text-emerald-700">Không cờ bất thường</span>
-                  )}
-                </div>
+                {t.label}
               </button>
-            );
-          })}
+            ))}
+          </div>
+        </div>
+        <div className="divide-y divide-slate-100 max-h-[700px] overflow-y-auto">
+          {queueLogs.length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-500 font-medium">
+              Không có phiếu chờ ở luồng này. Chọn &quot;Tất cả&quot; để tiếp tục kiểm duyệt.
+            </div>
+          ) : (
+            queueLogs.map((item) => {
+              const tier = item.ics_risk_tier || 'YELLOW';
+              const isActive = currentLog?.id === item.id;
+              const actLabel = getActivityFriendlyLabel(
+                item.activity_type,
+                ACTIVITY_TYPES_META[item.activity_type]?.label || item.activity_type
+              );
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSelectedId(item.id)}
+                  className={`w-full p-3.5 text-left transition cursor-pointer ${
+                    isActive ? 'bg-emerald-50 border-l-4 border-l-emerald-700' : 'hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className="font-mono text-xs font-black text-slate-900">
+                      {item.plot_code} &bull; {formatVietnamDate(item.activity_date)}
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                        tier === 'RED'
+                          ? 'bg-rose-100 text-rose-800 border-rose-300'
+                          : tier === 'GREEN'
+                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                          : 'bg-amber-100 text-amber-800 border-amber-300'
+                      }`}
+                    >
+                      {tier}
+                    </span>
+                  </div>
+                  <div className="text-xs font-bold text-slate-800 break-words flex items-center gap-1">
+                    <span>{getActivityIcon(item.activity_type)}</span>
+                    <span>{actLabel}</span>
+                  </div>
+                  {item.description && (
+                    <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-1">{item.description}</p>
+                  )}
+                  <div className="text-[11px] text-slate-500 mt-1 flex items-center justify-between gap-1">
+                    <span>👤 {item.performer_name || 'Xã viên'}</span>
+                    {item.precheck_results?.summary_flags && item.precheck_results.summary_flags.length > 0 ? (
+                      <span className="text-[10px] font-bold text-rose-700">
+                        {item.precheck_results.summary_flags.length} điểm cần soi
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold text-emerald-700">Đạt kỹ thuật • Chờ đọc duyệt</span>
+                    )}
+                  </div>
+                </button>
+              );
+            })
+          )}
         </div>
       </div>
 
-      {/* Right Rapid Inspector (65%) — PHƯƠNG ÁN 1: Dải tóm tắt điểm bất thường ở đỉnh + Nội dung thật tô màu tại chỗ */}
+      {/* Right Rapid Inspector (65%) — Luôn hiển thị ĐẦY ĐỦ 100% Phiếu Chuẩn 4 phần cho mọi luồng (Đỏ / Vàng / Xanh) */}
       <div className="lg:col-span-8 rounded-2xl border border-slate-200 bg-white p-5 space-y-4 text-xs">
         {loadingDetail && !detailLog ? (
           <div className="p-10 flex items-center justify-center gap-2 text-slate-500 font-bold">
@@ -294,31 +349,35 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
           </div>
         ) : currentLog ? (
           <>
-            {/* Header phiếu */}
-            <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono text-sm font-black text-slate-900">{currentLog.plot_code}</span>
-                  <span className="text-slate-400">&bull;</span>
-                  <span className="font-black text-emerald-900 inline-flex items-center gap-1">
-                    <span>{getActivityIcon(currentLog.activity_type)}</span>
-                    <span>
-                      {getActivityFriendlyLabel(
-                        currentLog.activity_type,
-                        ACTIVITY_TYPES_META[currentLog.activity_type]?.label
-                      )}
-                    </span>
+            {/* Header phiếu + Điều hướng tiến độ kiểm duyệt từng phiếu */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-800 font-mono font-black text-[11px]">
+                  Phiếu {currentIndex >= 0 ? currentIndex + 1 : 1} / {queueLogs.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={currentIndex <= 0}
+                  onClick={goPrev}
+                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-[11px] inline-flex items-center gap-0.5 cursor-pointer disabled:opacity-40"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Trước</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={currentIndex < 0 || currentIndex >= queueLogs.length - 1}
+                  onClick={goNext}
+                  className="px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-[11px] inline-flex items-center gap-0.5 cursor-pointer disabled:opacity-40"
+                >
+                  <span>Sau</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+                {currentLog.revision_count ? (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800">
+                    Sửa lại v{currentLog.revision_count}
                   </span>
-                  {currentLog.revision_count ? (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-indigo-100 text-indigo-800">
-                      Sửa lại v{currentLog.revision_count}
-                    </span>
-                  ) : null}
-                </div>
-                <p className="text-[11.5px] text-slate-600 mt-0.5">
-                  Ngày làm: <strong>{formatVietnamDate(currentLog.activity_date)}</strong> &bull; Người ghi:{' '}
-                  <strong>{currentLog.performer_name || 'Xã viên'}</strong>
-                </p>
+                ) : null}
               </div>
               <span
                 className={`px-3 py-1 rounded-xl font-black text-[11px] border ${
@@ -332,8 +391,8 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
                 {currentLog.ics_risk_tier === 'RED'
                   ? '🔴 Ưu tiên soi kỹ (Luồng Đỏ)'
                   : currentLog.ics_risk_tier === 'GREEN'
-                  ? '🟢 Ít rủi ro (Luồng Xanh)'
-                  : '🟡 Cần rà soát (Luồng Vàng)'}
+                  ? '🟢 Đạt chỉ số kỹ thuật • Chờ kỹ sư duyệt tay (Luồng Xanh)'
+                  : '🟡 Cần rà soát kỹ (Luồng Vàng)'}
               </span>
             </div>
 
@@ -360,7 +419,7 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
                     <>
                       <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
                       <span>
-                        Sàng lọc tự động: 8/8 tiêu chí cơ bản đạt — Kỹ sư đọc nhanh nội dung &amp; ảnh bên dưới để quyết định.
+                        Sàng lọc kỹ thuật: Các chỉ số cơ bản đạt (GPS, ảnh không trùng, hạn nộp) — Kỹ sư vẫn cần đọc trực tiếp nội dung &amp; ảnh bên dưới trước khi bấm Phê chuẩn.
                       </span>
                     </>
                   )}
@@ -434,8 +493,8 @@ export const IcsRapidReviewSplitView: React.FC<IcsRapidReviewSplitViewProps> = (
               )}
             </div>
 
-            {/* NỘI DUNG THẬT ĐẦY ĐỦ NÔNG DÂN GHI NGOÀI ĐỒNG + INLINE HIGHLIGHT + PHÓNG TO ẢNH */}
-            <FarmingLogContentSnapshot log={currentLog} onSelectPhotoExternal={onSelectPhoto} />
+            {/* NỘI DUNG THẬT ĐẦY ĐỦ 4 PHẦN GIỐNG HỆT NGOÀI ĐỒNG (KHÔNG RÚT GỌN DÙ LÀ LUỒNG XANH) */}
+            <FarmingLogContentSnapshot log={currentLog} showHeader onSelectPhotoExternal={onSelectPhoto} />
 
             {/* Khối chuẩn hóa thuốc mới mua ngoài vào Từ điển HTX */}
             {currentLog.items &&

@@ -11,7 +11,6 @@ import {
   Lock,
   Clock,
   CheckCircle2,
-  XCircle,
   AlertTriangle,
   Layers,
   Droplets,
@@ -450,33 +449,27 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
                           className="py-3 px-4 text-right space-x-1 whitespace-nowrap"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {/* ICS Quick Review Actions */}
-                          {onVerifyLog && log.status !== 'VERIFIED' && log.status !== 'VOIDED' && !isSeasonReadOnly && (
+                          {/* Bắt buộc mở xem đầy đủ Phiếu 4 phần trước khi Phê chuẩn / Từ chối — cấm duyệt mù 1 bấm ngoài bảng */}
+                          {onVerifyLog && log.status !== 'VERIFIED' && log.status !== 'VOIDED' && !isSeasonReadOnly ? (
                             <button
-                              onClick={() => onVerifyLog(log)}
+                              type="button"
+                              onClick={() => onOpenDetailModal(log)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-extrabold text-[11px] transition cursor-pointer mr-1"
+                              title="Mở xem đầy đủ nội dung & ảnh để kiểm duyệt"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>Kiểm duyệt</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onOpenDetailModal(log)}
                               className="p-1 text-slate-400 hover:text-emerald-700 transition cursor-pointer"
-                              title="Duyệt hợp chuẩn VietGAP (ICS Phê chuẩn)"
+                              title="Xem chi tiết"
                             >
-                              <CheckCircle2 className="w-4 h-4 inline text-emerald-600" />
+                              <Eye className="w-4 h-4 inline" />
                             </button>
                           )}
-                          {onRejectLog && log.status !== 'REJECTED' && log.status !== 'VOIDED' && !isSeasonReadOnly && (
-                            <button
-                              onClick={() => onRejectLog(log)}
-                              className="p-1 text-slate-400 hover:text-rose-600 transition cursor-pointer"
-                              title="Từ chối thẩm định / Yêu cầu giải trình"
-                            >
-                              <XCircle className="w-4 h-4 inline text-rose-500" />
-                            </button>
-                          )}
-
-                          <button
-                            onClick={() => onOpenDetailModal(log)}
-                            className="p-1 text-slate-400 hover:text-emerald-700 transition cursor-pointer"
-                            title="Xem chi tiết"
-                          >
-                            <Eye className="w-4 h-4 inline" />
-                          </button>
                           {!isSeasonReadOnly ? (
                             log.status === 'VOIDED' ? (
                               <span

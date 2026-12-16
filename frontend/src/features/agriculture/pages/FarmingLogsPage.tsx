@@ -14,7 +14,6 @@ import { FarmingLogModals } from '../components/FarmingLogModals';
 import { FarmingLogsHeaderBar } from '../components/logbook/FarmingLogsHeaderBar';
 import { FarmingLogsAllLogsSection } from '../components/logbook/FarmingLogsAllLogsSection';
 import { LogbookDecisionModals } from '../components/logbook/LogbookDecisionModals';
-import { IcsBatchVerifyModal } from '../components/logbook/IcsBatchVerifyModal';
 import { LogAmendmentModal } from '../components/logbook/LogAmendmentModal';
 import { CorrectRejectedLogModal } from '../components/field/CorrectRejectedLogModal';
 import { useFarmingLogsPageData } from '../components/logbook/useFarmingLogsPageData';
@@ -66,7 +65,6 @@ export const FarmingLogsPage: React.FC = () => {
         onQuickFilterTier={data.handleQuickFilterTier}
         onQuickFilterRejected={data.handleQuickFilterRejected}
         onOpenSplitView={data.handleOpenIcsSplitView}
-        onOpenGreenBatch={data.handleOpenGreenBatchFromHeader}
       />
 
       <FarmingLogsKpiStats stats={data.stats} />
@@ -146,7 +144,6 @@ export const FarmingLogsPage: React.FC = () => {
           onRiskTierChange={data.handleSelectRiskTier}
           splitViewEnabled={data.splitViewEnabled}
           onToggleSplitView={() => data.setSplitViewEnabled((prev) => !prev)}
-          onOpenBatchVerify={() => data.setBatchVerifyOpen(true)}
           anomalyFilter={data.anomalyFilter}
           onAnomalyChange={data.setAnomalyFilter}
           tablePlotFilter={data.tablePlotFilter}
@@ -265,14 +262,6 @@ export const FarmingLogsPage: React.FC = () => {
         onChangeRedVerifyReason={data.setRedVerifyReason}
         onCloseRedVerifyModal={() => data.setRedVerifyModalLog(null)}
         onConfirmRedVerify={data.handleConfirmRedVerify}
-      />
-
-      <IcsBatchVerifyModal
-        isOpen={data.batchVerifyOpen}
-        onClose={() => data.setBatchVerifyOpen(false)}
-        greenPendingLogs={data.greenPendingLogs}
-        currentUserId={data.currentUserId}
-        onSuccess={data.invalidateLogQueries}
       />
 
       <LogAmendmentModal

@@ -17,7 +17,6 @@ interface FarmingLogsAllLogsSectionProps {
   onRiskTierChange: (tier: 'ALL' | IcsRiskTier) => void;
   splitViewEnabled: boolean;
   onToggleSplitView: () => void;
-  onOpenBatchVerify: () => void;
   anomalyFilter: AnomalyFilter;
   onAnomalyChange: (val: AnomalyFilter) => void;
   tablePlotFilter: string;
@@ -71,7 +70,6 @@ export const FarmingLogsAllLogsSection: React.FC<FarmingLogsAllLogsSectionProps>
   onRiskTierChange,
   splitViewEnabled,
   onToggleSplitView,
-  onOpenBatchVerify,
   anomalyFilter,
   onAnomalyChange,
   tablePlotFilter,
@@ -169,7 +167,7 @@ export const FarmingLogsAllLogsSection: React.FC<FarmingLogsAllLogsSectionProps>
           </div>
         </div>
 
-        {/* 3-Lane ICS Triage & Batch Verify Control Bar */}
+        {/* 3-Lane ICS Triage Control Bar (100% kiểm duyệt thủ công từng phiếu) */}
         <IcsRiskLaneBar
           riskTierFilter={riskTierFilter}
           onSelectTier={(tier) => {
@@ -184,8 +182,6 @@ export const FarmingLogsAllLogsSection: React.FC<FarmingLogsAllLogsSectionProps>
           }}
           splitViewEnabled={splitViewEnabled}
           onToggleSplitView={onToggleSplitView}
-          onOpenBatchVerify={onOpenBatchVerify}
-          isSeasonReadOnly={!!isSeasonReadOnly}
         />
 
         {/* Bộ lọc nâng cao: Trạng thái ICS, Cờ bất thường, Thửa đất, Khoảng ngày */}

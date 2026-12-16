@@ -464,12 +464,13 @@ test.describe.serial(
       await page.getByRole('button', { name: /Luồng Vàng \(Cần rà soát\)/i }).click();
       await expect(page.getByLabel('Lọc theo trạng thái ICS')).toHaveValue('SUBMITTED');
       await expect(page.getByText(new RegExp(`Đang hiển thị\\s*${mainSeasonTierCounts.yellowPending}\\s*/\\s*${mainActiveSeasonLogsCount}`, 'i'))).toBeVisible();
-      expect(await page.locator('tbody tr').count()).toBe(mainSeasonTierCounts.yellowPending);
+      expect(await page.locator('tbody tr').count()).toBe(Math.min(10, mainSeasonTierCounts.yellowPending));
 
-      // 5. Click 🟢 Luồng Xanh inside IcsRiskLaneBar -> count matches 100%!
-      await page.getByRole('button', { name: /Luồng Xanh \(Chuẩn duyệt lô\)/i }).click();
+      // 5. Click 🟢 Luồng Xanh inside IcsRiskLaneBar -> count matches 100%, và KHÔNG còn nút duyệt lô tắt 15%
+      await page.getByRole('button', { name: /Luồng Xanh \(Ưu tiên thấp\)/i }).click();
       await expect(page.getByLabel('Lọc theo trạng thái ICS')).toHaveValue('SUBMITTED');
       await expect(page.getByText(new RegExp(`Đang hiển thị\\s*${mainSeasonTierCounts.greenPending}\\s*/\\s*${mainActiveSeasonLogsCount}`, 'i'))).toBeVisible();
+      await expect(page.getByRole('button', { name: /Duyệt Lô Luồng Xanh|Duyệt nhanh Luồng Xanh/i })).toHaveCount(0);
 
       // 6. Click ❌ Đã trả về in HeaderBar -> shows ALL REJECTED rows with full non-truncated text!
       await rejectedHeaderPill.click();
@@ -478,7 +479,7 @@ test.describe.serial(
 
       // 7. Click "Mở Soát Nhanh 2 Cột (Đỏ → Vàng)" -> inspect Red & Yellow cases in Split-View
       await page.getByRole('button', { name: /Mở Soát Nhanh 2 Cột/i }).click();
-      await expect(page.getByText(new RegExp(`Hàng đợi Hậu kiểm \\(${mainSeasonTierCounts.pending}\\)`))).toBeVisible();
+      await expect(page.getByText(new RegExp(`Hàng đợi Hậu kiểm \\(${mainSeasonTierCounts.pending}(/${mainSeasonTierCounts.pending})?\\)`))).toBeVisible();
 
       // Verify first queue item is RED (priority sorting: RED -> YELLOW -> GREEN)
       const firstQueueBadge = page.locator('button', { hasText: 'RED' }).first();
@@ -515,12 +516,10 @@ test.describe.serial(
       }
       expect(foundUnknownPromo).toBeTruthy();
 
-      // 8. Click "Duyệt Lô Luồng Xanh" in HeaderBar -> verify Batch Verify modal opens cleanly with eligible Green logs
-      await page.getByRole('button', { name: new RegExp(`Duyệt Lô Luồng Xanh \\(${mainSeasonTierCounts.greenPending}\\)`, 'i') }).click();
-      await expect(page.getByText(/Duyệt Nhanh Có Kiểm Soát \(Luồng Xanh\)/i)).toBeVisible({ timeout: 10000 });
-      await expect(page.getByRole('button', { name: /Ký Duyệt Lô \(\d+ bản ghi\)/i })).toBeVisible();
-      await page.getByRole('button', { name: 'Hủy', exact: true }).click();
-      await expect(page.getByText(/Duyệt Nhanh Có Kiểm Soát \(Luồng Xanh\)/i)).toBeHidden();
+      // 8. Chuyển sang tab Xanh ngay trong Split-View -> Phiếu Luồng Xanh vẫn phải hiển thị ĐẦY ĐỦ 4 phần không rút gọn!
+      await page.getByRole('button', { name: new RegExp(`^Xanh \\(${mainSeasonTierCounts.greenPending}\\)$`) }).click();
+      await expect(page.getByText(/4\. Ghi chú nông dân đã viết ngoài đồng/i)).toBeVisible({ timeout: 8000 });
+      await expect(page.getByText(/Kỹ sư vẫn cần đọc trực tiếp nội dung & ảnh bên dưới trước khi bấm Phê chuẩn/i)).toBeVisible();
     });
 
     test('C4: Vòng đời Thực chiến khép kín (SoD admin_htx → Nông dân gửi Xanh + Thuốc ngoài DM Vàng → ICS Từ chối → Nông dân Sửa & Gửi lại v1 → ICS Duyệt đơn + Duyệt Lô khóa Spot-Check)', async ({
@@ -604,20 +603,17 @@ test.describe.serial(
         await s1.context.close();
       }
 
-      // Step 2: admin_htx kiểm tra SoD trong Duyệt Lô Luồng Xanh (không hiện phiếu do chính Nguyễn Văn Phú tự tạo!)
+      // Step 2: admin_htx xác nhận KHÔNG còn nút duyệt tắt lô 15% và Phiếu A (Luồng Xanh) hiện đủ 4 phần trong Soát Nhanh 2 Cột
       const s2 = await openAs('admin_htx');
       try {
         await s2.page.goto('/agriculture/logs');
         await expect(s2.page.locator('main select').first()).toHaveValue(mainActiveSeasonId, { timeout: 15000 });
-        await s2.page.getByRole('button', { name: /Duyệt Lô Luồng Xanh/i }).click();
-        const modal = s2.page
-          .locator('div.fixed.inset-0')
-          .filter({ hasText: 'Duyệt Nhanh Có Kiểm Soát (Luồng Xanh)' })
-          .first();
-        await expect(modal).toBeVisible({ timeout: 10000 });
-        await expect(modal.getByText(descGreen)).toBeVisible();
-        await expect(modal.getByText('Nguyễn Văn Phú')).toHaveCount(0);
-        await s2.page.getByRole('button', { name: 'Hủy', exact: true }).click();
+        await expect(s2.page.getByRole('button', { name: /Duyệt Lô Luồng Xanh|Duyệt nhanh Luồng Xanh/i })).toHaveCount(0);
+        await s2.page.getByRole('button', { name: /Mở Soát Nhanh 2 Cột/i }).click();
+        const cardGreen = s2.page.locator('button', { hasText: descGreen }).first();
+        await expect(cardGreen).toBeVisible({ timeout: 10000 });
+        await cardGreen.click();
+        await expect(s2.page.getByText(/4\. Ghi chú nông dân đã viết ngoài đồng/i)).toBeVisible();
       } finally {
         await s2.context.close();
       }
@@ -703,50 +699,20 @@ test.describe.serial(
         await s5.page.getByRole('button', { name: /Phê chuẩn & Chuyển tiếp/i }).click();
         expect((await verifyBResp).ok()).toBeTruthy();
 
-        // 5b. Duyệt Lô Luồng Xanh: Test Spot-Check guard + duyệt đúng 1 Phiếu A
-        await s5.page.getByRole('button', { name: /Duyệt Lô Luồng Xanh/i }).click();
-        const batchModal = s5.page
-          .locator('div.fixed.inset-0')
-          .filter({ hasText: 'Duyệt Nhanh Có Kiểm Soát (Luồng Xanh)' })
-          .first();
-        await expect(batchModal).toBeVisible({ timeout: 10000 });
-        await expect(batchModal.getByText(descGreen)).toBeVisible();
+        // 5b. Kiểm duyệt thủ công 100% Phiếu A ngay trên Split-View (bỏ duyệt tắt lô 15%)
+        await expect(s5.page.getByRole('button', { name: /Duyệt Lô Luồng Xanh|Duyệt nhanh Luồng Xanh/i })).toHaveCount(0);
+        const greenQueueBtn = s5.page.locator('button', { hasText: descGreen }).first();
+        await expect(greenQueueBtn).toBeVisible({ timeout: 10000 });
+        await greenQueueBtn.click();
+        await expect(s5.page.getByText(/4\. Ghi chú nông dân đã viết ngoài đồng/i)).toBeVisible();
+        await expect(s5.page.getByText(descGreen).last()).toBeVisible();
 
-        // Không được phép có bất kỳ bản ghi nào bị tự động tích "Đã kiểm mẫu" khi vừa mở modal!
-        await expect(batchModal.locator('button:has-text("Đã kiểm mẫu")')).toHaveCount(0);
-
-        // Bỏ tick toàn bộ checkbox trừ dòng descGreen (chú ý keep descGreen checked!)
-        const rowItems = batchModal.locator('div.rounded-2xl.border.transition.overflow-hidden');
-        const itemCount = await rowItems.count();
-        for (let i = 0; i < itemCount; i += 1) {
-          const row = rowItems.nth(i);
-          const isTarget = (await row.getByText(descGreen).count()) > 0;
-          const cb = row.locator('input[type="checkbox"]');
-          if (!isTarget && (await cb.isChecked())) {
-            await cb.uncheck();
-          }
-        }
-        const batchSubmitBtn = batchModal.getByRole('button', { name: /Ký Duyệt Lô \(1 bản ghi\)/i });
-        await expect(batchSubmitBtn).toBeDisabled();
-
-        // Bắt buộc mở xem nội dung & ảnh thực tế qua "Xem & Kiểm mẫu", có cả nút "Từ chối phiếu này" lẫn "Xác nhận đã đọc & khớp thực tế"
-        const targetRow = rowItems.filter({ hasText: descGreen }).first();
-        await targetRow.getByRole('button', { name: /Xem & Kiểm mẫu/i }).click();
-        await expect(targetRow.getByRole('button', { name: /Từ chối phiếu này/i })).toBeVisible();
-        const confirmSpotBtn = targetRow.getByRole('button', { name: /Xác nhận đã đọc & khớp thực tế/i });
-        await expect(confirmSpotBtn).toBeVisible();
-        await confirmSpotBtn.click();
-        await expect(batchSubmitBtn).toBeEnabled();
-
-        const batchResp = s5.page.waitForResponse(
-          (r) => r.url().includes('/farming-logs/batch-verify') && r.request().method() === 'POST'
+        const verifyGreenResp = s5.page.waitForResponse(
+          (r) => r.url().includes('/verify') && r.request().method() === 'POST'
         );
-        await batchSubmitBtn.click();
-        const batchRes = await batchResp;
-        expect(batchRes.ok()).toBeTruthy();
-        await expect(s5.page.getByText(/Đã ký duyệt hàng loạt 1 nhật ký Luồng Xanh thành công/i)).toBeVisible({
-          timeout: 10000,
-        });
+        await s5.page.getByRole('button', { name: /Phê chuẩn & Chuyển tiếp/i }).click();
+        expect((await verifyGreenResp).ok()).toBeTruthy();
+        await expect(s5.page.getByText(/Đã thẩm định hợp chuẩn nhật ký/i).first()).toBeVisible({ timeout: 10000 });
       } finally {
         await s5.context.close();
       }
@@ -1133,11 +1099,14 @@ test.describe.serial(
         await page.getByLabel('Đến ngày').fill(todayIso);
         await page.getByRole('button', { name: 'Xóa lọc' }).click();
 
-        // 3. Duyệt AMEND row -> Mở Xem chi tiết -> Lập Đính chính Bất biến (LogAmendmentModal) -> Xem lại trong DetailModal
+        // 3. Mở xem đầy đủ phiếu AMEND qua nút "Kiểm duyệt" (không duyệt mù ngoài bảng) -> Phê chuẩn -> Lập Đính chính Bất biến
         await searchInput.fill(amendDesc);
         const amendRow = page.locator('tbody tr', { hasText: amendDesc }).first();
         await expect(amendRow).toBeVisible();
-        await amendRow.locator('button[title*="Duyệt hợp chuẩn"]').click();
+        await expect(amendRow.locator('button[title*="Duyệt hợp chuẩn"]')).toHaveCount(0);
+        await amendRow.getByRole('button', { name: /Kiểm duyệt/i }).click();
+        await expect(page.getByText(/4\. Ghi chú nông dân đã viết ngoài đồng/i)).toBeVisible({ timeout: 8000 });
+        await page.getByRole('button', { name: /Phê chuẩn VietGAP/i }).click();
         await expect(amendRow.getByText('Đã thẩm định')).toBeVisible({ timeout: 10000 });
 
         await amendRow.locator('button[title="Xem chi tiết"]').click();
@@ -1155,11 +1124,13 @@ test.describe.serial(
         await expect(page.getByText(/Bút toán đính chính bổ sung bất biến \(1\)/i)).toBeVisible({ timeout: 10000 });
         await page.getByRole('button', { name: 'Đóng' }).last().click();
 
-        // 4. Duyệt UNVERIFY row -> Thu hồi thẩm định có lý do -> Nút Chỉnh sửa mở khóa lại
+        // 4. Mở xem đầy đủ phiếu UNVERIFY qua nút "Kiểm duyệt" -> Phê chuẩn -> Thu hồi thẩm định có lý do
         await searchInput.fill(unverifyDesc);
         const unvRow = page.locator('tbody tr', { hasText: unverifyDesc }).first();
         await expect(unvRow).toBeVisible();
-        await unvRow.locator('button[title*="Duyệt hợp chuẩn"]').click();
+        await unvRow.getByRole('button', { name: /Kiểm duyệt/i }).click();
+        await expect(page.getByText(/4\. Ghi chú nông dân đã viết ngoài đồng/i)).toBeVisible({ timeout: 8000 });
+        await page.getByRole('button', { name: /Phê chuẩn VietGAP/i }).click();
         await expect(unvRow.getByText('Đã thẩm định')).toBeVisible({ timeout: 10000 });
 
         await unvRow.locator('button[title*="Thu hồi thẩm định"]').click();

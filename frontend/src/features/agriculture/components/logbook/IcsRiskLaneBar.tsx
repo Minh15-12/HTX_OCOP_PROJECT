@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCheck, Columns2, LayoutList, ShieldAlert, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Columns2, LayoutList, ShieldAlert, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import type { IcsRiskTier } from '@/types/agriculture';
 
 interface IcsRiskLaneBarProps {
@@ -13,8 +13,6 @@ interface IcsRiskLaneBarProps {
   };
   splitViewEnabled: boolean;
   onToggleSplitView: () => void;
-  onOpenBatchVerify: () => void;
-  isSeasonReadOnly: boolean;
 }
 
 export const IcsRiskLaneBar: React.FC<IcsRiskLaneBarProps> = ({
@@ -23,8 +21,6 @@ export const IcsRiskLaneBar: React.FC<IcsRiskLaneBarProps> = ({
   counts,
   splitViewEnabled,
   onToggleSplitView,
-  onOpenBatchVerify,
-  isSeasonReadOnly,
 }) => {
   return (
     <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-subtle space-y-3">
@@ -34,30 +30,19 @@ export const IcsRiskLaneBar: React.FC<IcsRiskLaneBarProps> = ({
             Phễu Phân Luồng Hậu Kiểm ICS (Triage 3 Luồng)
           </h3>
           <p className="text-[11px] text-slate-500">
-            Thuật toán chỉ sàng lọc &amp; xếp thứ tự ưu tiên để giảm tải — mọi quyết định Phê chuẩn / Từ chối đều do Kỹ sư trực tiếp kiểm duyệt.
+            Thuật toán chỉ phân loại rủi ro &amp; xếp thứ tự ưu tiên để giảm thời gian dò lỗi —{' '}
+            <strong className="text-slate-700">mọi phiếu (Đỏ, Vàng, Xanh) đều bắt buộc Kỹ sư mở xem đầy đủ &amp; tự kiểm duyệt 100%</strong>.
           </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {!isSeasonReadOnly && (
-            <button
-              type="button"
-              disabled={counts.greenPending === 0}
-              onClick={onOpenBatchVerify}
-              className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-            >
-              <CheckCheck className="w-4 h-4" />
-              <span>Duyệt nhanh Luồng Xanh ({counts.greenPending})</span>
-            </button>
-          )}
-
           <button
             type="button"
             onClick={onToggleSplitView}
             className={`px-3.5 py-2 rounded-xl border text-xs font-black flex items-center gap-1.5 transition cursor-pointer ${
               splitViewEnabled
                 ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200'
+                : 'bg-emerald-700 hover:bg-emerald-800 text-white border-emerald-700 shadow-sm'
             }`}
           >
             {splitViewEnabled ? <LayoutList className="w-4 h-4" /> : <Columns2 className="w-4 h-4" />}
@@ -79,7 +64,7 @@ export const IcsRiskLaneBar: React.FC<IcsRiskLaneBarProps> = ({
           <div className="text-[10.5px] font-bold uppercase text-slate-500">Tất cả Luồng chờ duyệt</div>
           <div className="text-lg font-black text-slate-900 mt-0.5">{counts.allPending}</div>
           <div className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">
-            Hiển thị toàn bộ phiếu chờ (chọn trạng thái bên dưới nếu cần xem Đã duyệt/Từ chối)
+            Hiển thị toàn bộ phiếu chờ (ưu tiên Đỏ &rarr; Vàng &rarr; Xanh)
           </div>
         </button>
 
@@ -97,7 +82,7 @@ export const IcsRiskLaneBar: React.FC<IcsRiskLaneBarProps> = ({
           </div>
           <div className="text-lg font-black text-rose-800 mt-0.5">{counts.redPending}</div>
           <div className="text-[10.5px] text-rose-700 mt-0.5 leading-snug">
-            Trùng ảnh SHA / Lệch GPS &gt;50m / Xung đột thuốc &rarr; Soát kỹ &amp; Từ chối
+            Trùng ảnh SHA / Lệch GPS &gt;50m / Xung đột thuốc &rarr; Soi kỹ &amp; Từ chối hoặc ghi lý do ngoại lệ
           </div>
         </button>
 
@@ -115,7 +100,7 @@ export const IcsRiskLaneBar: React.FC<IcsRiskLaneBarProps> = ({
           </div>
           <div className="text-lg font-black text-amber-800 mt-0.5">{counts.yellowPending}</div>
           <div className="text-[10.5px] text-amber-800 mt-0.5 leading-snug">
-            Phun BVTV / Thuốc mua ngoài danh mục &rarr; Đối chiếu 2 cột &amp; Chuẩn hóa
+            Phun thuốc / Vật tư mua ngoài danh mục &rarr; Đối chiếu nội dung, ảnh nhãn &amp; chuẩn hóa
           </div>
         </button>
 
@@ -129,11 +114,11 @@ export const IcsRiskLaneBar: React.FC<IcsRiskLaneBarProps> = ({
           }`}
         >
           <div className="text-[10.5px] font-bold uppercase text-emerald-700 flex items-center gap-1">
-            <CheckCircle2 className="w-3.5 h-3.5" /> Luồng Xanh (Chuẩn duyệt lô)
+            <CheckCircle2 className="w-3.5 h-3.5" /> Luồng Xanh (Ưu tiên thấp)
           </div>
           <div className="text-lg font-black text-emerald-800 mt-0.5">{counts.greenPending}</div>
           <div className="text-[10.5px] text-emerald-700 mt-0.5 leading-snug">
-            Ít rủi ro cơ bản (đủ GPS &amp; ảnh) &rarr; Mở xem kiểm mẫu trực tiếp rồi duyệt theo lô
+            Chỉ số kỹ thuật cơ bản đạt (GPS, ảnh, hạn nộp) &rarr; Mở xem đầy đủ &amp; duyệt từng phiếu
           </div>
         </button>
       </div>
