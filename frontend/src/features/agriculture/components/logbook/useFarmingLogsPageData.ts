@@ -40,7 +40,24 @@ export type AnomalyFilter = 'ALL' | 'ALL_FLAGS' | 'BACKDATED' | 'GPS_UNVERIFIED'
 export function useFarmingLogsPageData() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
-  const { user } = useAuthStore();
+  const { user, hasRole } = useAuthStore();
+  const canReviewIcs = hasRole([
+    'SYSTEM_ADMIN',
+    'ADMIN',
+    'CRITERIA_ADMIN',
+    'HTX_OWNER',
+    'HTX_DIRECTOR',
+    'AGRICULTURE_OFFICER',
+    'HTX_STAFF',
+  ]);
+  const canEditIcsPolicy = hasRole([
+    'SYSTEM_ADMIN',
+    'ADMIN',
+    'CRITERIA_ADMIN',
+    'HTX_OWNER',
+    'HTX_DIRECTOR',
+    'AGRICULTURE_OFFICER',
+  ]);
   const { activeCooperative } = useTenantContextStore();
   const [isExportingCoverPdf, setIsExportingCoverPdf] = useState<boolean>(false);
   const [searchParams] = useSearchParams();
@@ -96,9 +113,7 @@ export function useFarmingLogsPageData() {
   const [isSavingReconciliation, setIsSavingReconciliation] = useState<boolean>(false);
   const [isFreezingLogbook, setIsFreezingLogbook] = useState<boolean>(false);
 
-  // Modals, Triage Split View & Dossier
-  const [splitViewEnabled, setSplitViewEnabled] = useState<boolean>(false);
-  const [batchVerifyOpen, setBatchVerifyOpen] = useState<boolean>(false);
+  // Modals & Dossier
   const [amendmentModalLog, setAmendmentModalLog] = useState<FarmingLog | null>(null);
   const [correctModalLog, setCorrectModalLog] = useState<FarmingLog | null>(null);
   const [isDossierModalOpen, setIsDossierModalOpen] = useState<boolean>(false);
@@ -185,6 +200,7 @@ export function useFarmingLogsPageData() {
   const icsSummary = useMemo(() => {
     const activeLogs = logsList.filter((l) => (l.status || 'SUBMITTED').toUpperCase() !== 'VOIDED');
     const pendingLogs = activeLogs.filter((l) => (l.status || 'SUBMITTED').toUpperCase() === 'SUBMITTED');
+    const verifiedCount = activeLogs.filter((l) => (l.status || '').toUpperCase() === 'VERIFIED').length;
     const pendingCount = pendingLogs.length;
     const greenPending = pendingLogs.filter((l) => (l.ics_risk_tier || 'GREEN') === 'GREEN').length;
     const yellowPending = pendingLogs.filter((l) => l.ics_risk_tier === 'YELLOW').length;
@@ -208,6 +224,8 @@ export function useFarmingLogsPageData() {
         l.ics_risk_tier === 'RED'
     ).length;
     return {
+      totalActiveCount: activeLogs.length,
+      verifiedCount,
       pendingCount,
       greenPending,
       yellowPending,
@@ -628,7 +646,6 @@ export function useFarmingLogsPageData() {
     setRiskTierFilter(tier);
     setIcsStatusFilter('SUBMITTED');
     setAnomalyFilter('ALL');
-    setSplitViewEnabled(false);
     setCurrentPage(1);
   };
 
@@ -637,25 +654,6 @@ export function useFarmingLogsPageData() {
     setRiskTierFilter('ALL');
     setIcsStatusFilter('REJECTED');
     setAnomalyFilter('ALL');
-    setSplitViewEnabled(false);
-    setCurrentPage(1);
-  };
-
-  const handleOpenIcsSplitView = () => {
-    setActiveTab('all_logs');
-    setRiskTierFilter('ALL');
-    setIcsStatusFilter('SUBMITTED');
-    setAnomalyFilter('ALL');
-    setSplitViewEnabled(true);
-    setCurrentPage(1);
-  };
-
-  const handleOpenGreenBatchFromHeader = () => {
-    setActiveTab('all_logs');
-    setRiskTierFilter('GREEN');
-    setIcsStatusFilter('SUBMITTED');
-    setAnomalyFilter('ALL');
-    setBatchVerifyOpen(true);
     setCurrentPage(1);
   };
 
@@ -666,6 +664,8 @@ export function useFarmingLogsPageData() {
 
   return {
     currentUserId: user?.id,
+    canReviewIcs,
+    canEditIcsPolicy,
     queryClient,
     showToast,
     activeTab,
@@ -690,15 +690,10 @@ export function useFarmingLogsPageData() {
     setDateFrom,
     dateTo,
     setDateTo,
-    splitViewEnabled,
-    setSplitViewEnabled,
-    batchVerifyOpen,
-    setBatchVerifyOpen,
     amendmentModalLog,
     setAmendmentModalLog,
     correctModalLog,
     setCorrectModalLog,
-    greenPendingLogs,
     invalidateLogQueries,
     isExporting,
     isSavingReconciliation,
@@ -774,7 +769,5 @@ export function useFarmingLogsPageData() {
     handleSelectRiskTier,
     handleQuickFilterTier,
     handleQuickFilterRejected,
-    handleOpenIcsSplitView,
-    handleOpenGreenBatchFromHeader,
   };
 }

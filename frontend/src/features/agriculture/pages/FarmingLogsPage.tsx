@@ -51,7 +51,6 @@ export const FarmingLogsPage: React.FC = () => {
           data.setRiskTierFilter('ALL');
           data.setIcsStatusFilter('SUBMITTED');
           data.setAnomalyFilter('ALL');
-          data.setSplitViewEnabled(false);
           data.setCurrentPage(1);
         }}
         onQuickFilterAnomalies={() => {
@@ -59,12 +58,10 @@ export const FarmingLogsPage: React.FC = () => {
           data.setRiskTierFilter('ALL');
           data.setIcsStatusFilter('ALL');
           data.setAnomalyFilter('ALL_FLAGS');
-          data.setSplitViewEnabled(false);
           data.setCurrentPage(1);
         }}
         onQuickFilterTier={data.handleQuickFilterTier}
         onQuickFilterRejected={data.handleQuickFilterRejected}
-        onOpenSplitView={data.handleOpenIcsSplitView}
       />
 
       <FarmingLogsKpiStats stats={data.stats} />
@@ -134,6 +131,9 @@ export const FarmingLogsPage: React.FC = () => {
 
       {data.activeTab === 'all_logs' && (
         <FarmingLogsAllLogsSection
+          currentUserId={data.currentUserId}
+          canReviewIcs={data.canReviewIcs}
+          canEditIcsPolicy={data.canEditIcsPolicy}
           search={data.search}
           onSearchChange={data.setSearch}
           selectedActivity={data.selectedActivity}
@@ -142,8 +142,6 @@ export const FarmingLogsPage: React.FC = () => {
           onIcsStatusChange={data.setIcsStatusFilter}
           riskTierFilter={data.riskTierFilter}
           onRiskTierChange={data.handleSelectRiskTier}
-          splitViewEnabled={data.splitViewEnabled}
-          onToggleSplitView={() => data.setSplitViewEnabled((prev) => !prev)}
           anomalyFilter={data.anomalyFilter}
           onAnomalyChange={data.setAnomalyFilter}
           tablePlotFilter={data.tablePlotFilter}
@@ -156,22 +154,20 @@ export const FarmingLogsPage: React.FC = () => {
           plots={data.plots}
           logsList={data.logsList}
           filteredAllLogs={data.filteredAllLogs}
-          paginatedLogs={data.paginatedLogs}
           icsSummary={data.icsSummary}
           isLoading={data.isLoading}
+          logsError={data.logsError}
+          onRetryLogs={data.refetchLogs}
           isSeasonReadOnly={!!data.isSeasonReadOnly}
           currentPage={data.currentPage}
           pageSize={data.pageSize}
           onPageChange={data.setCurrentPage}
           onPageSizeChange={data.setPageSize}
-          selectedLogForDetailModal={data.selectedLogForDetailModal}
           onSelectLogForDetail={data.setSelectedLogForDetailModal}
           onOpenNewLogModal={() => data.setIsLogModalOpen(true)}
           onOpenEditModal={data.setSelectedLogForEdit}
           onOpenDeleteModal={data.setLogToDelete}
           onSelectPhoto={data.setSelectedPhoto}
-          onVerifyLog={data.handleVerifyLog}
-          onOpenRejectModal={data.handleOpenRejectModal}
           onUnverifyLog={data.handleUnverifyLog}
           onCorrectOrVoidLog={data.setCorrectModalLog}
           onOpenAmendmentModal={data.setAmendmentModalLog}

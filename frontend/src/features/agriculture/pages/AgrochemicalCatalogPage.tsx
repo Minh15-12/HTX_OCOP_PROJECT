@@ -32,8 +32,9 @@ import { getVietnamDateString } from '@/utils/formatters';
 import { CatalogVersionImportModal } from '../components/catalog/CatalogVersionImportModal';
 import { PromoteIngredientModal } from '../components/catalog/PromoteIngredientModal';
 import { CompatibilityRulesTab } from '../components/catalog/CompatibilityRulesTab';
+import { IcsPolicyConfigForm } from '../components/catalog/IcsPolicyConfigForm';
 
-type CatalogTabKey = 'versions' | 'ingredients' | 'rules';
+type CatalogTabKey = 'versions' | 'ingredients' | 'rules' | 'ics_policy';
 
 export const AgrochemicalCatalogPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -242,6 +243,7 @@ export const AgrochemicalCatalogPage: React.FC = () => {
           { key: 'versions', label: `Phiên bản Thông tư (${versions.length})` },
           { key: 'ingredients', label: `Hoạt chất hợp chuẩn & Cấm (${ingredients.length})` },
           { key: 'rules', label: `Ma trận Tương kỵ Tank-Mix (${rules.length})` },
+          { key: 'ics_policy', label: 'Quy chế & Ngưỡng Hậu kiểm ICS' },
         ].map((t) => (
           <button
             key={t.key}
@@ -476,6 +478,11 @@ export const AgrochemicalCatalogPage: React.FC = () => {
               <CompatibilityRulesTab rules={rules} canManageRules={canManageCoop} onRefresh={refreshAll} />
             )}
           </>
+        )}
+
+        {/* TAB 4: DYNAMIC ICS POLICY CONFIG */}
+        {activeTab === 'ics_policy' && (
+          <IcsPolicyConfigForm canEdit={canManageCoop} onSavedAndRecalculated={refreshAll} />
         )}
       </div>
 
