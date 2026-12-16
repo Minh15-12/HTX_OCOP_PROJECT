@@ -108,8 +108,8 @@ export const FarmingLogsTable: React.FC<FarmingLogsTableProps> = ({
           </div>
         ) : logsList.length === 0 ? (
           <div className="p-12 text-center text-slate-400 text-xs font-medium">
-            Chưa có dữ liệu nhật ký canh tác phù hợp. Bấm "Ghi nhật ký mới (TT02)" để thêm lượt ghi
-            đầu tiên.
+            Chưa có dữ liệu nhật ký canh tác phù hợp. Bấm "Ghi nhật ký mới" để thêm lượt ghi
+            đầu tiên (chuẩn TCVN 12850:2019 &amp; VietGAP).
           </div>
         ) : (
           <>

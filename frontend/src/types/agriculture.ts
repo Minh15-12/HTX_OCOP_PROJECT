@@ -267,6 +267,19 @@ export interface FarmingLog {
   ics_risk_tier?: IcsRiskTier;
   precheck_results?: PrecheckResult | null;
   ics_policy_snapshot?: Partial<IcsPolicyConfig> | null;
+  ics_review_metadata?: {
+    dismissed_checks?: string[];
+    review_notes?: string | null;
+    reviewed_by?: string | null;
+    reviewed_at?: string | null;
+  } | null;
+  client_captured_at?: string | null;
+  plot_geofence?: {
+    boundary_coordinates?: any;
+    geometry_geojson?: any;
+    center_lat?: number | null;
+    center_lng?: number | null;
+  } | null;
   requires_kcs_lab?: boolean;
   revision_count?: number;
   void_reason?: string | null;
@@ -385,13 +398,16 @@ export interface TankMixCheckResult {
 export interface PrecheckCriterion {
   code: string;
   label: string;
-  status: 'PASS' | 'WARN' | 'FAIL';
+  status: 'PASS' | 'WARN' | 'FAIL' | 'UNVERIFIABLE';
   detail: string;
+  metrics?: Record<string, any> | null;
 }
 
 export interface PrecheckResult {
   ics_risk_tier: IcsRiskTier;
   score: number;
+  confidence_level?: 'HIGH' | 'MEDIUM' | 'LOW';
+  unverifiable_count?: number;
   checks: PrecheckCriterion[];
   summary_flags: string[];
   evaluated_at: string;
@@ -402,9 +418,21 @@ export interface FarmingLogAttachmentMeta {
   role: string;
   file_name?: string | null;
   mime_type?: string | null;
+  url?: string | null;
   sha256_hash: string;
+  dhash_64?: string | null;
+  exif_captured_at?: string | null;
   is_duplicate_hash: boolean;
+  is_near_duplicate_phash?: boolean;
+  phash_hamming_distance?: number | null;
   duplicate_of_log_id?: string | null;
+  duplicate_source?: {
+    log_id: string;
+    plot_code?: string | null;
+    activity_date?: string | null;
+    activity_type?: string | null;
+    preview_url?: string | null;
+  } | null;
   captured_at?: string | null;
 }
 
@@ -443,10 +471,14 @@ export interface FarmingLogAmendment {
 
 export interface IcsPolicyConfig {
   gps_tolerance_meters: number;
+  gps_red_escalation_meters: number;
   backdate_grace_hours: number;
+  backdate_red_escalation_hours: number;
   biocontrol_protection_days: number;
+  dose_warn_ratio_alert: number;
   dose_upper_ratio_alert: number;
   dose_lower_ratio_alert: number;
+  phash_hamming_warn_threshold: number;
   burst_log_count_threshold: number;
   burst_log_window_minutes: number;
   force_spraying_yellow_lane: boolean;
@@ -454,6 +486,7 @@ export interface IcsPolicyConfig {
   batch_spot_check_percent: number;
   bounds?: Record<string, { min: number; max: number }>;
   locked_invariants?: Record<string, boolean>;
+  false_positive_stats?: Record<string, number>;
 }
 
 export interface FarmingLogItem {

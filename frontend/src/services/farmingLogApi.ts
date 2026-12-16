@@ -60,6 +60,9 @@ function buildFarmingLogBackendPayload(payload: Partial<FarmingLogPayload>): Rec
     ...(payload.conflict_acknowledgement_note !== undefined && {
       conflict_acknowledgement_note: payload.conflict_acknowledgement_note,
     }),
+    ...((payload as any).client_captured_at !== undefined && {
+      client_captured_at: (payload as any).client_captured_at,
+    }),
   };
 
   return body;
@@ -206,7 +209,7 @@ export async function deleteFarmingLog(id: string): Promise<boolean> {
  */
 export async function verifyFarmingLog(
   id: string,
-  params?: { is_compliant?: boolean; notes?: string } | string
+  params?: { is_compliant?: boolean; notes?: string; dismissed_checks?: string[] } | string
 ): Promise<FarmingLog> {
   const payload = typeof params === 'string' ? { notes: params } : params || {};
   const response = await apiClient.post<{ data: FarmingLog }>(`/farming-logs/${id}/verify`, payload);

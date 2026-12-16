@@ -113,3 +113,11 @@ export async function updateIcsPolicy(payload: Partial<IcsPolicyConfig>): Promis
   const res: any = await apiClient.put('/agriculture/ics-policy', payload);
   return res?.data?.data ?? res?.data ?? res;
 }
+
+export async function recalculatePendingIcs(): Promise<{
+  recalculated_count: number;
+  tier_counts: { GREEN: number; YELLOW: number; RED: number };
+}> {
+  const res: any = await apiClient.post('/agriculture/ics-policy/recalculate-pending', {});
+  return res?.data?.data ?? res?.data ?? res;
+}
