@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Modules\Agriculture\Application\Services\AgrochemicalCatalogService;
+use Modules\Agriculture\Application\Services\FarmingLogService;
 use Modules\Agriculture\Application\Services\IcsPolicyConfigService;
 use Modules\Agriculture\Presentation\Http\Requests\CreateAgrochemicalVersionRequest;
 use Modules\Agriculture\Presentation\Http\Requests\ImportPreviewAgrochemicalRequest;
@@ -22,6 +23,7 @@ class AgrochemicalCatalogController extends BaseController
     public function __construct(
         private readonly AgrochemicalCatalogService $catalogService,
         private readonly IcsPolicyConfigService $icsPolicyService,
+        private readonly FarmingLogService $farmingLogService,
         private readonly TenantContext $tenantContext
     ) {}
 
@@ -130,15 +132,31 @@ class AgrochemicalCatalogController extends BaseController
             return ApiResponse::error('TENANT_REQUIRED', 'Không xác định được Hợp tác xã để lưu từ điển', status: 400);
         }
 
+        $validated = $request->validated();
         $ingredient = $this->catalogService->promoteIngredientFromFieldLog(
-            $request->validated(),
+            $validated,
             $coopId,
             auth()->id()
         );
 
+        if (!empty($validated['farming_log_item_id'])) {
+            $updatedLog = $this->farmingLogService->resolveExternalMaterialItem(
+                itemId: (string) $validated['farming_log_item_id'],
+                ingredient: $ingredient,
+                cooperativeId: $coopId,
+                actorId: auth()->id()
+            );
+            $ingredient->setAttribute('resolved_farming_log', [
+                'id' => $updatedLog->id,
+                'phi_days' => $updatedLog->phi_days,
+                'compatibility_status' => $updatedLog->compatibility_status,
+                'ics_risk_tier' => $updatedLog->ics_risk_tier,
+            ]);
+        }
+
         return ApiResponse::success(
             data: $ingredient,
-            message: 'Đã chuẩn hóa hoạt chất mới vào từ điển HTX thành công',
+            message: 'Đã chuẩn hóa hoạt chất và cập nhật đối soát nhật ký thành công',
             status: 201
         );
     }

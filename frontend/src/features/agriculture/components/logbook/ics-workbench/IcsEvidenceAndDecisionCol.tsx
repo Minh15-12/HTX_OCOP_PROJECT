@@ -4,16 +4,15 @@ import {
   CheckCircle2,
   Loader2,
   ShieldAlert,
-  Sparkles,
   UserX,
   XCircle,
   ZoomIn,
 } from 'lucide-react';
 import type { FarmingLog, PrecheckCriterion } from '@/types/agriculture';
-import { promoteIngredientToCoopDictionary } from '@/services/agrochemicalApi';
 import { resolveFarmingLogPhotoUrls } from '@/services/farmingLogApi';
 import { useToast } from '@/components/ui/ToastNotification';
 import { FieldPhotoLightbox } from '../../field/FieldPhotoLightbox';
+import { IcsExternalPesticideResolver } from './IcsExternalPesticideResolver';
 
 interface IcsEvidenceAndDecisionColProps {
   log: FarmingLog;
@@ -86,8 +85,11 @@ export const IcsEvidenceAndDecisionCol: React.FC<IcsEvidenceAndDecisionColProps>
   const [rejectDraft, setRejectDraft] = useState('');
   const [redApproveReason, setRedApproveReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [promotingItemId, setPromotingItemId] = useState<string | null>(null);
-  const [promotePhi, setPromotePhi] = useState<number>(7);
+  const [externalCheckState, setExternalCheckState] = useState({
+    labelVerified: false,
+    sourceVerified: false,
+    requireKcsSampling: Boolean(log.requires_kcs_lab),
+  });
 
   const photos = useMemo(
     () => resolveFarmingLogPhotoUrls(log),
@@ -99,6 +101,11 @@ export const IcsEvidenceAndDecisionCol: React.FC<IcsEvidenceAndDecisionColProps>
     setLightboxIdx(null);
     setRejectDraft('');
     setRedApproveReason('');
+    setExternalCheckState({
+      labelVerified: false,
+      sourceVerified: false,
+      requireKcsSampling: Boolean(log.requires_kcs_lab),
+    });
   }, [log.id]);
 
   useEffect(() => {
@@ -123,10 +130,46 @@ export const IcsEvidenceAndDecisionCol: React.FC<IcsEvidenceAndDecisionColProps>
 
   const contextRejectChips = useMemo(() => buildContextRejectChips(checks), [checks]);
 
+  const unknownItems = (log.items || []).filter(
+    (it) => it.is_unknown_material || (it.is_external_purchase && !it.ingredient_id)
+  );
+  const hasExternalPurchase =
+    Boolean(log.is_external_purchase) || (log.items || []).some((it) => it.is_external_purchase);
+
   const handleApproveClick = async () => {
     if (!canReview || isSeasonReadOnly || isSelfCreated || submitting) return;
 
-    let finalNote = '';
+    if (unknownItems.length > 0 && !dismissedChecks.includes('material_identity')) {
+      showToast(
+        'Phiếu có thuốc mua ngoài chưa chuẩn hóa: hãy Chuẩn hóa/Gắn hoạt chất ở trên hoặc bấm Từ chối nếu thiếu thông tin.',
+        'warning'
+      );
+      return;
+    }
+
+    if (
+      hasExternalPurchase &&
+      (!externalCheckState.labelVerified || !externalCheckState.sourceVerified) &&
+      !dismissedChecks.includes('material_identity')
+    ) {
+      showToast(
+        'Vui lòng tick xác nhận đã soi ảnh nhãn bao bì & nguồn thuốc mua ngoài trước khi Phê chuẩn.',
+        'warning'
+      );
+      return;
+    }
+
+    const effectiveDismissed = [...dismissedChecks];
+    if (
+      hasExternalPurchase &&
+      externalCheckState.labelVerified &&
+      externalCheckState.sourceVerified &&
+      !effectiveDismissed.includes('material_identity')
+    ) {
+      effectiveDismissed.push('material_identity');
+    }
+
+    const noteParts: string[] = [];
     if (needsRedOverrideNote) {
       if (redApproveReason.trim().length < 5) {
         showToast(
@@ -135,14 +178,23 @@ export const IcsEvidenceAndDecisionCol: React.FC<IcsEvidenceAndDecisionColProps>
         );
         return;
       }
-      finalNote = `[Duyệt ngoại lệ Luồng Đỏ] ${redApproveReason.trim()}`;
-    } else if (dismissedChecks.length > 0) {
-      finalNote = `[Bác bỏ cảnh báo giả: ${dismissedChecks.join(', ')}] Đã kiểm tra thực tế đạt chuẩn VietGAP`;
+      noteParts.push(`[Duyệt ngoại lệ Luồng Đỏ] ${redApproveReason.trim()}`);
     }
+    if (hasExternalPurchase && externalCheckState.labelVerified && externalCheckState.sourceVerified) {
+      noteParts.push(
+        externalCheckState.requireKcsSampling
+          ? '[Đã đối soát thuốc mua ngoài] Nhãn bao bì & nguồn đại lý hợp lệ • Đề nghị lấy mẫu KCS sau phun'
+          : '[Đã đối soát thuốc mua ngoài] Nhãn bao bì & nguồn đại lý hợp lệ'
+      );
+    } else if (effectiveDismissed.length > 0 && !needsRedOverrideNote) {
+      noteParts.push(`[Bác bỏ cảnh báo giả: ${effectiveDismissed.join(', ')}] Đã kiểm tra thực tế đạt chuẩn VietGAP`);
+    }
+
+    const finalNote = noteParts.join(' | ');
 
     try {
       setSubmitting(true);
-      await onApprove(log, finalNote || undefined, dismissedChecks);
+      await onApprove(log, finalNote || undefined, effectiveDismissed);
     } finally {
       setSubmitting(false);
     }
@@ -168,31 +220,6 @@ export const IcsEvidenceAndDecisionCol: React.FC<IcsEvidenceAndDecisionColProps>
       setSubmitting(false);
     }
   };
-
-  const handlePromoteUnknown = async (itemId: string | undefined, matName: string, activeIng?: string) => {
-    try {
-      setPromotingItemId(itemId || matName);
-      await promoteIngredientToCoopDictionary({
-        canonical_name: activeIng?.trim() || matName,
-        aliases: [matName],
-        regulatory_status: 'ALLOWED',
-        default_phi_days: promotePhi,
-        farming_log_item_id: itemId,
-        create_material: true,
-        material_name: matName,
-      });
-      showToast(`Đã chuẩn hóa "${matName}" vào Từ điển HTX (PHI ${promotePhi} ngày)!`, 'success');
-      onRefresh();
-    } catch (err: any) {
-      showToast(err?.response?.data?.message || err?.message || 'Không thể chuẩn hóa thuốc mới.', 'error');
-    } finally {
-      setPromotingItemId(null);
-    }
-  };
-
-  const unknownItems = (log.items || []).filter(
-    (it) => it.is_unknown_material || (it.is_external_purchase && !it.ingredient_id)
-  );
 
   return (
     <div className="space-y-3">
@@ -252,42 +279,15 @@ export const IcsEvidenceAndDecisionCol: React.FC<IcsEvidenceAndDecisionColProps>
         </div>
       )}
 
-      {/* Chuẩn hóa thuốc mới mua ngoài */}
-      {canReview && unknownItems.length > 0 && !isSeasonReadOnly && (
-        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 space-y-1.5 text-[11px]">
-          <div className="font-black text-amber-950 flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1">
-              <Sparkles className="w-3.5 h-3.5 text-amber-700" />
-              <span>Chuẩn hóa thuốc mới vào Từ điển HTX</span>
-            </span>
-            <label className="inline-flex items-center gap-1 font-bold text-[10px]">
-              PHI:
-              <input
-                type="number"
-                min={0}
-                max={90}
-                value={promotePhi}
-                onChange={(e) => setPromotePhi(parseInt(e.target.value, 10) || 0)}
-                className="w-12 rounded border border-amber-300 bg-white px-1.5 py-0.5 font-mono"
-              />
-              ngày
-            </label>
-          </div>
-          {unknownItems.map((it, i) => (
-            <div key={i} className="flex items-center justify-between gap-2 bg-white p-1.5 rounded-lg border border-amber-200">
-              <span className="font-bold text-slate-800 truncate">{it.material_name}</span>
-              <button
-                type="button"
-                disabled={promotingItemId === (it.id || it.material_name)}
-                onClick={() => handlePromoteUnknown(it.id, it.material_name, it.active_ingredient)}
-                className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-[10px] shrink-0 cursor-pointer disabled:opacity-50"
-              >
-                {promotingItemId === (it.id || it.material_name) ? 'Đang lưu...' : '+ Chuẩn hóa'}
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      {/* Xử lý & đối soát thuốc mua ngoài HTX */}
+      <IcsExternalPesticideResolver
+        log={log}
+        canReview={canReview}
+        isSeasonReadOnly={isSeasonReadOnly}
+        externalState={externalCheckState}
+        onChangeExternalState={setExternalCheckState}
+        onResolved={onRefresh}
+      />
 
       {/* Khu vực Phê chuẩn / Từ chối */}
       {!isSeasonReadOnly && canReview && statusUpper !== 'VOIDED' && statusUpper !== 'VERIFIED' && (

@@ -57,14 +57,15 @@ export async function fetchCatalogIngredients(params?: {
 }
 
 export async function promoteIngredientToCoopDictionary(payload: {
-  canonical_name: string;
+  existing_ingredient_id?: string;
+  canonical_name?: string;
   aliases?: string[];
-  regulatory_status?: 'ALLOWED' | 'BANNED' | 'RESTRICTED';
+  regulatory_status?: 'ALLOWED' | 'RESTRICTED' | 'BANNED';
   category?: 'CHEMICAL' | 'BIO' | 'MINERAL' | 'FERTILIZER' | 'ADJUVANT';
   resistance_group?: string;
   formulation?: string;
   compatibility_tags?: string[];
-  default_phi_days: number;
+  default_phi_days?: number;
   recommended_dose_min?: number | null;
   recommended_dose_max?: number | null;
   dose_unit?: string;
@@ -74,7 +75,11 @@ export async function promoteIngredientToCoopDictionary(payload: {
   material_sku?: string;
   material_name?: string;
   material_unit?: string;
-}): Promise<{ ingredient: AgrochemicalIngredient; material?: any }> {
+}): Promise<{
+  ingredient?: AgrochemicalIngredient;
+  resolved_material?: any;
+  resolved_farming_log?: { id: string; phi_days: number; compatibility_status: string; ics_risk_tier: string };
+}> {
   const res: any = await apiClient.post('/agrochemical-catalog/ingredients/promote', payload);
   return res?.data?.data ?? res?.data ?? res;
 }

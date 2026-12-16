@@ -485,4 +485,111 @@ class IcsTriageV2AlgorithmAndTenantTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('data.false_positive_stats.gps_boundary', 1);
     }
+
+    public function test_external_pesticide_promote_map_recalculation_and_tenant_isolation(): void
+    {
+        Storage::fake('local');
+        config(['filesystems.evidence_disk' => 'local']);
+
+        $ctx = $this->setupFixture();
+        $photo = $this->makePatternPngDataUrl();
+
+        // Farmer logs an external unknown pesticide in Coop A
+        $logRes = $this->actingAs($ctx['farmerA'], 'sanctum')
+            ->postJson('/api/v1/farming-logs', [
+                'crop_season_id' => $ctx['seasonA']->id,
+                'plot_id' => $ctx['plotWithPolygon']->id,
+                'activity_type' => 'SPRAYING',
+                'activity_date' => now()->toDateString(),
+                'is_external_purchase' => true,
+                'gps_lat' => 11.94050,
+                'gps_lng' => 108.45850,
+                'attachment_reference' => [$photo],
+                'items' => [
+                    [
+                        'material_name' => 'Sieubao 25WP (Mua ngoài)',
+                        'item_type' => 'PESTICIDE',
+                        'active_ingredient' => 'Flonicamid Extra',
+                        'quantity_applied' => 200,
+                        'unit' => 'g',
+                        'phi_days' => 3,
+                        'is_external_purchase' => true,
+                    ],
+                    [
+                        'material_name' => 'GoldMancozeb 80WP',
+                        'item_type' => 'PESTICIDE',
+                        'active_ingredient' => 'Mancozeb La',
+                        'quantity_applied' => 300,
+                        'unit' => 'g',
+                        'phi_days' => 5,
+                        'is_external_purchase' => true,
+                    ],
+                ],
+            ])->assertStatus(201);
+
+        $item1Id = $logRes->json('data.items.0.id');
+        $item2Id = $logRes->json('data.items.1.id');
+        $this->assertTrue((bool) $logRes->json('data.items.0.is_unknown_material'));
+
+        // Cross-tenant promotion attempt targeting Coop A item from Coop B officer MUST return 403
+        $this->actingAs($ctx['officerB'], 'sanctum')
+            ->postJson('/api/v1/agrochemical-catalog/ingredients/promote', [
+                'canonical_name' => 'Flonicamid Extra',
+                'default_phi_days' => 7,
+                'farming_log_item_id' => $item1Id,
+            ])->assertStatus(403);
+
+        // Banned trade name in promote is blocked (422)
+        $this->actingAs($ctx['officerA'], 'sanctum')
+            ->postJson('/api/v1/agrochemical-catalog/ingredients/promote', [
+                'canonical_name' => 'Thuốc ngoài lạ',
+                'aliases' => ['Carbofuran 3G'],
+                'default_phi_days' => 14,
+                'farming_log_item_id' => $item1Id,
+            ])->assertStatus(422);
+
+        // 1. Officer A promotes Item 1 as new cooperative ingredient + material -> updates item, PHI (14->21) & audit
+        $promoteRes = $this->actingAs($ctx['officerA'], 'sanctum')
+            ->postJson('/api/v1/agrochemical-catalog/ingredients/promote', [
+                'canonical_name' => 'Flonicamid Extra',
+                'aliases' => ['Sieubao 25WP (Mua ngoài)'],
+                'regulatory_status' => 'ALLOWED',
+                'default_phi_days' => 21,
+                'farming_log_item_id' => $item1Id,
+                'create_material' => true,
+                'material_name' => 'Sieubao 25WP (Mua ngoài)',
+                'material_unit' => 'Gói',
+            ])->assertStatus(201);
+
+        $this->assertSame(21, (int) $promoteRes->json('data.resolved_farming_log.phi_days'));
+        $this->assertDatabaseHas('farming_log_items', [
+            'id' => $item1Id,
+            'is_unknown_material' => false,
+            'phi_days' => 21,
+        ]);
+        $this->assertDatabaseHas('materials', [
+            'cooperative_id' => $ctx['coopA']->id,
+            'name' => 'Sieubao 25WP (Mua ngoài)',
+        ]);
+        $this->assertDatabaseHas('audit_events', [
+            'action' => 'ICS_EXTERNAL_MATERIAL_RESOLVED',
+            'cooperative_id' => $ctx['coopA']->id,
+        ]);
+
+        // 2. Officer A maps Item 2 ("GoldMancozeb 80WP") to existing national Mancozeb ingredient
+        $mancozeb = \Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel::where('canonical_name', 'Mancozeb')->firstOrFail();
+        $mapRes = $this->actingAs($ctx['officerA'], 'sanctum')
+            ->postJson('/api/v1/agrochemical-catalog/ingredients/promote', [
+                'existing_ingredient_id' => $mancozeb->id,
+                'aliases' => ['GoldMancozeb 80WP'],
+                'farming_log_item_id' => $item2Id,
+            ])->assertStatus(201);
+
+        $this->assertDatabaseHas('farming_log_items', [
+            'id' => $item2Id,
+            'is_unknown_material' => false,
+            'active_ingredient' => 'Mancozeb',
+        ]);
+        $this->assertSame($ctx['coopA']->id, $mapRes->json('data.cooperative_id'));
+    }
 }

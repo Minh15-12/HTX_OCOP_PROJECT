@@ -18,6 +18,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\MemberPlotAssignmentModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
@@ -1908,5 +1909,154 @@ class FarmingLogService
                 'quarantine_until' => null,
             ]);
         }
+    }
+
+    /**
+     * Resolve an unknown/external pesticide item inside a pending or rejected farming log
+     * after an ICS officer promotes or maps it to a valid dictionary ingredient,
+     * recalculating Tank-Mix compatibility, PHI quarantine, and ICS v2 precheck tiers.
+     */
+    public function resolveExternalMaterialItem(
+        string $itemId,
+        PesticideActiveIngredientModel $ingredient,
+        string $cooperativeId,
+        ?string $actorId = null
+    ): FarmingLogModel {
+        return DB::transaction(function () use ($itemId, $ingredient, $cooperativeId, $actorId): FarmingLogModel {
+            $item = FarmingLogItemModel::with(['farmingLog.cropSeason.productionUnit'])
+                ->lockForUpdate()
+                ->find($itemId);
+
+            if (!$item || !$item->farmingLog) {
+                throw new DomainException(
+                    'Không tìm thấy dòng vật tư trong nhật ký canh tác.',
+                    'ERR_FARMING_LOG_ITEM_NOT_FOUND',
+                    ['item_id' => $itemId],
+                    404
+                );
+            }
+
+            $log = $item->farmingLog;
+            $logCoopId = $log->cropSeason?->productionUnit?->cooperative_id;
+            if ($logCoopId !== $cooperativeId) {
+                throw new DomainException(
+                    'Không có quyền chuẩn hóa vật tư cho nhật ký thuộc Hợp tác xã khác.',
+                    'ERR_TENANT_ACCESS_DENIED',
+                    ['item_id' => $itemId],
+                    403
+                );
+            }
+
+            if (in_array(strtoupper((string) $log->status), ['VERIFIED', 'VOIDED'], true)) {
+                throw new DomainException(
+                    'Nhật ký đã thẩm định hoặc đã hủy bỏ, không thể cập nhật trực tiếp.',
+                    'ERR_LOG_LOCKED',
+                    ['log_id' => $log->id],
+                    422
+                );
+            }
+
+            $updatedPhi = max((int) $item->phi_days, (int) $ingredient->default_phi_days);
+            $item->update([
+                'ingredient_id' => $ingredient->id,
+                'active_ingredient' => $ingredient->canonical_name,
+                'resistance_group' => $ingredient->resistance_group ?: $item->resistance_group,
+                'compatibility_tags_snapshot' => !empty($ingredient->compatibility_tags)
+                    ? $ingredient->compatibility_tags
+                    : $item->compatibility_tags_snapshot,
+                'phi_days' => $updatedPhi,
+                'is_unknown_material' => false,
+            ]);
+
+            $log->load(['items', 'attachments', 'material']);
+
+            $evalItems = $log->items->map(fn ($i) => [
+                'material_id' => $i->material_id,
+                'material_name' => $i->material_name,
+                'active_ingredient' => $i->active_ingredient,
+                'resistance_group' => $i->resistance_group,
+                'quantity_applied' => (float) $i->quantity_applied,
+                'unit' => $i->unit,
+                'phi_days' => (int) $i->phi_days,
+                'is_external_purchase' => (bool) $i->is_external_purchase,
+                'is_unknown_material' => (bool) $i->is_unknown_material,
+            ])->all();
+
+            $compat = $this->compatibilityService->evaluate(
+                items: $evalItems,
+                plotId: $log->plot_id,
+                activityDate: $log->activity_date?->format('Y-m-d'),
+                cooperativeId: $cooperativeId,
+                activityType: (string) $log->activity_type,
+                excludeLogId: $log->id
+            );
+
+            $maxPhi = max((int) $log->phi_days, (int) ($compat['max_phi_days'] ?? 0), (int) $log->items->max('phi_days'));
+            $policy = $this->icsPolicyService->getForCooperative($cooperativeId);
+
+            // Apply updated compatibility fields onto $log in-memory before precheck runs
+            $log->phi_days = $maxPhi;
+            $log->compatibility_status = (string) ($compat['overall_severity'] ?? $log->compatibility_status ?? 'SAFE');
+            $log->compatibility_warnings = $compat['warnings'] ?? [];
+            $log->requires_kcs_lab = (bool) ($compat['requires_kcs_lab'] ?? $log->requires_kcs_lab);
+
+            $precheck = $this->precheckService->evaluate($log, $policy, [
+                'has_unknown_material' => (bool) ($compat['has_unknown_material'] ?? false),
+                'dose_metrics' => $compat['dose_metrics'] ?? [],
+            ]);
+
+            $log->update([
+                'phi_days' => $maxPhi,
+                'compatibility_status' => $log->compatibility_status,
+                'compatibility_warnings' => $log->compatibility_warnings,
+                'requires_kcs_lab' => $log->requires_kcs_lab,
+                'ics_risk_tier' => $precheck['ics_risk_tier'] ?? $log->ics_risk_tier,
+                'precheck_results' => $precheck,
+            ]);
+
+            if ($maxPhi > 0 && $log->activity_date && $log->status !== 'REJECTED') {
+                $safetyDate = Carbon::parse($log->activity_date)->addDays($maxPhi)->format('Y-m-d');
+                $phiRow = PhiCalculationModel::where('farming_log_id', $log->id)->first();
+                if ($phiRow) {
+                    $phiRow->update([
+                        'configured_phi_days' => $maxPhi,
+                        'safety_date' => $safetyDate,
+                    ]);
+                } else {
+                    PhiCalculationModel::create([
+                        'id' => (string) Str::uuid(),
+                        'farming_log_id' => $log->id,
+                        'material_id' => $log->material_id,
+                        'application_date' => Carbon::parse($log->activity_date)->format('Y-m-d'),
+                        'configured_phi_days' => $maxPhi,
+                        'safety_date' => $safetyDate,
+                        'status' => 'ACTIVE',
+                        'source_reference' => ['source' => 'ICS_EXTERNAL_RESOLVED', 'log_id' => $log->id],
+                    ]);
+                }
+
+                if ($log->plot_id) {
+                    $this->recheckPlotQuarantineStatus($log->plot_id);
+                }
+            }
+
+            $this->auditService->log(
+                action: 'ICS_EXTERNAL_MATERIAL_RESOLVED',
+                entityType: 'FarmingLog',
+                entityId: $log->id,
+                after: [
+                    'item_id' => $item->id,
+                    'ingredient_id' => $ingredient->id,
+                    'canonical_name' => $ingredient->canonical_name,
+                    'phi_days' => $maxPhi,
+                    'compatibility_status' => $log->compatibility_status,
+                    'ics_risk_tier' => $log->ics_risk_tier,
+                ],
+                actorId: $actorId,
+                cooperativeId: $cooperativeId
+            );
+
+            return $log->fresh(['items', 'attachments']);
+        });
     }
 }

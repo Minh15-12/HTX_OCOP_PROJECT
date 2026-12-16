@@ -440,24 +440,48 @@ class AgrochemicalCatalogService
     }
 
     /**
-     * Human-in-the-loop promotion: standardizes a market pesticide encountered in field logs
-     * into the cooperative's active dictionary.
+     * Human-in-the-loop promotion: standardizes a newly encountered market pesticide
+     * (or maps an existing allowed ingredient with a new trade alias) into the
+     * cooperative's active dictionary and optionally creates a linked Material record.
      */
     public function promoteIngredientFromFieldLog(array $data, string $cooperativeId, ?string $actorId = null): PesticideActiveIngredientModel
     {
+        $aliasesRaw = is_array($data['aliases'] ?? null) ? $data['aliases'] : [];
+        $scanTerms = array_filter([
+            $data['canonical_name'] ?? null,
+            $data['material_name'] ?? null,
+            ...$aliasesRaw,
+        ]);
+
+        foreach ($scanTerms as $term) {
+            $bannedMatch = $this->detectBannedIngredient((string) $term, now(), $cooperativeId);
+            if ($bannedMatch) {
+                throw new DomainException(
+                    "Không thể chuẩn hóa [{$term}] vì chứa hoạt chất CẤM [{$bannedMatch['canonical_name']}] theo {$bannedMatch['legal_document_no']}.",
+                    'ERR_BANNED_PESTICIDE_VIOLATION',
+                    null,
+                    422
+                );
+            }
+        }
+
+        if (!empty($data['existing_ingredient_id'])) {
+            $ingredient = $this->mapExistingIngredientWithAliases(
+                ingredientId: (string) $data['existing_ingredient_id'],
+                newAliases: $aliasesRaw,
+                cooperativeId: $cooperativeId,
+                actorId: $actorId
+            );
+            $createdMaterial = $this->ensureCooperativeMaterialForIngredient($ingredient, $data, $cooperativeId, $actorId);
+            if ($createdMaterial) {
+                $ingredient->setAttribute('resolved_material', $createdMaterial->only(['id', 'sku', 'name', 'unit']));
+            }
+
+            return $ingredient;
+        }
+
         $canonical = trim((string) $data['canonical_name']);
         $norm = mb_strtolower($canonical);
-
-        // Enforce legal safety: never allow promoting an ingredient that is BANNED nationally
-        $bannedMatch = $this->detectBannedIngredient($canonical, now(), $cooperativeId);
-        if ($bannedMatch) {
-            throw new DomainException(
-                "Không thể chuẩn hóa [{$canonical}] vì chứa hoạt chất CẤM [{$bannedMatch['canonical_name']}] theo {$bannedMatch['legal_document_no']}.",
-                'ERR_BANNED_PESTICIDE_VIOLATION',
-                null,
-                422
-            );
-        }
 
         $version = $this->resolveVersionForDate(now());
         if (!$version) {
@@ -466,7 +490,7 @@ class AgrochemicalCatalogService
 
         $aliases = array_values(array_unique(array_filter(array_map(
             fn ($a) => mb_strtolower(trim((string) $a)),
-            array_merge([$canonical], is_array($data['aliases'] ?? null) ? $data['aliases'] : [])
+            array_merge([$canonical], $aliasesRaw)
         ))));
 
         $ingredient = DB::transaction(function () use ($version, $cooperativeId, $canonical, $norm, $aliases, $data, $actorId): PesticideActiveIngredientModel {
@@ -490,11 +514,20 @@ class AgrochemicalCatalogService
                 ->where('normalized_name', $norm)
                 ->first();
 
+            $regStatus = strtoupper(trim((string) ($data['regulatory_status'] ?? 'ALLOWED')));
+            if (!in_array($regStatus, ['ALLOWED', 'RESTRICTED'], true)) {
+                $regStatus = 'ALLOWED';
+            }
+
+            $mergedAliases = $existing && is_array($existing->aliases)
+                ? array_values(array_unique(array_merge($existing->aliases, $aliases)))
+                : $aliases;
+
             $attrs = [
                 'canonical_name' => $canonical,
                 'normalized_name' => $norm,
-                'aliases' => $aliases,
-                'regulatory_status' => 'ALLOWED',
+                'aliases' => $mergedAliases,
+                'regulatory_status' => $regStatus,
                 'category' => strtoupper((string) ($data['category'] ?? 'CHEMICAL')),
                 'resistance_group' => $data['resistance_group'] ?? null,
                 'formulation' => $data['formulation'] ?? null,
@@ -530,9 +563,190 @@ class AgrochemicalCatalogService
             return $saved;
         });
 
+        $createdMaterial = $this->ensureCooperativeMaterialForIngredient($ingredient, $data, $cooperativeId, $actorId);
+        if ($createdMaterial) {
+            $ingredient->setAttribute('resolved_material', $createdMaterial->only(['id', 'sku', 'name', 'unit']));
+        }
+
         AgrochemicalCacheKeys::bumpTenantVersionHash($cooperativeId);
 
         return $ingredient;
+    }
+
+    /**
+     * Map an external commercial name to an existing allowed catalog ingredient without
+     * mutating global national rows (clones a cooperative override when needed).
+     *
+     * @param  array<int, string>  $newAliases
+     */
+    private function mapExistingIngredientWithAliases(
+        string $ingredientId,
+        array $newAliases,
+        string $cooperativeId,
+        ?string $actorId
+    ): PesticideActiveIngredientModel {
+        $target = PesticideActiveIngredientModel::find($ingredientId);
+        if (!$target || ($target->cooperative_id !== null && $target->cooperative_id !== $cooperativeId)) {
+            throw new DomainException(
+                'Không tìm thấy hoạt chất mục tiêu trong danh mục hợp lệ của HTX.',
+                'ERR_INGREDIENT_NOT_FOUND',
+                ['ingredient_id' => $ingredientId],
+                404
+            );
+        }
+
+        if (strtoupper((string) $target->regulatory_status) === 'BANNED') {
+            throw new DomainException(
+                "Không thể ánh xạ vào hoạt chất CẤM [{$target->canonical_name}].",
+                'ERR_BANNED_PESTICIDE_VIOLATION',
+                null,
+                422
+            );
+        }
+
+        $cleanAliases = array_values(array_unique(array_filter(array_map(
+            fn ($a) => mb_strtolower(trim((string) $a)),
+            $newAliases
+        ))));
+
+        if (empty($cleanAliases)) {
+            return $target;
+        }
+
+        $saved = DB::transaction(function () use ($target, $cleanAliases, $cooperativeId, $actorId): PesticideActiveIngredientModel {
+            if ($target->cooperative_id === $cooperativeId) {
+                $merged = array_values(array_unique(array_merge(
+                    is_array($target->aliases) ? $target->aliases : [],
+                    $cleanAliases
+                )));
+                $target->update(['aliases' => $merged]);
+                $result = $target->fresh();
+            } else {
+                $coopOverride = PesticideActiveIngredientModel::where('catalog_version_id', $target->catalog_version_id)
+                    ->where('cooperative_id', $cooperativeId)
+                    ->where('normalized_name', $target->normalized_name)
+                    ->first();
+
+                $merged = array_values(array_unique(array_merge(
+                    is_array($target->aliases) ? $target->aliases : [],
+                    is_array($coopOverride?->aliases) ? $coopOverride->aliases : [],
+                    $cleanAliases
+                )));
+
+                if ($coopOverride) {
+                    $coopOverride->update(['aliases' => $merged]);
+                    $result = $coopOverride->fresh();
+                } else {
+                    $result = PesticideActiveIngredientModel::create([
+                        'id' => (string) Str::uuid(),
+                        'catalog_version_id' => $target->catalog_version_id,
+                        'cooperative_id' => $cooperativeId,
+                        'canonical_name' => $target->canonical_name,
+                        'normalized_name' => $target->normalized_name,
+                        'aliases' => $merged,
+                        'regulatory_status' => $target->regulatory_status,
+                        'category' => $target->category,
+                        'resistance_group' => $target->resistance_group,
+                        'formulation' => $target->formulation,
+                        'compatibility_tags' => $target->compatibility_tags ?? [],
+                        'default_phi_days' => (int) $target->default_phi_days,
+                        'recommended_dose_min' => $target->recommended_dose_min,
+                        'recommended_dose_max' => $target->recommended_dose_max,
+                        'dose_unit' => $target->dose_unit,
+                        'safety_notes' => $target->safety_notes ?: 'Ánh xạ biệt danh thuốc mua ngoài HTX',
+                        'is_active' => true,
+                    ]);
+                }
+            }
+
+            $this->auditService->log(
+                action: 'AGROCHEM_INGREDIENT_ALIAS_MAPPED',
+                entityType: 'PesticideActiveIngredient',
+                entityId: $result->id,
+                after: ['aliases' => $result->aliases],
+                actorId: $actorId,
+                cooperativeId: $cooperativeId
+            );
+
+            return $result;
+        });
+
+        AgrochemicalCacheKeys::bumpTenantVersionHash($cooperativeId);
+
+        return $saved;
+    }
+
+    /**
+     * Optionally register an external market product in the cooperative's Material catalog
+     * linked to the promoted active ingredient (inventory starts at 0 without fake stock).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function ensureCooperativeMaterialForIngredient(
+        PesticideActiveIngredientModel $ingredient,
+        array $data,
+        string $cooperativeId,
+        ?string $actorId
+    ): ?MaterialModel {
+        if (empty($data['create_material']) || !Schema::hasTable('materials')) {
+            return null;
+        }
+
+        $materialName = trim((string) ($data['material_name'] ?? ''));
+        if ($materialName === '') {
+            return null;
+        }
+
+        $existing = MaterialModel::withoutTenantScope()
+            ->where('cooperative_id', $cooperativeId)
+            ->where(function ($q) use ($materialName, $data) {
+                $q->whereRaw('LOWER(name) = ?', [mb_strtolower($materialName)]);
+                if (!empty($data['material_sku'])) {
+                    $q->orWhere('sku', strtoupper(trim((string) $data['material_sku'])));
+                }
+            })
+            ->first();
+
+        if ($existing) {
+            if (!$existing->active_ingredient_id) {
+                $existing->update(['active_ingredient_id' => $ingredient->id]);
+            }
+
+            return $existing;
+        }
+
+        $sku = !empty($data['material_sku'])
+            ? strtoupper(trim((string) $data['material_sku']))
+            : 'BVTV-EXT-'.strtoupper(Str::random(6));
+
+        $material = MaterialModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $cooperativeId,
+            'sku' => $sku,
+            'name' => $materialName,
+            'category' => 'PESTICIDE',
+            'is_durable_tool' => false,
+            'unit' => trim((string) ($data['material_unit'] ?? 'Gói')),
+            'status' => 'ACTIVE',
+            'regulatory_status' => 'ALLOWED',
+            'active_ingredient_id' => $ingredient->id,
+            'safety_information' => [
+                'active_ingredient' => $ingredient->canonical_name,
+                'phi_days' => (int) $ingredient->default_phi_days,
+                'source' => 'PROMOTED_FROM_ICS',
+            ],
+        ]);
+
+        $this->auditService->log(
+            action: 'MATERIAL_CREATED_FROM_ICS_PROMOTION',
+            entityType: 'Material',
+            entityId: $material->id,
+            after: ['sku' => $material->sku, 'name' => $material->name, 'ingredient_id' => $ingredient->id],
+            actorId: $actorId,
+            cooperativeId: $cooperativeId
+        );
+
+        return $material;
     }
 
     public function listRules(?string $cooperativeId = null): Collection
