@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Shared\Domain\Contracts\MalwareScannerInterface;
+use App\Shared\Infrastructure\Security\ClamAvInstreamScanner;
+use App\Shared\Infrastructure\Security\EicarPatternScanner;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
@@ -20,7 +23,20 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(MalwareScannerInterface::class, function () {
+            $driver = (string) config('security.malware_scan.driver', 'clamav');
+
+            if ($driver === 'eicar_pattern') {
+                return new EicarPatternScanner;
+            }
+
+            return new ClamAvInstreamScanner(
+                host: (string) config('security.malware_scan.clamav.host', '127.0.0.1'),
+                port: (int) config('security.malware_scan.clamav.port', 3310),
+                timeoutSeconds: (int) config('security.malware_scan.clamav.timeout_seconds', 15),
+                chunkBytes: (int) config('security.malware_scan.clamav.chunk_bytes', 65536),
+            );
+        });
     }
 
     /**

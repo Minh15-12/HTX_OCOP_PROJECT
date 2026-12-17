@@ -51,11 +51,11 @@ export const ProductKpiCards: React.FC<ProductKpiCardsProps> = ({
             <Star className="w-4 h-4 fill-sky-500 text-sky-500" /> Sản Phẩm 3 Sao OCOP
           </span>
           <span className="text-[10px] bg-sky-100 text-sky-800 px-2 py-0.5 rounded-full font-black">
-            CẤP HUYỆN
+            CẤP TỈNH
           </span>
         </div>
         <div className="text-2xl font-black text-sky-700 mt-2">{totalStar3} sản phẩm</div>
-        <div className="text-[11px] text-slate-500 mt-1">UBND Huyện/Thành phố công nhận</div>
+        <div className="text-[11px] text-slate-500 mt-1">UBND Tỉnh công nhận (QĐ 1489)</div>
       </div>
 
       <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-subtle">

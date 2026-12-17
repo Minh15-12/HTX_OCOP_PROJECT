@@ -1,5 +1,4 @@
 import { ApiErrorResponse } from '@/types/common';
-import { tokenStorage } from './tokenStorage';
 
 export interface FormattedError {
   status: number;
@@ -64,10 +63,6 @@ export function parseApiError(error: any): FormattedError {
 
   // 1. Handle HTTP 401 Unauthorized
   if (status === 401) {
-    tokenStorage.clearAll();
-    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/auth/')) {
-      window.location.href = '/auth/login?reason=session_expired';
-    }
     return {
       status: 401,
       code: 'UNAUTHORIZED',

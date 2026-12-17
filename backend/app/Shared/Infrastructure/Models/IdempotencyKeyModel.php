@@ -19,6 +19,7 @@ class IdempotencyKeyModel extends Model
         'user_id',
         'request_method',
         'request_path',
+        'request_hash',
         'response_code',
         'response_body',
         'expires_at',

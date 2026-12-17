@@ -14,9 +14,12 @@ import {
   Calendar,
   AlertTriangle,
   Search,
+  Edit3,
 } from 'lucide-react';
 import { FieldPlotSelectorCard, FieldPlotItem } from '../components/field/FieldPlotSelectorCard';
 import { FieldLogQuickForm } from '../components/field/FieldLogQuickForm';
+import { CorrectRejectedLogModal } from '../components/field/CorrectRejectedLogModal';
+import { FieldRejectedAndGuideSection } from '../components/field/FieldRejectedAndGuideSection';
 import { fetchAllPlots, FarmPlot } from '@/services/farmPlotApi';
 import { fetchCropSeasons, CropSeason } from '@/services/cropSeasonApi';
 import { fetchFarmingLogs, createFarmingLog } from '@/services/farmingLogApi';
@@ -40,6 +43,7 @@ export const FieldLogEntryPage: React.FC = () => {
   const [offlineCount, setOfflineCount] = useState<number>(0);
   const [isSyncingOffline, setIsSyncingOffline] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
+  const [editingLogForCorrection, setEditingLogForCorrection] = useState<FarmingLog | null>(null);
 
   // Monitor network status & IndexedDB offline queue
   useEffect(() => {
@@ -212,13 +216,15 @@ export const FieldLogEntryPage: React.FC = () => {
     return rawPlots.find((p) => p.id === selectedPlot?.id) || null;
   }, [rawPlots, selectedPlot]);
 
-  // Lọc các mùa vụ phù hợp với vùng sản xuất của thửa đất đang chọn
+  // Lọc các mùa vụ phù hợp với vùng sản xuất của thửa đất đang chọn (không fallback chéo vùng gây lỗi 400)
   const availableSeasons = useMemo(() => {
-    const nonClosed = seasons.filter((s) => s.status !== 'COMPLETED' && s.status !== 'CANCELLED');
-    const pool = nonClosed.length > 0 ? nonClosed : seasons;
-    if (!activeRawPlot?.production_unit_id) return pool;
-    const matched = pool.filter((s) => s.production_unit_id === activeRawPlot.production_unit_id);
-    return matched.length > 0 ? matched : pool;
+    const unitScoped = activeRawPlot?.production_unit_id
+      ? seasons.filter((s) => s.production_unit_id === activeRawPlot.production_unit_id)
+      : seasons;
+    const nonClosed = unitScoped.filter(
+      (s) => s.status !== 'COMPLETED' && s.status !== 'CANCELLED' && s.logbook_status !== 'FROZEN_ARCHIVED'
+    );
+    return nonClosed.length > 0 ? nonClosed : unitScoped;
   }, [seasons, activeRawPlot]);
 
   useEffect(() => {
@@ -280,20 +286,22 @@ export const FieldLogEntryPage: React.FC = () => {
     return { plotGpsLat: lat, plotGpsLng: lng, plotBoundary: boundary };
   }, [activeRawPlot]);
 
-  // Filter recent logs for selected plot
+  // Filter recent logs for selected plot (newest created_at first so newly submitted logs appear immediately)
   const recentLogs = useMemo(() => {
-    if (!selectedPlot) return allLogs.slice(0, 5);
-    const filtered = allLogs.filter((l) => l.plot_id === selectedPlot.id || l.plot_code === selectedPlot.plot_code);
-    return filtered.length > 0 ? filtered.slice(0, 5) : allLogs.slice(0, 5);
+    const base = selectedPlot
+      ? allLogs.filter((l) => l.plot_id === selectedPlot.id || l.plot_code === selectedPlot.plot_code)
+      : allLogs;
+    const pool = base.length > 0 ? base : allLogs;
+    return [...pool]
+      .sort((a, b) => (b.created_at || b.activity_date || '').localeCompare(a.created_at || a.activity_date || ''))
+      .slice(0, 5);
   }, [allLogs, selectedPlot]);
 
-  // Các nhật ký bị từ chối thẩm định ICS cần giải trình/sửa lại
+  // Các nhật ký bị từ chối thẩm định ICS cần giải trình/sửa lại trên toàn bộ thửa phụ trách
   const rejectedLogs = useMemo(() => {
     const plotIds = new Set(plots.map((p) => p.id));
-    return allLogs.filter(
-      (l) => l.status === 'REJECTED' && (selectedPlot ? l.plot_id === selectedPlot.id : plotIds.has(l.plot_id))
-    );
-  }, [allLogs, plots, selectedPlot]);
+    return allLogs.filter((l) => l.status === 'REJECTED' && (plotIds.size === 0 || plotIds.has(l.plot_id)));
+  }, [allLogs, plots]);
 
   const handleFormSubmit = async (payload: FarmingLogPayload) => {
     setIsSubmitting(true);
@@ -391,6 +399,20 @@ export const FieldLogEntryPage: React.FC = () => {
         </div>
       )}
 
+      {/* 1.5. Cảnh báo nhật ký bị trả về (toàn bộ thửa phụ trách) & Hướng dẫn 3 bước cho bà con */}
+      <FieldRejectedAndGuideSection
+        rejectedLogs={rejectedLogs}
+        isManagerOrOfficer={isManagerOrOfficer}
+        onStartCorrection={(rl) => {
+          const matchedPlot = plots.find((p) => p.id === rl.plot_id);
+          if (matchedPlot) {
+            setSelectedPlot(matchedPlot);
+          }
+          setEditingLogForCorrection(rl);
+        }}
+        onNavigateLogbook={() => navigate('/agriculture/logs')}
+      />
+
       {/* 2. Thửa đất canh tác (Assigned Plots) */}
       <section className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-1">
@@ -459,42 +481,6 @@ export const FieldLogEntryPage: React.FC = () => {
         )}
       </section>
 
-      {/* 2.5. Cảnh báo Nhật ký bị từ chối thẩm định ICS */}
-      {rejectedLogs.length > 0 && (
-        <div className="rounded-2xl border-2 border-rose-300 bg-rose-50 p-4 space-y-2 text-xs text-rose-950 shadow-xs">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2 font-black text-rose-800">
-              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>
-                Có {rejectedLogs.length} nhật ký bị từ chối thẩm định ICS — cần kiểm tra &amp; ghi lại/giải trình:
-              </span>
-            </div>
-            {isManagerOrOfficer && (
-              <button
-                type="button"
-                onClick={() => navigate('/agriculture/logs')}
-                className="px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold text-[11px] transition cursor-pointer"
-              >
-                Mở Sổ Hậu Kiểm để sửa
-              </button>
-            )}
-          </div>
-          <div className="space-y-1.5">
-            {rejectedLogs.slice(0, 3).map((rl) => (
-              <div key={rl.id} className="p-2 rounded-xl bg-white/80 border border-rose-200 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="font-mono font-bold text-rose-900">{rl.plot_code}</span>
-                  <span className="text-slate-500 mx-1.5">&bull; {rl.activity_date}</span>
-                  <span className="font-semibold text-rose-800">
-                    Lý do: {rl.rejection_reason || 'Cần bổ sung thông tin giải trình'}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
       {/* 3. Form Ghi nhật ký nhanh (Form tác nghiệp) */}
       <section className="rounded-3xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm space-y-4">
         <div className="border-b border-slate-100 pb-3 flex items-center justify-between">
@@ -533,6 +519,21 @@ export const FieldLogEntryPage: React.FC = () => {
           </div>
         </div>
 
+        {selectedPlot?.is_in_quarantine && (
+          <div className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-3.5 text-xs text-amber-950 flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div className="space-y-0.5 break-words whitespace-normal">
+              <p className="font-black text-amber-900">
+                Cảnh báo cách ly PHI trên thửa {selectedPlot.plot_code}: Còn {selectedPlot.phi_days_remaining} ngày cách ly
+                {selectedPlot.safe_harvest_date ? ` (an toàn thu hoạch từ ${selectedPlot.safe_harvest_date})` : ''}.
+              </p>
+              <p className="text-[11.5px] text-amber-800 font-medium leading-relaxed">
+                Hệ thống sẽ <strong>khóa ghi nhận Thu hoạch</strong> cho đến hết thời gian cách ly thuốc BVTV. Bà con vẫn ghi bình thường các việc chăm sóc, tưới nước hoặc bón phân hữu cơ.
+              </p>
+            </div>
+          </div>
+        )}
+
         {selectedPlot ? (
           <FieldLogQuickForm
             selectedPlotId={selectedPlot.id}
@@ -542,7 +543,13 @@ export const FieldLogEntryPage: React.FC = () => {
             plotGpsLng={plotGpsLng}
             plotBoundary={plotBoundary}
             expectedHarvestStart={(activeSeason as any)?.expected_harvest_start || activeSeason?.start_date}
-            onSuccess={() => refetchLogs()}
+            isPlotQuarantined={selectedPlot.is_in_quarantine}
+            quarantineSafeDate={selectedPlot.safe_harvest_date}
+            quarantineDaysRemaining={selectedPlot.phi_days_remaining}
+            onSuccess={() => {
+              void refetchLogs();
+              void getOfflineQueueAsync().then((q) => setOfflineCount(q.length));
+            }}
             onSubmit={handleFormSubmit}
             isSubmitting={isSubmitting}
           />
@@ -610,6 +617,10 @@ export const FieldLogEntryPage: React.FC = () => {
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
                             ✕ Bị từ chối ICS
                           </span>
+                        ) : log.status === 'VOIDED' ? (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-200 text-slate-700 border border-slate-300 line-through">
+                            🚫 Đã hủy (VOIDED)
+                          </span>
                         ) : (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
                             ⏳ Chờ thẩm định
@@ -649,24 +660,55 @@ export const FieldLogEntryPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* PHI status badge */}
-                  {log.phi_days && log.phi_days > 0 ? (
-                    <div className="shrink-0 flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
-                      <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Cách ly {log.phi_days} ngày (đến {log.safe_harvest_date})</span>
-                    </div>
-                  ) : (
-                    <div className="shrink-0 flex items-center gap-1 text-emerald-700 text-xs font-semibold">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>An toàn thu hoạch</span>
-                    </div>
-                  )}
+                  {/* PHI status badge & Correction trigger */}
+                  <div className="shrink-0 flex items-center gap-2 flex-wrap">
+                    {log.status === 'VOIDED' ? (
+                      <span className="px-2.5 py-1 rounded-xl bg-slate-200 text-slate-700 text-[11px] font-bold">
+                        Đã hủy (VOIDED)
+                      </span>
+                    ) : log.phi_days && log.phi_days > 0 ? (
+                      <div className="flex items-center gap-1.5 px-3 py-1 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+                        <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
+                        <span>Cách ly {log.phi_days} ngày (đến {log.safe_harvest_date})</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1 text-emerald-700 text-xs font-semibold">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>An toàn thu hoạch</span>
+                      </div>
+                    )}
+
+                    {(log.status === 'REJECTED' || log.status === 'SUBMITTED') && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingLogForCorrection(log)}
+                        className="px-2.5 py-1 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[11px] font-bold flex items-center gap-1 transition cursor-pointer"
+                      >
+                        <Edit3 className="w-3 h-3" />
+                        <span>{log.status === 'REJECTED' ? 'Giải trình' : 'Sửa / Hủy'}</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
         )}
       </section>
+
+      <CorrectRejectedLogModal
+        isOpen={Boolean(editingLogForCorrection)}
+        onClose={() => setEditingLogForCorrection(null)}
+        log={editingLogForCorrection}
+        onSuccess={() => {
+          void queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
+          void queryClient.invalidateQueries({ queryKey: ['farmingLogsPendingSummary'] });
+          void queryClient.invalidateQueries({ queryKey: ['pendingFarmingLogsDashboard'] });
+          void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+          void queryClient.invalidateQueries({ queryKey: ['farmPlots'] });
+          void refetchLogs();
+        }}
+      />
     </div>
   );
 };

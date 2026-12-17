@@ -59,8 +59,8 @@ export const OcopCertificationLifecycleCard: React.FC<OcopCertificationLifecycle
             <div className="space-y-1.5 pt-1">
               {certifiedDossiers.slice(0, 2).map((d) => (
                 <div key={d.id} className="p-2 bg-white rounded-lg border border-emerald-100 flex items-center justify-between text-[11px]">
-                  <span className="font-bold text-slate-800 truncate max-w-[170px]">{d.productName}</span>
-                  <span className="text-emerald-700 font-mono font-bold shrink-0">Hiệu lực 2025–2028</span>
+                  <span className="font-bold text-slate-800 break-words whitespace-normal">{d.productName}</span>
+                  <span className="text-emerald-700 font-mono font-bold shrink-0">Hiệu lực 36 tháng</span>
                 </div>
               ))}
             </div>

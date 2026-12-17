@@ -23,6 +23,7 @@ class MaterialBatchModel extends Model
         'batch_number',
         'quantity',
         'initial_quantity',
+        'disposed_quantity',
         'unit_cost',
         'manufactured_at',
         'expired_at',
@@ -32,6 +33,7 @@ class MaterialBatchModel extends Model
     protected $casts = [
         'quantity' => 'decimal:4',
         'initial_quantity' => 'decimal:4',
+        'disposed_quantity' => 'decimal:4',
         'unit_cost' => 'decimal:2',
         'manufactured_at' => 'date',
         'expired_at' => 'date',

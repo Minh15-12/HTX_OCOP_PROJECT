@@ -8,7 +8,9 @@ use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Agriculture\Application\Services\AgrochemicalCatalogService;
 use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonBomModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
@@ -25,6 +27,7 @@ use Modules\Inventory\Infrastructure\Persistence\Models\StockCountModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueLineModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockReceiptModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\WarehouseModel;
 
 class StockIssueService
 {
@@ -34,7 +37,8 @@ class StockIssueService
         private readonly AuditService $auditService,
         private readonly AccountingPeriodService $accountingPeriodService,
         private readonly JournalPostingService $journalPostingService,
-        private readonly StockPendingNotifier $stockPendingNotifier
+        private readonly StockPendingNotifier $stockPendingNotifier,
+        private readonly AgrochemicalCatalogService $agrochemicalCatalogService
     ) {}
 
     public function listIssues(array $filters = [], int $perPage = 15, string $sort = '-issue_date'): LengthAwarePaginator
@@ -127,15 +131,7 @@ class StockIssueService
             throw new DomainException("Mã phiếu xuất kho [{$issueNumber}] đã tồn tại", 'DUPLICATE_ISSUE_NUMBER', null, 409);
         }
 
-        if (!empty($dto->cropSeasonId)) {
-            $cropSeason = \Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel::with('productionUnit')->find($dto->cropSeasonId);
-            if (!$cropSeason || $cropSeason->productionUnit?->cooperative_id !== $coopId) {
-                throw new DomainException('Mùa vụ liên kết không tồn tại hoặc không thuộc HTX hiện tại', 'CROP_SEASON_NOT_FOUND', null, 404);
-            }
-            if (in_array($cropSeason->status, ['COMPLETED', 'CANCELLED'], true)) {
-                throw new DomainException('Không thể lập phiếu xuất vật tư cho mùa vụ đã kết thúc hoặc đã hủy', 'SEASON_CLOSED', null, 400);
-            }
-        }
+        $this->assertForeignKeysBelongToCooperative($coopId, $dto->warehouseId, $dto->memberId, $dto->cropSeasonId);
 
         $issueModel = DB::transaction(function () use ($dto, $coopId, $issueNumber) {
             $totalAmount = 0.0;
@@ -153,6 +149,9 @@ class StockIssueService
                 if (!$material) {
                     throw new DomainException("Vật tư [{$lineDto->materialId}] không tồn tại trong HTX", 'MATERIAL_NOT_FOUND', null, 404);
                 }
+
+                $issueDateCarbon = Carbon::parse($dto->issueDate);
+                $this->assertMaterialAllowedForIssue($material, $issueDateCarbon, $coopId);
 
                 $lineAmount = $lineDto->quantity * $lineDto->unitPrice;
                 $totalAmount += $lineAmount;
@@ -301,49 +300,84 @@ class StockIssueService
             $postingDate = $lockedIssue->issue_date?->format('Y-m-d') ?? now()->toDateString();
             $this->accountingPeriodService->assertPostingDateOpen($lockedIssue->cooperative_id, $postingDate);
 
-            // Check member credit limit if issued on credit (strictly block when credit_limit <= 0!)
-            if ($lockedIssue->is_credit && $lockedIssue->member_id) {
-                $member = MemberModel::find($lockedIssue->member_id);
-                $existingCreditDebt = (float) ReceivablePayableModel::where(function ($q) use ($lockedIssue) {
-                    $q->where('counterparty_id', $lockedIssue->member_id)
-                        ->orWhere('member_id', $lockedIssue->member_id);
-                })
-                    ->where('debt_type', 'RECEIVABLE')
-                    ->where('outstanding_amount', '>', 0)
-                    ->whereNotIn('status', ['PAID', 'SETTLED', 'CANCELLED'])
-                    ->sum('outstanding_amount');
+            // Check member eligibility & credit limit under lock when member_id is present
+            if ($lockedIssue->member_id) {
+                $member = MemberModel::where('cooperative_id', $lockedIssue->cooperative_id)
+                    ->where('id', $lockedIssue->member_id)
+                    ->lockForUpdate()
+                    ->first();
 
-                $newTotal = $existingCreditDebt + (float) $lockedIssue->total_amount;
-                $creditLimit = (float) ($member->credit_limit ?? 0);
-                if ($newTotal > $creditLimit) {
+                if (!$member || $member->status !== 'ACTIVE') {
                     throw new DomainException(
-                        "Giá trị xuất nợ [{$lockedIssue->total_amount}] làm tổng nợ [{$newTotal}] vượt quá trần tín dụng [{$creditLimit}] của xã viên",
-                        'ERR_MEMBER_CREDIT_LIMIT_EXCEEDED',
+                        'Xã viên không tồn tại hoặc không ở trạng thái hoạt động (ACTIVE), bị khóa xuất kho vật tư!',
+                        'MEMBER_NOT_ACTIVE_FOR_ISSUE',
                         null,
                         422
                     );
                 }
+
+                if ($lockedIssue->is_credit) {
+                    $existingCreditDebt = (float) ReceivablePayableModel::where(function ($q) use ($lockedIssue) {
+                        $q->where('counterparty_id', $lockedIssue->member_id)
+                            ->orWhere('member_id', $lockedIssue->member_id);
+                    })
+                        ->where('debt_type', 'RECEIVABLE')
+                        ->where('outstanding_amount', '>', 0)
+                        ->whereNotIn('status', ['PAID', 'SETTLED', 'CANCELLED', 'WRITTEN_OFF'])
+                        ->sum('outstanding_amount');
+
+                    $newTotal = $existingCreditDebt + (float) $lockedIssue->total_amount;
+                    $creditLimit = (float) ($member->credit_limit ?? 0);
+
+                    if ($newTotal > $creditLimit) {
+                        throw new DomainException(
+                            "Giá trị xuất nợ [{$lockedIssue->total_amount}] làm tổng nợ [{$newTotal}] vượt quá trần tín dụng [{$creditLimit}] của xã viên",
+                            'ERR_MEMBER_CREDIT_LIMIT_EXCEEDED',
+                            null,
+                            422
+                        );
+                    }
+                }
             }
 
-            $cogsTotal = 0.0;
-
-            // Lock materials & warehouse-scoped FEFO batches to prevent concurrent stock depletion
+            // Accumulate total requested quantity per material_id so duplicate lines cannot bypass available stock check
+            $requestedTotalsByMaterial = [];
             foreach ($lockedIssue->lines as $line) {
-                $mat = MaterialModel::where('id', $line->material_id)->lockForUpdate()->first();
+                $requestedTotalsByMaterial[$line->material_id] = ($requestedTotalsByMaterial[$line->material_id] ?? 0.0) + (float) $line->quantity;
+            }
 
-                $availableStock = $this->materialService->calculateAvailableStock($line->material_id);
-                if ($availableStock < (float) $line->quantity) {
+            $postingDateCarbon = Carbon::parse($postingDate);
+            $lockedMaterials = [];
+            foreach ($requestedTotalsByMaterial as $materialId => $totalRequestedQty) {
+                $mat = MaterialModel::where('id', $materialId)->lockForUpdate()->first();
+                if (!$mat) {
+                    throw new DomainException("Vật tư [{$materialId}] không tồn tại trong HTX", 'MATERIAL_NOT_FOUND', null, 404);
+                }
+
+                $this->assertMaterialAllowedForIssue($mat, $postingDateCarbon, $lockedIssue->cooperative_id);
+
+                $availableStock = $this->materialService->calculateAvailableStock($materialId);
+                if ($availableStock < $totalRequestedQty) {
                     throw new DomainException(
-                        "Tồn kho khả dụng của vật tư [{$mat->name} ({$mat->sku})] không đủ để xuất! Khả dụng: {$availableStock} {$mat->unit}, Yêu cầu xuất: {$line->quantity} {$mat->unit}",
+                        "Tồn kho khả dụng của vật tư [{$mat->name} ({$mat->sku})] không đủ để xuất! Khả dụng: {$availableStock} {$mat->unit}, Yêu cầu xuất: {$totalRequestedQty} {$mat->unit}",
                         'INSUFFICIENT_STOCK',
                         null,
                         400
                     );
                 }
+                $lockedMaterials[$materialId] = $mat;
+            }
+
+            $cogsTotal = 0.0;
+
+            // Deduct warehouse-scoped FEFO batches safely under lock (never picking DISPOSED or expired batches)
+            foreach ($lockedIssue->lines as $line) {
+                $mat = $lockedMaterials[$line->material_id];
 
                 $needed = (float) $line->quantity;
                 $batchQuery = MaterialBatchModel::where('material_id', $line->material_id)
                     ->where('cooperative_id', $lockedIssue->cooperative_id)
+                    ->where('status', '!=', 'DISPOSED')
                     ->where('quantity', '>', 0)
                     ->when($lockedIssue->warehouse_id, function ($q) use ($lockedIssue) {
                         $q->where(function ($sub) use ($lockedIssue) {
@@ -653,6 +687,13 @@ class StockIssueService
             throw new DomainException('Phiếu xuất kho phải chứa ít nhất 1 dòng vật tư', 'EMPTY_ISSUE_LINES', null, 400);
         }
 
+        $this->assertForeignKeysBelongToCooperative(
+            $issue->cooperative_id,
+            $dto->warehouseId ?? $issue->warehouse_id,
+            $dto->memberId,
+            $dto->cropSeasonId
+        );
+
         return DB::transaction(function () use ($issue, $dto) {
             $before = $issue->toArray();
             $totalAmount = 0.0;
@@ -668,6 +709,8 @@ class StockIssueService
                 if (!$material) {
                     throw new DomainException("Vật tư [{$lineDto->materialId}] không tồn tại trong HTX", 'MATERIAL_NOT_FOUND', null, 404);
                 }
+                $issueDateCarbon = Carbon::parse($dto->issueDate);
+                $this->assertMaterialAllowedForIssue($material, $issueDateCarbon, $issue->cooperative_id);
                 $lineAmount = $lineDto->quantity * $lineDto->unitPrice;
                 $totalAmount += $lineAmount;
                 StockIssueLineModel::create([
@@ -734,25 +777,37 @@ class StockIssueService
     public function cancelIssue(string $id): StockIssueModel
     {
         $issue = $this->getIssueById($id);
-        $domainEntity = new StockIssue(
-            id: $issue->id,
-            cooperativeId: $issue->cooperative_id,
-            issueNumber: $issue->issue_number,
-            issueDate: $issue->issue_date->format('Y-m-d'),
-            status: $issue->status
-        );
-        $domainEntity->cancel();
-        $issue->update(['status' => $domainEntity->status]);
 
-        $this->auditService->log(
-            action: 'STOCK_ISSUE_CANCELLED',
-            entityType: 'StockIssue',
-            entityId: $issue->id,
-            after: $issue->toArray(),
-            cooperativeId: $issue->cooperative_id
-        );
+        return DB::transaction(function () use ($issue) {
+            $lockedIssue = StockIssueModel::where('id', $issue->id)
+                ->where('cooperative_id', $issue->cooperative_id)
+                ->lockForUpdate()
+                ->first();
 
-        return $issue->fresh(['lines.material', 'warehouse', 'creator', 'approver', 'member', 'cropSeason']);
+            if (!$lockedIssue) {
+                throw new DomainException('Phiếu xuất kho không tồn tại', 'STOCK_ISSUE_NOT_FOUND', null, 404);
+            }
+
+            $domainEntity = new StockIssue(
+                id: $lockedIssue->id,
+                cooperativeId: $lockedIssue->cooperative_id,
+                issueNumber: $lockedIssue->issue_number,
+                issueDate: $lockedIssue->issue_date->format('Y-m-d'),
+                status: $lockedIssue->status
+            );
+            $domainEntity->cancel();
+            $lockedIssue->update(['status' => $domainEntity->status]);
+
+            $this->auditService->log(
+                action: 'STOCK_ISSUE_CANCELLED',
+                entityType: 'StockIssue',
+                entityId: $lockedIssue->id,
+                after: $lockedIssue->toArray(),
+                cooperativeId: $lockedIssue->cooperative_id
+            );
+
+            return $lockedIssue->fresh(['lines.material', 'warehouse', 'creator', 'approver', 'member', 'cropSeason']);
+        });
     }
 
     public function getPendingSummary(): array
@@ -787,5 +842,71 @@ class StockIssueService
             'open_stock_counts_count' => $openStockCountsCount,
             'total_pending_actions' => $pendingIssuesCount + $pendingReceiptsCount,
         ];
+    }
+
+    private function assertMaterialAllowedForIssue(MaterialModel $material, Carbon $issueDate, string $coopId): void
+    {
+        if ($material->regulatory_status === 'REGULATORY_RESTRICTED') {
+            throw new DomainException(
+                "Vật tư [{$material->name}] đã bị đình chỉ xuất kho do chứa hoạt chất cấm lưu hành".($material->restricted_reason ? ": {$material->restricted_reason}" : '.'),
+                'ERR_MATERIAL_REGULATORY_RESTRICTED',
+                null,
+                422
+            );
+        }
+
+        if ($material->category === 'PESTICIDE' || !empty($material->active_ingredient)) {
+            $lookupText = trim(($material->active_ingredient ?? '').' '.$material->name);
+            $banned = $this->agrochemicalCatalogService->detectBannedIngredient($lookupText, $issueDate, $coopId);
+            if ($banned !== null) {
+                throw new DomainException(
+                    "Vật tư [{$material->name}] chứa hoạt chất cấm [{$banned['canonical_name']}] theo danh mục hiệu lực ngày {$issueDate->format('Y-m-d')} ({$banned['legal_document_no']}). Khóa xuất kho theo R-AGRO-001!",
+                    'ERR_MATERIAL_REGULATORY_RESTRICTED',
+                    $banned,
+                    422
+                );
+            }
+        }
+    }
+
+    private function assertForeignKeysBelongToCooperative(
+        string $coopId,
+        ?string $warehouseId,
+        ?string $memberId,
+        ?string $cropSeasonId
+    ): void {
+        if (!empty($warehouseId)) {
+            $warehouse = WarehouseModel::withoutTenantScope()->find($warehouseId);
+            if (!$warehouse) {
+                throw new DomainException('Kho vật tư không tồn tại trong hệ thống', 'WAREHOUSE_NOT_FOUND', null, 404);
+            }
+            if ($warehouse->cooperative_id !== $coopId) {
+                throw new DomainException('Kho vật tư không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
+        }
+
+        if (!empty($memberId)) {
+            $member = MemberModel::withoutTenantScope()->find($memberId);
+            if (!$member) {
+                throw new DomainException('Xã viên nhận vật tư không tồn tại trong hệ thống', 'MEMBER_NOT_FOUND', null, 404);
+            }
+            if ($member->cooperative_id !== $coopId) {
+                throw new DomainException('Xã viên nhận vật tư không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
+        }
+
+        if (!empty($cropSeasonId)) {
+            $cropSeason = CropSeasonModel::with(['productionUnit' => fn ($q) => $q->withoutTenantScope()])
+                ->find($cropSeasonId);
+            if (!$cropSeason) {
+                throw new DomainException('Mùa vụ liên kết không tồn tại trong hệ thống', 'CROP_SEASON_NOT_FOUND', null, 404);
+            }
+            if ($cropSeason->productionUnit?->cooperative_id !== $coopId) {
+                throw new DomainException('Mùa vụ liên kết không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
+            if (in_array($cropSeason->status, ['COMPLETED', 'CANCELLED'], true)) {
+                throw new DomainException('Không thể lập phiếu xuất vật tư cho mùa vụ đã kết thúc hoặc đã hủy', 'SEASON_CLOSED', null, 400);
+            }
+        }
     }
 }

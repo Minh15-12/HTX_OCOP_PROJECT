@@ -11,6 +11,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
+use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
 use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
@@ -811,6 +812,19 @@ class AgricultureE2ETest extends TestCase
         // Net after fee: 29,250,000 VND
         // Debt offset: 10,000,000 VND -> debt cleared to 0
         // Net payout to member: 19,250,000 VND
+        CashTransactionModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop->id,
+            'voucher_number' => 'PT-OPEN-E2E-01',
+            'transaction_type' => 'INCOME',
+            'amount' => 50000000.0,
+            'transaction_date' => '2026-10-09',
+            'category' => 'CAPITAL_CONTRIBUTION',
+            'fund_channel' => 'CASH_111',
+            'status' => 'POSTED',
+            'description' => 'Số dư tiền mặt đầu kỳ phục vụ quyết toán mùa vụ',
+        ]);
+
         $settleRes = $this->actingAs($user, 'sanctum')->postJson('/api/v1/receivable-payables/harvest-settlements', [
             'member_id' => $member->id,
             'produce_value' => 30000000.0,

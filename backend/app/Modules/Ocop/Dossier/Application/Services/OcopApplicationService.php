@@ -6,8 +6,9 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Modules\Audit\Application\Services\AuditService;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
+use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
@@ -15,6 +16,7 @@ use Modules\Ocop\Dossier\Application\DTOs\CreateOcopApplicationDTO;
 use Modules\Ocop\Dossier\Application\DTOs\UpdateOcopApplicationDTO;
 use Modules\Ocop\Dossier\Domain\Entities\OcopApplication;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
+use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceModel;
 use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 
 class OcopApplicationService
@@ -259,7 +261,10 @@ class OcopApplicationService
             }
         }
         if ($dto->communeEvidenceId !== null) {
-            $updates['commune_evidence_id'] = $dto->communeEvidenceId;
+            if ($dto->communeEvidenceId !== '') {
+                $this->assertEvidenceBelongsToCooperative($dto->communeEvidenceId, $app->cooperative_id);
+            }
+            $updates['commune_evidence_id'] = $dto->communeEvidenceId ?: null;
         }
         if ($dto->rawMaterialInfo !== null) {
             $rawNormalized = $this->resolveAndNormalizeRawMaterialInfo($app->cooperative_id, $dto->rawMaterialInfo, $app->product);
@@ -330,7 +335,7 @@ class OcopApplicationService
         $unitNames = [];
 
         if (!empty($explicitUnitIds)) {
-            $explicitUnits = \Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel::withoutGlobalScope('tenant')
+            $explicitUnits = ProductionUnitModel::withoutGlobalScope('tenant')
                 ->whereIn('id', $explicitUnitIds)
                 ->where('cooperative_id', $tenantId)
                 ->get();
@@ -447,10 +452,12 @@ class OcopApplicationService
         );
         $domainEntity->assertEditable();
 
-        $totalIndicators = $this->countTotalIndicatorsInVersion($app->criteria_version_id);
-        $assessedIndicators = $app->selfAssessments()->where('status', 'COMPLETED')->count();
+        $readiness = app(OcopReadinessService::class)->evaluate($app);
+        $totalIndicators = (int) $readiness['self_assessment']['total_indicators'];
+        $assessedIndicators = (int) $readiness['self_assessment']['assessed_indicators'];
+        $blockers = $readiness['submission_blockers'] ?? [];
 
-        $domainEntity->markReadyForSubmission($totalIndicators, $assessedIndicators);
+        $domainEntity->markReadyForSubmission($totalIndicators, $assessedIndicators, $blockers);
 
         $app->update(['status' => $domainEntity->status]);
 
@@ -578,14 +585,34 @@ class OcopApplicationService
         $domainEntity->assertEditable();
 
         $defaults = OcopReadinessService::defaultChecklistState();
+        $defsByCode = collect(OcopReadinessService::CHECKLIST_DEFINITIONS)->keyBy('code');
         $state = array_merge($defaults, is_array($app->checklist_state) ? $app->checklist_state : []);
         foreach ($items as $code => $payload) {
             if (!isset($defaults[$code]) && !isset($state[$code])) {
                 continue;
             }
+            $nextStatus = (string) ($payload['status'] ?? ($state[$code]['status'] ?? 'PENDING'));
+            $def = $defsByCode->get($code);
+            if ($def && ($def['group'] ?? '') === 'A' && $nextStatus === 'NOT_APPLICABLE') {
+                throw new DomainException(
+                    "Đầu mục [{$def['label']}] thuộc Nhóm A bắt buộc theo QĐ 148/QĐ 1489, không thể đánh dấu Không áp dụng.",
+                    'ERR_MANDATORY_CHECKLIST_NOT_APPLICABLE',
+                    ['checklist_code' => $code],
+                    422
+                );
+            }
+
+            $linkedEvidenceId = array_key_exists('linked_evidence_id', $payload)
+                ? $payload['linked_evidence_id']
+                : ($state[$code]['linked_evidence_id'] ?? null);
+
+            if (!empty($linkedEvidenceId)) {
+                $this->assertEvidenceBelongsToCooperative((string) $linkedEvidenceId, $app->cooperative_id);
+            }
+
             $state[$code] = [
-                'status' => $payload['status'] ?? ($state[$code]['status'] ?? 'PENDING'),
-                'linked_evidence_id' => $payload['linked_evidence_id'] ?? $state[$code]['linked_evidence_id'] ?? null,
+                'status' => $nextStatus,
+                'linked_evidence_id' => $linkedEvidenceId ?: null,
                 'updated_at' => now()->toIso8601String(),
             ];
         }
@@ -602,6 +629,32 @@ class OcopApplicationService
         );
 
         return $this->getApplicationById($id);
+    }
+
+    private function assertEvidenceBelongsToCooperative(string $evidenceId, string $cooperativeId): void
+    {
+        $evidence = EvidenceModel::withoutTenantScope()
+            ->with(['application' => fn ($q) => $q->withoutTenantScope()])
+            ->find($evidenceId);
+
+        if (!$evidence) {
+            throw new DomainException(
+                'Minh chứng đính kèm không tồn tại trong hệ thống',
+                'EVIDENCE_NOT_FOUND',
+                null,
+                404
+            );
+        }
+
+        $ownerCoopId = $evidence->cooperative_id ?: $evidence->application?->cooperative_id;
+        if (!$ownerCoopId || $ownerCoopId !== $cooperativeId) {
+            throw new DomainException(
+                'Bạn không có quyền liên kết minh chứng thuộc Hợp tác xã khác',
+                'UNAUTHORIZED_TENANT_ACCESS',
+                null,
+                403
+            );
+        }
     }
 
     public function deleteApplication(string $id, ?string $actorId = null): void

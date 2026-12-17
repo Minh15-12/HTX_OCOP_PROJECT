@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
@@ -13,15 +15,13 @@ use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriterionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
 use Modules\Ocop\Dossier\Application\Services\OcopReadinessService;
-use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
-use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 use Tests\TestCase;
 
 class OcopApplicationTest extends TestCase
 {
-    private function createAuthUser(?CooperativeModel $cooperative = null, string $roleName = 'COOP_ADMIN'): array
+    private function createAuthUser(?CooperativeModel $cooperative = null, string $roleName = 'HTX_OWNER'): array
     {
         $cooperative = $cooperative ?: CooperativeModel::create([
             'id' => (string) Str::uuid(),

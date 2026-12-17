@@ -212,7 +212,9 @@ class JournalPostingService
                 ];
             }
 
-            $reversalEntry = $this->postEntry(
+            // Keep original entry status as POSTED per TT 71/2024 immutable ledger rules
+            // so original + reversing entry net to zero rather than flipping trial balance sign.
+            return $this->postEntry(
                 cooperativeId: $reversalTx->cooperative_id,
                 postingDate: $reversalTx->transaction_date ? $reversalTx->transaction_date->format('Y-m-d') : now()->toDateString(),
                 sourceType: 'CASH_TRANSACTION_REVERSAL',
@@ -221,10 +223,20 @@ class JournalPostingService
                 lines: $reversedLines,
                 entryNumber: 'JE-'.$reversalTx->voucher_number
             );
+        }
 
-            $originalEntry->update(['status' => 'REVERSED']);
-
-            return $reversalEntry;
+        $systemCategories = [
+            'CAPITAL_CONTRIBUTION',
+            'GOP_VON',
+            'THU_GOP_VON',
+            'PROFIT_DISTRIBUTION',
+            'CHIA_THANG_DU',
+            'QUYET_TOAN_MUA_VU',
+            'MUA_VAT_TU',
+            'BAN_VAT_TU_NONG_NGHIEP',
+        ];
+        if (in_array(strtoupper((string) $originalTx->category), $systemCategories, true)) {
+            return null;
         }
 
         return $this->postCashTransaction($reversalTx);

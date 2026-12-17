@@ -5,14 +5,14 @@ import { Sidebar } from './Sidebar';
 import { Breadcrumb } from './Breadcrumb';
 import { useAuthStore } from '@/stores/authStore';
 import { ChangePasswordModal } from '@/features/auth/components/ChangePasswordModal';
-import { apiClient } from '@/services/apiClient';
+import { apiClient, refreshAuthSession } from '@/services/apiClient';
 import { tokenStorage } from '@/services/tokenStorage';
 
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // Matches SANCTUM_EXPIRATION=30 minutes
 const REFRESH_INTERVAL_MS = 20 * 60 * 1000; // Proactive silent token refresh while active
 
 export const AppLayout: React.FC = () => {
-  const { user, logout, setAuth } = useAuthStore();
+  const { user, logout } = useAuthStore();
   const mustChangePassword = Boolean(user?.must_change_password);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const lastActivityRef = useRef<number>(Date.now());
@@ -41,15 +41,7 @@ export const AppLayout: React.FC = () => {
 
       if (now - lastRefreshRef.current >= REFRESH_INTERVAL_MS && tokenStorage.getToken()) {
         lastRefreshRef.current = now;
-        try {
-          const res: any = await apiClient.post('/auth/refresh');
-          const refreshed = res?.data || res;
-          if (refreshed?.token && refreshed?.user) {
-            setAuth(refreshed.user, refreshed.token);
-          }
-        } catch {
-          // Let 401 interceptor handle revoked/expired sessions cleanly
-        }
+        await refreshAuthSession();
       }
     }, 60 * 1000);
 
@@ -57,7 +49,7 @@ export const AppLayout: React.FC = () => {
       activityEvents.forEach((evt) => window.removeEventListener(evt, touchActivity));
       window.clearInterval(timer);
     };
-  }, [logout, setAuth]);
+  }, [logout]);
 
   return (
     <div className="min-h-screen bg-[#f5f6f8] flex flex-col font-sans">
@@ -70,7 +62,16 @@ export const AppLayout: React.FC = () => {
         <main className="flex-1 px-4 sm:px-6 py-5 max-w-[1400px] w-full min-w-0 mx-auto">
           <Breadcrumb />
           <div className="mt-3">
-            <Outlet />
+            {mustChangePassword ? (
+              <div className="bg-white rounded-2xl border border-amber-200 p-8 text-center max-w-xl mx-auto mt-10 shadow-xs">
+                <h2 className="text-base font-black text-slate-900">Yêu cầu đổi mật khẩu lần đầu</h2>
+                <p className="text-xs text-slate-600 mt-2 leading-relaxed">
+                  Tài khoản của bạn đang sử dụng mật khẩu tạm hoặc cần đổi mật khẩu bắt buộc trước khi truy cập các phân hệ nghiệp vụ HTX-OCOP.
+                </p>
+              </div>
+            ) : (
+              <Outlet />
+            )}
           </div>
         </main>
       </div>

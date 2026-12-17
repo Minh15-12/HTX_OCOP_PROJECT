@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\WarehouseModel;
 
 class WarehouseService
@@ -80,6 +81,10 @@ class WarehouseService
             throw new DomainException('Không xác định được Hợp tác xã chủ quản', 'MISSING_COOPERATIVE_CONTEXT', null, 400);
         }
 
+        if (!empty($data['manager_id'])) {
+            $this->assertManagerBelongsToCooperative($coopId, $data['manager_id']);
+        }
+
         // Invariant: unique warehouse_code per cooperative
         $exists = WarehouseModel::where('cooperative_id', $coopId)
             ->where('warehouse_code', $data['warehouse_code'])
@@ -123,6 +128,9 @@ class WarehouseService
             $updatePayload['location'] = $data['location'];
         }
         if (array_key_exists('manager_id', $data)) {
+            if (!empty($data['manager_id'])) {
+                $this->assertManagerBelongsToCooperative($warehouse->cooperative_id, $data['manager_id']);
+            }
             $updatePayload['manager_id'] = $data['manager_id'];
         }
         if (isset($data['status'])) {
@@ -143,6 +151,17 @@ class WarehouseService
         }
 
         return $warehouse->fresh(['cooperative', 'manager']);
+    }
+
+    private function assertManagerBelongsToCooperative(string $coopId, string $managerId): void
+    {
+        $manager = UserModel::find($managerId);
+        if (!$manager) {
+            throw new DomainException('Người phụ trách kho không tồn tại trong hệ thống', 'USER_NOT_FOUND', null, 404);
+        }
+        if ($manager->cooperative_id !== $coopId) {
+            throw new DomainException('Người phụ trách kho không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+        }
     }
 
     public function deleteWarehouse(string $id): void

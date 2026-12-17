@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { tokenStorage } from './tokenStorage';
 
 export type OcopProductStatus = 'CANDIDATE' | 'IN_EVALUATION' | 'CERTIFIED' | 'EXPIRED_RENEWAL';
 
@@ -111,7 +112,8 @@ const PRODUCTS_STORAGE_KEY = 'htx_ocop_products_db';
 
 export function getStoredProducts(): ProductItem[] {
   try {
-    const raw = localStorage.getItem(PRODUCTS_STORAGE_KEY);
+    localStorage.removeItem(PRODUCTS_STORAGE_KEY);
+    const raw = localStorage.getItem(tokenStorage.getTenantScopedKey(PRODUCTS_STORAGE_KEY));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
@@ -124,7 +126,8 @@ export function getStoredProducts(): ProductItem[] {
 
 export function saveProductsToStorage(products: ProductItem[]): void {
   try {
-    localStorage.setItem(PRODUCTS_STORAGE_KEY, JSON.stringify(products));
+    localStorage.removeItem(PRODUCTS_STORAGE_KEY);
+    localStorage.setItem(tokenStorage.getTenantScopedKey(PRODUCTS_STORAGE_KEY), JSON.stringify(products));
   } catch (e) {
     console.error('Error saving products to storage', e);
   }
@@ -144,6 +147,12 @@ const mapApiProductItem = (item: any): ProductItem => ({
   brand: item.brand || '',
   puc_code: item.puc_code,
   production_unit_id: item.production_unit_id || undefined,
+  production_unit_ids: Array.isArray(item.production_unit_ids)
+    ? item.production_unit_ids
+    : item.production_unit_id
+      ? [item.production_unit_id]
+      : [],
+  production_units_summary: Array.isArray(item.production_units_summary) ? item.production_units_summary : [],
   production_unit_name: item.production_unit_name || undefined,
   production_unit_code: item.production_unit_code || undefined,
   farm_plot_id: item.farm_plot_id,
@@ -196,9 +205,11 @@ export const productApi = {
       product_name: payload.product_name,
       category: payload.category,
       specification: spec,
-      brand: payload.brand || 'HTX',
+      brand: payload.brand || '',
       puc_code: payload.puc_code,
-      production_unit_id: payload.production_unit_id || null,
+      production_unit_id: payload.production_unit_id || (payload.production_unit_ids?.[0] ?? null),
+      production_unit_ids:
+        payload.production_unit_ids ?? (payload.production_unit_id ? [payload.production_unit_id] : []),
       farm_plot_id: payload.farm_plot_id || (payload.farm_plot_ids?.[0] ?? null),
       farm_plot_ids: payload.farm_plot_ids ?? (payload.farm_plot_id ? [payload.farm_plot_id] : []),
       gtin_barcode: payload.gtin_barcode,
@@ -212,7 +223,7 @@ export const productApi = {
       quality_information: {
         ...(payload.quality_information || {}),
         image_url: payload.image_url,
-        star_rating: payload.star_rating || (payload.ocop_status === 'CERTIFIED' ? 4 : undefined),
+        ...(payload.star_rating !== undefined ? { star_rating: payload.star_rating } : {}),
         price: payload.price || 0,
         unit: payload.unit || 'Kg',
       },

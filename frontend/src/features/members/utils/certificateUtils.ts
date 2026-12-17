@@ -1,4 +1,5 @@
 import { Member, CapitalTransaction, CapitalCertificate } from '@/types/memberTypes';
+import { getVietnamDateString, numberToVietnameseWords } from '@/utils/formatters';
 
 /**
  * Builds a standardized CapitalCertificate object according to
@@ -10,6 +11,7 @@ export const buildCapitalCertificate = (
   activeCooperative?: {
     legal_name?: string;
     address?: string;
+    province?: string;
     tax_code?: string;
     representative_name?: string;
   } | null,
@@ -53,9 +55,11 @@ export const buildCapitalCertificate = (
   const latestTx = cumulativeTxs[cumulativeTxs.length - 1];
   const contributionDate = latestTx
     ? latestTx.contribution_date
-    : member.join_date || new Date().toISOString().slice(0, 10);
-  const currentYear = new Date().getFullYear();
+    : member.join_date || getVietnamDateString();
+  const currentYear = Number(getVietnamDateString().slice(0, 4));
   const certCode = `${String(issueCount).padStart(2, '0')}/${currentYear}/GCN-HTX`;
+  const totalMemberCap = member.contributed_capital || member.total_capital_contributed || 0;
+  const matchesTotalCapital = cumulativeCapital === totalMemberCap;
 
   return {
     certificate_code: certCode,
@@ -64,10 +68,14 @@ export const buildCapitalCertificate = (
     legal_base_law:
       'Căn cứ Luật Hợp tác xã số 17/2023/QH15 được Quốc hội nước CHXHCN Việt Nam thông qua và các văn bản hướng dẫn thi hành;',
     legal_base_charter: 'Căn cứ Điều lệ Hợp tác xã được Đại hội thành viên thông qua;',
-    cooperative_name: activeCooperative?.legal_name || member.cooperative_name || 'HỢP TÁC XÃ NÔNG NGHIỆP DỊCH VỤ OCOP',
-    cooperative_address: activeCooperative?.address || 'Lâm Đồng, Việt Nam',
+    cooperative_name:
+      activeCooperative?.legal_name || member.cooperative_name || 'Hợp tác xã',
+    cooperative_address: activeCooperative?.address || '—',
     cooperative_license_no: activeCooperative?.tax_code || '—',
-    cooperative_license_date: (activeCooperative as any)?.license_date || (activeCooperative as any)?.founding_date || '—',
+    cooperative_license_date:
+      (activeCooperative as any)?.license_date ||
+      (activeCooperative as any)?.founding_date ||
+      '—',
     member_full_name: member.full_name,
     member_gender: member.gender || '—',
     member_dob: member.dob || '—',
@@ -78,7 +86,10 @@ export const buildCapitalCertificate = (
     member_cccd_date: member.cccd_issue_date || '—',
     member_cccd_place: member.cccd_issue_place || '—',
     total_capital_amount: cumulativeCapital,
-    capital_in_words: member.capital_in_words || (cumulativeCapital > 0 ? `${(cumulativeCapital / 1000000).toLocaleString('vi-VN')} triệu đồng` : 'Không đồng'),
+    capital_in_words:
+      matchesTotalCapital && member.capital_in_words
+        ? member.capital_in_words
+        : numberToVietnameseWords(cumulativeCapital),
     contribution_form:
       assetAmount > 0
         ? 'Tiền mặt và Tài sản (Quyền sử dụng đất)'
@@ -87,7 +98,7 @@ export const buildCapitalCertificate = (
     asset_amount_text:
       assetAmount > 0 ? `${assetAmount.toLocaleString('vi-VN')} VNĐ (QSDĐ HTX)` : 'Không',
     contribution_date: contributionDate,
-    issue_place: 'Lâm Đồng',
+    issue_place: activeCooperative?.province || activeCooperative?.address || '……',
     representative_name: activeCooperative?.representative_name || 'Giám đốc HTX',
     qr_code_payload: `HTX_OCOP_CERT:${certCode}|MEMBER:${member.member_code}|AMOUNT:${cumulativeCapital}`,
   };

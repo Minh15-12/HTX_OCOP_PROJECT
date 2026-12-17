@@ -1,5 +1,5 @@
-import React from 'react';
-import { Users, Award, Layers, Clock, Wallet, CheckCircle2, ShieldAlert, Scale } from 'lucide-react';
+﻿import React from 'react';
+import { Users, Award, Layers, Clock, Wallet, CheckCircle2, Scale } from 'lucide-react';
 
 interface MemberKpiCardsProps {
   totalMembersCount: number;
@@ -23,8 +23,7 @@ export const MemberKpiCards: React.FC<MemberKpiCardsProps> = ({
   onNavigateCapital,
 }) => {
   // Estimated compliance ratios (Article 74, Cooperative Law 2023)
-  const associatedRatio = totalMembersCount > 0 ? Math.min(30, Math.round((associatedMembersCount / totalMembersCount) * 100)) : 18;
-  const foreignInvestorRatio = 4.5; // Demo baseline: 4.5% / 35%
+  const associatedRatio = totalMembersCount > 0 ? Math.round((associatedMembersCount / totalMembersCount) * 100) : 0;
 
   return (
     <div className="space-y-3">
@@ -135,23 +134,6 @@ export const MemberKpiCards: React.FC<MemberKpiCardsProps> = ({
           </div>
         </div>
 
-        <div>
-          <div className="flex justify-between items-center mb-1">
-            <span className="font-bold text-slate-700 flex items-center gap-1.5">
-              <ShieldAlert className="w-3.5 h-3.5 text-purple-700" />
-              Trần sở hữu Nhà Đầu Tư Nước Ngoài (Đ.74 Luật HTX 2023):
-            </span>
-            <span className="font-mono font-bold text-purple-800">{foreignInvestorRatio}% / Tối đa 35%</span>
-          </div>
-          <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-500 ${
-                foreignInvestorRatio > 35 ? 'bg-rose-500' : 'bg-purple-600'
-              }`}
-              style={{ width: `${Math.min(100, (foreignInvestorRatio / 35) * 100)}%` }}
-            />
-          </div>
-        </div>
       </div>
     </div>
   );

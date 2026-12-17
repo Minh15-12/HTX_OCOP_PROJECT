@@ -6,6 +6,7 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
 use Modules\Ocop\Evaluation\Application\DTOs\SaveEvaluatorScoreDTO;
 use Modules\Ocop\Evaluation\Domain\Entities\EvaluatorScore;
@@ -16,12 +17,13 @@ use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\EvaluatorScoreMode
 class EvaluatorScoreService
 {
     public function __construct(
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly TenantContext $tenantContext
     ) {}
 
     public function saveScores(string $sessionId, string $evaluatorId, SaveEvaluatorScoreDTO $dto): Collection
     {
-        $session = EvaluationSessionModel::find($sessionId);
+        $session = EvaluationSessionModel::with(['application' => fn ($q) => $q->withoutTenantScope()])->find($sessionId);
         if (!$session) {
             throw new DomainException(
                 "Không tìm thấy phiên họp đánh giá với ID: {$sessionId}",
@@ -30,6 +32,8 @@ class EvaluatorScoreService
                 404
             );
         }
+
+        $this->assertSessionTenantAccess($session);
 
         $assignment = EvaluatorAssignmentModel::where('evaluation_session_id', $sessionId)
             ->where('evaluator_id', $evaluatorId)
@@ -131,10 +135,16 @@ class EvaluatorScoreService
     public function lockScores(string $identifier, string $currentUserId): EvaluatorAssignmentModel
     {
         // $identifier can be assignment_id or evaluator_score_id
-        $assignment = EvaluatorAssignmentModel::with('scores')->find($identifier);
+        $assignment = EvaluatorAssignmentModel::with([
+            'scores',
+            'session.application' => fn ($q) => $q->withoutTenantScope(),
+        ])->find($identifier);
 
         if (!$assignment) {
-            $scoreModel = EvaluatorScoreModel::with('assignment.scores')->find($identifier);
+            $scoreModel = EvaluatorScoreModel::with([
+                'assignment.scores',
+                'assignment.session.application' => fn ($q) => $q->withoutTenantScope(),
+            ])->find($identifier);
             if ($scoreModel) {
                 $assignment = $scoreModel->assignment;
             }
@@ -147,6 +157,10 @@ class EvaluatorScoreService
                 null,
                 404
             );
+        }
+
+        if ($assignment->session) {
+            $this->assertSessionTenantAccess($assignment->session);
         }
 
         // Check ownership or admin
@@ -168,6 +182,31 @@ class EvaluatorScoreService
             );
         }
 
+        if ($assignment->session && in_array($assignment->session->status, ['CONSOLIDATED', 'COMPLETED', 'CANCELLED'], true)) {
+            throw new DomainException(
+                'Phiên họp đánh giá đã chốt kết quả hoặc đóng, không thể khóa thêm phiếu chấm.',
+                'SESSION_ALREADY_CLOSED',
+                null,
+                422
+            );
+        }
+
+        $versionId = $assignment->session?->application?->criteria_version_id;
+        $submittedScoreCount = EvaluatorScoreModel::where('assignment_id', $assignment->id)
+            ->when($versionId, function ($q) use ($versionId) {
+                $q->whereHas('indicator.criterion.group', fn ($gq) => $gq->where('criteria_version_id', $versionId));
+            })
+            ->count();
+
+        if ($submittedScoreCount <= 0) {
+            throw new DomainException(
+                'Giám khảo chưa chấm điểm chỉ tiêu nào thuộc bộ tiêu chí của hồ sơ, không thể khóa phiếu trắng (0 điểm).',
+                'ERR_EMPTY_SCORES_CANNOT_LOCK',
+                null,
+                422
+            );
+        }
+
         $assignment->update([
             'status' => 'LOCKED',
             'completed_at' => now(),
@@ -181,7 +220,8 @@ class EvaluatorScoreService
             action: 'EVALUATION_SCORE_LOCKED',
             entityType: 'EvaluatorAssignment',
             entityId: $assignment->id,
-            after: $assignment->toArray()
+            after: $assignment->toArray(),
+            cooperativeId: $assignment->session?->application?->cooperative_id
         );
 
         return $assignment->fresh(['scores.indicator', 'evaluator']);
@@ -189,7 +229,10 @@ class EvaluatorScoreService
 
     public function getScoresBySession(string $sessionId, string $currentUserId, bool $isChairmanOrAdmin = false): Collection
     {
-        $session = EvaluationSessionModel::with('assignments.scores.indicator')->find($sessionId);
+        $session = EvaluationSessionModel::with([
+            'application' => fn ($q) => $q->withoutTenantScope(),
+            'assignments.scores.indicator',
+        ])->find($sessionId);
         if (!$session) {
             throw new DomainException(
                 "Không tìm thấy phiên họp đánh giá với ID: {$sessionId}",
@@ -198,6 +241,8 @@ class EvaluatorScoreService
                 404
             );
         }
+
+        $this->assertSessionTenantAccess($session);
 
         // If consolidated or chairman/admin, return all assignments' scores
         if ($session->status === 'CONSOLIDATED' || $isChairmanOrAdmin) {
@@ -208,5 +253,18 @@ class EvaluatorScoreService
         return $session->assignments->filter(function ($assignment) use ($currentUserId) {
             return $assignment->evaluator_id === $currentUserId;
         })->values();
+    }
+
+    private function assertSessionTenantAccess(EvaluationSessionModel $session): void
+    {
+        $coopId = $session->application?->cooperative_id;
+        if ($this->tenantContext->hasTenant() && (!$coopId || $coopId !== $this->tenantContext->getCooperativeId())) {
+            throw new DomainException(
+                'Bạn không có quyền truy cập phiếu chấm điểm của Hợp tác xã khác',
+                'UNAUTHORIZED_TENANT_ACCESS',
+                null,
+                403
+            );
+        }
     }
 }

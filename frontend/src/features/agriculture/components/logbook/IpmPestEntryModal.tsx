@@ -8,6 +8,7 @@ import { calculateSafeHarvestDate, fetchBannedPesticides } from '@/services/farm
 import { getVietnamDateString } from '@/utils/formatters';
 import { FieldTankMixSection } from '../field/FieldTankMixSection';
 import { compressImage } from '../../utils/imageCompressor';
+import { useTankMixCompatibility } from '../../hooks/useTankMixCompatibility';
 
 interface IpmPestEntryModalProps {
   isOpen: boolean;
@@ -24,7 +25,7 @@ const createEmptyTankMixItem = (defaultMat?: any): FarmingLogItem => ({
   item_type: 'PESTICIDE',
   active_ingredient: defaultMat?.activeIngredient || '',
   resistance_group: '',
-  quantity_applied: 1,
+  quantity_applied: 100,
   unit: defaultMat?.usageUnit || defaultMat?.unit || 'ml',
   phi_days: defaultMat?.phiDays ?? 0,
   is_external_purchase: false,
@@ -73,6 +74,14 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
     enabled: isOpen,
   });
 
+  const { compatResult, isCheckingCompat, catalogIngredients } = useTankMixCompatibility({
+    enabled: Boolean(isOpen && (activityType === 'SPRAYING' || activityType === 'BIOCONTROL')),
+    plotId,
+    activityDate,
+    activityType,
+    items: activityType === 'SPRAYING' ? tankMixItems : [],
+  });
+
   const selectedPlotObj = useMemo(() => plots.find((p) => p.id === plotId) || null, [plots, plotId]);
 
   const plotCoords = useMemo(() => {
@@ -106,8 +115,9 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
 
   const maxPhiDays = useMemo(() => {
     if (activityType !== 'SPRAYING') return 0;
-    return tankMixItems.reduce((max, item) => Math.max(max, Number(item.phi_days) || 0), 0);
-  }, [activityType, tankMixItems]);
+    const itemMax = tankMixItems.reduce((max, item) => Math.max(max, Number(item.phi_days) || 0), 0);
+    return Math.max(itemMax, compatResult?.max_phi_days || 0);
+  }, [activityType, tankMixItems, compatResult?.max_phi_days]);
 
   const safeHarvestDate = useMemo(
     () => calculateSafeHarvestDate(activityDate, maxPhiDays),
@@ -502,10 +512,13 @@ export const IpmPestEntryModal: React.FC<IpmPestEntryModalProps> = ({
               <FieldTankMixSection
                 tankMixItems={tankMixItems}
                 warehouseMaterials={materials}
+                catalogIngredients={catalogIngredients}
                 maxPhiDays={maxPhiDays}
                 safeHarvestDate={safeHarvestDate}
                 waterVolumeLiters={waterVolumeLiters}
                 onChangeWaterVolumeLiters={setWaterVolumeLiters}
+                compatibilityResult={compatResult}
+                isCheckingCompatibility={isCheckingCompat}
                 onAddItem={handleAddItem}
                 onRemoveItem={handleRemoveItem}
                 onUpdateItem={handleUpdateItem}

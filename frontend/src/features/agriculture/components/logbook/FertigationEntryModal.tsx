@@ -4,11 +4,13 @@ import {
   X,
   Droplets,
   Beaker,
+  Camera,
 } from 'lucide-react';
 import type { FarmPlot, FarmingLogPayload } from '@/types/agriculture';
 import type { CropSeason } from '@/services/cropSeasonApi';
 import { inventoryApi } from '@/services/inventoryApi';
 import { getVietnamDateString } from '@/utils/formatters';
+import { compressImage } from '../../utils/imageCompressor';
 
 interface FertigationEntryModalProps {
   isOpen: boolean;
@@ -41,6 +43,7 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
   const [quantityApplied, setQuantityApplied] = useState<string>('');
   const [unit, setUnit] = useState<string>('kg');
   const [description, setDescription] = useState<string>('');
+  const [photos, setPhotos] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
@@ -84,9 +87,10 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
       setQuantityApplied('');
       setUnit('kg');
       setDescription('');
+      setPhotos([]);
       setFormError(null);
     }
-  }, [isOpen, selectedPlotId, plots]);
+  }, [isOpen, selectedPlotId]);
 
   if (!isOpen) return null;
 
@@ -98,6 +102,23 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
       setUnit(mat.usageUnit || mat.unit || 'kg');
     } else {
       setMaterialName('');
+    }
+  };
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImage(file, 800, 800, 0.75);
+      setPhotos((prev) => [...prev, compressed]);
+    } catch {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === 'string') setPhotos((prev) => [...prev, reader.result as string]);
+      };
+      reader.readAsDataURL(file);
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -139,6 +160,10 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
       setFormError('Số lượng sử dụng phải lớn hơn 0!');
       return;
     }
+    if (isExternalPurchase && photos.length === 0) {
+      setFormError('Vật tư tự mua ngoài HTX bắt buộc phải đính kèm ảnh chụp nhãn bao bì để kỹ sư ICS kiểm định!');
+      return;
+    }
 
     try {
       setIsSubmitting(true);
@@ -159,6 +184,7 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
         quantity_applied: parseFloat(quantityApplied),
         unit: unit,
         description: description,
+        attachment_reference: photos.length > 0 ? photos : undefined,
       });
       onClose();
     } catch (err: any) {
@@ -335,6 +361,37 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
                 className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs focus:ring-2 focus:ring-emerald-500"
               />
             )}
+
+            <div className="pt-1.5 border-t border-slate-100 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] font-semibold text-slate-700">
+                  Ảnh chụp nhãn bao bì / hiện trường{' '}
+                  {isExternalPurchase ? <span className="text-rose-600">(Bắt buộc tự mua ngoài *)</span> : '(Tùy chọn)'}
+                </span>
+                <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer">
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>Tải ảnh ({photos.length})</span>
+                  <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
+                </label>
+              </div>
+              {photos.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {photos.map((src, idx) => (
+                    <div key={idx} className="relative w-12 h-12 rounded-lg overflow-hidden border border-slate-200">
+                      <img src={src} alt={`Minh chứng ${idx + 1}`} className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== idx))}
+                        className="absolute top-0 right-0 bg-slate-900/75 text-white text-[9px] px-1 rounded-bl cursor-pointer"
+                        title="Xóa ảnh"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

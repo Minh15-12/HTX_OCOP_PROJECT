@@ -7,13 +7,15 @@ import { MemberWizardStep2Contact } from './wizard/MemberWizardStep2Contact';
 import { MemberWizardStep3Capital } from './wizard/MemberWizardStep3Capital';
 import { MemberWizardStep4Profit } from './wizard/MemberWizardStep4Profit';
 import { MemberWizardStep5Confirm } from './wizard/MemberWizardStep5Confirm';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { getVietnamDateString, addDaysVietnamDateString } from '@/utils/formatters';
 
 interface MemberWizardProps {
   isOpen: boolean;
   onClose: () => void;
   nextMemberNumber: number;
   totalMemberCapital: number;
-  onAddMemberAndTx: (member: Member, tx?: CapitalTransaction) => void;
+  onAddMemberAndTx: (member: Member, tx?: CapitalTransaction) => Promise<void> | void;
   triggerToast: (msg: string, type?: 'success' | 'danger' | 'warning' | 'info') => void;
 }
 
@@ -25,10 +27,12 @@ export const MemberWizard: React.FC<MemberWizardProps> = ({
   onAddMemberAndTx,
   triggerToast,
 }) => {
+  const { activeCooperative } = useTenantContextStore();
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [wizardStepError, setWizardStepError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [wizardUploadedFile, setWizardUploadedFile] = useState<File | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const calculateDynamicProfitRate = (committedCap: number, initialCap: number, method: string) => {
     const actualCap = method === 'Góp một lần' ? committedCap : initialCap;
@@ -59,8 +63,8 @@ export const MemberWizard: React.FC<MemberWizardProps> = ({
     committed_capital: 0,
     initial_contributed_capital: 0,
     capital_in_words: '',
-    contribution_date: new Date().toISOString().split('T')[0],
-    commitment_deadline: new Date(Date.now() + 180 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    contribution_date: getVietnamDateString(),
+    commitment_deadline: addDaysVietnamDateString(180),
     contribution_method: 'Góp một lần',
     member_type: 'CHINH_THUC',
     profit_share_rate: 0,
@@ -189,7 +193,8 @@ export const MemberWizard: React.FC<MemberWizardProps> = ({
     }
   };
 
-  const handleWizardSubmit = () => {
+  const handleWizardSubmit = async () => {
+    if (isSubmitting) return;
     if (!validateWizardStep(1) || !validateWizardStep(2) || !validateWizardStep(3) || !validateWizardStep(4)) {
       triggerToast('Vui lòng hoàn tất các bước thông tin bị thiếu trước khi lưu!', 'danger');
       return;
@@ -210,7 +215,7 @@ export const MemberWizard: React.FC<MemberWizardProps> = ({
 
     const newMem: Member = {
       id: `mem-00${nextMemberNumber}`,
-      cooperative_id: 'coop-01',
+      cooperative_id: activeCooperative?.id || '',
       member_code: newCode,
       full_name: wizardForm.full_name,
       gender: wizardForm.gender,
@@ -249,11 +254,11 @@ export const MemberWizard: React.FC<MemberWizardProps> = ({
       account_holder: wizardForm.account_holder || wizardForm.full_name,
       notes: wizardForm.notes,
       status: 'PENDING',
-      join_date: new Date().toISOString().split('T')[0],
+      join_date: getVietnamDateString(),
       current_debt: 0,
-      credit_limit: wizardForm.credit_limit || 15000000,
+      credit_limit: wizardForm.credit_limit || 0,
       annual_product_output_kg: 0,
-      notary_document_url: wizardUploadedFile ? URL.createObjectURL(wizardUploadedFile) : undefined,
+      notary_document_url: undefined,
     };
 
     let firstTx: CapitalTransaction | undefined;
@@ -275,12 +280,19 @@ export const MemberWizard: React.FC<MemberWizardProps> = ({
         recorded_by: 'Kế toán trưởng',
         recorded_date: new Date().toLocaleDateString('vi-VN'),
         receipt_file_name: wizardUploadedFile ? wizardUploadedFile.name : undefined,
-        receipt_file_url: wizardUploadedFile ? URL.createObjectURL(wizardUploadedFile) : undefined,
+        receipt_file_url: undefined,
       };
     }
 
-    onAddMemberAndTx(newMem, firstTx);
-    onClose();
+    setIsSubmitting(true);
+    try {
+      await onAddMemberAndTx(newMem, firstTx);
+      onClose();
+    } catch {
+      // Lỗi đã được hiển thị toast bởi caller; giữ modal mở để người dùng sửa lại thông tin
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -410,19 +422,21 @@ export const MemberWizard: React.FC<MemberWizardProps> = ({
         <div className="p-5 border-t border-slate-100 flex justify-between bg-white items-center">
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={() => (wizardStep > 1 ? setWizardStep((wizardStep - 1) as any) : onClose())}
-            className="px-6 py-2.5 border border-slate-200 text-slate-600 rounded-xl font-bold text-sm hover:bg-slate-50 transition-colors"
+            className="px-6 py-2.5 border border-slate-200 text-slate-600 rounded-xl font-bold text-sm hover:bg-slate-50 transition-colors disabled:opacity-50"
           >
             {wizardStep > 1 ? 'Quay lại bước trước' : 'Hủy bỏ'}
           </button>
 
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={wizardStep < 5 ? handleNextStep : handleWizardSubmit}
-            className="px-8 py-3 bg-emerald-600 text-white rounded-xl font-bold text-sm hover:bg-emerald-700 shadow-md shadow-emerald-600/20 transition-all flex items-center gap-2"
+            className="px-8 py-3 bg-emerald-600 text-white rounded-xl font-bold text-sm hover:bg-emerald-700 shadow-md shadow-emerald-600/20 transition-all flex items-center gap-2 disabled:opacity-60 cursor-pointer"
           >
-            {wizardStep < 5 ? 'Tiếp tục' : 'Tạo hồ sơ Xã viên'}
-            {wizardStep === 5 && <CheckCircle2 className="w-4 h-4" />}
+            {isSubmitting ? 'Đang lưu hồ sơ...' : wizardStep < 5 ? 'Tiếp tục' : 'Tạo hồ sơ Xã viên'}
+            {wizardStep === 5 && !isSubmitting && <CheckCircle2 className="w-4 h-4" />}
           </button>
         </div>
       </div>

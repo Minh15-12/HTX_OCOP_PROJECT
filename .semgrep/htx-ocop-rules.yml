@@ -1,0 +1,70 @@
+rules:
+  - id: htx-ocop-forbid-legacy-xlsx-import
+    patterns:
+      - pattern-either:
+          - pattern: import * as $X from "xlsx"
+          - pattern: import $X from "xlsx"
+          - pattern: require("xlsx")
+          - pattern: import $X from "exceljs"
+          - pattern: require("exceljs")
+    message: >-
+      Legacy packages 'xlsx' (SheetJS 0.18.5) and 'exceljs' carry High CVEs in npm audit.
+      Use exportSheetsToExcel / exportToExcel from '@/utils/exportUtils' (zero-CVE OpenXML/fflate) instead.
+    languages: [typescript, javascript]
+    severity: ERROR
+    metadata:
+      owasp: "A06:2021 - Vulnerable and Outdated Components"
+      asvs: "V14.2.1"
+
+  - id: htx-ocop-frontend-no-dangerous-html-or-eval
+    patterns:
+      - pattern-either:
+          - pattern: 'dangerouslySetInnerHTML={{ __html: $X }}'
+          - pattern: 'eval($X)'
+          - pattern: 'new Function(...)'
+          - pattern: '$EL.innerHTML = $X'
+    message: >-
+      Avoid dangerouslySetInnerHTML, innerHTML, eval, or new Function to prevent Stored/DOM XSS (OWASP ASVS V5.3).
+    languages: [typescript, javascript]
+    severity: ERROR
+    metadata:
+      owasp: "A03:2021 - Injection"
+      asvs: "V5.3.3"
+
+  - id: htx-ocop-backend-raw-sql-interpolation
+    patterns:
+      - pattern-either:
+          - pattern: 'DB::raw("...$VAR...")'
+          - pattern: '$Q->whereRaw("...$VAR...")'
+          - pattern: '$Q->orderByRaw("...$VAR...")'
+          - pattern: '$Q->selectRaw("...$VAR...")'
+    message: >-
+      Do not interpolate variables directly into raw SQL strings. Use parameterized bindings (OWASP ASVS V5.3.4).
+    languages: [php]
+    severity: ERROR
+    metadata:
+      owasp: "A03:2021 - Injection"
+      asvs: "V5.3.4"
+
+  - id: htx-ocop-backend-dompdf-remote-enabled
+    pattern: |
+      new Dompdf([..., 'isRemoteEnabled' => true, ...])
+    message: >-
+      Dompdf 'isRemoteEnabled' must remain false to prevent SSRF during OCOP PDF generation (OWASP ASVS V12.6).
+    languages: [php]
+    severity: ERROR
+    metadata:
+      owasp: "A10:2021 - Server-Side Request Forgery"
+      asvs: "V12.6.1"
+
+  - id: htx-ocop-backend-audit-without-tenant-scope
+    patterns:
+      - pattern: '$MODEL::withoutTenantScope()->...'
+    message: >-
+      Manual review required (Principle A): every withoutTenantScope() call must explicitly verify
+      cooperative_id ownership against TenantContext or Policy before returning or mutating data.
+    languages: [php]
+    severity: WARNING
+    metadata:
+      owasp: "API1:2023 - Broken Object Level Authorization"
+      asvs: "V4.1.3"

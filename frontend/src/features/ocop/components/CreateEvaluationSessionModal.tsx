@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, Calendar, Award, Building, Users } from 'lucide-react';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface CreateEvaluationSessionModalProps {
   isOpen: boolean;
@@ -21,10 +22,10 @@ export const CreateEvaluationSessionModal: React.FC<CreateEvaluationSessionModal
   onSubmit,
   isSubmitting = false,
 }) => {
-  const [sessionCode, setSessionCode] = useState(`HD-TN-${new Date().getFullYear()}-${Date.now().toString().slice(-3)}`);
+  const [sessionCode, setSessionCode] = useState(`HD-OCOP-${new Date().getFullYear()}-${Date.now().toString().slice(-3)}`);
   const [sessionName, setSessionName] = useState('');
   const [councilLevel, setCouncilLevel] = useState<'DISTRICT' | 'PROVINCIAL' | 'CENTRAL'>('PROVINCIAL');
-  const [evaluationDate, setEvaluationDate] = useState(new Date().toISOString().slice(0, 10));
+  const [evaluationDate, setEvaluationDate] = useState(getVietnamDateString());
   const [location, setLocation] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -89,8 +90,7 @@ export const CreateEvaluationSessionModal: React.FC<CreateEvaluationSessionModal
                 onChange={(e) => setCouncilLevel(e.target.value as any)}
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 cursor-pointer"
               >
-                <option value="DISTRICT">Cấp Huyện (Đánh giá 3 sao)</option>
-                <option value="PROVINCIAL">Cấp Tỉnh (Đánh giá 4 sao & đề xuất 5 sao)</option>
+                <option value="PROVINCIAL">Cấp Tỉnh (Đánh giá 3–4 sao &amp; đề xuất 5 sao - QĐ 1489)</option>
                 <option value="CENTRAL">Cấp Trung Ương (Công nhận 5 sao quốc gia)</option>
               </select>
             </div>

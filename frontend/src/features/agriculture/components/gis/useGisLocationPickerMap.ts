@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import L from 'leaflet';
 import { calculatePolygonAreaM2, calculatePolygonCentroid } from '../../utils/geoUtils';
 import { parseCoordinates } from '../../utils/gisPickerHelpers';
+import { escapeHtml } from '@/utils/formatters';
 
 export type MapLayerType = 'GOOGLE_SATELLITE' | 'ESRI_SATELLITE' | 'OSM';
 export type GisToolType = 'PIN' | 'POLYGON';
@@ -230,7 +231,7 @@ export function useGisLocationPickerMap({
         fillOpacity: 0.08,
       }).addTo(group);
       parentPoly.bindTooltip(
-        `<div style="font-family:sans-serif;font-size:11px;font-weight:bold;color:#b45309;">📍 Khung ranh giới Vùng trồng: ${unitName || 'Vùng cha'}</div>`,
+        `<div style="font-family:sans-serif;font-size:11px;font-weight:bold;color:#b45309;">📍 Khung ranh giới Vùng trồng: ${escapeHtml(unitName || 'Vùng cha')}</div>`,
         { sticky: true }
       );
     }
@@ -245,7 +246,7 @@ export function useGisLocationPickerMap({
             fillOpacity: 0.18,
           }).addTo(group);
           sibPoly.bindTooltip(
-            `<div style="font-family:sans-serif;font-size:11px;font-weight:bold;color:#1d4ed8;">🗺️ Thửa đã vẽ: ${sib.label}</div>`,
+            `<div style="font-family:sans-serif;font-size:11px;font-weight:bold;color:#1d4ed8;">🗺️ Thửa đã vẽ: ${escapeHtml(sib.label)}</div>`,
             { sticky: true }
           );
         }

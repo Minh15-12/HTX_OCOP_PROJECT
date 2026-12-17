@@ -10,6 +10,7 @@ class DatabaseSeeder extends Seeder
     {
         $this->call([
             SystemReferenceSeeder::class,
+            AgrochemicalCatalogSeeder::class,
             ChartOfAccountSeeder::class,
             CouncilLevelSeeder::class,
             UserSeeder::class,
@@ -26,6 +27,7 @@ class DatabaseSeeder extends Seeder
             OcopRealDossierAnalyticsSeeder::class,
             EnrichWebGisPolygonsSeeder::class,
             HistoricalFullLifecycleSeeder::class,
+            IcsTriageAndTankMixDemoSeeder::class,
         ]);
     }
 }

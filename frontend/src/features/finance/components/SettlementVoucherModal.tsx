@@ -1,5 +1,4 @@
 import React, { useRef, useState, useEffect } from 'react';
-import * as XLSX from 'xlsx';
 import {
   X,
   Printer,
@@ -16,7 +15,8 @@ import {
 import { HarvestSettlementRecord } from '@/services/financeApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
-import { numberToVietnameseWords } from '@/utils/formatters';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
+import { getVietnamDateString, numberToVietnameseWords } from '@/utils/formatters';
 
 interface SettlementVoucherModalProps {
   isOpen: boolean;
@@ -111,18 +111,16 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
     if (!printRef.current) return;
     try {
       setIsExportingPdf(true);
-      const filename = `phieu_chi_quyet_toan_${settlement.voucher_number || settlement.id}_${new Date().toISOString().slice(0, 10)}`;
+      const filename = `phieu_chi_quyet_toan_${settlement.voucher_number || settlement.id}_${getVietnamDateString()}`;
       await exportPdfFromElement(printRef.current, filename, { orientation: 'portrait' });
     } catch (err) {
       console.error('Lỗi xuất PDF quyết toán:', err);
-      alert('Không thể tạo PDF tự động. Bạn có thể sử dụng nút "In trực tiếp" và chọn "Lưu dưới dạng PDF".');
     } finally {
       setIsExportingPdf(false);
     }
   };
 
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
+  const handleExportExcel = async () => {
     const data = [
       ['HỢP TÁC XÃ', activeCooperative?.legal_name || 'Hợp tác xã'],
       ['MÃ SỐ THUẾ', activeCooperative?.tax_code || ''],
@@ -152,10 +150,16 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
       ['(Kế toán)', settlement.member_name, activeCooperative?.representative_name || 'Ban Quản Trị HTX'],
     ];
 
-    const ws = XLSX.utils.aoa_to_sheet(data);
-    ws['!cols'] = [{ wch: 35 }, { wch: 45 }, { wch: 25 }];
-    XLSX.utils.book_append_sheet(wb, ws, 'Quyet_Toan_Chi');
-    XLSX.writeFile(wb, `quyet_toan_${settlement.voucher_number || settlement.id}.xlsx`);
+    await exportSheetsToExcel(
+      [
+        {
+          name: 'Quyet_Toan_Chi',
+          rows: data,
+          colWidths: [35, 45, 25],
+        },
+      ],
+      `quyet_toan_${settlement.voucher_number || settlement.id}.xlsx`
+    );
   };
 
   return (
@@ -296,7 +300,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
           </div>
 
           {/* Financial summary breakdown (4-tier Article 74 Law on Coops 2023) */}
-          <div className="border border-slate-200 rounded-xl overflow-hidden bg-white text-xs">
+          <div className="border border-slate-200 rounded-xl overflow-hidden print:overflow-visible bg-white text-xs">
             <table className="w-full text-left">
               <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200 text-[11px]">
                 <tr>

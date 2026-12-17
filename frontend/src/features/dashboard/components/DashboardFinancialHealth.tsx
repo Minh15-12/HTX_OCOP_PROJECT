@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { ArrowRight, Coins, TrendingUp, TrendingDown, Wallet, Building2, CreditCard } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { CashTransaction, ReceivablePayable } from '@/services/financeApi';
@@ -57,11 +57,11 @@ export const DashboardFinancialHealth: React.FC<DashboardFinancialHealthProps> =
             <span className="pill-badge pill-green text-[10.5px]">Sổ quỹ & Công nợ</span>
           </div>
           <p className="text-[11.8px] text-slate-500 mt-0.5">
-            Thu bán ớt chuông WinMart vs Chi trả tiền thu mua xã viên & Tạm ứng
+            Tổng thu - chi theo sổ quỹ và công nợ hiện có
           </p>
         </div>
         <button
-          onClick={() => navigate('/accounting/cashbook')}
+          onClick={() => navigate('/finance')}
           className="text-emerald-700 hover:text-emerald-800 text-[12.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
         >
           Sổ quỹ chi tiết <ArrowRight className="w-3.5 h-3.5" />
@@ -77,12 +77,12 @@ export const DashboardFinancialHealth: React.FC<DashboardFinancialHealthProps> =
                 <Wallet className="w-3.5 h-3.5 text-emerald-400" /> Số dư quỹ thực tế HTX
               </span>
               <div className="text-2xl font-black text-white mt-1">
-                {isLoading ? 'Đang tính toán...' : formatVND(netBalance > 0 ? netBalance : 850000000)}
+                {isLoading ? 'Đang tính toán...' : formatVND(netBalance)}
               </div>
             </div>
             <div className="text-right">
               <span className="text-[10.5px] text-emerald-300 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-500/30">
-                Thanh khoản tốt
+                {netBalance >= 0 ? 'Dư quỹ' : 'Âm quỹ'}
               </span>
             </div>
           </div>
@@ -90,7 +90,7 @@ export const DashboardFinancialHealth: React.FC<DashboardFinancialHealthProps> =
           <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-slate-700/60 text-[11px]">
             <div className="flex items-center gap-1.5 text-slate-300">
               <Building2 className="w-3 h-3 text-blue-400" />
-              <span>Tiền gửi Ngân hàng Agribank</span>
+              <span>Tiền gửi ngân hàng</span>
             </div>
             <div className="flex items-center gap-1.5 text-slate-300 justify-end">
               <Coins className="w-3 h-3 text-amber-400" />
@@ -109,10 +109,10 @@ export const DashboardFinancialHealth: React.FC<DashboardFinancialHealthProps> =
               </span>
             </div>
             <div className="text-base font-extrabold text-slate-900">
-              {isLoading ? '...' : formatVND(totalIncome > 0 ? totalIncome : 1420000000)}
+              {isLoading ? '...' : formatVND(totalIncome)}
             </div>
             <p className="text-[10px] text-slate-400 mt-0.5">
-              Doanh thu bán ớt chuông WinMart & Góp vốn
+              Tổng các khoản thu đã ghi nhận
             </p>
           </div>
 
@@ -124,7 +124,7 @@ export const DashboardFinancialHealth: React.FC<DashboardFinancialHealthProps> =
               </span>
             </div>
             <div className="text-base font-extrabold text-slate-900">
-              {isLoading ? '...' : formatVND(totalExpense > 0 ? totalExpense : 570000000)}
+              {isLoading ? '...' : formatVND(totalExpense)}
             </div>
             <p className="text-[10px] text-slate-400 mt-0.5">
               Thanh toán thu mua xã viên & Mua vật tư
@@ -135,15 +135,15 @@ export const DashboardFinancialHealth: React.FC<DashboardFinancialHealthProps> =
         {/* Debt Receivables / Payables Overview */}
         <div className="bg-slate-50 border border-slate-200/80 rounded-lg px-3.5 py-2.5 flex items-center justify-between text-[11.8px]">
           <div>
-            <span className="text-slate-500 font-medium">Phải thu siêu thị: </span>
+            <span className="text-slate-500 font-medium">Phải thu: </span>
             <strong className="text-slate-900 font-bold">
-              {formatVND(totalReceivable > 0 ? totalReceivable : 320000000)}
+              {formatVND(totalReceivable)}
             </strong>
           </div>
           <div>
-            <span className="text-slate-500 font-medium">Phải trả vật tư: </span>
+            <span className="text-slate-500 font-medium">Phải trả: </span>
             <strong className="text-slate-900 font-bold">
-              {formatVND(totalPayable > 0 ? totalPayable : 85000000)}
+              {formatVND(totalPayable)}
             </strong>
           </div>
         </div>

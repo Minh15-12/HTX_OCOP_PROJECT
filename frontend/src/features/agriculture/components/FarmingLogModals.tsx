@@ -18,6 +18,8 @@ interface FarmingLogModalsProps {
   onOpenDeleteFromDetail: (log: FarmingLog) => void;
   onVerifyLog?: (log: FarmingLog) => void;
   onRejectLog?: (log: FarmingLog) => void;
+  onOpenCorrectFromDetail?: (log: FarmingLog) => void;
+  onOpenAmendFromDetail?: (log: FarmingLog) => void;
 
   selectedLogForEdit: FarmingLog | null;
   onCloseEditModal: () => void;
@@ -43,6 +45,8 @@ export const FarmingLogModals: React.FC<FarmingLogModalsProps> = ({
   onOpenDeleteFromDetail,
   onVerifyLog,
   onRejectLog,
+  onOpenCorrectFromDetail,
+  onOpenAmendFromDetail,
   selectedLogForEdit,
   onCloseEditModal,
   onLogUpdated,
@@ -70,6 +74,8 @@ export const FarmingLogModals: React.FC<FarmingLogModalsProps> = ({
         onDelete={onOpenDeleteFromDetail}
         onVerify={onVerifyLog}
         onReject={onRejectLog}
+        onCorrectOrVoid={onOpenCorrectFromDetail}
+        onAmend={onOpenAmendFromDetail}
       />
 
       <EditFarmingLogModal

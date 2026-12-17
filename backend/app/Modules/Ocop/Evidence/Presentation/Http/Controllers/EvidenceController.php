@@ -6,6 +6,8 @@ use App\Shared\Presentation\Http\Controllers\BaseController;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Ocop\Dossier\Application\Services\OcopApplicationService;
 use Modules\Ocop\Evidence\Application\DTOs\UploadEvidenceDTO;
 use Modules\Ocop\Evidence\Application\DTOs\VerifyEvidenceDTO;
@@ -24,29 +26,20 @@ use Modules\Ocop\Evidence\Presentation\Http\Resources\EvidenceResource;
 
 class EvidenceController extends BaseController
 {
-    private const UPLOAD_ALLOWED_ROLES = [
-        'HTX_OWNER',
-        'HTX_DIRECTOR',
-        'HTX_SUPERVISOR',
-        'OCOP_PREPARER',
-        'COOP_ADMIN',
-        'SYSTEM_ADMIN',
-        'ADMIN',
-        'HTX_STAFF',
-        'AGRICULTURE_OFFICER',
-    ];
-
     public function __construct(
         private readonly EvidenceUploadService $uploadService,
         private readonly EvidenceVersionService $versionService,
         private readonly EvidenceVerificationService $verificationService,
         private readonly EvidenceDownloadService $downloadService,
         private readonly OcopEvidenceAutoExtractionService $autoExtractionService,
-        private readonly OcopApplicationService $applicationService
+        private readonly OcopApplicationService $applicationService,
+        private readonly TenantContext $tenantContext
     ) {}
 
     public function index(Request $request): JsonResponse
     {
+        $this->assertCanRead();
+
         $query = EvidenceModel::with([
             'currentVersion',
             'indicators',
@@ -55,9 +48,8 @@ class EvidenceController extends BaseController
             'verifiedUser',
         ]);
 
-        $coopId = auth()->user()?->cooperative_id;
-        if ($coopId) {
-            $query->where('cooperative_id', $coopId);
+        if ($this->tenantContext->hasTenant()) {
+            $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
         }
 
         $scope = $request->query('scope');
@@ -109,6 +101,7 @@ class EvidenceController extends BaseController
 
     public function indexByApplication(string $applicationId): JsonResponse
     {
+        $this->assertCanRead();
         $this->applicationService->getApplicationById($applicationId);
 
         $evidences = EvidenceModel::with([
@@ -182,7 +175,7 @@ class EvidenceController extends BaseController
 
         $validated = $request->validate([
             'title' => ['sometimes', 'string', 'max:255'],
-            'evidence_type' => ['sometimes', 'string', 'in:CERTIFICATE,TEST_REPORT,LOGBOOK,PHOTO,INVOICE,CONTRACT,OTHER'],
+            'evidence_type' => ['sometimes', 'string', 'in:CERTIFICATE,LAB_REPORT,PROCESS_PHOTO,LEGAL_DOCUMENT,TEST_REPORT,LOGBOOK,PHOTO,INVOICE,CONTRACT,OTHER,ENVIRONMENTAL,MARKET_CONTRACT,PACKAGING_LABEL,PRODUCT_STORY,LAB_TEST,IP_CERTIFICATE'],
             'valid_from' => ['nullable', 'date'],
             'valid_to' => ['nullable', 'date', 'after_or_equal:valid_from'],
         ]);
@@ -201,20 +194,48 @@ class EvidenceController extends BaseController
         );
     }
 
+    private function assertCanRead(): void
+    {
+        $user = auth()->user();
+        if (!$user) {
+            abort(401, 'Chưa đăng nhập.');
+        }
+
+        if (
+            Gate::allows('OCOP_EVIDENCE.READ')
+            || Gate::allows('OCOP_APPLICATION.READ')
+            || Gate::allows('OCOP.APPLICATION.VIEW')
+            || Gate::allows('OCOP.READ')
+        ) {
+            return;
+        }
+
+        abort(403, 'Bạn không có quyền xem minh chứng OCOP.');
+    }
+
     private function assertCanUpload(): void
     {
         $user = auth()->user();
         if (!$user) {
+            abort(401, 'Chưa đăng nhập.');
+        }
+
+        if (
+            Gate::allows('OCOP_EVIDENCE.UPLOAD')
+            || Gate::allows('OCOP_APPLICATION.UPDATE')
+            || Gate::allows('OCOP.CREATE')
+            || Gate::allows('OCOP.UPDATE')
+        ) {
             return;
         }
-        $userRoles = method_exists($user, 'roles') ? $user->roles()->pluck('code')->toArray() : [];
-        if (!empty($userRoles) && empty(array_intersect($userRoles, self::UPLOAD_ALLOWED_ROLES))) {
-            abort(403, 'Bạn không có quyền tải lên hoặc chỉnh sửa minh chứng OCOP.');
-        }
+
+        abort(403, 'Bạn không có quyền tải lên hoặc chỉnh sửa minh chứng OCOP.');
     }
 
     public function extractInternal(string $applicationId, ExtractInternalEvidenceRequest $request): JsonResponse
     {
+        $this->assertCanUpload();
+
         $validated = $request->validated();
         $type = $validated['extraction_type'] ?? 'ALL';
         $productionUnitId = $validated['production_unit_id'] ?? null;
@@ -256,6 +277,7 @@ class EvidenceController extends BaseController
 
     public function show(string $id): JsonResponse
     {
+        $this->assertCanRead();
         $evidence = $this->versionService->getEvidenceById($id);
 
         return $this->success(
@@ -266,6 +288,20 @@ class EvidenceController extends BaseController
 
     public function downloadUrl(string $id): JsonResponse
     {
+        $user = auth()->user();
+        if (!$user) {
+            abort(401, 'Chưa đăng nhập.');
+        }
+
+        if (
+            !Gate::allows('OCOP_EVIDENCE.DOWNLOAD')
+            && !Gate::allows('OCOP_EVIDENCE.READ')
+            && !Gate::allows('OCOP_APPLICATION.READ')
+            && !Gate::allows('OCOP.READ')
+        ) {
+            abort(403, 'Bạn không có quyền tải tệp minh chứng OCOP.');
+        }
+
         $downloadData = $this->downloadService->generateSignedUrl($id);
 
         return $this->success(

@@ -1,50 +1,118 @@
-import * as XLSX from 'xlsx';
+import { getVietnamDateString } from '@/utils/formatters';
+import {
+  buildOpenXmlXlsxBuffer,
+  OpenXmlSheetInput,
+  parseOpenXmlXlsxBuffer,
+  sanitizeAoaRows,
+  sanitizeSheetName,
+  sanitizeSpreadsheetCell,
+} from '@/utils/openXmlXlsxBuilder';
 
-const sanitizeSpreadsheetCell = (value: unknown): unknown => {
-  if (typeof value !== 'string') return value;
-  const trimmed = value.trimStart();
-  if (/^[=+\-@\t\r]/.test(trimmed) && !/^-\d+(\.\d+)?$/.test(trimmed)) {
-    return `'${value}`;
+export type ExcelSheetSpec = OpenXmlSheetInput;
+
+export {
+  parseOpenXmlXlsxBuffer,
+  sanitizeAoaRows,
+  sanitizeSheetName,
+  sanitizeSpreadsheetCell,
+};
+
+export const buildExcelBuffer = async (sheets: ExcelSheetSpec[]): Promise<ArrayBuffer> =>
+  buildOpenXmlXlsxBuffer(sheets);
+
+const triggerFileDownload = (blob: Blob, filename: string): void => {
+  if (
+    typeof document === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof URL.createObjectURL !== 'function'
+  ) {
+    return;
   }
-  return value;
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+};
+
+/**
+ * Export one or more sanitized worksheets to an authentic OpenXML .xlsx file (zero-CVE fflate engine).
+ */
+export const exportSheetsToExcel = async (
+  sheets: ExcelSheetSpec[],
+  filename: string
+): Promise<void> => {
+  if (!sheets || sheets.length === 0) {
+    return;
+  }
+
+  const buffer = await buildExcelBuffer(sheets);
+  const finalName = filename.toLowerCase().endsWith('.xlsx') ? filename : `${filename}.xlsx`;
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  triggerFileDownload(blob, finalName);
 };
 
 /**
  * Export data array to Excel (.xlsx) file
  * @param data Array of objects to export
  * @param filename File name without extension
- * @param sheetName Sheet name (default: 'Data')
+ * @param sheetName Sheet name (default: 'DuLieu')
  */
-export const exportToExcel = (data: Record<string, any>[], filename: string, sheetName: string = 'DuLieu') => {
+export const exportToExcel = async (
+  data: Record<string, any>[],
+  filename: string,
+  sheetName: string = 'DuLieu'
+): Promise<void> => {
   if (!data || data.length === 0) {
-    alert('Không có dữ liệu để xuất!');
     return;
   }
 
-  const sanitizedData = data.map((row) => {
-    const cleanRow: Record<string, any> = {};
-    for (const [key, val] of Object.entries(row)) {
-      cleanRow[key] = sanitizeSpreadsheetCell(val);
-    }
-    return cleanRow;
-  });
-
-  const worksheet = XLSX.utils.json_to_sheet(sanitizedData);
-  const workbook = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
-
-  // Auto-width columns calculation
-  const maxWidths = Object.keys(sanitizedData[0] || {}).map((key) => {
+  const headers = Object.keys(data[0]);
+  const dataRows = data.map((row) => headers.map((key) => row[key] ?? ''));
+  const colWidths = headers.map((key) => {
     const maxValLength = Math.max(
       key.length,
-      ...sanitizedData.map((row) => String(row[key] ?? '').length)
+      ...data.map((row) => String(sanitizeSpreadsheetCell(row[key] ?? '')).length)
     );
-    return { wch: Math.min(Math.max(maxValLength + 4, 12), 40) };
+    return Math.min(Math.max(maxValLength + 4, 12), 40);
   });
-  worksheet['!cols'] = maxWidths;
 
-  const dateStr = new Date().toISOString().slice(0, 10);
-  XLSX.writeFile(workbook, `${filename}_${dateStr}.xlsx`);
+  const dateStr = getVietnamDateString();
+  await exportSheetsToExcel(
+    [{ name: sheetName, rows: [headers, ...dataRows], colWidths }],
+    `${filename}_${dateStr}.xlsx`
+  );
+};
+
+/**
+ * Build UTF-8 BOM CSV string with formula-injection sanitization (pure helper for testing & download).
+ */
+export const buildCsvContent = (data: Record<string, any>[]): string => {
+  if (!data || data.length === 0) {
+    return '';
+  }
+
+  const headers = Object.keys(data[0]);
+  const safeHeaders = headers.map(
+    (h) => `"${String(sanitizeSpreadsheetCell(h)).replace(/"/g, '""')}"`
+  );
+  const csvRows = [safeHeaders.join(',')];
+
+  for (const row of data) {
+    const values = headers.map((header) => {
+      const safeVal = sanitizeSpreadsheetCell(row[header] ?? '');
+      const escaped = String(safeVal).replace(/"/g, '""');
+      return `"${escaped}"`;
+    });
+    csvRows.push(values.join(','));
+  }
+
+  return '\uFEFF' + csvRows.join('\n');
 };
 
 /**
@@ -52,32 +120,13 @@ export const exportToExcel = (data: Record<string, any>[], filename: string, she
  */
 export const exportToCSV = (data: Record<string, any>[], filename: string) => {
   if (!data || data.length === 0) {
-    alert('Không có dữ liệu để xuất!');
     return;
   }
 
-  const headers = Object.keys(data[0]);
-  const csvRows = [headers.join(',')];
-
-  for (const row of data) {
-    const values = headers.map((header) => {
-      const safeVal = sanitizeSpreadsheetCell(row[header] ?? '');
-      const escaped = ('' + safeVal).replace(/"/g, '""');
-      return `"${escaped}"`;
-    });
-    csvRows.push(values.join(','));
-  }
-
-  const csvContent = '\uFEFF' + csvRows.join('\n'); // Add UTF-8 BOM
+  const csvContent = buildCsvContent(data);
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.setAttribute('href', url);
-  const dateStr = new Date().toISOString().slice(0, 10);
-  link.setAttribute('download', `${filename}_${dateStr}.csv`);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  const dateStr = getVietnamDateString();
+  triggerFileDownload(blob, `${filename}_${dateStr}.csv`);
 };
 
 /**
@@ -97,16 +146,13 @@ export const downloadServerReportXlsx = async (
     responseType: 'blob',
   });
 
-  const blob = new Blob([response.data || response], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  });
+  const rawData = response instanceof Blob ? response : (response?.data ?? response);
+  const blob =
+    rawData instanceof Blob
+      ? rawData
+      : new Blob([rawData], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        });
 
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.setAttribute('download', fallbackFilename);
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  triggerFileDownload(blob, fallbackFilename);
 };

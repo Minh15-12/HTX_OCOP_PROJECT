@@ -111,7 +111,11 @@ class OpenXmlSpreadsheetService
         $sheetXml .= '<row r="'.$rowIndex.'" spans="1:'.count($headers).'">';
         foreach ($headers as $colIdx => $headerText) {
             $colLetter = $this->getColumnLetter($colIdx + 1);
-            $strIdx = $getStringIndex((string) $headerText);
+            $headerStr = (string) $headerText;
+            if (preg_match('/^\s*[=+\-@\t\r\n]/', $headerStr)) {
+                $headerStr = "'".$headerStr;
+            }
+            $strIdx = $getStringIndex($headerStr);
             $sheetXml .= '<c r="'.$colLetter.$rowIndex.'" s="1" t="s"><v>'.$strIdx.'</v></c>';
         }
         $sheetXml .= '</row>';
@@ -135,7 +139,7 @@ class OpenXmlSpreadsheetService
                     $sheetXml .= '<c r="'.$colLetter.$rowIndex.'" s="0"/>';
                 } else {
                     $cellStr = (string) $cellVal;
-                    if (preg_match('/^[=+\-@\t\r]/', $cellStr)) {
+                    if (preg_match('/^\s*[=+\-@\t\r\n]/', $cellStr)) {
                         $cellStr = "'".$cellStr;
                     }
                     $strIdx = $getStringIndex($cellStr);
@@ -171,6 +175,7 @@ class OpenXmlSpreadsheetService
     public function downloadXlsx(string $filename, string $sheetTitle, array $headers, array $rows): StreamedResponse
     {
         $filePath = $this->generateXlsx($sheetTitle, $headers, $rows);
+        $safeFilename = $this->sanitizeDownloadFilename($filename);
 
         $response = new StreamedResponse(function () use ($filePath) {
             $stream = fopen($filePath, 'rb');
@@ -179,11 +184,31 @@ class OpenXmlSpreadsheetService
             @unlink($filePath);
         }, 200, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
-            'Cache-Control' => 'max-age=0',
+            'Content-Disposition' => 'attachment; filename="'.$safeFilename.'"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-cache, no-store, must-revalidate',
         ]);
 
         return $response;
+    }
+
+    private function sanitizeDownloadFilename(string $filename): string
+    {
+        $normalized = str_replace('\\', '/', $filename);
+        $base = basename($normalized);
+        $clean = preg_replace('/[\r\n\x00-\x1F\x7F"<>|:*?\/\\\\;]+/', '_', $base) ?? '';
+        $clean = str_replace('..', '_', $clean);
+        $clean = trim($clean, " .\t_");
+
+        if ($clean === '') {
+            return 'export.xlsx';
+        }
+
+        if (!str_ends_with(strtolower($clean), '.xlsx')) {
+            $clean .= '.xlsx';
+        }
+
+        return mb_substr($clean, 0, 180);
     }
 
     private function getColumnLetter(int $colIndex): string

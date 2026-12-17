@@ -1,9 +1,11 @@
-import React, { useRef, useState, useEffect } from 'react';
-import { X, Printer, Download, Copy, Check, QrCode, ShieldCheck, Wrench, Award, Loader2 } from 'lucide-react';
+﻿import React, { useRef, useState, useEffect } from 'react';
+import { X, Printer, Download, Copy, Check, QrCode, ShieldCheck, Loader2, FileSpreadsheet, Award } from 'lucide-react';
 import { MemberToolTracking } from '../../../types/inventory';
 import { QrCodeSvg } from '@/features/agriculture/components/QrCodeSvg';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '../../../utils/pdfExportUtils';
+import { exportSheetsToExcel } from '../../../utils/exportUtils';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface AssetTagQRModalProps {
   isOpen: boolean;
@@ -37,8 +39,8 @@ export const AssetTagQRModal: React.FC<AssetTagQRModalProps> = ({
     activeCooperative?.display_name ||
     activeCooperative?.legal_name ||
     'HỢP TÁC XÃ NÔNG NGHIỆP';
-  const coopPhone = activeCooperative?.phone || '0263.384.9999';
-  const coopAddress = activeCooperative?.address || 'Lâm Đồng, Việt Nam';
+  const coopPhone = activeCooperative?.phone || activeCooperative?.phone_number || '—';
+  const coopAddress = activeCooperative?.address || '—';
 
   // GS1 Digital Link trỏ tới trang tra cứu tài sản nông cụ
   const assetUrl = `${window.location.origin}/tools/${tool.serial_number || tool.id}`;
@@ -57,6 +59,34 @@ export const AssetTagQRModal: React.FC<AssetTagQRModalProps> = ({
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleExportExcel = async () => {
+    const rows = [
+      ['TEM NHÃN ĐỊNH DANH QR TÀI SẢN / NÔNG CỤ (TK 005)'],
+      ['Hợp tác xã', coopName],
+      ['Địa chỉ / SĐT', `${coopAddress} | ${coopPhone}`],
+      [],
+      ['Mã Serial / Tài sản', 'Tên công cụ / Thiết bị', 'Xã viên quản lý', 'Mã xã viên', 'Tình trạng', 'GS1 Link'],
+      [
+        tool.serial_number || tool.id,
+        tool.material_name || getDeviceLabel(tool.device_type),
+        tool.member_name || '—',
+        tool.member_code || '—',
+        tool.status || '—',
+        assetUrl,
+      ],
+    ];
+    await exportSheetsToExcel(
+      [
+        {
+          name: 'Tem_QR_CCDC',
+          rows,
+          colWidths: [24, 30, 24, 16, 16, 45],
+        },
+      ],
+      `Tem_QR_Tai_San_${tool.serial_number || 'CCDC'}_${getVietnamDateString()}.xlsx`
+    );
   };
 
   const handleExportPdf = async () => {
@@ -129,7 +159,7 @@ export const AssetTagQRModal: React.FC<AssetTagQRModalProps> = ({
             <span>Mã định danh GS1 Digital Link cho thiết bị kiểm định KCS OCOP</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={copyLink}
@@ -138,6 +168,16 @@ export const AssetTagQRModal: React.FC<AssetTagQRModalProps> = ({
             >
               {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Đã chép link' : 'Chép GS1 Link'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-semibold border border-emerald-200 rounded-lg transition-colors cursor-pointer"
+              title="Xuất bảng kê thông tin tem tài sản Excel"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Xuất Excel</span>
             </button>
 
             <button

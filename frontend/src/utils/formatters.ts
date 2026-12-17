@@ -99,7 +99,8 @@ export function formatArea(areaHa: number | null | undefined): string {
 export function numberToVietnameseWords(n: number | null | undefined): string {
   if (n === null || n === undefined || isNaN(n) || n === 0) return 'Không đồng';
 
-  const defaultUnits = ['', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
+  const isNegative = n < 0;
+  const defaultUnits = ['không', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
 
   function readTriple(num: number, showZeroHundred: boolean): string {
     const hundred = Math.floor(num / 100);
@@ -132,6 +133,8 @@ export function numberToVietnameseWords(n: number | null | undefined): string {
 
   const bigUnits = ['', 'nghìn', 'triệu', 'tỷ', 'nghìn tỷ', 'triệu tỷ'];
   let str = Math.abs(Math.round(n)).toString();
+  if (str === '0') return 'Không đồng';
+
   const groups: number[] = [];
 
   while (str.length > 0) {
@@ -150,10 +153,27 @@ export function numberToVietnameseWords(n: number | null | undefined): string {
     }
   }
 
-  let result = parts.join(' ').replace(/\s+/g, ' ').trim();
+  const result = parts.join(' ').replace(/\s+/g, ' ').trim();
   if (!result) return 'Không đồng';
 
-  result = result.charAt(0).toUpperCase() + result.slice(1) + ' đồng';
-  return result;
+  if (isNegative) {
+    return 'Âm ' + result + ' đồng';
+  }
+
+  return result.charAt(0).toUpperCase() + result.slice(1) + ' đồng';
+}
+
+/**
+ * Escapes HTML special characters to prevent Stored/DOM XSS in HTML print views and Leaflet tooltips.
+ */
+export function escapeHtml(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  return String(val)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/\//g, '&#x2F;');
 }
 

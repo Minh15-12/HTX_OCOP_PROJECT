@@ -1,17 +1,5 @@
-import * as XLSX from 'xlsx';
 import { Member, CapitalTransaction } from '@/types/memberTypes';
-
-const sanitizeExcelCell = (val: unknown): unknown => {
-  if (typeof val !== 'string') return val;
-  const trimmed = val.trimStart();
-  if (/^[=+\-@\t\r]/.test(trimmed) && !/^-\d+(\.\d+)?$/.test(trimmed)) {
-    return `'${val}`;
-  }
-  return val;
-};
-
-const safeAoaToSheet = (rows: any[][]) =>
-  XLSX.utils.aoa_to_sheet(rows.map((row) => row.map(sanitizeExcelCell)));
+import { ExcelSheetSpec, exportSheetsToExcel } from '@/utils/exportUtils';
 
 export interface CapitalSummaryData {
   total_committed_capital?: number;
@@ -22,13 +10,12 @@ export interface CapitalSummaryData {
   contributed_member_count?: number;
 }
 
-export const exportCapitalToExcel = (
+export const buildCapitalExcelSheets = (
   members: Member[],
   transactions: CapitalTransaction[],
-  summary?: CapitalSummaryData,
-  fileName = 'Bao_Cao_Von_Gop_HTX.xlsx'
-) => {
-  const wb = XLSX.utils.book_new();
+  summary?: CapitalSummaryData
+): ExcelSheetSpec[] => {
+  const sheets: ExcelSheetSpec[] = [];
 
   // SHEET 1: Danh sách tổng hợp vốn góp xã viên
   const memberHeaders = [
@@ -79,23 +66,11 @@ export const exportCapitalToExcel = (
     ];
   });
 
-  const wsMembers = safeAoaToSheet([memberHeaders, ...memberRows]);
-  wsMembers['!cols'] = [
-    { wch: 6 },  // STT
-    { wch: 14 }, // Mã xã viên
-    { wch: 24 }, // Họ và tên
-    { wch: 16 }, // CCCD
-    { wch: 14 }, // SĐT
-    { wch: 35 }, // Địa chỉ
-    { wch: 16 }, // Loại thành viên
-    { wch: 20 }, // Vốn cam kết
-    { wch: 20 }, // Vốn đã góp
-    { wch: 20 }, // Vốn còn thiếu
-    { wch: 16 }, // Tỷ lệ sở hữu
-    { wch: 16 }, // Trạng thái
-    { wch: 14 }, // Ngày kết nạp
-  ];
-  XLSX.utils.book_append_sheet(wb, wsMembers, 'Tong_Hop_Von_Xa_Vien');
+  sheets.push({
+    name: 'Tong_Hop_Von_Xa_Vien',
+    rows: [memberHeaders, ...memberRows],
+    colWidths: [6, 14, 24, 16, 14, 35, 16, 20, 20, 20, 16, 16, 14],
+  });
 
   // SHEET 2: Lịch sử các giao dịch góp vốn
   const txHeaders = [
@@ -142,24 +117,11 @@ export const exportCapitalToExcel = (
     ];
   });
 
-  const wsTx = safeAoaToSheet([txHeaders, ...txRows]);
-  wsTx['!cols'] = [
-    { wch: 6 },  // STT
-    { wch: 18 }, // Mã GD
-    { wch: 14 }, // Mã XV
-    { wch: 22 }, // Tên XV
-    { wch: 20 }, // Hình thức
-    { wch: 22 }, // Số tiền
-    { wch: 16 }, // Ngày GD
-    { wch: 20 }, // Mã GCN
-    { wch: 18 }, // GCN QSDĐ
-    { wch: 12 }, // Thửa
-    { wch: 12 }, // Tờ bản đồ
-    { wch: 14 }, // Diện tích
-    { wch: 14 }, // Trạng thái
-    { wch: 35 }, // Ghi chú
-  ];
-  XLSX.utils.book_append_sheet(wb, wsTx, 'Lich_Su_Giao_Dich');
+  sheets.push({
+    name: 'Lich_Su_Giao_Dich',
+    rows: [txHeaders, ...txRows],
+    colWidths: [6, 18, 14, 22, 20, 22, 16, 20, 18, 12, 12, 14, 14, 35],
+  });
 
   // SHEET 3: Báo cáo tổng hợp vốn điều lệ
   if (summary) {
@@ -175,21 +137,24 @@ export const exportCapitalToExcel = (
       ['Tổng số xã viên HTX', Number(summary.total_members || members.length)],
       ['Số xã viên đã tham gia góp vốn', Number(summary.contributed_member_count || 0)],
     ];
-    const wsSummary = safeAoaToSheet(summaryRows);
-    wsSummary['!cols'] = [{ wch: 35 }, { wch: 30 }];
-    XLSX.utils.book_append_sheet(wb, wsSummary, 'Tong_Quan_Von');
+    sheets.push({
+      name: 'Tong_Quan_Von',
+      rows: summaryRows,
+      colWidths: [35, 30],
+    });
   }
 
-  // Trigger download
-  XLSX.writeFile(wb, fileName);
+  return sheets;
 };
 
-export const exportMembersToExcel = (
+export const exportCapitalToExcel = (
   members: Member[],
-  fileName = 'Danh_Sach_Xa_Vien_HTX.xlsx'
-) => {
-  const wb = XLSX.utils.book_new();
+  transactions: CapitalTransaction[],
+  summary?: CapitalSummaryData,
+  fileName = 'Bao_Cao_Von_Gop_HTX.xlsx'
+): Promise<void> => exportSheetsToExcel(buildCapitalExcelSheets(members, transactions, summary), fileName);
 
+export const buildMembersExcelSheets = (members: Member[]): ExcelSheetSpec[] => {
   const headers = [
     'STT',
     'Mã xã viên',
@@ -248,37 +213,21 @@ export const exportMembersToExcel = (
     ];
   });
 
-  const ws = safeAoaToSheet([headers, ...rows]);
-  ws['!cols'] = [
-    { wch: 6 },  // STT
-    { wch: 14 }, // Mã XV
-    { wch: 24 }, // Họ tên
-    { wch: 10 }, // Giới tính
-    { wch: 12 }, // Ngày sinh
-    { wch: 16 }, // CCCD
-    { wch: 14 }, // Ngày cấp
-    { wch: 25 }, // Nơi cấp
-    { wch: 14 }, // SĐT
-    { wch: 22 }, // Email
-    { wch: 35 }, // Địa chỉ
-    { wch: 16 }, // Loại TV
-    { wch: 20 }, // Vốn cam kết
-    { wch: 20 }, // Vốn đã góp
-    { wch: 16 }, // Tỷ lệ %
-    { wch: 16 }, // Trạng thái
-    { wch: 14 }, // Ngày kết nạp
+  return [
+    {
+      name: 'Danh_Sach_Xa_Vien',
+      rows: [headers, ...rows],
+      colWidths: [6, 14, 24, 10, 12, 16, 14, 25, 14, 22, 35, 16, 20, 20, 16, 16, 14],
+    },
   ];
-
-  XLSX.utils.book_append_sheet(wb, ws, 'Danh_Sach_Xa_Vien');
-  XLSX.writeFile(wb, fileName);
 };
 
-export const exportCropSeasonsToExcel = (
-  seasons: any[],
-  fileName = 'Ke_Hoach_Mua_Vu_HTX.xlsx'
-) => {
-  const wb = XLSX.utils.book_new();
+export const exportMembersToExcel = (
+  members: Member[],
+  fileName = 'Danh_Sach_Xa_Vien_HTX.xlsx'
+): Promise<void> => exportSheetsToExcel(buildMembersExcelSheets(members), fileName);
 
+export const buildCropSeasonsExcelSheets = (seasons: any[]): ExcelSheetSpec[] => {
   const headers = [
     'STT',
     'Tên mùa vụ',
@@ -325,33 +274,21 @@ export const exportCropSeasonsToExcel = (
     ];
   });
 
-  const ws = safeAoaToSheet([headers, ...rows]);
-  ws['!cols'] = [
-    { wch: 6 },  // STT
-    { wch: 28 }, // Tên mùa vụ
-    { wch: 18 }, // Cây trồng
-    { wch: 18 }, // Mã vùng
-    { wch: 25 }, // Tên vùng
-    { wch: 22 }, // Trần PUC
-    { wch: 24 }, // Nguồn giống
-    { wch: 14 }, // Ngày bắt đầu
-    { wch: 16 }, // Ngày kết thúc DK
-    { wch: 16 }, // Ngày kết thúc TT
-    { wch: 18 }, // Trạng thái vụ
-    { wch: 22 }, // Trạng thái sổ
+  return [
+    {
+      name: 'Ke_Hoach_Mua_Vu',
+      rows: [headers, ...rows],
+      colWidths: [6, 28, 18, 18, 25, 22, 24, 14, 16, 16, 18, 22],
+    },
   ];
-
-  XLSX.utils.book_append_sheet(wb, ws, 'Ke_Hoach_Mua_Vu');
-  XLSX.writeFile(wb, fileName);
 };
 
-export const exportSeasonBomToExcel = (
-  season: any,
-  boms: any[],
-  fileName = `Du_Toan_Vat_Tu_BOM_${season?.name ? season.name.replace(/\s+/g, '_') : 'Mua_Vu'}.xlsx`
-) => {
-  const wb = XLSX.utils.book_new();
+export const exportCropSeasonsToExcel = (
+  seasons: any[],
+  fileName = 'Ke_Hoach_Mua_Vu_HTX.xlsx'
+): Promise<void> => exportSheetsToExcel(buildCropSeasonsExcelSheets(seasons), fileName);
 
+export const buildSeasonBomExcelSheets = (season: any, boms: any[]): ExcelSheetSpec[] => {
   const phaseNames: Record<string, string> = {
     GENERAL: 'Toàn vụ',
     SEEDLING: 'Ươm & Bén rễ',
@@ -376,7 +313,9 @@ export const exportSeasonBomToExcel = (
 
   let totalPlannedCost = 0;
   const rows = boms.map((b, idx) => {
-    const cost = Number(b.estimated_total_cost || (Number(b.planned_quantity || 0) * Number(b.estimated_unit_price || 0)));
+    const cost = Number(
+      b.estimated_total_cost || Number(b.planned_quantity || 0) * Number(b.estimated_unit_price || 0)
+    );
     totalPlannedCost += cost;
 
     return [
@@ -394,7 +333,6 @@ export const exportSeasonBomToExcel = (
     ];
   });
 
-  // Summary row
   rows.push([
     '',
     'TỔNG CỘNG NGÂN SÁCH DỰ TOÁN',
@@ -409,29 +347,23 @@ export const exportSeasonBomToExcel = (
     '',
   ]);
 
-  const ws = safeAoaToSheet([
-    [`DỰ TOÁN ĐỊNH MỨC VẬT TƯ ĐẦU VÀO (BOM) - ${season?.name || ''}`],
-    [`Cây trồng: ${season?.crop || '—'} | Vùng sản xuất: ${season?.unit_name || season?.unit_code || '—'}`],
-    [''],
-    headers,
-    ...rows,
-  ]);
-
-  ws['!cols'] = [
-    { wch: 6 },  // STT
-    { wch: 28 }, // Tên vật tư
-    { wch: 16 }, // SKU
-    { wch: 12 }, // ĐVT
-    { wch: 22 }, // Giai đoạn
-    { wch: 15 }, // Định mức/m2
-    { wch: 18 }, // SL kế hoạch
-    { wch: 18 }, // SL đã xuất
-    { wch: 20 }, // Đơn giá
-    { wch: 22 }, // Thành tiền
-    { wch: 30 }, // Ghi chú
+  return [
+    {
+      name: 'Du_Toan_BOM',
+      rows: [
+        [`DỰ TOÁN ĐỊNH MỨC VẬT TƯ ĐẦU VÀO (BOM) - ${season?.name || ''}`],
+        [`Cây trồng: ${season?.crop || '—'} | Vùng sản xuất: ${season?.unit_name || season?.unit_code || '—'}`],
+        [''],
+        headers,
+        ...rows,
+      ],
+      colWidths: [6, 28, 16, 12, 22, 15, 18, 18, 20, 22, 30],
+    },
   ];
-
-  XLSX.utils.book_append_sheet(wb, ws, 'Du_Toan_BOM');
-  XLSX.writeFile(wb, fileName);
 };
 
+export const exportSeasonBomToExcel = (
+  season: any,
+  boms: any[],
+  fileName = `Du_Toan_Vat_Tu_BOM_${season?.name ? season.name.replace(/\s+/g, '_') : 'Mua_Vu'}.xlsx`
+): Promise<void> => exportSheetsToExcel(buildSeasonBomExcelSheets(season, boms), fileName);

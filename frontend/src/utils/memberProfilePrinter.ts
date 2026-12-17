@@ -1,20 +1,37 @@
-import { Member, MEMBER_TYPE_LABELS } from '@/types/memberTypes';
+﻿import { Member, MEMBER_TYPE_LABELS } from '@/types/memberTypes';
 import { openInteractivePrintWindow } from '@/utils/pdfExportUtils';
+import { escapeHtml, getVietnamDateString } from '@/utils/formatters';
+import { tokenStorage } from '@/services/tokenStorage';
 
 export const printMemberProfileDocument = (
   m: Member,
-  cooperativeName = 'HỢP TÁC XÃ NÔNG NGHIỆP'
+  cooperativeName?: string
 ): boolean => {
-  const today = new Date();
-  const dateStr = `Ngày ${today.getDate()} tháng ${today.getMonth() + 1} năm ${today.getFullYear()}`;
+  const activeCoop = tokenStorage.getCooperative();
+  const resolvedCoopName = cooperativeName || activeCoop?.legal_name || activeCoop?.display_name || 'HỢP TÁC XÃ NÔNG NGHIỆP';
+  const resolvedCoopTax = activeCoop?.tax_code || activeCoop?.cooperative_code || '—';
+  const resolvedCoopAddress = activeCoop?.address || activeCoop?.province || 'Việt Nam';
+
+  const [vnYear, vnMonth, vnDay] = getVietnamDateString().split('-');
+  const dateStr = `Ngày ${Number(vnDay)} tháng ${Number(vnMonth)} năm ${vnYear}`;
   const memberTypeLabel = MEMBER_TYPE_LABELS[m.member_type] || m.member_type;
+  const statusLabel =
+    m.status === 'ACTIVE'
+      ? 'Đang hoạt động'
+      : m.status === 'SUSPENDED'
+      ? 'Đình chỉ'
+      : m.status === 'LEAVING'
+      ? 'Đang xin rút'
+      : m.status === 'TERMINATED'
+      ? 'Đã chấm dứt'
+      : 'Chờ duyệt';
 
   const htmlContent = `
 <!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
-  <title>Hồ sơ xã viên - ${m.full_name} (${m.member_code})</title>
+  <title>Hồ sơ xã viên - ${escapeHtml(m.full_name)} (${escapeHtml(m.member_code)})</title>
   <style>
     @media print {
       @page { size: A4 portrait; margin: 12mm; }
@@ -40,7 +57,7 @@ export const printMemberProfileDocument = (
     .doc-title p { font-style: italic; font-size: 10.5pt; margin: 3px 0 0 0; }
     .section-title { font-weight: bold; font-size: 12.5pt; text-transform: uppercase; margin-top: 14px; margin-bottom: 6px; border-bottom: 1.5px solid #000; padding-bottom: 2px; }
     .info-table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-    .info-table td, .info-table th { border: 1px solid #333; padding: 5px 8px; font-size: 11pt; text-align: left; }
+    .info-table td, .info-table th { border: 1px solid #333; padding: 5px 8px; font-size: 11pt; text-align: left; overflow-wrap: anywhere; }
     .info-table th { background-color: #f2f2f2; font-weight: bold; }
     .field-label { font-weight: bold; width: 33%; color: #111; }
     .field-value { width: 67%; }
@@ -54,9 +71,9 @@ export const printMemberProfileDocument = (
   <table class="header-table">
     <tr>
       <td style="width: 45%;">
-        <div class="org-name">${cooperativeName}</div>
-        <div style="font-size: 9.5pt;">Mã số HTX: 0317892312</div>
-        <div style="font-size: 9.5pt; font-style: italic;">Lâm Đồng, Việt Nam</div>
+        <div class="org-name">${escapeHtml(resolvedCoopName)}</div>
+        <div style="font-size: 9.5pt;">Mã số HTX / MST: ${escapeHtml(resolvedCoopTax)}</div>
+        <div style="font-size: 9.5pt; font-style: italic;">${escapeHtml(resolvedCoopAddress)}</div>
       </td>
       <td style="width: 55%;">
         <div class="national-motto">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
@@ -67,38 +84,38 @@ export const printMemberProfileDocument = (
 
   <div class="doc-title">
     <h2>SỔ TỜ KHAI HỒ SƠ XÃ VIÊN</h2>
-    <p>Mã số xã viên: <strong>${m.member_code}</strong> &bull; Trạng thái: <strong>${m.status === 'ACTIVE' ? 'Đang hoạt động' : m.status === 'PENDING' ? 'Chờ duyệt' : 'Đã ngưng hoạt động'}</strong></p>
+    <p>Mã số xã viên: <strong>${escapeHtml(m.member_code)}</strong> &bull; Trạng thái: <strong>${escapeHtml(statusLabel)}</strong></p>
   </div>
 
   <div class="section-title">I. THÔNG TIN CÁ NHÂN XÃ VIÊN</div>
   <table class="info-table">
     <tr>
       <td class="field-label">Họ và tên xã viên:</td>
-      <td class="field-value"><strong style="font-size: 12pt; text-transform: uppercase;">${m.full_name}</strong></td>
+      <td class="field-value"><strong style="font-size: 12pt; text-transform: uppercase;">${escapeHtml(m.full_name)}</strong></td>
     </tr>
     <tr>
       <td class="field-label">Giới tính / Ngày sinh:</td>
-      <td class="field-value">${m.gender || '—'} &nbsp;|&nbsp; Ngày sinh: ${m.dob || '—'}</td>
+      <td class="field-value">${escapeHtml(m.gender || '—')} &nbsp;|&nbsp; Ngày sinh: ${escapeHtml(m.dob || '—')}</td>
     </tr>
     <tr>
       <td class="field-label">Số CCCD (12 chữ số):</td>
-      <td class="field-value"><strong>${m.cccd}</strong> &nbsp;|&nbsp; Ngày cấp: ${m.cccd_issue_date || '—'}</td>
+      <td class="field-value"><strong>${escapeHtml(m.cccd || '—')}</strong> &nbsp;|&nbsp; Ngày cấp: ${escapeHtml(m.cccd_issue_date || '—')}</td>
     </tr>
     <tr>
       <td class="field-label">Nơi cấp CCCD:</td>
-      <td class="field-value">${m.cccd_issue_place || '—'}</td>
+      <td class="field-value">${escapeHtml(m.cccd_issue_place || '—')}</td>
     </tr>
     <tr>
       <td class="field-label">Địa chỉ đăng ký:</td>
-      <td class="field-value">${m.address || m.detail_address || '—'}</td>
+      <td class="field-value">${escapeHtml(m.address || m.detail_address || '—')}</td>
     </tr>
     <tr>
       <td class="field-label">Số điện thoại / Email:</td>
-      <td class="field-value">${m.phone} &nbsp;|&nbsp; ${m.email || '—'}</td>
+      <td class="field-value">${escapeHtml(m.phone || '—')} &nbsp;|&nbsp; ${escapeHtml(m.email || '—')}</td>
     </tr>
     <tr>
       <td class="field-label">Trình độ / Nghề nghiệp:</td>
-      <td class="field-value">${m.education_level || '—'} &nbsp;|&nbsp; ${m.occupation || '—'}</td>
+      <td class="field-value">${escapeHtml(m.education_level || '—')} &nbsp;|&nbsp; ${escapeHtml(m.occupation || '—')}</td>
     </tr>
   </table>
 
@@ -110,7 +127,7 @@ export const printMemberProfileDocument = (
     </tr>
     <tr>
       <td>Phân loại xã viên:</td>
-      <td><strong>${memberTypeLabel}</strong></td>
+      <td><strong>${escapeHtml(memberTypeLabel)}</strong></td>
     </tr>
     <tr>
       <td>Số vốn cam kết góp:</td>
@@ -126,7 +143,7 @@ export const printMemberProfileDocument = (
     </tr>
     <tr>
       <td>Số tiền bằng chữ:</td>
-      <td><em>${m.capital_in_words || '—'}</em></td>
+      <td><em>${escapeHtml(m.capital_in_words || '—')}</em></td>
     </tr>
     <tr>
       <td>Số cổ phần / Tỷ lệ sở hữu:</td>
@@ -142,15 +159,15 @@ export const printMemberProfileDocument = (
   <table class="info-table">
     <tr>
       <td class="field-label">Ngân hàng thụ hưởng:</td>
-      <td class="field-value">${m.bank_name || '—'}</td>
+      <td class="field-value">${escapeHtml(m.bank_name || '—')}</td>
     </tr>
     <tr>
       <td class="field-label">Số tài khoản:</td>
-      <td class="field-value"><strong>${m.bank_account || '—'}</strong></td>
+      <td class="field-value"><strong>${escapeHtml(m.bank_account || '—')}</strong></td>
     </tr>
     <tr>
       <td class="field-label">Tên chủ tài khoản:</td>
-      <td class="field-value">${m.account_holder || m.full_name}</td>
+      <td class="field-value">${escapeHtml(m.account_holder || m.full_name)}</td>
     </tr>
     <tr>
       <td class="field-label">Hình thức chi trả:</td>
@@ -170,21 +187,21 @@ export const printMemberProfileDocument = (
     </tr>
     <tr>
       <td class="field-label">Ngày chính thức gia nhập:</td>
-      <td class="field-value">${m.join_date || '—'}</td>
+      <td class="field-value">${escapeHtml(m.join_date || '—')}</td>
     </tr>
   </table>
 
   <div style="text-align: right; font-style: italic; margin-top: 20px; font-size: 10.5pt;">
-    ${dateStr}
+    ${escapeHtml(dateStr)}
   </div>
 
   <table class="sig-table">
     <tr>
       <td>
-        <div class="sig-title">XÃ VIÊN KHÊU KHAI</div>
+        <div class="sig-title">XÃ VIÊN KÊ KHAI</div>
         <div style="font-style: italic; font-size: 9.5pt;">(Ký và ghi rõ họ tên)</div>
         <div class="sig-space"></div>
-        <strong>${m.full_name}</strong>
+        <strong>${escapeHtml(m.full_name)}</strong>
       </td>
       <td>
         <div class="sig-title">KẾ TOÁN TRƯỞNG</div>

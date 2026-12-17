@@ -12,10 +12,6 @@ export const PhieuChamHoiDongPrintView: React.FC<PhieuChamHoiDongPrintViewProps>
 }) => {
   const getScore = (code: string) => scores[code] ?? 0;
   const totalScore = Object.values(scores || {}).reduce((sum, val) => sum + Number(val || 0), 0);
-  const currentDate = new Date();
-  const day = currentDate.getDate().toString().padStart(2, '0');
-  const month = (currentDate.getMonth() + 1).toString().padStart(2, '0');
-  const year = currentDate.getFullYear();
 
   return (
     <div className="nd30-document nd30-a4-page text-[13pt] text-black">
@@ -27,13 +23,13 @@ export const PhieuChamHoiDongPrintView: React.FC<PhieuChamHoiDongPrintViewProps>
               <p className="text-[12pt] uppercase tracking-tight">HỘI ĐỒNG ĐÁNH GIÁ, PHÂN HẠNG</p>
               <p className="text-[12pt] font-bold uppercase tracking-tight">SẢN PHẨM OCOP CẤP TỈNH</p>
               <div className="w-32 border-b border-black mx-auto mt-1 mb-1"></div>
-              <p className="text-[12pt] text-slate-800">Số: {dossier.code || '08'}/PĐG-HĐOCOP</p>
+              <p className="text-[12pt] text-slate-800">Số: {dossier.code ? dossier.code : '.......'}/PĐG-HĐOCOP</p>
             </td>
             <td className="w-1/2 align-top text-center p-0">
               <p className="text-[12pt] font-bold uppercase tracking-tight">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</p>
               <p className="text-[13pt] font-bold tracking-normal">Độc lập - Tự do - Hạnh phúc</p>
               <div className="w-40 border-b border-black mx-auto mt-1 mb-2"></div>
-              <p className="text-[13pt] italic">Ngày {day} tháng {month} năm {year}</p>
+              <p className="text-[13pt] italic">Ngày ..... tháng ..... năm .......</p>
             </td>
           </tr>
         </tbody>
@@ -55,12 +51,12 @@ export const PhieuChamHoiDongPrintView: React.FC<PhieuChamHoiDongPrintViewProps>
       {/* Evaluator & Subject Information */}
       <div className="my-3 p-3 border border-black text-[12.5pt] space-y-1.5 leading-snug">
         <div className="grid grid-cols-2 gap-2">
-          <p><strong>Thành viên Hội đồng:</strong> TS. Nguyễn Văn Hùng</p>
-          <p><strong>Chức vụ:</strong> Phó Giám đốc Sở NN&amp;MT</p>
+          <p><strong>Thành viên Hội đồng:</strong> ..................................</p>
+          <p><strong>Chức vụ:</strong> ..................................</p>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <p><strong>Cơ quan công tác:</strong> Sở Nông nghiệp &amp; Môi trường</p>
-          <p><strong>Nhiệm vụ:</strong> Ủy viên Thường trực Hội đồng</p>
+          <p><strong>Cơ quan công tác:</strong> ..................................</p>
+          <p><strong>Nhiệm vụ:</strong> ..................................</p>
         </div>
         <p><strong>Tên sản phẩm thẩm định:</strong> {dossier.productName}</p>
         <p><strong>Chủ thể sản xuất:</strong> {dossier.subjectName}</p>
@@ -134,7 +130,7 @@ export const PhieuChamHoiDongPrintView: React.FC<PhieuChamHoiDongPrintViewProps>
       <div className="my-4 text-[12.5pt] space-y-1">
         <p><strong>Kết luận và Đề xuất của Thành viên Hội đồng:</strong></p>
         <p className="text-justify indent-8">
-          Hồ sơ đăng ký đánh giá, phân hạng sản phẩm của chủ thể đáp ứng đầy đủ tính pháp lý, chất lượng thực tế vượt trội và minh chứng số hóa minh bạch. Thống nhất đề nghị Hội đồng Đánh giá, phân hạng sản phẩm OCOP Tỉnh Lâm Đồng biểu quyết công nhận sản phẩm đạt <strong>4 SAO OCOP CẤP TỈNH</strong>.
+          Ý kiến nhận xét và đề xuất hạng sao của thành viên Hội đồng: ......................................................................................................................................................................................................................
         </p>
       </div>
 
@@ -146,13 +142,13 @@ export const PhieuChamHoiDongPrintView: React.FC<PhieuChamHoiDongPrintViewProps>
               <p className="font-bold text-[12pt] uppercase">Ý KIẾN CỦA TỔ TRƯỞNG TỔ GIÚP VIỆC</p>
               <p className="italic text-[11.5pt]">(Ký, ghi rõ họ tên)</p>
               <div className="h-20"></div>
-              <p className="font-bold text-[12pt] uppercase">HOÀNG ĐÌNH TRỌNG</p>
+              <p className="font-bold text-[12pt] uppercase"></p>
             </td>
             <td className="w-1/2 align-top text-center p-0">
               <p className="font-bold text-[13pt] uppercase">THÀNH VIÊN HỘI ĐỒNG</p>
               <p className="italic text-[12pt]">(Ký và ghi rõ họ tên)</p>
               <div className="h-20"></div>
-              <p className="font-bold text-[13pt] uppercase">TS. NGUYỄN VĂN HÙNG</p>
+              <p className="font-bold text-[13pt] uppercase"></p>
             </td>
           </tr>
         </tbody>

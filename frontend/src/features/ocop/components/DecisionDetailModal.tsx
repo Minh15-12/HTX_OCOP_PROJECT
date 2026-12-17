@@ -4,7 +4,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { formatDate } from '@/utils/formatters';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
-import * as XLSX from 'xlsx';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
 import type { OCOPDecision } from '../pages/DecisionsPage';
 
 interface DecisionDetailModalProps {
@@ -35,7 +35,7 @@ export const DecisionDetailModal: React.FC<DecisionDetailModalProps> = ({
   isGeneratingCertificate,
 }) => {
   const printContainerRef = useRef<HTMLDivElement>(null);
-  const [isPreviewCertificateOpen, setIsPreviewCertificateOpen] = useState(false);
+  const [isPreviewCertificateOpen, setIsPreviewCertificateOpen] = useState(true);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingExcel, setIsExportingExcel] = useState(false);
 
@@ -50,20 +50,19 @@ export const DecisionDetailModal: React.FC<DecisionDetailModalProps> = ({
 
   if (!decision) return null;
 
-  // Căn cứ phân cấp thẩm quyền theo QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg
+  // Căn cứ phân cấp thẩm quyền theo QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg (2 cấp: Tỉnh 3-4 sao, Trung ương 5 sao)
+  const levelCode = (decision.council_level || '').toUpperCase();
   const councilLevelText =
-    decision.council_level === 'DISTRICT'
-      ? 'Hội đồng & UBND Cấp Huyện (Đánh giá, phân hạng 3 sao)'
-      : decision.council_level === 'PROVINCIAL'
-      ? 'Hội đồng & UBND Cấp Tỉnh (Đánh giá, phân hạng 4 sao)'
-      : 'Hội đồng Trung ương / Bộ NN&PTNT (Đánh giá, phân hạng 5 sao)';
+    levelCode === 'CENTRAL' || levelCode === 'NATIONAL'
+      ? 'Hội đồng OCOP Trung ương (Đánh giá, phân hạng 5 sao)'
+      : levelCode === 'DISTRICT'
+      ? 'UBND Cấp Tỉnh / Hồ sơ chuyển tiếp trước QĐ 1489 (Phân hạng 3 sao)'
+      : 'Hội đồng & UBND Cấp Tỉnh (Đánh giá, phân hạng 3-4 sao theo QĐ 1489/QĐ-TTg)';
 
   const issuingAuthority =
-    decision.council_level === 'DISTRICT'
-      ? 'ỦY BAN NHÂN DÂN HUYỆN'
-      : decision.council_level === 'PROVINCIAL'
-      ? 'ỦY BAN NHÂN DÂN TỈNH'
-      : 'BỘ NÔNG NGHIỆP VÀ PHÁT TRIỂN NÔNG THÔN';
+    levelCode === 'CENTRAL' || levelCode === 'NATIONAL'
+      ? 'HỘI ĐỒNG ĐÁNH GIÁ, PHÂN HẠNG SẢN PHẨM OCOP TRUNG ƯƠNG'
+      : 'ỦY BAN NHÂN DÂN TỈNH';
 
   // Client PDF Export
   const handleClientExportPdf = async () => {
@@ -83,7 +82,7 @@ export const DecisionDetailModal: React.FC<DecisionDetailModalProps> = ({
   };
 
   // Client Excel Export
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     try {
       setIsExportingExcel(true);
       const data = [
@@ -102,10 +101,10 @@ export const DecisionDetailModal: React.FC<DecisionDetailModalProps> = ({
         ['Trạng thái pháp lý', decision.status === 'APPROVED' ? 'ĐÃ BAN HÀNH CHÍNH THỨC' : decision.status],
       ];
 
-      const ws = XLSX.utils.aoa_to_sheet(data);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'QuyetDinhOCOP');
-      XLSX.writeFile(wb, `quyet_dinh_ocop_${decision.application_code || decision.id}.xlsx`);
+      await exportSheetsToExcel(
+        [{ name: 'QuyetDinhOCOP', rows: data }],
+        `quyet_dinh_ocop_${decision.application_code || decision.id}.xlsx`
+      );
     } catch (err) {
       console.error('Excel export error:', err);
     } finally {
@@ -185,7 +184,7 @@ export const DecisionDetailModal: React.FC<DecisionDetailModalProps> = ({
             </h4>
             <button
               type="button"
-              onClick={() => setIsPreviewCertificateOpen(!isPreviewCertificateOpen)}
+              onClick={() => setIsPreviewCertificateOpen((prev) => !prev)}
               className="text-xs font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-1 cursor-pointer"
             >
               <Eye className="w-3.5 h-3.5" />
@@ -243,7 +242,7 @@ export const DecisionDetailModal: React.FC<DecisionDetailModalProps> = ({
         </div>
 
         {/* Printable Certificate A4 Preview Container */}
-        {(isPreviewCertificateOpen || true) && (
+        {isPreviewCertificateOpen && (
           <div
             ref={printContainerRef}
             data-pdf-container="true"

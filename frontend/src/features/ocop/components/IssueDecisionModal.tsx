@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, Award, Star, Calendar, FileText, CheckCircle2 } from 'lucide-react';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface IssueDecisionModalProps {
   isOpen: boolean;
@@ -25,14 +26,14 @@ export const IssueDecisionModal: React.FC<IssueDecisionModalProps> = ({
   onSubmit,
   isSubmitting = false,
 }) => {
-  const currentYear = new Date().getFullYear();
+  const currentYear = Number(getVietnamDateString().slice(0, 4));
   const [decisionNumber, setDecisionNumber] = useState(`QĐ-UBND-${currentYear}-${Date.now().toString().slice(-3)}`);
   const [productName, setProductName] = useState('');
   const [cooperativeName, setCooperativeName] = useState('');
   const [applicationCode, setApplicationCode] = useState('');
   const [councilLevel, setCouncilLevel] = useState<'DISTRICT' | 'PROVINCIAL' | 'CENTRAL'>('PROVINCIAL');
   const [starRating, setStarRating] = useState<number>(4);
-  const [effectiveDate, setEffectiveDate] = useState(new Date().toISOString().slice(0, 10));
+  const [effectiveDate, setEffectiveDate] = useState(getVietnamDateString());
   const [signerName, setSignerName] = useState('');
   const [signerTitle, setSignerTitle] = useState('');
   const [notes, setNotes] = useState('');
@@ -106,9 +107,8 @@ export const IssueDecisionModal: React.FC<IssueDecisionModalProps> = ({
                 onChange={(e) => setCouncilLevel(e.target.value as any)}
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800"
               >
-                <option value="DISTRICT">UBND Cấp Huyện (3 sao)</option>
-                <option value="PROVINCIAL">UBND Cấp Tỉnh (4 sao)</option>
-                <option value="CENTRAL">Bộ Nông Nghiệp & PTNT (5 sao)</option>
+                <option value="PROVINCIAL">UBND Cấp Tỉnh (3–4 sao - QĐ 1489)</option>
+                <option value="CENTRAL">Hội đồng OCOP Trung Ương (5 sao)</option>
               </select>
             </div>
           </div>
@@ -132,9 +132,9 @@ export const IssueDecisionModal: React.FC<IssueDecisionModalProps> = ({
                 onChange={(e) => setStarRating(Number(e.target.value))}
                 className="w-full p-2.5 bg-amber-50 border border-amber-200 rounded-xl font-black text-amber-900"
               >
-                <option value={3}>⭐⭐⭐ 3 Sao (Cấp huyện)</option>
-                <option value={4}>⭐⭐⭐⭐ 4 Sao (Cấp tỉnh)</option>
-                <option value={5}>⭐⭐⭐⭐⭐ 5 Sao (Quốc gia)</option>
+                <option value={3}>⭐⭐⭐ 3 Sao (Cấp Tỉnh - QĐ 1489)</option>
+                <option value={4}>⭐⭐⭐⭐ 4 Sao (Cấp Tỉnh)</option>
+                <option value={5}>⭐⭐⭐⭐⭐ 5 Sao (Trung ương)</option>
               </select>
             </div>
           </div>
@@ -145,7 +145,7 @@ export const IssueDecisionModal: React.FC<IssueDecisionModalProps> = ({
               type="text"
               value={productName}
               onChange={(e) => setProductName(e.target.value)}
-              placeholder="VD: Ớt chuông Sweet Palermo Đỏ Đà Lạt"
+              placeholder="Nhập tên sản phẩm OCOP được công nhận"
               className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800"
               required
             />
@@ -157,7 +157,7 @@ export const IssueDecisionModal: React.FC<IssueDecisionModalProps> = ({
               type="text"
               value={cooperativeName}
               onChange={(e) => setCooperativeName(e.target.value)}
-              placeholder="VD: Hợp tác xã Nông nghiệp Tân Tiến"
+              placeholder="Nhập tên Hợp tác xã chủ thể"
               className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800"
               required
             />

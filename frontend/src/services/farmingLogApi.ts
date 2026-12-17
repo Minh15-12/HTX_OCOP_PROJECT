@@ -1,5 +1,13 @@
 import { apiClient } from './apiClient';
-import type { FarmingLog, FarmingLogPayload } from '@/types/agriculture';
+import { addDaysVietnamDateString } from '@/utils/formatters';
+import type {
+  FarmingLog,
+  FarmingLogAmendment,
+  FarmingLogItem,
+  FarmingLogPayload,
+  IcsRiskTier,
+  TankMixCheckResult,
+} from '@/types/agriculture';
 
 const isValidUuid = (val?: string): boolean =>
   typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val);
@@ -48,6 +56,10 @@ function buildFarmingLogBackendPayload(payload: Partial<FarmingLogPayload>): Rec
     ...(payload.client_uuid !== undefined && { client_uuid: payload.client_uuid }),
     ...(payload.items !== undefined && { items: payload.items }),
     ...(payload.voice_raw_text !== undefined && { voice_raw_text: payload.voice_raw_text }),
+    ...(payload.conflict_acknowledged !== undefined && { conflict_acknowledged: Boolean(payload.conflict_acknowledged) }),
+    ...(payload.conflict_acknowledgement_note !== undefined && {
+      conflict_acknowledgement_note: payload.conflict_acknowledgement_note,
+    }),
   };
 
   return body;
@@ -58,31 +70,73 @@ function buildFarmingLogBackendPayload(payload: Partial<FarmingLogPayload>): Rec
  */
 export function calculateSafeHarvestDate(activityDateStr: string, phiDays: number): string {
   if (!phiDays || phiDays <= 0) return activityDateStr;
-  const date = new Date(activityDateStr);
-  if (isNaN(date.getTime())) return activityDateStr;
-  date.setDate(date.getDate() + phiDays);
-  return date.toISOString().split('T')[0];
+  const trimmed = activityDateStr.trim();
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? new Date(`${trimmed}T00:00:00+07:00`)
+    : new Date(trimmed);
+  if (isNaN(parsed.getTime())) return activityDateStr;
+  return addDaysVietnamDateString(phiDays, parsed);
+}
+
+function normalizeFarmingLogItem(log: any): FarmingLog {
+  return {
+    ...log,
+    plot_name: log.plot_name || (log.plot_code ? `Thửa ${log.plot_code}` : 'Thửa đất'),
+    safe_harvest_date: log.safe_harvest_date || calculateSafeHarvestDate(log.activity_date, log.phi_days || 0),
+    performer_name: log.performer_name || log.performed_by_name || 'Xã viên / Kỹ thuật viên',
+  };
+}
+
+function extractPagedRows(res: any): { rows: any[]; lastPage: number } {
+  const rows = Array.isArray(res?.data) ? res.data : Array.isArray(res?.data?.data) ? res.data.data : [];
+  const lastPage = Number(res?.meta?.last_page ?? res?.data?.meta?.last_page ?? 1);
+  return { rows, lastPage: Number.isFinite(lastPage) && lastPage > 0 ? lastPage : 1 };
 }
 
 /**
  * Fetch all farming logs with search and filter.
+ * When `page` is not explicitly specified, automatically fetches remaining pages
+ * so cooperatives with >100 logs still load complete ICS triage and logbook data.
  */
 export async function fetchFarmingLogs(params?: {
   search?: string;
   plot_id?: string;
   crop_season_id?: string;
   activity_type?: string;
+  status?: string;
+  ics_risk_tier?: IcsRiskTier | 'ALL';
+  compatibility_status?: string;
+  performed_by?: string;
+  is_external_purchase?: boolean;
+  has_duplicate_photo?: boolean;
+  is_backdated?: boolean;
+  date_from?: string;
+  date_to?: string;
   per_page?: number;
+  page?: number;
 }): Promise<FarmingLog[]> {
   const queryParams = { per_page: 100, ...params };
-  const res: any = await apiClient.get('/farming-logs', { params: queryParams });
-  const remoteData = res?.data?.data ?? res?.data ?? [];
-  return (Array.isArray(remoteData) ? remoteData : []).map((log: any) => ({
-    ...log,
-    plot_name: log.plot_name || (log.plot_code ? `Thửa ${log.plot_code}` : 'Thửa đất'),
-    safe_harvest_date: log.safe_harvest_date || calculateSafeHarvestDate(log.activity_date, log.phi_days || 0),
-    performer_name: log.performer_name || log.performed_by_name || 'Xã viên / Kỹ thuật viên',
-  }));
+  const firstRes: any = await apiClient.get('/farming-logs', { params: queryParams });
+  const { rows: firstRows, lastPage } = extractPagedRows(firstRes);
+
+  if (params?.page || lastPage <= 1) {
+    return firstRows.map(normalizeFarmingLogItem);
+  }
+
+  const maxAutoPages = Math.min(lastPage, 25);
+  const pageRequests: Promise<any>[] = [];
+  for (let p = 2; p <= maxAutoPages; p += 1) {
+    pageRequests.push(apiClient.get('/farming-logs', { params: { ...queryParams, page: p } }));
+  }
+
+  const extraResponses = await Promise.all(pageRequests);
+  const combined = [...firstRows];
+  for (const extraRes of extraResponses) {
+    const { rows } = extractPagedRows(extraRes);
+    combined.push(...rows);
+  }
+
+  return combined.map(normalizeFarmingLogItem);
 }
 
 /**
@@ -203,6 +257,10 @@ export interface FarmingLogsPendingSummary {
   pending_count: number;
   rejected_count: number;
   anomaly_count: number;
+  green_pending_count?: number;
+  yellow_pending_count?: number;
+  red_pending_count?: number;
+  critical_conflict_count?: number;
   latest_pending_id?: string | null;
   latest_plot_code?: string | null;
   latest_pending_at?: string | null;
@@ -211,6 +269,75 @@ export interface FarmingLogsPendingSummary {
 export async function fetchFarmingLogsPendingSummary(): Promise<FarmingLogsPendingSummary> {
   const res: any = await apiClient.get('/farming-logs/pending-summary');
   return res?.data?.data || res?.data || { pending_count: 0, rejected_count: 0, anomaly_count: 0 };
+}
+
+/**
+ * Kiểm tra tương thích phối trộn Tank-Mix 2 tầng + lịch sử thửa đất
+ */
+export async function checkTankMixCompatibility(payload: {
+  plot_id?: string;
+  activity_date?: string;
+  activity_type?: string;
+  items: FarmingLogItem[];
+}): Promise<TankMixCheckResult> {
+  const res: any = await apiClient.post('/farming-logs/check-compatibility', payload);
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+/**
+ * Duyệt nhanh hàng loạt có kiểm soát cho các nhật ký Luồng Xanh (GREEN)
+ */
+export async function batchVerifyFarmingLogs(payload: {
+  log_ids: string[];
+  spot_checked_ids: string[];
+  notes?: string;
+}): Promise<{
+  batch_verify_id: string;
+  verified_count: number;
+  spot_checked_count: number;
+  log_ids: string[];
+}> {
+  const res: any = await apiClient.post('/farming-logs/batch-verify', payload);
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+/**
+ * Sửa giải trình và gửi lại nhật ký bị từ chối hoặc chưa thẩm định trước thu hoạch (Revision)
+ */
+export async function correctAndResubmitFarmingLog(
+  id: string,
+  payload: Partial<FarmingLogPayload> & { correction_reason: string }
+): Promise<FarmingLog> {
+  const backendPayload = {
+    ...buildFarmingLogBackendPayload(payload),
+    correction_reason: payload.correction_reason,
+  };
+  const res: any = await apiClient.post(`/farming-logs/${id}/correct`, backendPayload);
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+/**
+ * Đánh dấu hủy nhật ký nhầm lẫn trước thu hoạch (VOIDED - không xóa cứng)
+ */
+export async function voidFarmingLog(id: string, void_reason: string): Promise<FarmingLog> {
+  const res: any = await apiClient.post(`/farming-logs/${id}/void`, { void_reason });
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+/**
+ * Lập Bút toán Đính chính bất biến sau thu hoạch hoặc sau khi sổ nhật ký đóng băng
+ */
+export async function createFarmingLogAmendment(
+  id: string,
+  payload: {
+    amendment_type: 'TYPO_NOTE' | 'MATERIAL_CORRECTION' | 'PHI_CORRECTION' | 'DOSAGE_CORRECTION' | 'LATE_VOID_DISCLOSURE';
+    reason: string;
+    corrected_fields: Record<string, any>;
+    approve_immediately?: boolean;
+  }
+): Promise<FarmingLogAmendment> {
+  const res: any = await apiClient.post(`/farming-logs/${id}/amendments`, payload);
+  return res?.data?.data ?? res?.data ?? res;
 }
 
 

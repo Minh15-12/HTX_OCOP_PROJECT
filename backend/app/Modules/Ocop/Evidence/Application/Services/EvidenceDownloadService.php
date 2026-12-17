@@ -65,12 +65,29 @@ class EvidenceDownloadService
             }
         }
 
+        // Verify SHA-256 file integrity before streaming (tamper detection)
+        if (!empty($version->checksum) && preg_match('/^[a-f0-9]{64}$/i', (string) $version->checksum) === 1) {
+            $actualBytes = Storage::disk($disk)->get($ref);
+            $actualHash = hash('sha256', (string) $actualBytes);
+            if (!hash_equals(strtolower((string) $version->checksum), $actualHash)) {
+                throw new DomainException(
+                    'Tệp minh chứng vật lý không khớp mã băm SHA-256 đã lưu trữ (nguy cơ bị sửa đổi trái phép)',
+                    'EVIDENCE_CHECKSUM_MISMATCH',
+                    null,
+                    409
+                );
+            }
+        }
+
+        $safeFileName = preg_replace('/[\r\n\x00-\x1F"]+/', '_', basename((string) $version->file_name)) ?: basename($ref);
+
         return Storage::disk($disk)->response(
             $ref,
-            $version->file_name,
+            $safeFileName,
             [
                 'Content-Type' => $version->mime_type,
                 'X-Content-Type-Options' => 'nosniff',
+                'Content-Security-Policy' => "default-src 'none'; sandbox",
                 'Cache-Control' => 'private, no-cache, no-store, must-revalidate',
                 'Pragma' => 'no-cache',
             ]

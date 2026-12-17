@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ocopServiceFull, OcopDossierItem, EvidenceItem } from '../../../../services/ocopService';
@@ -138,14 +138,28 @@ export function useDossierDetailData() {
     },
   });
 
+  const explanationTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+
+  useEffect(() => {
+    const timers = explanationTimersRef.current;
+    return () => {
+      Object.values(timers).forEach((timer) => clearTimeout(timer));
+    };
+  }, []);
+
   const handleExplanationChange = (code: string, newExp: string) => {
     setCriteriaExplanations((prev) => ({ ...prev, [code]: newExp }));
     if (!isReadOnly && dossier?.id) {
-      saveSelfAssessmentMutation.mutate({
-        indicatorCode: code,
-        score: criteriaScores[code] ?? 10.0,
-        explanation: newExp,
-      });
+      if (explanationTimersRef.current[code]) {
+        clearTimeout(explanationTimersRef.current[code]);
+      }
+      explanationTimersRef.current[code] = setTimeout(() => {
+        saveSelfAssessmentMutation.mutate({
+          indicatorCode: code,
+          score: criteriaScores[code] ?? 0,
+          explanation: newExp,
+        });
+      }, 600);
     }
   };
 

@@ -7,6 +7,7 @@ use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Modules\Agriculture\Application\Services\IcsPolicyConfigService;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
@@ -15,7 +16,8 @@ class SystemSettingController extends BaseController
 {
     public function __construct(
         private readonly TenantContext $tenantContext,
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly IcsPolicyConfigService $icsPolicyService
     ) {}
 
     public function show(): JsonResponse
@@ -30,6 +32,7 @@ class SystemSettingController extends BaseController
         $contact = $coop?->contact_information ?? [];
         $legal = $coop?->legal_information ?? [];
         $savedSettings = $legal['system_settings'] ?? [];
+        $icsPolicy = $this->icsPolicyService->getForCooperative($coopId)->toArray();
 
         $data = [
             'system_name' => $savedSettings['system_name'] ?? ($coop?->display_name ?? 'Hệ thống Quản trị HTX - OCOP'),
@@ -52,6 +55,8 @@ class SystemSettingController extends BaseController
             'service_fee_rate' => (float) ($savedSettings['service_fee_rate'] ?? 2.5),
             'profit_share_member_rate' => (float) ($savedSettings['profit_share_member_rate'] ?? 70),
             'profit_share_coop_rate' => (float) ($savedSettings['profit_share_coop_rate'] ?? 30),
+            // Cấu hình ngưỡng hậu kiểm ICS theo HTX (COOP_POLICY trong biên an toàn)
+            'ics_policy' => $icsPolicy,
         ];
 
         return ApiResponse::success(
@@ -83,6 +88,7 @@ class SystemSettingController extends BaseController
             'service_fee_rate' => 'nullable|numeric|min:0|max:100',
             'profit_share_member_rate' => 'nullable|numeric|min:0|max:100',
             'profit_share_coop_rate' => 'nullable|numeric|min:0|max:100',
+            'ics_policy' => 'nullable|array',
         ]);
 
         $coopId = $this->tenantContext->getCooperativeId() ?: auth()->user()?->cooperative_id;
@@ -91,6 +97,9 @@ class SystemSettingController extends BaseController
         if (!$coop) {
             return ApiResponse::error('TENANT_REQUIRED', 'Không xác định được Hợp tác xã để lưu cấu hình', status: 400);
         }
+
+        $icsPolicyInput = $validated['ics_policy'] ?? null;
+        unset($validated['ics_policy']);
 
         $contact = $coop->contact_information ?? [];
         if (isset($validated['address'])) {
@@ -114,6 +123,10 @@ class SystemSettingController extends BaseController
             'contact_information' => $contact,
             'legal_information' => $legal,
         ]);
+
+        if (is_array($icsPolicyInput)) {
+            $this->icsPolicyService->updateForCooperative($coop->id, $icsPolicyInput);
+        }
 
         $this->auditService->log(
             action: 'SYSTEM_SETTINGS_UPDATED',

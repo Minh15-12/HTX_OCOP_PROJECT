@@ -14,6 +14,9 @@ import { FarmingLogModals } from '../components/FarmingLogModals';
 import { FarmingLogsHeaderBar } from '../components/logbook/FarmingLogsHeaderBar';
 import { FarmingLogsAllLogsSection } from '../components/logbook/FarmingLogsAllLogsSection';
 import { LogbookDecisionModals } from '../components/logbook/LogbookDecisionModals';
+import { IcsBatchVerifyModal } from '../components/logbook/IcsBatchVerifyModal';
+import { LogAmendmentModal } from '../components/logbook/LogAmendmentModal';
+import { CorrectRejectedLogModal } from '../components/field/CorrectRejectedLogModal';
 import { useFarmingLogsPageData } from '../components/logbook/useFarmingLogsPageData';
 
 export type LogbookTabKey =
@@ -39,22 +42,31 @@ export const FarmingLogsPage: React.FC = () => {
         onOpenDossierModal={() => data.setIsDossierModalOpen(true)}
         onExportExcel={data.handleExportExcel}
         isExporting={data.isExporting}
+        isSeasonReadOnly={!!data.isSeasonReadOnly}
         icsSummary={data.icsSummary}
         activeTab={data.activeTab}
         onSelectTab={data.setActiveTab}
         totalLogsCount={data.logsList.length}
         onQuickFilterPending={() => {
           data.setActiveTab('all_logs');
+          data.setRiskTierFilter('ALL');
           data.setIcsStatusFilter('SUBMITTED');
           data.setAnomalyFilter('ALL');
+          data.setSplitViewEnabled(false);
           data.setCurrentPage(1);
         }}
         onQuickFilterAnomalies={() => {
           data.setActiveTab('all_logs');
+          data.setRiskTierFilter('ALL');
           data.setIcsStatusFilter('ALL');
           data.setAnomalyFilter('ALL_FLAGS');
+          data.setSplitViewEnabled(false);
           data.setCurrentPage(1);
         }}
+        onQuickFilterTier={data.handleQuickFilterTier}
+        onQuickFilterRejected={data.handleQuickFilterRejected}
+        onOpenSplitView={data.handleOpenIcsSplitView}
+        onOpenGreenBatch={data.handleOpenGreenBatchFromHeader}
       />
 
       <FarmingLogsKpiStats stats={data.stats} />
@@ -66,6 +78,9 @@ export const FarmingLogsPage: React.FC = () => {
           selectedPlotId={data.selectedPlotId}
           onSelectPlot={data.setSelectedPlotId}
           onPrintCover={data.handlePrintCover}
+          onDownloadCoverPdf={data.handleDownloadCoverPdf}
+          onExportCoverExcel={data.handleExportCoverExcel}
+          isExportingCoverPdf={data.isExportingCoverPdf}
         />
       )}
 
@@ -127,6 +142,11 @@ export const FarmingLogsPage: React.FC = () => {
           onActivityChange={data.setSelectedActivity}
           icsStatusFilter={data.icsStatusFilter}
           onIcsStatusChange={data.setIcsStatusFilter}
+          riskTierFilter={data.riskTierFilter}
+          onRiskTierChange={data.handleSelectRiskTier}
+          splitViewEnabled={data.splitViewEnabled}
+          onToggleSplitView={() => data.setSplitViewEnabled((prev) => !prev)}
+          onOpenBatchVerify={() => data.setBatchVerifyOpen(true)}
           anomalyFilter={data.anomalyFilter}
           onAnomalyChange={data.setAnomalyFilter}
           tablePlotFilter={data.tablePlotFilter}
@@ -156,6 +176,9 @@ export const FarmingLogsPage: React.FC = () => {
           onVerifyLog={data.handleVerifyLog}
           onOpenRejectModal={data.handleOpenRejectModal}
           onUnverifyLog={data.handleUnverifyLog}
+          onCorrectOrVoidLog={data.setCorrectModalLog}
+          onOpenAmendmentModal={data.setAmendmentModalLog}
+          onRefresh={data.invalidateLogQueries}
         />
       )}
 
@@ -181,10 +204,7 @@ export const FarmingLogsPage: React.FC = () => {
         isLogModalOpen={data.isLogModalOpen}
         onCloseLogModal={() => data.setIsLogModalOpen(false)}
         onLogCreated={() => {
-          data.queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
-          data.queryClient.invalidateQueries({ queryKey: ['farmingLogsPendingSummary'] });
-          data.queryClient.invalidateQueries({ queryKey: ['pendingFarmingLogsDashboard'] });
-          data.queryClient.invalidateQueries({ queryKey: ['notifications'] });
+          data.invalidateLogQueries();
           data.showToast('Đã lưu nhật ký canh tác thành công!', 'success');
         }}
         selectedSeasonId={data.selectedSeasonId !== 'ALL' ? data.selectedSeasonId : undefined}
@@ -200,13 +220,12 @@ export const FarmingLogsPage: React.FC = () => {
         }}
         onVerifyLog={data.handleVerifyLog}
         onRejectLog={data.handleOpenRejectModal}
+        onOpenCorrectFromDetail={(log) => data.setCorrectModalLog(log)}
+        onOpenAmendFromDetail={(log) => data.setAmendmentModalLog(log)}
         selectedLogForEdit={data.selectedLogForEdit}
         onCloseEditModal={() => data.setSelectedLogForEdit(null)}
         onLogUpdated={() => {
-          data.queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
-          data.queryClient.invalidateQueries({ queryKey: ['farmingLogsPendingSummary'] });
-          data.queryClient.invalidateQueries({ queryKey: ['pendingFarmingLogsDashboard'] });
-          data.queryClient.invalidateQueries({ queryKey: ['notifications'] });
+          data.invalidateLogQueries();
           data.showToast('Đã cập nhật nhật ký canh tác thành công!', 'success');
         }}
         logToDelete={data.logToDelete}
@@ -240,6 +259,28 @@ export const FarmingLogsPage: React.FC = () => {
         onChangeUnverifyReason={data.setUnverifyReason}
         onCloseUnverifyModal={() => data.setUnverifyModalLog(null)}
         onConfirmUnverify={data.handleConfirmUnverify}
+      />
+
+      <IcsBatchVerifyModal
+        isOpen={data.batchVerifyOpen}
+        onClose={() => data.setBatchVerifyOpen(false)}
+        greenPendingLogs={data.greenPendingLogs}
+        currentUserId={data.currentUserId}
+        onSuccess={data.invalidateLogQueries}
+      />
+
+      <LogAmendmentModal
+        isOpen={!!data.amendmentModalLog}
+        onClose={() => data.setAmendmentModalLog(null)}
+        log={data.amendmentModalLog}
+        onSuccess={data.invalidateLogQueries}
+      />
+
+      <CorrectRejectedLogModal
+        isOpen={!!data.correctModalLog}
+        onClose={() => data.setCorrectModalLog(null)}
+        log={data.correctModalLog}
+        onSuccess={data.invalidateLogQueries}
       />
     </div>
   );

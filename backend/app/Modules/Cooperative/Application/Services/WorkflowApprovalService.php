@@ -55,7 +55,7 @@ class WorkflowApprovalService
         return $query->limit(100)->get();
     }
 
-    public function getOrCreateInstance(string $entityType, string $entityId, ?string $title = null): WorkflowInstanceModel
+    public function getInstance(string $entityType, string $entityId, ?string $title = null): WorkflowInstanceModel
     {
         $coopId = $this->resolveCooperativeId();
         $instance = WorkflowInstanceModel::with(['transitions.actor'])
@@ -68,16 +68,45 @@ class WorkflowApprovalService
             return $instance;
         }
 
-        return WorkflowInstanceModel::create([
-            'id' => (string) Str::uuid(),
+        $virtual = new WorkflowInstanceModel([
             'cooperative_id' => $coopId,
             'entity_type' => $entityType,
             'entity_id' => $entityId,
             'title' => $title ?? "{$entityType} #{$entityId}",
             'current_state' => 'DRAFT',
-            'submitted_by' => auth()->check() ? auth()->id() : null,
-            'started_at' => now(),
-        ])->load(['transitions.actor']);
+        ]);
+        $virtual->setRelation('transitions', collect());
+
+        return $virtual;
+    }
+
+    public function getOrCreateInstance(string $entityType, string $entityId, ?string $title = null): WorkflowInstanceModel
+    {
+        $coopId = $this->resolveCooperativeId();
+
+        return DB::transaction(function () use ($coopId, $entityType, $entityId, $title) {
+            $instance = WorkflowInstanceModel::with(['transitions.actor'])
+                ->where('cooperative_id', $coopId)
+                ->where('entity_type', $entityType)
+                ->where('entity_id', $entityId)
+                ->lockForUpdate()
+                ->first();
+
+            if ($instance) {
+                return $instance;
+            }
+
+            return WorkflowInstanceModel::create([
+                'id' => (string) Str::uuid(),
+                'cooperative_id' => $coopId,
+                'entity_type' => $entityType,
+                'entity_id' => $entityId,
+                'title' => $title ?? "{$entityType} #{$entityId}",
+                'current_state' => 'DRAFT',
+                'submitted_by' => auth()->check() ? auth()->id() : null,
+                'started_at' => now(),
+            ])->load(['transitions.actor']);
+        });
     }
 
     public function advance(string $entityType, string $entityId, UserModel $actor, ?string $reason = null, ?string $title = null): WorkflowInstanceModel
@@ -128,9 +157,8 @@ class WorkflowApprovalService
                 );
             }
 
-            // Enforce Separation of Duties (SoD): approver at L2/L3/L4 cannot be submitter/prior approver unless SYSTEM_ADMIN
-            $isSystemAdmin = in_array('SYSTEM_ADMIN', $actorRoles, true);
-            if ($toState !== 'L1_SUBMITTED' && !$isSystemAdmin) {
+            // Enforce strict Separation of Duties (SoD) across the entire active approval cycle (including SYSTEM_ADMIN)
+            if ($toState !== 'L1_SUBMITTED') {
                 if ($instance->submitted_by && $instance->submitted_by === $actor->id) {
                     throw new DomainException(
                         'Vi phạm Bất kiêm nhiệm (SoD): Người trình duyệt ban đầu không được tự phê duyệt hồ sơ của mình!',
@@ -140,12 +168,19 @@ class WorkflowApprovalService
                     );
                 }
 
-                $lastTransition = WorkflowTransitionModel::where('workflow_instance_id', $instance->id)
-                    ->orderBy('created_at', 'desc')
+                $latestReject = WorkflowTransitionModel::where('workflow_instance_id', $instance->id)
+                    ->where('to_state', 'REJECTED')
+                    ->orderByDesc('created_at')
                     ->first();
-                if ($lastTransition && $lastTransition->actor_id === $actor->id) {
+
+                $alreadyApprovedInCycle = WorkflowTransitionModel::where('workflow_instance_id', $instance->id)
+                    ->where('actor_id', $actor->id)
+                    ->when($latestReject, fn ($q) => $q->where('created_at', '>', $latestReject->created_at))
+                    ->exists();
+
+                if ($alreadyApprovedInCycle) {
                     throw new DomainException(
-                        'Vi phạm Bất kiêm nhiệm (SoD): Không thể tự phê duyệt liên tiếp hai cấp liền kề!',
+                        'Vi phạm Bất kiêm nhiệm (SoD): Mỗi cấp phê duyệt trong cùng chu kỳ phải do người kiểm soát độc lập thực hiện!',
                         'SEPARATION_OF_DUTIES_VIOLATION',
                         null,
                         403
@@ -192,6 +227,17 @@ class WorkflowApprovalService
             throw new DomainException('Vui lòng nhập lý do từ chối phê duyệt', 'WORKFLOW_REJECT_REASON_REQUIRED', null, 422);
         }
 
+        $allowedRejectRoles = ['ACCOUNTANT', 'HTX_DIRECTOR', 'HTX_OWNER', 'SYSTEM_ADMIN'];
+        $actorRoles = $actor->roles()->pluck('code')->toArray();
+        if (empty(array_intersect($actorRoles, $allowedRejectRoles))) {
+            throw new DomainException(
+                'Vai trò của bạn không có thẩm quyền từ chối quy trình phê duyệt!',
+                'WORKFLOW_ROLE_FORBIDDEN',
+                ['required_roles' => $allowedRejectRoles],
+                403
+            );
+        }
+
         $coopId = $this->resolveCooperativeId($actor);
 
         return DB::transaction(function () use ($coopId, $entityType, $entityId, $actor, $reason) {
@@ -207,6 +253,10 @@ class WorkflowApprovalService
 
             if ($instance->current_state === 'L4_OWNER_FINALIZED') {
                 throw new DomainException('Hồ sơ đã phê duyệt cấp cao nhất (L4), không thể từ chối!', 'WORKFLOW_FINALIZED_LOCKED', null, 422);
+            }
+
+            if (in_array($instance->current_state, ['DRAFT', 'REJECTED'], true)) {
+                throw new DomainException("Không thể từ chối hồ sơ ở trạng thái [{$instance->current_state}]", 'WORKFLOW_INVALID_STATE', null, 422);
             }
 
             $fromState = $instance->current_state;

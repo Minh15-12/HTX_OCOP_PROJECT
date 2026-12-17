@@ -9,7 +9,7 @@ import {
   getStoredCapitalTransactions,
   saveCapitalTransactionsToStorage,
 } from './dbStorage';
-import { numberToVietnameseWords } from '@/utils/formatters';
+import { numberToVietnameseWords, getVietnamDateString } from '@/utils/formatters';
 
 export const mockMembersList: Member[] = [];
 
@@ -60,19 +60,19 @@ export const mapApiMemberToFrontend = (item: any): Member => {
 
   return {
     id: String(item.id),
-    cooperative_id: item.cooperative_id || 'coop-01',
+    cooperative_id: item.cooperative_id || '',
     member_code: item.member_code,
     full_name: info.full_name || 'Xã viên ' + item.member_code,
     gender: info.gender || 'Nam',
-    dob: info.dob || '1990-01-01',
+    dob: info.dob || '',
     cccd: info.citizen_id || info.cccd || '',
-    cccd_issue_date: info.cccd_issue_date || '2021-01-01',
-    cccd_issue_place: info.cccd_issue_place || 'Cục Cảnh sát QLHC',
-    education_level: info.education_level || 'THPT',
-    occupation: info.occupation || 'Nông dân',
-    province: info.province || 'Lâm Đồng',
-    district: info.district || 'Huyện Lâm Hà',
-    ward: info.ward || 'Xã Mê Linh',
+    cccd_issue_date: info.cccd_issue_date || '',
+    cccd_issue_place: info.cccd_issue_place || '',
+    education_level: info.education_level || '',
+    occupation: info.occupation || '',
+    province: info.province || '',
+    district: info.district || '',
+    ward: info.ward || '',
     detail_address: info.detail_address || '',
     address: info.address || `${info.detail_address || ''}, ${info.ward || ''}, ${info.district || ''}, ${info.province || ''}`,
     phone: info.phone_number || info.phone || '',
@@ -80,7 +80,7 @@ export const mapApiMemberToFrontend = (item: any): Member => {
     zalo: info.zalo || '',
     facebook: info.facebook || '',
     capital_form: info.capital_form || 'TIEN_MAT',
-    contribution_date: item.admission_date || '2024-01-01',
+    contribution_date: item.admission_date || '',
     contribution_method: 'Góp một lần',
     member_type: memberTypeMapped,
     is_foreign_investor: item.is_foreign_investor || false,
@@ -99,7 +99,7 @@ export const mapApiMemberToFrontend = (item: any): Member => {
     account_holder: info.account_holder || info.full_name || '',
     notes: info.notes || '',
     status: item.status || 'ACTIVE',
-    join_date: item.admission_date || '2024-01-01',
+    join_date: item.admission_date || '',
     current_debt: Number(item.current_debt || 0),
     pending_harvests_count: Number(item.pending_harvests_count ?? 0),
     unreturned_tools_count: Number(item.unreturned_tools_count ?? 0),
@@ -137,7 +137,7 @@ export const createMemberApi = async (memberData: Partial<Member>): Promise<Memb
   const payload = {
     member_code: memberData.member_code,
     member_type: normalizedMemberType,
-    admission_date: memberData.join_date || new Date().toISOString().split('T')[0],
+    admission_date: memberData.join_date || getVietnamDateString(),
     committed_capital: Number(memberData.committed_capital ?? 0),
     credit_limit: Number((memberData as any).credit_limit ?? 0),
     identity_information: {
@@ -271,17 +271,8 @@ export const getSuggestedCreditLimitApi = async (memberId: string): Promise<Sugg
     const res: any = await apiClient.get(`/members/${memberId}/suggested-credit-limit`);
     return res.data?.data || res.data;
   } catch (err) {
-    return {
-      member_id: memberId,
-      member_code: '',
-      current_credit_limit: 0,
-      total_area_ha: 1.0,
-      plot_area_ha: 1.0,
-      contributed_land_ha: 0,
-      rate_per_ha: 15000000,
-      suggested_credit_limit: 15000000,
-      can_override: true,
-    };
+    // Không trả số liệu giả khi API lỗi (R-SYS-006): để UI hiển thị lỗi trung thực
+    throw err;
   }
 };
 
@@ -367,7 +358,7 @@ export const createCapitalContributionApi = async (memberId: string, data: any):
     const payload = {
       contribution_type: data.form || data.contribution_type || 'TIEN_MAT',
       amount: Number(data.amount),
-      transaction_date: data.date || data.contribution_date || new Date().toISOString().split('T')[0],
+      transaction_date: data.date || data.contribution_date || getVietnamDateString(),
       value_description: data.notes || data.content || '',
       land_certificate_no: data.land_certificate_no,
       plot_number: data.plot_number,
@@ -487,6 +478,8 @@ export interface SurplusReconciliationPreview {
   raw_computed_surplus: number;
   system_computed_surplus: number;
   recommended_reserve_rate: number;
+  min_service_usage_weight?: number;
+  min_reserve_fund_rate?: number;
   recommended_reserve_amount: number;
   recommended_distributable_surplus: number;
   current_cash_balance: number;
@@ -523,18 +516,23 @@ export const createSurplusPlanApi = async (payload: {
   adjustment_reason?: string;
   reserve_fund_rate?: number;
 }) => {
-  const response = await apiClient.post('/surplus-distribution-plans', payload);
-  return response.data;
+  const response: any = await apiClient.post('/surplus-distribution-plans', payload);
+  return response;
 };
 
 export const submitSurplusPlanApi = async (id: string) => {
-  const response = await apiClient.post(`/surplus-distribution-plans/${id}/submit`);
-  return response.data;
+  const response: any = await apiClient.post(`/surplus-distribution-plans/${id}/submit`);
+  return response;
 };
 
-export const approveSurplusPlanApi = async (id: string) => {
-  const response = await apiClient.post(`/surplus-distribution-plans/${id}/approve`);
-  return response.data;
+export const approveSurplusPlanApi = async (id: string, idempotencyKey?: string) => {
+  const { createIdempotencyKey } = await import('./apiClient');
+  const response: any = await apiClient.post(
+    `/surplus-distribution-plans/${id}/approve`,
+    {},
+    { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+  );
+  return response;
 };
 
 export const executeSurplusPlanApi = async (
@@ -542,11 +540,16 @@ export const executeSurplusPlanApi = async (
   options?: {
     reinvest_as_capital?: boolean;
     reinvest_member_ids?: string[];
+    fund_channel?: 'CASH_111' | 'BANK_112';
     notes?: string;
-  }
+  },
+  idempotencyKey?: string
 ) => {
-  const response = await apiClient.post(`/surplus-distribution-plans/${id}/execute`, options || {});
-  return response.data;
+  const { createIdempotencyKey } = await import('./apiClient');
+  const response: any = await apiClient.post(
+    `/surplus-distribution-plans/${id}/execute`,
+    options || {},
+    { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+  );
+  return response;
 };
-
-

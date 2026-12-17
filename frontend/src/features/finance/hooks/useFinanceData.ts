@@ -152,10 +152,15 @@ export const useFinanceData = () => {
 
   const invalidateFinance = () => {
     queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+    queryClient.invalidateQueries({ queryKey: ['cashTransactionsDashboard'] });
     queryClient.invalidateQueries({ queryKey: ['financeKpis'] });
     queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
+    queryClient.invalidateQueries({ queryKey: ['receivablesDashboard'] });
     queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
     queryClient.invalidateQueries({ queryKey: ['harvestSettlements'] });
+    queryClient.invalidateQueries({ queryKey: ['harvestsDashboard'] });
+    queryClient.invalidateQueries({ queryKey: ['harvests'] });
+    queryClient.invalidateQueries({ queryKey: ['members'] });
     queryClient.invalidateQueries({ queryKey: ['journalEntries'] });
     queryClient.invalidateQueries({ queryKey: ['accountingPeriods'] });
   };

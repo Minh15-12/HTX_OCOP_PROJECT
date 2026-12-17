@@ -242,7 +242,7 @@ export const ExecuteSurplusModal: React.FC<ExecuteSurplusModalProps> = ({
           <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-xl flex items-start gap-2.5 text-[11px] text-amber-900">
             <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
             <div className="leading-relaxed">
-              <strong>Căn cứ Điều 83-85 Luật Hợp tác xã 2023 &amp; Thông tư 24/2017/TT-BTC:</strong>
+              <strong>Căn cứ Điều 83-85 Luật Hợp tác xã 2023 &amp; Thông tư 71/2024/TT-BTC:</strong>
               <p className="mt-0.5 text-amber-800">
                 Thao tác thực thi này sẽ ghi nhận trực tiếp vào <strong>Sổ quỹ tiền mặt/ngân hàng (TK 111/112)</strong> hoặc <strong>Sổ theo dõi vốn góp xã viên (TK 411)</strong>, đồng thời khóa phương án sang trạng thái <strong>ĐÃ THỰC THI (EXECUTED)</strong>.
               </p>

@@ -7,6 +7,8 @@ import {
   CheckCircle2,
   ShieldCheck,
   Printer,
+  Download,
+  FileSpreadsheet,
   Sparkles,
   Info,
   Scale,
@@ -25,6 +27,9 @@ interface LogbookCoverTabProps {
   selectedPlotId: string;
   onSelectPlot: (plotId: string) => void;
   onPrintCover: () => void;
+  onDownloadCoverPdf?: () => void;
+  onExportCoverExcel?: () => void;
+  isExportingCoverPdf?: boolean;
 }
 
 export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
@@ -33,6 +38,9 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
   selectedPlotId,
   onSelectPlot,
   onPrintCover,
+  onDownloadCoverPdf,
+  onExportCoverExcel,
+  isExportingCoverPdf = false,
 }) => {
   const { activeCooperative } = useTenantContextStore();
   const currentPlot = plots.find((p) => p.id === selectedPlotId) || plots[0];
@@ -42,7 +50,7 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
   const firstAssignment = currentPlot?.assignments?.[0];
 
   return (
-    <div className="space-y-6">
+    <div id="printable-logbook-cover" className="space-y-6">
       {/* Banner Trạng thái Sổ Mùa Vụ */}
       <div className={`p-5 rounded-2xl border flex flex-col md:flex-row items-start md:items-center justify-between gap-4 ${
         isFrozen
@@ -72,14 +80,36 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-3 w-full md:w-auto justify-end">
+        <div className="no-print print:hidden flex flex-wrap items-center gap-2 w-full md:w-auto justify-end">
           <button
+            type="button"
             onClick={onPrintCover}
-            className="flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-medium rounded-xl shadow-sm transition hover:bg-slate-50 text-sm cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-semibold rounded-xl shadow-sm transition hover:bg-slate-50 text-xs cursor-pointer"
           >
             <Printer className="w-4 h-4 text-slate-600" />
-            In Bìa Sổ VietGAP (PDF)
+            In trực tiếp
           </button>
+          {onDownloadCoverPdf && (
+            <button
+              type="button"
+              disabled={isExportingCoverPdf}
+              onClick={onDownloadCoverPdf}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-semibold rounded-xl shadow-sm transition text-xs cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              {isExportingCoverPdf ? 'Đang xuất PDF...' : 'Tải PDF (.pdf)'}
+            </button>
+          )}
+          {onExportCoverExcel && (
+            <button
+              type="button"
+              onClick={onExportCoverExcel}
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-800 font-semibold rounded-xl shadow-sm transition text-xs cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+              Xuất Excel (.xlsx)
+            </button>
+          )}
         </div>
       </div>
 
@@ -182,33 +212,39 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
           </div>
 
           <div className="mt-4 space-y-3 text-sm">
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Mã thửa nội bộ HTX:</span>
-              <span className="font-bold text-slate-800">Thửa {currentPlot?.plot_code || 'THUA-02'}</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Mã thửa nội bộ HTX:</span>
+              <span className="font-bold text-slate-800 text-right">{currentPlot?.plot_code ? `Thửa ${currentPlot.plot_code}` : '—'}</span>
             </div>
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Mã định danh CSDL Đất đai 2024:</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Mã định danh CSDL Đất đai 2024:</span>
               <span className="font-mono font-medium text-slate-800 bg-slate-100 px-2 py-0.5 rounded text-xs">
-                {currentPlot?.national_cadastral_code || '49-302-05-128'}
+                {currentPlot?.national_cadastral_code || '—'}
               </span>
             </div>
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Số tờ bản đồ / Số thửa Sổ đỏ:</span>
-              <span className="font-medium text-slate-700">Tờ 05 / Thửa 128 (Lạc Dương, Lâm Đồng)</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Đơn vị / Vùng sản xuất:</span>
+              <span className="font-medium text-slate-700 text-right">{currentPlot?.unit_name || activeCooperative?.address || '—'}</span>
             </div>
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Diện tích canh tác thực tế:</span>
-              <span className="font-semibold text-slate-800">{currentPlot?.area ? (currentPlot.area * 10000).toLocaleString() : '2.000'} m² (0.2 ha)</span>
-            </div>
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Mô hình / Hình thức canh tác:</span>
-              <span className="font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-xs">
-                Nhà màng công nghệ cao (Tưới nhỏ giọt Fertigation)
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Diện tích canh tác thực tế:</span>
+              <span className="font-semibold text-slate-800 text-right">
+                {currentPlot?.area
+                  ? `${Math.round(Number(currentPlot.area) * 10000).toLocaleString('vi-VN')} m² (${Number(currentPlot.area).toLocaleString('vi-VN')} ha)`
+                  : '—'}
               </span>
             </div>
-            <div className="flex justify-between py-1">
-              <span className="text-slate-500">Số lượng túi giá thể / Mật độ:</span>
-              <span className="font-semibold text-slate-800">2.500 túi x 2 cây = 5.000 cây (2.5 cây/m²)</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Mô hình / Hình thức canh tác:</span>
+              <span className="font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-xs text-right">
+                {'Chưa cập nhật'}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2 py-1">
+              <span className="text-slate-500 shrink-0">Nguồn nước / Cán bộ kỹ thuật:</span>
+              <span className="font-semibold text-slate-800 text-right">
+                {'—'}
+              </span>
             </div>
           </div>
         </div>
@@ -220,46 +256,40 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
               <Leaf className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="font-bold text-slate-800">3. Giống Cây Trồng & Cây Con Xuất Vườn</h4>
+              <h4 className="font-bold text-slate-800">3. Giống Cây Trồng &amp; Cây Con Xuất Vườn</h4>
               <p className="text-xs text-slate-500">Kiểm tra nghiệm thu cây giống trước khi trồng</p>
             </div>
           </div>
 
           <div className="mt-4 space-y-3 text-sm">
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Tên giống cây trồng:</span>
-              <span className="font-bold text-slate-800">{season?.crop || 'Ớt chuông Sweet Palermo Đỏ (F1 Bokken)'}</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Tên giống cây trồng:</span>
+              <span className="font-bold text-slate-800 text-right">{season?.crop || '—'}</span>
             </div>
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Hãng cung cấp giống / Vườn ươm:</span>
-              <span className="font-medium text-slate-700">Công ty TNHH Syngenta Việt Nam / Vườn ươm Đạt Chuẩn</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Hãng cung cấp giống / Vườn ươm:</span>
+              <span className="font-medium text-slate-700 text-right">{season?.seed_supplier || 'Chưa cập nhật'}</span>
             </div>
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Ngày gieo hạt / Ngày trồng:</span>
-              <span className="text-slate-700">10/01/2026 $\rightarrow$ Xuống giống: {season?.start_date || '15/02/2026'}</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Ngày bắt đầu / Xuống giống:</span>
+              <span className="text-slate-700 text-right">{season?.start_date || '—'}</span>
             </div>
 
-            {/* Bảng Kiểm tra nghiệm thu cây giống */}
+            {/* Kiểm tra nghiệm thu cây giống */}
             <div className="mt-2 pt-2 border-t border-slate-100">
-              <p className="text-xs font-semibold text-slate-700 mb-2">Biên bản nghiệm thu cây con xuất vườn:</p>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                <div className="flex items-center gap-1.5 text-slate-600 bg-slate-50 p-1.5 rounded">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-                  <span>Tuổi cây: 30 - 35 ngày</span>
+              <p className="text-xs font-semibold text-slate-700 mb-2">Hồ sơ nghiệm thu cây con xuất vườn:</p>
+              {Array.isArray(season?.seedling_standard_checklist) && season.seedling_standard_checklist.length > 0 ? (
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  {season.seedling_standard_checklist.map((item: any, idx: number) => (
+                    <div key={idx} className="flex items-center gap-1.5 text-slate-600 bg-slate-50 p-1.5 rounded">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                      <span>{typeof item === 'string' ? item : item?.label || item?.name || JSON.stringify(item)}</span>
+                    </div>
+                  ))}
                 </div>
-                <div className="flex items-center gap-1.5 text-slate-600 bg-slate-50 p-1.5 rounded">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-                  <span>Chiều cao: 15 - 18 cm</span>
-                </div>
-                <div className="flex items-center gap-1.5 text-slate-600 bg-slate-50 p-1.5 rounded">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-                  <span>Số lá thật: 5 - 6 lá</span>
-                </div>
-                <div className="flex items-center gap-1.5 text-slate-600 bg-slate-50 p-1.5 rounded">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-                  <span>Rễ trắng khỏe, không thối</span>
-                </div>
-              </div>
+              ) : (
+                <p className="text-xs text-slate-400 italic">Chưa ghi nhận tiêu chuẩn cây con chi tiết cho mùa vụ này.</p>
+              )}
             </div>
           </div>
         </div>
@@ -271,38 +301,42 @@ export const LogbookCoverTab: React.FC<LogbookCoverTabProps> = ({
               <Scale className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="font-bold text-slate-800">4. Kế Hoạch Sản Lượng & Đơn Vị Thu Mua</h4>
+              <h4 className="font-bold text-slate-800">4. Kế Hoạch Sản Lượng &amp; Đơn Vị Thu Mua</h4>
               <p className="text-xs text-slate-500">Giám sát trần sản lượng tránh trà trộn ngoài vùng</p>
             </div>
           </div>
 
           <div className="mt-4 space-y-3 text-sm">
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Thời gian mùa vụ:</span>
-              <span className="font-medium text-slate-800">
-                {season?.start_date || '15/02/2026'} $\rightarrow$ {season?.expected_end_date || '15/10/2026'} (8 tháng)
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Thời gian mùa vụ:</span>
+              <span className="font-medium text-slate-800 text-right">
+                {season?.start_date || '—'} → {season?.expected_end_date || '—'}
               </span>
             </div>
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Năng suất thiết kế:</span>
-              <span className="font-medium text-slate-700">12.5 kg/m² $\rightarrow$ Dự kiến: 25.000 kg (25 tấn)</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Giai đoạn sinh trưởng hiện tại:</span>
+              <span className="font-medium text-slate-700 text-right">{season?.current_growth_stage || '—'}</span>
             </div>
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Trần sản lượng PUC Quota:</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Trần sản lượng PUC Quota:</span>
               <div className="text-right">
                 <span className="font-mono font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-xs border border-indigo-200">
-                  {season?.puc_quota_kg ? `${season.puc_quota_kg.toLocaleString()} kg` : '26.250 kg (105% Max)'}
+                  {season?.puc_quota_kg ? `${Number(season.puc_quota_kg).toLocaleString('vi-VN')} kg` : 'Chưa thiết lập'}
                 </span>
                 <p className="text-[11px] text-slate-400 mt-0.5">Khóa cân nếu vượt quá trần</p>
               </div>
             </div>
-            <div className="flex justify-between py-1 border-b border-slate-50">
-              <span className="text-slate-500">Đơn vị bao tiêu thu mua:</span>
-              <span className="font-semibold text-slate-800">Hệ thống Siêu thị WinCommerce & Xuất khẩu</span>
+            <div className="flex justify-between gap-2 py-1 border-b border-slate-50">
+              <span className="text-slate-500 shrink-0">Đơn vị bao tiêu thu mua:</span>
+              <span className="font-semibold text-slate-800 text-right">
+                {season?.buyer_contract_info?.buyer_name || season?.buyer_contract_info?.partner_name || 'Chưa cập nhật'}
+              </span>
             </div>
-            <div className="flex justify-between py-1">
-              <span className="text-slate-500">Mã cơ sở đóng gói (Mã PHC):</span>
-              <span className="font-mono text-slate-700">VN-LDO-PHC-0089</span>
+            <div className="flex justify-between gap-2 py-1">
+              <span className="text-slate-500 shrink-0">Mã cơ sở đóng gói (Mã PHC):</span>
+              <span className="font-mono text-slate-700 text-right">
+                {season?.buyer_contract_info?.packing_house_code || season?.buyer_contract_info?.phc_code || '—'}
+              </span>
             </div>
           </div>
         </div>

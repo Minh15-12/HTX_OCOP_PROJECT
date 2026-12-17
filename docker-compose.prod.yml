@@ -46,6 +46,7 @@ services:
       - DB_USERNAME=postgres
       - DB_PASSWORD=${DB_PASSWORD:?Set DB_PASSWORD in .env}
       - REDIS_HOST=redis
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       - REDIS_PORT=6379
       - QUEUE_CONNECTION=redis
       - SESSION_DRIVER=redis
@@ -73,6 +74,12 @@ services:
       - MAIL_ENCRYPTION=${MAIL_ENCRYPTION:-tls}
       - MAIL_FROM_ADDRESS=${MAIL_FROM_ADDRESS:-no-reply@htxtantien.vn}
       - MAIL_FROM_NAME="HTX Nông Nghiệp Tân Tiến - OCOP"
+      - MALWARE_SCAN_ENABLED=true
+      - MALWARE_SCAN_DRIVER=clamav
+      - MALWARE_FAIL_CLOSED=true
+      - CLAMAV_HOST=clamav
+      - CLAMAV_PORT=3310
+      - CLAMAV_TIMEOUT=15
     volumes:
       - ./backend/storage:/var/www/html/storage
       - ./backend/bootstrap/cache:/var/www/html/bootstrap/cache
@@ -80,6 +87,7 @@ services:
       - db
       - redis
       - minio
+      - clamav
     networks:
       - htx-network
 
@@ -101,6 +109,7 @@ services:
       - DB_USERNAME=postgres
       - DB_PASSWORD=${DB_PASSWORD:?Set DB_PASSWORD in .env}
       - REDIS_HOST=redis
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       - REDIS_PORT=6379
       - QUEUE_CONNECTION=redis
       - FILESYSTEM_DISK=minio
@@ -111,17 +120,30 @@ services:
       - AWS_BUCKET=htx-ocop-evidence
       - AWS_ENDPOINT=http://minio:9000
       - AWS_USE_PATH_STYLE_ENDPOINT=true
+      - MINIO_KEY=${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+      - MINIO_SECRET=${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+      - MINIO_REGION=us-east-1
+      - MINIO_BUCKET=htx-ocop-evidence
+      - MINIO_ENDPOINT=http://minio:9000
+      - MINIO_USE_PATH_STYLE_ENDPOINT=true
       - MAIL_MAILER=smtp
       - MAIL_HOST=${MAIL_HOST:-smtp.gmail.com}
       - MAIL_PORT=${MAIL_PORT:-587}
       - MAIL_USERNAME=${MAIL_USERNAME:-}
       - MAIL_PASSWORD=${MAIL_PASSWORD:-}
       - MAIL_ENCRYPTION=${MAIL_ENCRYPTION:-tls}
+      - MALWARE_SCAN_ENABLED=true
+      - MALWARE_SCAN_DRIVER=clamav
+      - MALWARE_FAIL_CLOSED=true
+      - CLAMAV_HOST=clamav
+      - CLAMAV_PORT=3310
+      - CLAMAV_TIMEOUT=15
     depends_on:
       - backend
       - redis
       - db
       - minio
+      - clamav
     networks:
       - htx-network
 
@@ -143,7 +165,9 @@ services:
       - DB_USERNAME=postgres
       - DB_PASSWORD=${DB_PASSWORD:?Set DB_PASSWORD in .env}
       - REDIS_HOST=redis
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
       - REDIS_PORT=6379
+      - QUEUE_CONNECTION=redis
       - FILESYSTEM_DISK=minio
       - EVIDENCE_DISK=minio
       - AWS_ACCESS_KEY_ID=${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
@@ -209,7 +233,7 @@ services:
     image: redis:7-alpine
     container_name: htx-ocop-redis
     restart: unless-stopped
-    command: redis-server --appendonly yes
+    command: redis-server --appendonly yes --requirepass "${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}"
     volumes:
       - redis-data:/data
     networks:
@@ -223,8 +247,8 @@ services:
     container_name: htx-ocop-minio
     restart: unless-stopped
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
@@ -253,6 +277,26 @@ services:
       - htx-network
 
   # ============================================================================
+  # CLAMAV ANTIVIRUS DAEMON (INTERNAL NETWORK ONLY — ASVS V12.4.2 / METHOD 2A)
+  # ============================================================================
+  clamav:
+    image: clamav/clamav:1.4
+    container_name: htx-ocop-clamav
+    restart: unless-stopped
+    expose:
+      - "3310"
+    volumes:
+      - clamav-db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    networks:
+      - htx-network
+
+  # ============================================================================
   # CERTBOT (LET'S ENCRYPT AUTO-RENEWAL)
   # ============================================================================
   certbot:
@@ -273,3 +317,4 @@ volumes:
   db-data:
   redis-data:
   minio-data:
+  clamav-db:

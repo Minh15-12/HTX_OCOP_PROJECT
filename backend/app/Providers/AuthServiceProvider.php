@@ -10,6 +10,8 @@ use Illuminate\Foundation\Support\Providers\AuthServiceProvider as ServiceProvid
 use Illuminate\Support\Facades\Gate;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
+use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
+use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
@@ -31,24 +33,25 @@ class AuthServiceProvider extends ServiceProvider
         Gate::before(function ($user, $ability) {
             if ($user instanceof UserModel && $user->status === 'ACTIVE') {
                 if ($user->hasRole('SYSTEM_ADMIN')) {
-                    // SYSTEM_ADMIN cannot auto-approve business decisions or score OCOP applications
-                    $businessApprovalAbilities = [
-                        'OCOP_DECISION.APPROVE',
-                        'OCOP_EVALUATION.SCORE',
-                        'OCOP_EVALUATION.LOCK',
-                        'FINANCE.TRANSACTION.APPROVE',
-                    ];
+                    // SYSTEM_ADMIN cannot auto-approve business decisions or score OCOP applications (strict SoD)
+                    $businessApprovalAbilities = array_merge(
+                        RoleModel::SYSTEM_ADMIN_FORBIDDEN_BUSINESS_PERMISSIONS,
+                        ['approve', 'evaluate', 'score', 'lock']
+                    );
 
                     if (in_array($ability, $businessApprovalAbilities, true)) {
-                        return null; // Fall through to standard permission check
+                        return false;
                     }
 
                     // SYSTEM_ADMIN gets technical administration access automatically
                     return true;
                 }
 
-                // When roles have DB permissions configured, rely on authoritative DB role_permissions in Gate::after
-                $useHardcodedFallback = !$user->roles->contains(fn ($r) => $r->permissions->isNotEmpty());
+                // Hardcoded fallback is ONLY permitted when DB permission catalog has not been seeded yet
+                // (e.g., bare unit-test fixtures). Once permissions exist in DB, revoking all permissions
+                // from a role MUST take effect instead of silently re-granting hardcoded privileges.
+                $useHardcodedFallback = !PermissionModel::query()->exists()
+                    && !$user->roles->contains(fn ($r) => $r->permissions->isNotEmpty());
 
                 if ($useHardcodedFallback) {
                     // HTX_OWNER (Cooperative Executive / Legal Representative)

@@ -149,11 +149,12 @@ export function DataTable<T extends Record<string, any>>({
       </div>
 
       {/* Pagination Footer */}
-      {pagination && activeTotalItems > 0 && (
+      {pagination && (activeTotalItems > 0 || (typeof totalPages === 'number' && totalPages > 1)) && (
         <Pagination
           currentPage={activePage}
           totalItems={activeTotalItems}
           pageSize={activePageSize}
+          totalPages={isServerSide ? totalPages : undefined}
           onPageChange={(page) => {
             if (onPageChange) {
               onPageChange(page);

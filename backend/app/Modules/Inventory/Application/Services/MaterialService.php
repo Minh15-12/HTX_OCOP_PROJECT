@@ -12,6 +12,7 @@ use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Inventory\Application\DTOs\CreateMaterialDTO;
 use Modules\Inventory\Application\DTOs\UpdateMaterialDTO;
 use Modules\Inventory\Domain\Entities\Material;
+use Modules\Inventory\Infrastructure\Persistence\Models\MaterialBatchModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockCountLineModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueLineModel;
@@ -82,8 +83,16 @@ class MaterialService
                 ->groupBy('material_id')
                 ->pluck('total_diff', 'material_id');
 
+            $disposedSums = MaterialBatchModel::whereIn('material_id', $materialIds)
+                ->where('cooperative_id', $this->tenantContext->getCooperativeId() ?: ($paginator->getCollection()->first()?->cooperative_id))
+                ->where('status', 'DISPOSED')
+                ->select('material_id', DB::raw('SUM(disposed_quantity) as total_disposed'))
+                ->groupBy('material_id')
+                ->pluck('total_disposed', 'material_id');
+
             $latestPrices = StockReceiptLineModel::whereIn('material_id', $materialIds)
                 ->where('unit_price', '>', 0)
+                ->whereHas('stockReceipt', fn ($q) => $q->where('status', 'APPROVED'))
                 ->orderByDesc('created_at')
                 ->get(['material_id', 'unit_price'])
                 ->unique('material_id')
@@ -95,6 +104,7 @@ class MaterialService
                     (float) ($receiptSums[$mat->id] ?? 0)
                     - (float) ($issueSums[$mat->id] ?? 0)
                     + (float) ($countAdjSums[$mat->id] ?? 0)
+                    - (float) ($disposedSums[$mat->id] ?? 0)
                 );
                 $mat->setAttribute('_available_stock', $avail);
                 $mat->setAttribute('_latest_unit_price', isset($latestPrices[$mat->id]) ? (float) $latestPrices[$mat->id] : 0.0);
@@ -141,7 +151,12 @@ class MaterialService
             })
             ->sum('difference');
 
-        return max(0.0, $receiptQty - $issueQty + $countAdjustment);
+        $disposedQty = (float) MaterialBatchModel::withoutTenantScope()
+            ->where('material_id', $materialId)
+            ->where('status', 'DISPOSED')
+            ->sum('disposed_quantity');
+
+        return max(0.0, $receiptQty - $issueQty + $countAdjustment - $disposedQty);
     }
 
     public function createMaterial(CreateMaterialDTO $dto): MaterialModel

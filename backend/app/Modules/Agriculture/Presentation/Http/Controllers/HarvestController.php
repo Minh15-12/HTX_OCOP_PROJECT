@@ -192,8 +192,8 @@ class HarvestController extends BaseController
 
     public function settleSeason(Request $request, HarvestSettlementService $settlementService): JsonResponse
     {
-        if (!Gate::allows('AGRICULTURE.UPDATE')) {
-            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền thực hiện quyết toán mùa vụ nông sản', status: 403);
+        if (!Gate::allows('FINANCE.CREATE') && !Gate::allows('FINANCE.UPDATE') && !Gate::allows('FINANCE.TRANSACTION.APPROVE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền tài chính để thực hiện quyết toán mùa vụ nông sản', status: 403);
         }
 
         $request->validate([
@@ -237,8 +237,19 @@ class HarvestController extends BaseController
 
     public function auditQuota(string $id, Request $request): JsonResponse
     {
-        if (!Gate::allows('AGRICULTURE.UPDATE')) {
-            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền đối soát sản lượng thu hoạch', status: 403);
+        $actor = auth()->user();
+        $isBoardOrSupervisor = $actor && method_exists($actor, 'hasRole') && (
+            $actor->hasRole('HTX_SUPERVISOR')
+            || $actor->hasRole('HTX_OWNER')
+            || $actor->hasRole('SYSTEM_ADMIN')
+            || $actor->hasRole('AUDITOR')
+        );
+        $hasAuditAccess = Gate::allows('AGRICULTURE.QUOTA.AUDIT')
+            || ($isBoardOrSupervisor && (Gate::allows('AGRICULTURE.READ') || Gate::allows('AGRICULTURE.UPDATE')))
+            || (Gate::allows('FINANCE.TRANSACTION.APPROVE') && Gate::allows('AGRICULTURE.UPDATE'));
+
+        if (!$hasAuditAccess) {
+            return ApiResponse::error('FORBIDDEN', 'Chỉ Ban Kiểm Soát (BKS) hoặc Chủ tịch HTX mới có quyền đối soát sản lượng vượt trần sinh thái', status: 403);
         }
 
         $request->validate([
@@ -260,21 +271,23 @@ class HarvestController extends BaseController
 
     public function settleSupplemental(string $id, Request $request, HarvestSettlementService $settlementService): JsonResponse
     {
-        if (!Gate::allows('AGRICULTURE.UPDATE') && !Gate::allows('FINANCE.UPDATE')) {
-            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền quyết toán bổ sung sản lượng vượt trần', status: 403);
+        if (!Gate::allows('FINANCE.CREATE') && !Gate::allows('FINANCE.UPDATE') && !Gate::allows('FINANCE.TRANSACTION.APPROVE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền tài chính để quyết toán bổ sung sản lượng vượt trần', status: 403);
         }
 
         $request->validate([
             'grade_a_price' => ['nullable', 'numeric', 'min:0'],
             'grade_b_price' => ['nullable', 'numeric', 'min:0'],
             'service_fee_rate' => ['nullable', 'numeric', 'between:0,1'],
+            'fund_channel' => ['nullable', 'string', 'in:CASH_111,BANK_112,PAYABLE_336'],
         ]);
 
         $result = $settlementService->settleSupplementalWithheldHarvest(
             harvestId: $id,
             gradeAPrice: $request->filled('grade_a_price') ? (float) $request->input('grade_a_price') : null,
             gradeBPrice: $request->filled('grade_b_price') ? (float) $request->input('grade_b_price') : null,
-            serviceFeeRate: $request->filled('service_fee_rate') ? (float) $request->input('service_fee_rate') : 0.025
+            serviceFeeRate: $request->filled('service_fee_rate') ? (float) $request->input('service_fee_rate') : 0.025,
+            fundChannel: $request->input('fund_channel', 'CASH_111')
         );
 
         return ApiResponse::success(

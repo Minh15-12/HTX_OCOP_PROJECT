@@ -5,7 +5,9 @@ namespace Modules\Notification\Application\Services;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
+use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MeetingModel;
 use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
@@ -13,6 +15,7 @@ use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\StockReceiptModel;
 use Modules\Notification\Domain\Notifications\ExpiringOcopNotification;
+use Modules\Notification\Domain\Notifications\FieldLogPendingNotification;
 use Modules\Notification\Domain\Notifications\LowStockNotification;
 use Modules\Notification\Domain\Notifications\OverdueReceivableNotification;
 use Modules\Notification\Domain\Notifications\QuarantinePlotNotification;
@@ -23,9 +26,58 @@ use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 class SystemNotificationGeneratorService
 {
     /**
-     * Quét và sinh thông báo tự động từ dữ liệu thực tế trên 6 phân hệ
+     * Chỉ cán bộ quản lý/vận hành HTX mới được nhận thông báo vận hành, tài chính & kho.
+     * Tuyệt đối không gửi cảnh báo nội bộ cho xã viên (HTX_MEMBER), hội đồng đánh giá ngoài hoặc tài khoản bị khóa.
+     */
+    public const MANAGEMENT_ROLE_CODES = [
+        'HTX_OWNER',
+        'HTX_DIRECTOR',
+        'HTX_SUPERVISOR',
+        'ACCOUNTANT',
+        'STOREKEEPER',
+        'AGRICULTURE_OFFICER',
+        'OCOP_PREPARER',
+    ];
+
+    /**
+     * Quét và sinh thông báo tự động từ dữ liệu thực tế trên các phân hệ, cô lập tuyệt đối theo từng HTX.
      */
     public function generateNotifications(?string $cooperativeId = null): array
+    {
+        if ($cooperativeId !== null) {
+            return $this->generateForCooperative($cooperativeId);
+        }
+
+        $totalGenerated = 0;
+        $totalTargetUsers = 0;
+        $stats = [
+            'quarantine_phi' => 0,
+            'low_stock' => 0,
+            'overdue_receivables' => 0,
+            'upcoming_meetings' => 0,
+            'expiring_ocop' => 0,
+            'pending_stock_documents' => 0,
+        ];
+
+        $coopIds = CooperativeModel::where('status', 'ACTIVE')->pluck('id');
+        foreach ($coopIds as $coopId) {
+            $result = $this->generateForCooperative((string) $coopId);
+            $totalGenerated += (int) ($result['total_generated'] ?? 0);
+            $totalTargetUsers += (int) ($result['target_users_count'] ?? 0);
+            foreach ($stats as $key => $val) {
+                $stats[$key] += (int) ($result['stats'][$key] ?? 0);
+            }
+        }
+
+        return [
+            'total_generated' => $totalGenerated,
+            'stats' => $stats,
+            'target_users_count' => $totalTargetUsers,
+            'message' => "Đã quét và tạo thành công {$totalGenerated} thông báo hệ thống.",
+        ];
+    }
+
+    protected function generateForCooperative(string $cooperativeId): array
     {
         $generatedCount = 0;
         $stats = [
@@ -37,12 +89,13 @@ class SystemNotificationGeneratorService
             'pending_stock_documents' => 0,
         ];
 
-        // 1. Xác định danh sách người dùng nhận thông báo
+        // 1. Xác định danh sách cán bộ quản lý đang ACTIVE thuộc đúng HTX
         $targetUsers = $this->getTargetUsers($cooperativeId);
         if ($targetUsers->isEmpty()) {
             return [
                 'total_generated' => 0,
                 'stats' => $stats,
+                'target_users_count' => 0,
                 'message' => 'Không tìm thấy người dùng đủ điều kiện nhận thông báo.',
             ];
         }
@@ -51,15 +104,12 @@ class SystemNotificationGeneratorService
 
         // 2. PHÂN HỆ NÔNG NGHIỆP: Thửa đất cách ly thuốc BVTV (VietGAP PHI)
         try {
-            $plotQuery = FarmPlotModel::whereNotNull('quarantine_until')
-                ->where('quarantine_until', '>=', $today);
-            if ($cooperativeId) {
-                $plotQuery->whereHas('productionUnit', function ($q) use ($cooperativeId) {
+            $quarantinePlots = FarmPlotModel::whereNotNull('quarantine_until')
+                ->where('quarantine_until', '>=', $today)
+                ->whereHas('productionUnit', function ($q) use ($cooperativeId) {
                     $q->withoutTenantScope()->where('cooperative_id', $cooperativeId);
-                });
-            }
-
-            $quarantinePlots = $plotQuery->get();
+                })
+                ->get();
 
             foreach ($quarantinePlots as $plot) {
                 foreach ($targetUsers as $user) {
@@ -80,11 +130,10 @@ class SystemNotificationGeneratorService
 
         // 3. PHÂN HỆ KHO VẬT TƯ: Tồn kho dưới ngưỡng an toàn
         try {
-            $materialQuery = MaterialModel::with('batches');
-            if ($cooperativeId) {
-                $materialQuery->where('cooperative_id', $cooperativeId);
-            }
-            $materials = $materialQuery->get();
+            $materials = MaterialModel::withoutTenantScope()
+                ->with(['batches' => fn ($q) => $q->withoutTenantScope()->where('cooperative_id', $cooperativeId)])
+                ->where('cooperative_id', $cooperativeId)
+                ->get();
 
             foreach ($materials as $mat) {
                 $currentStock = (float) $mat->batches->sum('quantity');
@@ -106,16 +155,13 @@ class SystemNotificationGeneratorService
 
         // 4. PHÂN HỆ TÀI CHÍNH: Công nợ phải thu quá hạn
         try {
-            $debtQuery = ReceivablePayableModel::where('debt_type', 'RECEIVABLE')
+            $overdueDebts = ReceivablePayableModel::withoutTenantScope()
+                ->where('cooperative_id', $cooperativeId)
+                ->where('debt_type', 'RECEIVABLE')
                 ->where('status', '!=', 'SETTLED')
                 ->whereNotNull('due_date')
-                ->where('due_date', '<', $today);
-
-            if ($cooperativeId) {
-                $debtQuery->where('cooperative_id', $cooperativeId);
-            }
-
-            $overdueDebts = $debtQuery->get();
+                ->where('due_date', '<', $today)
+                ->get();
 
             foreach ($overdueDebts as $debt) {
                 $overdueDays = max(1, (int) Carbon::parse($debt->due_date)->diffInDays(Carbon::today()));
@@ -133,16 +179,13 @@ class SystemNotificationGeneratorService
 
         // 5. PHÂN HỆ ĐIỀU HÀNH / HỌP: Cuộc họp sắp diễn ra trong 7 ngày tới
         try {
-            $meetingQuery = MeetingModel::whereNotNull('meeting_date')
+            $upcomingMeetings = MeetingModel::withoutTenantScope()
+                ->where('cooperative_id', $cooperativeId)
+                ->whereNotNull('meeting_date')
                 ->where('meeting_date', '>=', $today)
                 ->where('meeting_date', '<=', Carbon::today()->addDays(7)->toDateString())
-                ->where('status', '!=', 'COMPLETED');
-
-            if ($cooperativeId) {
-                $meetingQuery->where('cooperative_id', $cooperativeId);
-            }
-
-            $upcomingMeetings = $meetingQuery->get();
+                ->where('status', '!=', 'COMPLETED')
+                ->get();
 
             foreach ($upcomingMeetings as $meeting) {
                 foreach ($targetUsers as $user) {
@@ -159,11 +202,11 @@ class SystemNotificationGeneratorService
 
         // 6. PHÂN HỆ OCOP: Hồ sơ OCOP cần theo dõi hạn 36 tháng
         try {
-            $ocopQuery = OcopApplicationModel::with('product');
-            if ($cooperativeId) {
-                $ocopQuery->where('cooperative_id', $cooperativeId);
-            }
-            $ocopApps = $ocopQuery->limit(3)->get();
+            $ocopApps = OcopApplicationModel::withoutTenantScope()
+                ->with(['product' => fn ($q) => $q->withoutTenantScope()])
+                ->where('cooperative_id', $cooperativeId)
+                ->limit(3)
+                ->get();
 
             foreach ($ocopApps as $app) {
                 foreach ($targetUsers as $user) {
@@ -180,14 +223,23 @@ class SystemNotificationGeneratorService
 
         // 7. PHÂN HỆ KHO VẬT TƯ: Phiếu xuất kho (bao gồm phiếu từ BOM) & Phiếu nhập kho đang chờ phê duyệt
         try {
-            $pendingIssuesQuery = StockIssueModel::with(['cropSeason', 'member'])->where('status', 'SUBMITTED');
-            $pendingReceiptsQuery = StockReceiptModel::where('status', 'SUBMITTED');
-            if ($cooperativeId) {
-                $pendingIssuesQuery->where('cooperative_id', $cooperativeId);
-                $pendingReceiptsQuery->where('cooperative_id', $cooperativeId);
-            }
+            $pendingIssues = StockIssueModel::withoutTenantScope()
+                ->with([
+                    'cropSeason',
+                    'member' => fn ($q) => $q->withoutTenantScope(),
+                ])
+                ->where('cooperative_id', $cooperativeId)
+                ->where('status', 'SUBMITTED')
+                ->limit(15)
+                ->get();
 
-            foreach ($pendingIssuesQuery->limit(15)->get() as $issue) {
+            $pendingReceipts = StockReceiptModel::withoutTenantScope()
+                ->where('cooperative_id', $cooperativeId)
+                ->where('status', 'SUBMITTED')
+                ->limit(15)
+                ->get();
+
+            foreach ($pendingIssues as $issue) {
                 $notif = new StockPendingNotification(
                     documentType: 'STOCK_ISSUE',
                     documentId: $issue->id,
@@ -207,7 +259,7 @@ class SystemNotificationGeneratorService
                 }
             }
 
-            foreach ($pendingReceiptsQuery->limit(15)->get() as $receipt) {
+            foreach ($pendingReceipts as $receipt) {
                 $notif = new StockPendingNotification(
                     documentType: 'STOCK_RECEIPT',
                     documentId: $receipt->id,
@@ -228,16 +280,17 @@ class SystemNotificationGeneratorService
 
         // 8. PHÂN HỆ NÔNG NGHIỆP: Tác vụ ngoài đồng mới (SUBMITTED) đang chờ hậu kiểm ICS
         try {
-            $pendingLogsQuery = \Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel::with(['plot', 'performer', 'items'])
-                ->where('status', 'SUBMITTED');
-            if ($cooperativeId) {
-                $pendingLogsQuery->whereHas('cropSeason.productionUnit', function ($q) use ($cooperativeId) {
+            $pendingLogs = FarmingLogModel::with(['plot', 'performer', 'items'])
+                ->where('status', 'SUBMITTED')
+                ->whereHas('cropSeason.productionUnit', function ($q) use ($cooperativeId) {
                     $q->withoutTenantScope()->where('cooperative_id', $cooperativeId);
-                });
-            }
+                })
+                ->orderByDesc('created_at')
+                ->limit(15)
+                ->get();
 
-            foreach ($pendingLogsQuery->orderByDesc('created_at')->limit(15)->get() as $pendingLog) {
-                $notif = new \Modules\Notification\Domain\Notifications\FieldLogPendingNotification(
+            foreach ($pendingLogs as $pendingLog) {
+                $notif = new FieldLogPendingNotification(
                     log: $pendingLog,
                     plotCode: $pendingLog->plot?->plot_code,
                     performerName: $pendingLog->performer?->full_name,
@@ -263,20 +316,19 @@ class SystemNotificationGeneratorService
     }
 
     /**
-     * Lấy danh sách users quản lý HTX
+     * Lấy danh sách users quản lý HTX đang hoạt động trong đúng phạm vi cooperativeId.
      */
-    protected function getTargetUsers(?string $cooperativeId = null): Collection
+    protected function getTargetUsers(string $cooperativeId): Collection
     {
-        $query = UserModel::query();
-
-        if ($cooperativeId) {
-            $query->where('cooperative_id', $cooperativeId);
-        }
-
-        // Ưu tiên các tài khoản quản lý HTX
-        $users = $query->limit(10)->get();
-
-        return $users;
+        return UserModel::query()
+            ->where('cooperative_id', $cooperativeId)
+            ->where('status', 'ACTIVE')
+            ->whereHas('roles', function ($q) {
+                $q->whereIn('code', self::MANAGEMENT_ROLE_CODES)
+                    ->orWhereIn('name', self::MANAGEMENT_ROLE_CODES);
+            })
+            ->limit(50)
+            ->get();
     }
 
     /**

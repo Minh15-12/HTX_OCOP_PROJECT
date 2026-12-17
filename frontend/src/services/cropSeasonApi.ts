@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { tokenStorage } from './tokenStorage';
 
 export type CropSeasonStatus = 'PLANNED' | 'ACTIVE' | 'HARVESTING' | 'COMPLETED' | 'CANCELLED';
 
@@ -53,7 +54,8 @@ const SEASONS_STORAGE_KEY = 'htx_ocop_crop_seasons_db';
 
 export function getStoredSeasons(): CropSeason[] {
   try {
-    const raw = localStorage.getItem(SEASONS_STORAGE_KEY);
+    localStorage.removeItem(SEASONS_STORAGE_KEY);
+    const raw = localStorage.getItem(tokenStorage.getTenantScopedKey(SEASONS_STORAGE_KEY));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
@@ -66,7 +68,8 @@ export function getStoredSeasons(): CropSeason[] {
 
 export function saveSeasonsToStorage(seasons: CropSeason[]): void {
   try {
-    localStorage.setItem(SEASONS_STORAGE_KEY, JSON.stringify(seasons));
+    localStorage.removeItem(SEASONS_STORAGE_KEY);
+    localStorage.setItem(tokenStorage.getTenantScopedKey(SEASONS_STORAGE_KEY), JSON.stringify(seasons));
   } catch (e) {
     console.error('Error saving crop seasons to localStorage', e);
   }

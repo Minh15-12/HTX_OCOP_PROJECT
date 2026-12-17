@@ -153,12 +153,15 @@ class ReceivablePayableController extends BaseController
             'member_id' => ['required', 'uuid', 'exists:members,id'],
             'produce_value' => ['required', 'numeric', 'gt:0'],
             'service_fee_rate' => ['nullable', 'numeric', 'between:0,1'],
+            'fund_channel' => ['nullable', 'string', 'in:CASH_111,BANK_112,PAYABLE_336'],
         ]);
 
         $result = $this->debtService->offsetHarvestDebt(
             memberId: $request->input('member_id'),
             harvestProduceValue: (float) $request->input('produce_value'),
-            serviceFeeRate: (float) $request->input('service_fee_rate', 0.025)
+            serviceFeeRate: (float) $request->input('service_fee_rate', 0.025),
+            fundChannel: $request->input('fund_channel', 'CASH_111'),
+            strictCashCheck: true
         );
 
         return ApiResponse::success(

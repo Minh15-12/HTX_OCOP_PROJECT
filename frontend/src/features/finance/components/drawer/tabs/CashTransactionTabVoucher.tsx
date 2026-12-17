@@ -1,10 +1,10 @@
 import React, { useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
 import { Printer, Download, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { CashTransaction } from '@/services/financeApi';
 import { numberToVietnameseWords } from '@/utils/formatters';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -54,8 +54,7 @@ export const CashTransactionTabVoucher: React.FC<CashTransactionTabVoucherProps>
     }
   };
 
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
+  const handleExportExcel = async () => {
     const rows = [
       ['ĐƠN VỊ', coopName],
       ['MÃ SỐ THUẾ', coopTaxCode],
@@ -74,10 +73,16 @@ export const CashTransactionTabVoucher: React.FC<CashTransactionTabVoucherProps>
       ['Bằng chữ', numberToVietnameseWords(transaction.amount)],
       ['Trạng thái chứng từ', transaction.status],
     ];
-    const ws = XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols'] = [{ wch: 30 }, { wch: 48 }];
-    XLSX.utils.book_append_sheet(wb, ws, isIncome ? 'Phieu_Thu' : 'Phieu_Chi');
-    XLSX.writeFile(wb, `${transaction.voucherNumber}.xlsx`);
+    await exportSheetsToExcel(
+      [
+        {
+          name: isIncome ? 'Phieu_Thu' : 'Phieu_Chi',
+          rows,
+          colWidths: [30, 48],
+        },
+      ],
+      `${transaction.voucherNumber}.xlsx`
+    );
   };
 
   return (

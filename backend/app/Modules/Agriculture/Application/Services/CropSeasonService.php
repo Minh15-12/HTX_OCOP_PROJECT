@@ -433,6 +433,17 @@ class CropSeasonService
             throw new DomainException('Không thể chỉnh sửa định mức vật tư (BOM) cho mùa vụ đã kết thúc hoặc đã hủy', 'SEASON_CLOSED', null, 400);
         }
 
+        $coopId = $season->productionUnit?->cooperative_id;
+        foreach ($items as $item) {
+            $material = MaterialModel::withoutTenantScope()->find($item['material_id']);
+            if (!$material) {
+                throw new DomainException("Vật tư [{$item['material_id']}] không tồn tại trong hệ thống", 'MATERIAL_NOT_FOUND', null, 404);
+            }
+            if ($coopId && $material->cooperative_id !== $coopId) {
+                throw new DomainException('Vật tư định mức BOM không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
+        }
+
         return DB::transaction(function () use ($season, $items) {
             CropSeasonBomModel::where('crop_season_id', $season->id)->delete();
 
@@ -524,6 +535,16 @@ class CropSeasonService
 
         if (empty($plotIds)) {
             throw new DomainException('Danh sách thửa đất phân bổ không được rỗng', 'EMPTY_PLOT_IDS', null, 400);
+        }
+
+        if (!empty($commonData['member_id'])) {
+            $member = MemberModel::withoutTenantScope()->find($commonData['member_id']);
+            if (!$member) {
+                throw new DomainException('Xã viên phân bổ không tồn tại trong hệ thống', 'MEMBER_NOT_FOUND', null, 404);
+            }
+            if ($member->cooperative_id !== $season->productionUnit?->cooperative_id) {
+                throw new DomainException('Xã viên phân bổ không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
         }
 
         $plots = FarmPlotModel::with('assignments')

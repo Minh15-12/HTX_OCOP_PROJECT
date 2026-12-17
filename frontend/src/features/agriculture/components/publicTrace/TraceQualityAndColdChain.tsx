@@ -14,6 +14,29 @@ interface TraceQualityAndColdChainProps {
 }
 
 export const TraceQualityAndColdChain: React.FC<TraceQualityAndColdChainProps> = ({ trace }) => {
+  const gateCheck = trace.kcs_inspection?.gate_check;
+  const quickLab = String(trace.kcs_inspection?.quick_lab || '');
+  const isRejected =
+    gateCheck === 'FAILED' ||
+    quickLab === 'LAB_REJECTED' ||
+    trace.kcs_inspection?.overall_status === 'REJECTED' ||
+    Boolean(trace.is_recalled);
+  const isPassed =
+    !isRejected &&
+    gateCheck === 'PASSED' &&
+    Boolean(quickLab && quickLab !== 'PENDING');
+
+  const kcsBadgeClass = isRejected
+    ? 'bg-rose-100 text-rose-800 border-rose-300'
+    : isPassed
+      ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+      : 'bg-amber-100 text-amber-800 border-amber-300';
+  const kcsBadgeLabel = isRejected
+    ? 'CHƯA ĐẠT CHUẨN'
+    : isPassed
+      ? 'ĐẠT CHUẨN XUẤT XƯỞNG'
+      : 'CHỜ / ĐANG KIỂM TRA';
+
   return (
     <>
       <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 space-y-4">
@@ -22,19 +45,45 @@ export const TraceQualityAndColdChain: React.FC<TraceQualityAndColdChainProps> =
             <ShieldCheck className="w-5 h-5 text-emerald-600" />
             Kết Quả Kiểm Soát Chất Lượng KCS 3 Cấp
           </h2>
-          <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">
-            ĐẠT CHUẨN XUẤT XƯỞNG
+          <span className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold border ${kcsBadgeClass}`}>
+            {kcsBadgeLabel}
           </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/50 space-y-1">
-            <span className="text-[11px] font-bold text-emerald-800 uppercase block">Cấp 1: Gate Check PHI</span>
-            <div className="text-sm font-extrabold text-emerald-950 flex items-center gap-1">
-              <Check className="w-4 h-4 text-emerald-600" />{' '}
-              {trace.kcs_inspection.gate_check === 'FAILED'
+          <div
+            className={`p-3.5 rounded-2xl border space-y-1 ${
+              gateCheck === 'FAILED'
+                ? 'border-rose-200 bg-rose-50/60'
+                : gateCheck === 'PASSED'
+                  ? 'border-emerald-200 bg-emerald-50/50'
+                  : 'border-amber-200 bg-amber-50/50'
+            }`}
+          >
+            <span
+              className={`text-[11px] font-bold uppercase block ${
+                gateCheck === 'FAILED'
+                  ? 'text-rose-800'
+                  : gateCheck === 'PASSED'
+                    ? 'text-emerald-800'
+                    : 'text-amber-800'
+              }`}
+            >
+              Cấp 1: Gate Check PHI
+            </span>
+            <div
+              className={`text-sm font-extrabold flex items-center gap-1 ${
+                gateCheck === 'FAILED'
+                  ? 'text-rose-950'
+                  : gateCheck === 'PASSED'
+                    ? 'text-emerald-950'
+                    : 'text-amber-950'
+              }`}
+            >
+              {gateCheck === 'PASSED' && <Check className="w-4 h-4 text-emerald-600" />}
+              {gateCheck === 'FAILED'
                 ? 'CHƯA ĐẠT'
-                : trace.kcs_inspection.gate_check === 'PASSED'
+                : gateCheck === 'PASSED'
                   ? 'ĐẠT AN TOÀN 100%'
                   : 'CHƯA GHI NHẬN'}
             </div>
@@ -50,13 +99,41 @@ export const TraceQualityAndColdChain: React.FC<TraceQualityAndColdChainProps> =
             </p>
           </div>
 
-          <div className="p-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/50 space-y-1">
-            <span className="text-[11px] font-bold text-emerald-800 uppercase block">Cấp 2: Quick Lab Test</span>
-            <div className="text-sm font-extrabold text-emerald-950 flex items-center gap-1">
-              <Check className="w-4 h-4 text-emerald-600" />{' '}
-              {trace.kcs_inspection.quick_lab === 'LAB_REJECTED'
+          <div
+            className={`p-3.5 rounded-2xl border space-y-1 ${
+              quickLab === 'LAB_REJECTED'
+                ? 'border-rose-200 bg-rose-50/60'
+                : quickLab && quickLab !== 'PENDING'
+                  ? 'border-emerald-200 bg-emerald-50/50'
+                  : 'border-amber-200 bg-amber-50/50'
+            }`}
+          >
+            <span
+              className={`text-[11px] font-bold uppercase block ${
+                quickLab === 'LAB_REJECTED'
+                  ? 'text-rose-800'
+                  : quickLab && quickLab !== 'PENDING'
+                    ? 'text-emerald-800'
+                    : 'text-amber-800'
+              }`}
+            >
+              Cấp 2: Quick Lab Test
+            </span>
+            <div
+              className={`text-sm font-extrabold flex items-center gap-1 ${
+                quickLab === 'LAB_REJECTED'
+                  ? 'text-rose-950'
+                  : quickLab && quickLab !== 'PENDING'
+                    ? 'text-emerald-950'
+                    : 'text-amber-950'
+              }`}
+            >
+              {quickLab && quickLab !== 'LAB_REJECTED' && quickLab !== 'PENDING' && (
+                <Check className="w-4 h-4 text-emerald-600" />
+              )}
+              {quickLab === 'LAB_REJECTED'
                 ? 'DƯƠNG TÍNH (Reject)'
-                : trace.kcs_inspection.quick_lab
+                : quickLab && quickLab !== 'PENDING'
                   ? 'ÂM TÍNH (Pass)'
                   : 'CHƯA GHI NHẬN'}
             </div>

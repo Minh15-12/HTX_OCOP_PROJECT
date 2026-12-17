@@ -14,6 +14,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
+use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
@@ -883,6 +884,19 @@ class AgricultureChallengerAdversarialTest extends TestCase
                 'reject_kg' => 0.0,
             ],
             'kcs_status' => 'GRADED',
+        ]);
+
+        CashTransactionModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop->id,
+            'voucher_number' => 'PT-OPEN-IDEM-01',
+            'transaction_type' => 'INCOME',
+            'amount' => 100000000.0,
+            'transaction_date' => '2026-10-19',
+            'category' => 'CAPITAL_CONTRIBUTION',
+            'fund_channel' => 'CASH_111',
+            'status' => 'POSTED',
+            'description' => 'Vốn quỹ tiền mặt đầu kỳ phục vụ chi trả quyết toán',
         ]);
 
         // First settlement must succeed

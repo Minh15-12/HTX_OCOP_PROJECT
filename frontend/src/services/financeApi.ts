@@ -1,4 +1,4 @@
-import { apiClient } from './apiClient';
+import { apiClient, createIdempotencyKey } from './apiClient';
 import { getVietnamDateString } from '@/utils/formatters';
 
 export interface CashTransaction {
@@ -296,28 +296,45 @@ export const financeApi = {
     return mapApiCashTransactionToFrontend(res.data?.data || res.data || res);
   },
 
-  async approveCashTransaction(id: string): Promise<CashTransaction> {
-    const res = await apiClient.post<any>(`/cash-transactions/${id}/approve`);
+  async approveCashTransaction(id: string, idempotencyKey?: string): Promise<CashTransaction> {
+    const res = await apiClient.post<any>(
+      `/cash-transactions/${id}/approve`,
+      {},
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
     return mapApiCashTransactionToFrontend(res.data?.data || res.data || res);
   },
 
-  async postCashTransaction(id: string): Promise<CashTransaction> {
-    const res = await apiClient.post<any>(`/cash-transactions/${id}/post`);
+  async postCashTransaction(id: string, idempotencyKey?: string): Promise<CashTransaction> {
+    const res = await apiClient.post<any>(
+      `/cash-transactions/${id}/post`,
+      {},
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
     return mapApiCashTransactionToFrontend(res.data?.data || res.data || res);
   },
 
-  async reverseCashTransaction(id: string, reason: string): Promise<CashTransaction> {
-    const res = await apiClient.post<any>(`/cash-transactions/${id}/reverse`, { reason });
+  async reverseCashTransaction(id: string, reason: string, idempotencyKey?: string): Promise<CashTransaction> {
+    const res = await apiClient.post<any>(
+      `/cash-transactions/${id}/reverse`,
+      { reason },
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
     return mapApiCashTransactionToFrontend(res.data?.data || res.data || res);
   },
 
   async getCashTransactionsWithMeta(params?: CashTransactionsQuery): Promise<CashTransactionsPagedResult> {
-    const res = await apiClient.get<any>('/cash-transactions', {
+    const res: any = await apiClient.get<any>('/cash-transactions', {
       params: { per_page: params?.per_page ?? 25, ...compactParams(params) },
     });
-    const payload = res.data || res;
-    const rawList = Array.isArray(payload) ? payload : payload.data || [];
-    const meta = payload.meta || res.data?.meta || {};
+    const rawList = Array.isArray(res)
+      ? res
+      : Array.isArray(res?.data)
+      ? res.data
+      : Array.isArray(res?.data?.data)
+      ? res.data.data
+      : [];
+    const meta = res?.meta || res?.data?.meta || {};
     return {
       items: rawList.map(mapApiCashTransactionToFrontend),
       cashBreakdown:
@@ -405,17 +422,31 @@ export const financeApi = {
 
   // Surplus Distribution Plans
   async getSurplusPlans(): Promise<SurplusPlan[]> {
-    const res = await apiClient.get<any>('/surplus-distribution-plans');
-    const data = Array.isArray(res.data) ? res.data : res.data?.data || [];
-    return data.map((item: any) => ({
-      id: item.id,
-      fiscalYear: Number(item.fiscal_year || 2025),
-      planName: item.plan_name || item.name || `Kế hoạch phân chia thặng dư năm ${item.fiscal_year || 2025}`,
-      totalNetProfit: Number(item.total_net_profit || 0),
-      reserveFundAmount: Number(item.reserve_fund_amount || 0),
-      memberShareAmount: Number(item.member_share_amount || 0),
-      status: item.status || 'DRAFT',
-    }));
+    const res: any = await apiClient.get<any>('/surplus-distribution-plans');
+    const data = Array.isArray(res)
+      ? res
+      : Array.isArray(res?.data)
+      ? res.data
+      : Array.isArray(res?.data?.data)
+      ? res.data.data
+      : [];
+    return data.map((item: any) => {
+      const year = Number(item.financial_year ?? item.fiscal_year ?? new Date().getFullYear());
+      const totalSurplus = Number(item.total_surplus ?? item.total_net_profit ?? 0);
+      const reserveFund = Number(
+        item.unallocated_common_fund_amount ?? item.reserve_fund_amount ?? Math.max(0, totalSurplus - Number(item.distributable_surplus ?? 0))
+      );
+      const distributable = Number(item.distributable_surplus ?? item.member_share_amount ?? 0);
+      return {
+        id: item.id,
+        fiscalYear: year,
+        planName: item.plan_code || item.plan_name || item.name || `Kế hoạch phân chia thặng dư năm ${year}`,
+        totalNetProfit: totalSurplus,
+        reserveFundAmount: reserveFund,
+        memberShareAmount: distributable,
+        status: item.status || 'DRAFT',
+      };
+    });
   },
 
   // Harvest Settlements & Debt Offsets
@@ -449,8 +480,12 @@ export const financeApi = {
     }));
   },
 
-  async settleSeason(payload: SettleSeasonPayload): Promise<SettleSeasonResult> {
-    const res = await apiClient.post<any>('/harvests/settle-season', payload);
+  async settleSeason(payload: SettleSeasonPayload, idempotencyKey?: string): Promise<SettleSeasonResult> {
+    const res = await apiClient.post<any>(
+      '/harvests/settle-season',
+      payload,
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
     return res.data?.data || res.data || res;
   },
 
@@ -462,7 +497,8 @@ export const financeApi = {
       settlement_date?: string;
       note?: string;
       notes?: string;
-    }
+    },
+    idempotencyKey?: string
   ): Promise<any> {
     const backendPayload = {
       amount: Number(payload.amount),
@@ -470,7 +506,11 @@ export const financeApi = {
       settlement_date: payload.settlement_date || getVietnamDateString(),
       note: payload.note || payload.notes || 'Thanh toán cấn trừ nợ',
     };
-    const res = await apiClient.post<any>(`/receivable-payables/${debtId}/settlements`, backendPayload);
+    const res = await apiClient.post<any>(
+      `/receivable-payables/${debtId}/settlements`,
+      backendPayload,
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
     return res.data?.data || res.data || res;
   },
 
@@ -511,8 +551,12 @@ export const financeApi = {
     return res.data?.data || res.data || res;
   },
 
-  async closeAccountingPeriod(id: string): Promise<AccountingPeriodRecord> {
-    const res = await apiClient.post<any>(`/accounting-periods/${id}/close`);
+  async closeAccountingPeriod(id: string, idempotencyKey?: string): Promise<AccountingPeriodRecord> {
+    const res = await apiClient.post<any>(
+      `/accounting-periods/${id}/close`,
+      {},
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
     return res.data?.data || res.data || res;
   },
 
@@ -520,12 +564,17 @@ export const financeApi = {
     items: JournalEntryRecord[];
     meta: { page: number; per_page: number; total: number; last_page: number };
   }> {
-    const res = await apiClient.get<any>('/journal-entries', {
+    const res: any = await apiClient.get<any>('/journal-entries', {
       params: { per_page: params?.per_page ?? 20, ...compactParams(params) },
     });
-    const payload = res.data || res;
-    const items = Array.isArray(payload) ? payload : payload.data || [];
-    const meta = payload.meta || res.data?.meta || {};
+    const items = Array.isArray(res)
+      ? res
+      : Array.isArray(res?.data)
+      ? res.data
+      : Array.isArray(res?.data?.data)
+      ? res.data.data
+      : [];
+    const meta = res?.meta || res?.data?.meta || {};
     return {
       items,
       meta: {

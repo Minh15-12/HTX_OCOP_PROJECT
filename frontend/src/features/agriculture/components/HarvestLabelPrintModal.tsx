@@ -1,10 +1,10 @@
 import React, { useRef, useState, useEffect } from 'react';
-import * as XLSX from 'xlsx';
 import { X, Printer, QrCode, CheckCircle, ShieldCheck, Award, Download, FileSpreadsheet, Loader2, Barcode } from 'lucide-react';
 import type { HarvestItem } from '@/types/agriculture';
 import { QrCodeSvg } from './QrCodeSvg';
 import { Gs1BarcodeSvg } from './Gs1BarcodeSvg';
 import { downloadDocumentHtml, openInteractivePrintWindow, exportPdfFromElement } from '@/utils/pdfExportUtils';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 
 interface HarvestLabelPrintModalProps {
@@ -71,8 +71,7 @@ export const HarvestLabelPrintModal: React.FC<HarvestLabelPrintModalProps> = ({
   };
 
   // 2. Tải file Excel cho cán bộ / logistics lưu trữ đối soát
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
+  const handleExportExcel = async () => {
     const dataRows = [
       ['BẢNG KÊ THÔNG TIN TEM NHÃN TRUY XUẤT NGUỒN GỐC GS1 NÔNG SẢN OCOP'],
       [`Hợp tác xã: ${coopName}`],
@@ -98,20 +97,16 @@ export const HarvestLabelPrintModal: React.FC<HarvestLabelPrintModalProps> = ({
       ],
     ];
 
-    const ws = XLSX.utils.aoa_to_sheet(dataRows);
-    ws['!cols'] = [
-      { wch: 22 },
-      { wch: 32 },
-      { wch: 20 },
-      { wch: 30 },
-      { wch: 15 },
-      { wch: 20 },
-      { wch: 22 },
-      { wch: 15 },
-      { wch: 45 },
-    ];
-    XLSX.utils.book_append_sheet(wb, ws, 'Tem_Nhan_GS1');
-    XLSX.writeFile(wb, `Tem_Nhan_GS1_${lotCode}.xlsx`);
+    await exportSheetsToExcel(
+      [
+        {
+          name: 'Tem_Nhan_GS1',
+          rows: dataRows,
+          colWidths: [22, 18, 32, 24, 20, 30, 15, 20, 22, 15, 45],
+        },
+      ],
+      `Tem_Nhan_GS1_${lotCode}.xlsx`
+    );
   };
 
   const handlePrint = () => {

@@ -25,7 +25,11 @@ export const SystemInfoCard: React.FC<Props> = ({ settings, onChange, onSave, is
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <a href="http://localhost:8000/docs/api" target="_blank" rel="noopener noreferrer">
+          <a
+            href={`${(import.meta.env.VITE_API_BASE_URL || window.location.origin).replace(/\/api\/v1\/?$/, '')}/docs/api`}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             <Button variant="secondary" size="sm" type="button">
               Test API (Swagger / Scalar)
             </Button>
@@ -44,10 +48,9 @@ export const SystemInfoCard: React.FC<Props> = ({ settings, onChange, onSave, is
               <ImageIcon className="w-9 h-9" />
             </div>
             <span className="text-xs font-medium text-slate-700">Logo HTX</span>
-            <p className="text-[11px] text-slate-400 text-center mt-1">PNG, JPG tối đa 2MB</p>
-            <Button variant="secondary" size="sm" className="mt-3">
-              Thay đổi logo
-            </Button>
+            <p className="text-[11px] text-slate-400 text-center mt-1">
+              Hiển thị biểu trưng mặc định theo hồ sơ HTX đang đăng nhập
+            </p>
           </div>
 
           {/* Form fields */}

@@ -46,6 +46,14 @@ class SurplusDistributionPlan
         if ($this->status !== 'SUBMITTED') {
             throw new DomainException('Phương án phân phối phải ở trạng thái SUBMITTED mới được duyệt', 'INVALID_PLAN_STATE');
         }
+        if ($this->createdBy !== null && $userId !== 'SYSTEM' && $this->createdBy === $userId) {
+            throw new DomainException(
+                'Vi phạm nguyên tắc Bất kiêm nhiệm (SoD): Người lập phương án không được tự phê duyệt!',
+                'SEPARATION_OF_DUTIES_VIOLATION',
+                null,
+                403
+            );
+        }
         $this->status = 'APPROVED';
         $this->approvedBy = $userId;
     }

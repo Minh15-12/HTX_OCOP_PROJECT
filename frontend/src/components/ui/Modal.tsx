@@ -2,6 +2,9 @@ import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '@/utils/cn';
 
+let openModalCount = 0;
+let previousOverflow: string | null = null;
+
 export interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -22,19 +25,27 @@ export const Modal: React.FC<ModalProps> = ({
   className,
 }) => {
   useEffect(() => {
+    if (!isOpen) return;
+
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
+      if (e.key === 'Escape') {
         onClose();
       }
     };
 
-    if (isOpen) {
+    if (openModalCount === 0) {
+      previousOverflow = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
-      window.addEventListener('keydown', handleKeyDown);
     }
+    openModalCount += 1;
+    window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.body.style.overflow = 'unset';
+      openModalCount = Math.max(0, openModalCount - 1);
+      if (openModalCount === 0) {
+        document.body.style.overflow = previousOverflow || '';
+        previousOverflow = null;
+      }
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);

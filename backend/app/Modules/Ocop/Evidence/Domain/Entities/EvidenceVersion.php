@@ -10,6 +10,7 @@ class EvidenceVersion
         'application/pdf',
         'image/jpeg',
         'image/png',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     ];
 
     public const MAX_FILE_SIZE_BYTES = 52428800; // 50MB
@@ -32,7 +33,7 @@ class EvidenceVersion
         }
         if (!in_array($this->mimeType, self::ALLOWED_MIME_TYPES, true)) {
             throw new DomainException(
-                "Định dạng file [{$this->mimeType}] không được hỗ trợ. Chỉ chấp nhận PDF, JPEG, PNG",
+                "Định dạng file [{$this->mimeType}] không được hỗ trợ. Chỉ chấp nhận PDF, JPEG, PNG, DOCX",
                 'INVALID_FILE_FORMAT',
                 null,
                 400

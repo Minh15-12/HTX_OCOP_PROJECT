@@ -65,11 +65,17 @@ export const VietgapLogbookDossierModal: React.FC<VietgapLogbookDossierModalProp
   const seasonName = season?.name || 'Kế hoạch mùa vụ';
   const cropName = season?.crop || '—';
 
+  // Tách riêng nhật ký hợp lệ khỏi các bản ghi đã Hủy mềm (VOIDED) để ghi nhận vào Phụ lục VI
+  const activeLogs = logs.filter((l) => (l.status || 'SUBMITTED').toUpperCase() !== 'VOIDED');
+  const voidedLogs = logs.filter((l) => (l.status || 'SUBMITTED').toUpperCase() === 'VOIDED');
+  const logsWithRevisions = logs.filter((l) => Array.isArray(l.revisions) && l.revisions.length > 0);
+  const logsWithAmendments = logs.filter((l) => Array.isArray(l.amendments) && l.amendments.length > 0);
+
   // Sắp xếp các danh mục nhật ký
-  const landLogs = logs.filter(
+  const landLogs = activeLogs.filter(
     (l) => l.activity_type === 'LAND_PREPARATION' || l.activity_type === 'SOIL_TILLAGE' || l.activity_type === 'SUBSTRATE_MIXING'
   );
-  const fertigationLogs = logs.filter(
+  const fertigationLogs = activeLogs.filter(
     (l) =>
       l.activity_type === 'FERTILIZATION' ||
       l.activity_type === 'FERTILIZING' ||
@@ -77,7 +83,7 @@ export const VietgapLogbookDossierModal: React.FC<VietgapLogbookDossierModalProp
       Boolean(l.tank_composition) ||
       Boolean(l.fertigation_method)
   );
-  const pestLogs = logs.filter(
+  const pestLogs = activeLogs.filter(
     (l) =>
       l.activity_type === 'SPRAYING' ||
       l.activity_type === 'PEST_CONTROL' ||
@@ -135,6 +141,7 @@ export const VietgapLogbookDossierModal: React.FC<VietgapLogbookDossierModalProp
         const itemNames = log.items && log.items.length > 0
           ? log.items.map((i) => `${i.item_name || i.material_name} (${i.dosage_per_ha || i.quantity_applied || ''})`).join(', ')
           : log.material_name || 'Không có';
+        const statusUpper = (log.status || 'SUBMITTED').toUpperCase();
 
         return {
           STT: idx + 1,
@@ -143,13 +150,23 @@ export const VietgapLogbookDossierModal: React.FC<VietgapLogbookDossierModalProp
           'Thửa đất': log.plot_name || log.plot_code,
           'Hoạt động': log.activity_type,
           'Vật tư / Chế phẩm': itemNames,
+          'Luồng Rủi Ro ICS': log.ics_risk_tier || 'GREEN',
           'Nồng độ / EC': log.ec_solution ? `EC: ${log.ec_solution} mS/cm` : 'N/A',
           'Độ pH': log.ph_solution || 'N/A',
           'Thời gian cách ly (PHI)': log.phi_days ? `${log.phi_days} ngày` : '0 ngày',
           'Ngày an toàn thu hoạch': log.safe_harvest_date || log.activity_date,
           'Tọa độ GPS': log.gps_latitude ? `${log.gps_latitude}, ${log.gps_longitude}` : 'N/A',
           'Kiểm tra ranh giới': log.is_gps_verified ? 'Hợp lệ trong thửa' : 'Lệch dung sai',
-          'Trạng thái ICS': log.status === 'VERIFIED' ? 'Đã thẩm định' : log.status === 'REJECTED' ? 'Từ chối' : 'Chờ duyệt',
+          'Trạng thái ICS':
+            statusUpper === 'VOIDED'
+              ? `ĐÃ HỦY (${log.void_reason || 'VOIDED'})`
+              : statusUpper === 'VERIFIED'
+              ? 'Đã thẩm định'
+              : statusUpper === 'REJECTED'
+              ? 'Từ chối'
+              : 'Chờ duyệt',
+          'Số lần sửa đổi (Revisions)': log.revision_count || log.revisions?.length || 0,
+          'Số đính chính (Amendments)': log.amendments?.length || 0,
           'Người ghi chép': log.performer_name || 'Xã viên',
           'Người thẩm định': log.verifier_name || 'Tổ trưởng ICS',
           'Mã băm SHA-256': log.hash_sha256 || 'N/A',
@@ -401,6 +418,149 @@ export const VietgapLogbookDossierModal: React.FC<VietgapLogbookDossierModalProp
               reconciliations={reconciliations}
               formatDateDisplay={formatDateDisplay}
             />
+
+            {/* PHỤ LỤC VII: NHẬT KÝ SỬA ĐỔI (REVISIONS), HỦY MỀM (VOIDED) & ĐÍNH CHÍNH BỔ SUNG (AMENDMENTS) */}
+            {(voidedLogs.length > 0 || logsWithRevisions.length > 0 || logsWithAmendments.length > 0) && (
+              <div className="space-y-4 pt-6 border-t-2 border-slate-300 print:break-inside-avoid">
+                <div>
+                  <h4 className="text-sm font-black uppercase text-slate-900">
+                    PHỤ LỤC VII: LỊCH SỬ SỬA ĐỔI (REVISIONS), HỦY MỀM (VOIDED) &amp; ĐÍNH CHÍNH BẤT BIẾN (AMENDMENTS)
+                  </h4>
+                  <p className="text-[11px] text-slate-600 whitespace-normal break-words">
+                    Phụ lục giải trình tính toàn vẹn kiểm toán (Audit-Safe) theo quy chế ICS và tiêu chuẩn TCVN 12850:2019 — mọi bút toán sai sót đều lưu vết lịch sử, không xóa cứng dữ liệu.
+                  </p>
+                </div>
+
+                {voidedLogs.length > 0 && (
+                  <div className="space-y-1.5 print:break-inside-avoid">
+                    <h5 className="text-xs font-black text-slate-800 uppercase">
+                      VII.1. Danh sách bản ghi đã đánh dấu Hủy (VOIDED) ({voidedLogs.length})
+                    </h5>
+                    <table className="w-full text-left border-collapse border border-slate-300 text-[11px]">
+                      <thead className="bg-slate-100 [display:table-header-group]">
+                        <tr>
+                          <th className="p-2 border border-slate-300 font-black min-w-[90px]">Mã NK</th>
+                          <th className="p-2 border border-slate-300 font-black min-w-[85px]">Ngày ghi</th>
+                          <th className="p-2 border border-slate-300 font-black min-w-[110px]">Thửa / Hoạt động</th>
+                          <th className="p-2 border border-slate-300 font-black min-w-[180px]">Lý do hủy mềm (VOID Reason)</th>
+                          <th className="p-2 border border-slate-300 font-black min-w-[110px]">Người thực hiện hủy</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {voidedLogs.map((vl) => (
+                          <tr key={vl.id} className="print:break-inside-avoid">
+                            <td className="p-2 border border-slate-300 font-mono whitespace-normal break-words">
+                              {vl.log_code || vl.id}
+                            </td>
+                            <td className="p-2 border border-slate-300 whitespace-normal break-words">
+                              {formatDateDisplay(vl.activity_date)}
+                            </td>
+                            <td className="p-2 border border-slate-300 whitespace-normal break-words">
+                              {vl.plot_code} • {vl.activity_type}
+                            </td>
+                            <td className="p-2 border border-slate-300 whitespace-normal break-words">
+                              {vl.void_reason || 'Không ghi nhận lý do chi tiết'}
+                            </td>
+                            <td className="p-2 border border-slate-300 whitespace-normal break-words">
+                              {vl.voided_by_name || vl.performer_name || 'Cán bộ HTX'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {logsWithRevisions.length > 0 && (
+                  <div className="space-y-1.5 print:break-inside-avoid">
+                    <h5 className="text-xs font-black text-slate-800 uppercase">
+                      VII.2. Lịch sử sửa đổi giải trình trước thu hoạch (Revisions)
+                    </h5>
+                    <table className="w-full text-left border-collapse border border-slate-300 text-[11px]">
+                      <thead className="bg-slate-100 [display:table-header-group]">
+                        <tr>
+                          <th className="p-2 border border-slate-300 font-black min-w-[90px]">Mã NK / Phiên bản</th>
+                          <th className="p-2 border border-slate-300 font-black min-w-[150px]">Lý do sửa / Giải trình</th>
+                          <th className="p-2 border border-slate-300 font-black min-w-[200px]">Chi tiết thay đổi (Trước → Sau)</th>
+                          <th className="p-2 border border-slate-300 font-black min-w-[110px]">Người sửa</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {logsWithRevisions.flatMap((rl) =>
+                          (rl.revisions || []).map((rev) => (
+                            <tr key={rev.id} className="print:break-inside-avoid">
+                              <td className="p-2 border border-slate-300 font-mono whitespace-normal break-words">
+                                {rl.log_code || rl.id} (v{rev.version_no})
+                              </td>
+                              <td className="p-2 border border-slate-300 whitespace-normal break-words">
+                                {rev.correction_reason}
+                              </td>
+                              <td className="p-2 border border-slate-300 font-mono text-[10px] whitespace-normal break-words">
+                                {Object.entries(rev.diff_summary || {})
+                                  .map(([k, v]) => `${k}: ${JSON.stringify(v?.before)} → ${JSON.stringify(v?.after)}`)
+                                  .join('; ') || 'Cập nhật hồ sơ chi tiết'}
+                              </td>
+                              <td className="p-2 border border-slate-300 whitespace-normal break-words">
+                                {rev.corrector_name || rl.performer_name || 'Xã viên'}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+
+                {logsWithAmendments.length > 0 && (
+                  <div className="space-y-1.5 print:break-inside-avoid">
+                    <h5 className="text-xs font-black text-slate-800 uppercase">
+                      VII.3. Bút toán đính chính bổ sung bất biến sau thẩm định / thu hoạch (Amendments)
+                    </h5>
+                    <table className="w-full text-left border-collapse border border-slate-300 text-[11px]">
+                      <thead className="bg-slate-100 [display:table-header-group]">
+                        <tr>
+                          <th className="p-2 border border-slate-300 font-black min-w-[90px]">Mã NK / Loại</th>
+                          <th className="p-2 border border-slate-300 font-black min-w-[150px]">Giải trình nguyên nhân</th>
+                          <th className="p-2 border border-slate-300 font-black min-w-[170px]">Giá trị đính chính &amp; Ảnh hưởng PHI</th>
+                          <th className="p-2 border border-slate-300 font-black min-w-[130px]">Người lập &amp; SHA-256</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {logsWithAmendments.flatMap((al) =>
+                          (al.amendments || []).map((am) => (
+                            <tr key={am.id} className="print:break-inside-avoid">
+                              <td className="p-2 border border-slate-300 font-mono whitespace-normal break-words">
+                                {al.log_code || al.id}
+                                <span className="block font-bold text-indigo-800">{am.amendment_type}</span>
+                              </td>
+                              <td className="p-2 border border-slate-300 whitespace-normal break-words">
+                                {am.reason}
+                              </td>
+                              <td className="p-2 border border-slate-300 whitespace-normal break-words">
+                                <div className="font-mono text-[10px] whitespace-normal break-words">
+                                  {JSON.stringify(am.corrected_fields)}
+                                </div>
+                                {am.phi_impact_detected && (
+                                  <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-900 font-bold text-[10px] whitespace-normal break-words">
+                                    Cảnh báo vi phạm PHI • Số lô thu hồi: {am.triggered_recall_lot_ids?.length || 0}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="p-2 border border-slate-300 whitespace-normal break-words">
+                                <span>{am.creator_name || 'Quản trị ICS'}</span>
+                                <code className="block font-mono text-[9.5px] text-slate-600 break-all mt-0.5">
+                                  {am.hash_sha256}
+                                </code>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* PHẦN KÝ TÊN VÀ XÁC NHẬN PHÁP LÝ 3 BÊN */}
             <div className="pt-8 border-t-2 border-slate-800 print:break-inside-avoid space-y-8">

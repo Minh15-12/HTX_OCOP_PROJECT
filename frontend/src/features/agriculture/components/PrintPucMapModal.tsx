@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
 import html2pdf from 'html2pdf.js';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
+import { formatDate, getVietnamDateString } from '@/utils/formatters';
 import { exportFarmPlotsToGeoJson } from '../utils/geoUtils';
 
 interface PrintPucMapModalProps {
@@ -30,7 +31,7 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
     'HỢP TÁC XÃ NÔNG NGHIỆP';
   const unitCode = productionUnit?.unit_code || 'PUC-CHUA-CAP';
   const unitName = productionUnit?.name || 'Vùng sản xuất HTX';
-  const unitAddress = productionUnit?.address || activeCooperative?.address || 'Lâm Đồng, Việt Nam';
+  const unitAddress = productionUnit?.address || activeCooperative?.address || '—';
 
   const totalAreaM2 = plots.reduce((acc, p) => {
     const a = parseFloat(p.area) || 0;
@@ -64,16 +65,13 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
       await html2pdf().set(opt).from(printAreaRef.current).save();
     } catch (err) {
       console.error('Lỗi xuất PDF:', err);
-      alert('Không thể tạo file PDF. Vui lòng thử chức năng In Trực Tiếp hoặc Tải Excel.');
     } finally {
       setIsExportingPdf(false);
     }
   };
 
   // 3. Tải file Excel (.xlsx) theo quy định R-SYS-011
-  const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
-
+  const handleExportExcel = async () => {
     // Sheet 1: Tổng quan vùng trồng
     const summaryData = [
       ['HỒ SƠ ĐĂNG KÝ VÀ THEO DÕI MÃ SỐ VÙNG TRỒNG (MẪU 01-PUC)'],
@@ -87,10 +85,8 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
       ['Tổng diện tích vùng trồng (m²):', totalAreaM2],
       ['Tổng diện tích quy đổi (ha):', totalAreaHa],
       ['Định mức sản lượng trần sinh thái (kg/vụ):', totalQuotaKg],
-      ['Ngày kết xuất dữ liệu:', new Date().toLocaleDateString('vi-VN')],
+      ['Ngày kết xuất dữ liệu:', formatDate(getVietnamDateString())],
     ];
-    const wsSummary = XLSX.utils.aoa_to_sheet(summaryData);
-    XLSX.utils.book_append_sheet(wb, wsSummary, 'Thong_Tin_Vung_Trong');
 
     // Sheet 2: Danh sách chi tiết thửa đất
     const plotHeaders = [
@@ -110,10 +106,17 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
     ];
 
     const plotRows = plots.map((p, index) => {
+      const firstMember = p.assignments?.[0]?.member;
+      const resolvedMemberName = firstMember?.full_name || firstMember?.name || p.member_name;
+      const resolvedMemberCode = firstMember?.member_code || firstMember?.code || p.member_code || '';
       const assignedMember =
         p.assignments && p.assignments.length > 0
-          ? `${p.assignments[0]?.member?.name || 'Xã viên'} (${p.assignments[0]?.member?.code || ''})`
-          : 'Chưa phân công';
+          ? resolvedMemberName
+            ? resolvedMemberCode
+              ? `${resolvedMemberName} (${resolvedMemberCode})`
+              : resolvedMemberName
+            : 'Chưa cập nhật tên'
+          : resolvedMemberName || 'Chưa phân công';
 
       const aNum = parseFloat(p.area) || 0;
       const ha = aNum < 100 ? aNum : aNum / 10000;
@@ -137,10 +140,13 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
       ];
     });
 
-    const wsPlots = XLSX.utils.aoa_to_sheet([plotHeaders, ...plotRows]);
-    XLSX.utils.book_append_sheet(wb, wsPlots, 'Danh_Muc_Thua_Dat');
-
-    XLSX.writeFile(wb, `Ho_So_Thua_Dat_Vung_Trong_${unitCode}.xlsx`);
+    await exportSheetsToExcel(
+      [
+        { name: 'Thong_Tin_Vung_Trong', rows: summaryData },
+        { name: 'Danh_Muc_Thua_Dat', rows: [plotHeaders, ...plotRows] },
+      ],
+      `Ho_So_Thua_Dat_Vung_Trong_${unitCode}.xlsx`
+    );
   };
 
   // 4. Tải file dữ liệu không gian GeoJSON

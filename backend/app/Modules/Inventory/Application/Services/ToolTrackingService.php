@@ -2,11 +2,14 @@
 
 namespace Modules\Inventory\Application\Services;
 
+use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MemberToolTrackingModel;
 
@@ -60,6 +63,28 @@ class ToolTrackingService
     public function assignTool(array $data): MemberToolTrackingModel
     {
         $coopId = $this->tenantContext->getCooperativeId();
+        if (empty($coopId)) {
+            throw new DomainException('Cần xác định Hợp tác xã trước khi cấp phát công cụ', 'TENANT_REQUIRED', null, 400);
+        }
+
+        $member = MemberModel::withoutTenantScope()->find($data['member_id']);
+        if (!$member) {
+            throw new DomainException('Xã viên không tồn tại trong hệ thống', 'MEMBER_NOT_FOUND', null, 404);
+        }
+        if ($member->cooperative_id !== $coopId) {
+            throw new DomainException('Xã viên không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+        }
+
+        if (!empty($data['farm_plot_id'])) {
+            $plot = FarmPlotModel::with(['productionUnit' => fn ($q) => $q->withoutTenantScope()])
+                ->find($data['farm_plot_id']);
+            if (!$plot) {
+                throw new DomainException('Thửa đất canh tác không tồn tại trong hệ thống', 'PLOT_NOT_FOUND', null, 404);
+            }
+            if ($plot->productionUnit?->cooperative_id !== $coopId) {
+                throw new DomainException('Thửa đất không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+            }
+        }
 
         $material = MaterialModel::where('cooperative_id', $coopId)->findOrFail($data['material_id']);
         if (!$material->is_durable_tool) {
@@ -209,7 +234,7 @@ class ToolTrackingService
         })->first();
 
         if (!$tool) {
-            throw new \App\Shared\Domain\Exceptions\DomainException(
+            throw new DomainException(
                 'Không tìm thấy nông cụ định danh (TK 005) trong HTX',
                 'TOOL_TRACKING_NOT_FOUND',
                 null,

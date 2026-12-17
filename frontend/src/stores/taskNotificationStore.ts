@@ -1,4 +1,7 @@
 import { useState, useEffect } from 'react';
+import { tokenStorage } from '@/services/tokenStorage';
+import { isOutOfScopeModulesEnabled } from '@/router/navigation';
+import { getVietnamDateString } from '@/utils/formatters';
 
 export type TaskPriority = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'INFO';
 export type TaskStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'SNOOZED';
@@ -125,7 +128,7 @@ export function deriveActionableTasks(
 
   const generated: TaskItem[] = [];
   const now = new Date();
-  const todayStr = now.toISOString().slice(0, 10);
+  const todayStr = getVietnamDateString(now);
 
   // 0. Phân hệ NÔNG NGHIỆP: Tác vụ ngoài đồng mới chờ hậu kiểm ICS
   if (pendingFarmingLogs.length > 0) {
@@ -287,36 +290,38 @@ export function deriveActionableTasks(
     }
   });
 
-  // 4. Phân hệ XÃ VIÊN & ĐẠI HỘI: Lịch họp ĐHĐCĐ / HĐQT sắp tới
-  meetings.forEach((m) => {
-    if (m.status === 'PLANNED' && m.meeting_date) {
-      const meetTime = new Date(m.meeting_date).getTime();
-      const diffDays = Math.ceil((meetTime - now.getTime()) / (1000 * 60 * 60 * 24));
-      if (diffDays >= 0 && diffDays <= 7) {
-        generated.push({
-          id: `task-meet-${m.id}`,
-          title: `Lịch họp HTX sắp tới: ${m.title}`,
-          description: `Cuộc họp ${m.meeting_type === 'ANNUAL' ? 'Đại hội thành viên thường niên' : 'Hội đồng quản trị'} sẽ diễn ra vào ngày ${m.meeting_date} (còn ${diffDays === 0 ? 'hôm nay' : `${diffDays} ngày`}). Cần chuẩn bị tài liệu và kiểm tra cổng biểu quyết.`,
-          category: 'MEMBER',
-          categoryLabel: 'Họp ĐHĐCĐ & Biểu quyết',
-          priority: 'INFO',
-          priorityLabel: 'Lịch họp',
-          status: 'PENDING',
-          dueLabel: `Họp ngày ${m.meeting_date}`,
-          isOverdue: false,
-          timeAgo: diffDays === 0 ? 'Hôm nay' : `Còn ${diffDays} ngày`,
-          link: '/meetings',
-          actionType: 'VIEW_MEETING',
-          actionLabel: 'Xem phòng họp & biểu quyết',
-          quickAction: false,
-          meta: {
-            meetingTitle: m.title,
-            meetingDate: m.meeting_date,
-          },
-        });
+  // 4. Phân hệ XÃ VIÊN & ĐẠI HỘI: Lịch họp ĐHĐCĐ / HĐQT sắp tới (chỉ khi phân hệ được bật)
+  if (isOutOfScopeModulesEnabled()) {
+    meetings.forEach((m) => {
+      if (m.status === 'PLANNED' && m.meeting_date) {
+        const meetTime = new Date(m.meeting_date).getTime();
+        const diffDays = Math.ceil((meetTime - now.getTime()) / (1000 * 60 * 60 * 24));
+        if (diffDays >= 0 && diffDays <= 7) {
+          generated.push({
+            id: `task-meet-${m.id}`,
+            title: `Lịch họp HTX sắp tới: ${m.title}`,
+            description: `Cuộc họp ${m.meeting_type === 'ANNUAL' ? 'Đại hội thành viên thường niên' : 'Hội đồng quản trị'} sẽ diễn ra vào ngày ${m.meeting_date} (còn ${diffDays === 0 ? 'hôm nay' : `${diffDays} ngày`}). Cần chuẩn bị tài liệu và kiểm tra cổng biểu quyết.`,
+            category: 'MEMBER',
+            categoryLabel: 'Họp ĐHĐCĐ & Biểu quyết',
+            priority: 'INFO',
+            priorityLabel: 'Lịch họp',
+            status: 'PENDING',
+            dueLabel: `Họp ngày ${m.meeting_date}`,
+            isOverdue: false,
+            timeAgo: diffDays === 0 ? 'Hôm nay' : `Còn ${diffDays} ngày`,
+            link: '/meetings',
+            actionType: 'VIEW_MEETING',
+            actionLabel: 'Xem phòng họp & biểu quyết',
+            quickAction: false,
+            meta: {
+              meetingTitle: m.title,
+              meetingDate: m.meeting_date,
+            },
+          });
+        }
       }
-    }
-  });
+    });
+  }
 
   // 5. Phân hệ XÃ VIÊN: Duyệt đơn gia nhập xã viên mới
   pendingMembers.forEach((m) => {
@@ -448,9 +453,14 @@ export function deriveActionableTasks(
   return generated;
 }
 
+function getTasksStorageKey(): string {
+  return tokenStorage.getTenantScopedKey(STORAGE_KEY);
+}
+
 function getStoredTasks(): TaskItem[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    localStorage.removeItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getTasksStorageKey());
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
@@ -465,7 +475,8 @@ function getStoredTasks(): TaskItem[] {
 
 function saveTasks(tasks: TaskItem[]) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.setItem(getTasksStorageKey(), JSON.stringify(tasks));
     window.dispatchEvent(new CustomEvent(EVENT_NAME, { detail: tasks }));
   } catch (e) {
     console.error('Failed to save tasks:', e);
@@ -481,9 +492,11 @@ export function useTaskNotificationStore() {
     };
 
     window.addEventListener(EVENT_NAME, handleUpdate);
+    window.addEventListener('tenant-context-updated', handleUpdate);
     window.addEventListener('storage', handleUpdate);
     return () => {
       window.removeEventListener(EVENT_NAME, handleUpdate);
+      window.removeEventListener('tenant-context-updated', handleUpdate);
       window.removeEventListener('storage', handleUpdate);
     };
   }, []);
@@ -567,6 +580,10 @@ export function useTaskNotificationStore() {
       return live;
     });
 
+    // CRIT-26: bỏ qua khi nội dung không đổi để tránh vòng lặp render vô hạn
+    if (JSON.stringify(merged) === JSON.stringify(existing)) {
+      return;
+    }
     saveTasks(merged);
     setTasks(merged);
   };

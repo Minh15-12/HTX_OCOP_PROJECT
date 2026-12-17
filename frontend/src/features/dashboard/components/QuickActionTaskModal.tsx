@@ -82,16 +82,42 @@ export const QuickActionTaskModal: React.FC<Props> = ({
       case 'COLLECT_DEBT':
         return '/finance';
       case 'RESTOCK_INVENTORY':
-        return '/inventory';
+        return '/inventory/materials';
       default:
         return '/dashboard';
     }
+  };
+
+  const buildResolutionNote = (): string => {
+    const parts: string[] = [];
+    if (task.actionType === 'REFUND_CAPITAL') {
+      parts.push(`Hình thức: ${paymentMethod === 'BANK' ? 'Chuyển khoản' : 'Tiền mặt'}`);
+      if (bankAccount.trim()) parts.push(`TK: ${bankAccount.trim()}`);
+    } else if (task.actionType === 'COLLECT_DEBT') {
+      parts.push(`Biện pháp: ${debtAction}`);
+    } else if (task.actionType === 'VIEW_MEETING') {
+      parts.push(`Tài liệu: ${meetingDocReady ? 'Đã sẵn sàng' : 'Chưa xong'}, Thông báo: ${meetingNoticeSent ? 'Đã gửi' : 'Chưa gửi'}`);
+    } else if (task.actionType === 'VIEW_PLOT_QUARANTINE') {
+      parts.push(quarantineSignPlaced ? 'Đã kiểm tra biển báo cách ly PHI' : 'Chưa gắn biển báo PHI');
+    }
+    if (notes.trim()) parts.push(notes.trim());
+    return parts.join(' • ') || 'Đã xác nhận xử lý tác vụ nhanh';
   };
 
   const handleConfirm = () => {
     const targetRoute = getTargetRoute();
     onClose();
     navigate(targetRoute);
+  };
+
+  const handleMarkResolved = () => {
+    setIsSubmitting(true);
+    try {
+      onComplete(task.id, buildResolutionNote());
+      onClose();
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const getHeaderInfo = () => {
@@ -570,6 +596,14 @@ export const QuickActionTaskModal: React.FC<Props> = ({
           </Button>
 
           <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleMarkResolved}
+              disabled={isSubmitting}
+            >
+              Đánh dấu đã xử lý
+            </Button>
             <Button
               variant="primary"
               size="sm"

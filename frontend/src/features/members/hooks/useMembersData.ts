@@ -13,6 +13,7 @@ import {
   saveCapitalTransactionsToStorage,
 } from '@/services/dbStorage';
 import { financeApi } from '@/services/financeApi';
+import { addDaysVietnamDateString } from '@/utils/formatters';
 import { Member, CapitalTransaction } from '@/types/memberTypes';
 
 export function useMembersData() {
@@ -253,11 +254,13 @@ export function useMembersData() {
                 counterparty_name: terminatingMember.full_name,
                 counterparty_id: terminatingMember.id,
                 original_amount: netRefund,
-                due_date: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10), // Hạn 60 ngày theo Điều lệ
+                due_date: addDaysVietnamDateString(60), // Hạn 60 ngày theo Điều lệ
                 description: `Hoàn trả vốn góp điều lệ theo Điều 29 Luật HTX 2023 cho xã viên thôi tư cách [${terminatingMember.member_code}]`,
               });
               queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
+              queryClient.invalidateQueries({ queryKey: ['receivablesDashboard'] });
               queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
+              queryClient.invalidateQueries({ queryKey: ['cashTransactionsDashboard'] });
             } catch (debtErr) {
               console.warn('Auto create capital refund payable warning:', debtErr);
             }
@@ -273,6 +276,12 @@ export function useMembersData() {
           );
           setShowTerminationCheckModal(false);
           setTerminatingMember(null);
+        },
+        onError: (err: any) => {
+          triggerToast(
+            err?.message || err?.response?.data?.message || 'Không thể chấm dứt tư cách xã viên!',
+            'danger'
+          );
         },
       }
     );

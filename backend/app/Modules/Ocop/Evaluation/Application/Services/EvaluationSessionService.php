@@ -6,6 +6,7 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Ocop\Evaluation\Application\DTOs\AssignEvaluatorsDTO;
 use Modules\Ocop\Evaluation\Application\DTOs\CreateEvaluationSessionDTO;
@@ -16,12 +17,13 @@ use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\EvaluatorAssignmen
 class EvaluationSessionService
 {
     public function __construct(
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly TenantContext $tenantContext
     ) {}
 
     public function createSession(CreateEvaluationSessionDTO $dto): EvaluationSessionModel
     {
-        $application = OcopApplicationModel::find($dto->applicationId);
+        $application = OcopApplicationModel::withoutTenantScope()->find($dto->applicationId);
         if (!$application) {
             throw new DomainException(
                 "Không tìm thấy hồ sơ OCOP với ID: {$dto->applicationId}",
@@ -30,6 +32,8 @@ class EvaluationSessionService
                 404
             );
         }
+
+        $this->assertApplicationTenantAccess($application->cooperative_id);
 
         $sessionEntity = new EvaluationSession(
             id: (string) Str::uuid(),
@@ -58,15 +62,7 @@ class EvaluationSessionService
 
     public function assignEvaluators(string $sessionId, AssignEvaluatorsDTO $dto): EvaluationSessionModel
     {
-        $session = EvaluationSessionModel::with('application')->find($sessionId);
-        if (!$session) {
-            throw new DomainException(
-                "Không tìm thấy phiên họp đánh giá với ID: {$sessionId}",
-                'EVALUATION_SESSION_NOT_FOUND',
-                null,
-                404
-            );
-        }
+        $session = $this->getSession($sessionId);
 
         if (empty($dto->evaluators)) {
             throw new DomainException(
@@ -112,7 +108,7 @@ class EvaluationSessionService
     public function getSession(string $id): EvaluationSessionModel
     {
         $session = EvaluationSessionModel::with([
-            'application',
+            'application' => fn ($q) => $q->withoutTenantScope(),
             'councilLevel',
             'assignments.evaluator',
             'assignments.scores',
@@ -128,12 +124,19 @@ class EvaluationSessionService
             );
         }
 
+        $this->assertApplicationTenantAccess($session->application?->cooperative_id);
+
         return $session;
     }
 
     public function listSessions(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
         $query = EvaluationSessionModel::with(['application', 'councilLevel', 'assignments']);
+
+        if ($this->tenantContext->hasTenant()) {
+            $coopId = $this->tenantContext->getCooperativeId();
+            $query->whereHas('application', fn ($q) => $q->withoutTenantScope()->where('cooperative_id', $coopId));
+        }
 
         if (!empty($filters['application_id'])) {
             $query->where('application_id', $filters['application_id']);
@@ -153,11 +156,44 @@ class EvaluationSessionService
         $session = $this->getSession($id);
 
         if (isset($data['status'])) {
-            $session->status = $data['status'];
-            if ($data['status'] === 'IN_PROGRESS' && !$session->started_at) {
+            $nextStatus = (string) $data['status'];
+            if ($nextStatus === 'CONSOLIDATED') {
+                throw new DomainException(
+                    'Không thể tự chuyển trạng thái CONSOLIDATED trực tiếp; phải thực hiện tổng hợp điểm qua API consolidate().',
+                    'ERR_MUST_USE_CONSOLIDATION_SERVICE',
+                    null,
+                    422
+                );
+            }
+
+            $allowedTransitions = [
+                'DRAFT' => ['SCHEDULED', 'ASSIGNED', 'IN_PROGRESS', 'CANCELLED'],
+                'SCHEDULED' => ['ASSIGNED', 'IN_PROGRESS', 'CANCELLED'],
+                'ASSIGNED' => ['IN_PROGRESS', 'COMPLETED', 'CANCELLED'],
+                'IN_PROGRESS' => ['COMPLETED', 'CANCELLED'],
+                'COMPLETED' => [],
+                'CONSOLIDATED' => [],
+                'CANCELLED' => [],
+            ];
+
+            $currentStatus = (string) $session->status;
+            if ($nextStatus !== $currentStatus) {
+                $allowed = $allowedTransitions[$currentStatus] ?? [];
+                if (!in_array($nextStatus, $allowed, true)) {
+                    throw new DomainException(
+                        "Không thể chuyển phiên đánh giá từ trạng thái [{$currentStatus}] sang [{$nextStatus}].",
+                        'INVALID_SESSION_STATE_TRANSITION',
+                        null,
+                        422
+                    );
+                }
+            }
+
+            $session->status = $nextStatus;
+            if ($nextStatus === 'IN_PROGRESS' && !$session->started_at) {
                 $session->started_at = now();
             }
-            if ($data['status'] === 'COMPLETED' && !$session->completed_at) {
+            if ($nextStatus === 'COMPLETED' && !$session->completed_at) {
                 $session->completed_at = now();
             }
         }
@@ -165,5 +201,17 @@ class EvaluationSessionService
         $session->save();
 
         return $session->fresh(['application', 'councilLevel', 'assignments']);
+    }
+
+    private function assertApplicationTenantAccess(?string $applicationCoopId): void
+    {
+        if ($this->tenantContext->hasTenant() && (!$applicationCoopId || $applicationCoopId !== $this->tenantContext->getCooperativeId())) {
+            throw new DomainException(
+                'Bạn không có quyền truy cập phiên đánh giá OCOP của Hợp tác xã khác',
+                'UNAUTHORIZED_TENANT_ACCESS',
+                null,
+                403
+            );
+        }
     }
 }

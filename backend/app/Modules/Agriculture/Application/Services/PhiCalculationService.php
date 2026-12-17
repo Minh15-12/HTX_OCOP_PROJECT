@@ -31,13 +31,17 @@ class PhiCalculationService
 
     public function getPhiCalculationById(string $id): PhiCalculationModel
     {
-        $calc = PhiCalculationModel::with(['farmingLog.cropSeason.productionUnit.cooperative', 'material'])->find($id);
+        $calc = PhiCalculationModel::with([
+            'farmingLog.cropSeason.productionUnit' => fn ($q) => $q->withoutTenantScope()->with('cooperative'),
+            'material',
+        ])->find($id);
 
         if (!$calc) {
             throw new DomainException('Kết quả tính toán PHI không tồn tại', 'PHI_CALCULATION_NOT_FOUND', null, 404);
         }
 
-        if ($this->tenantContext->hasTenant() && $calc->farmingLog->cropSeason->productionUnit->cooperative_id !== $this->tenantContext->getCooperativeId()) {
+        $ownerCoopId = $calc->farmingLog?->cropSeason?->productionUnit?->cooperative_id;
+        if ($this->tenantContext->hasTenant() && (!$ownerCoopId || $ownerCoopId !== $this->tenantContext->getCooperativeId())) {
             throw new DomainException('Bạn không có quyền truy cập dữ liệu PHI của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
         }
 

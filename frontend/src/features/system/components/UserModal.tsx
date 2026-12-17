@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { X, User, Mail, Lock, Phone, Shield } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
@@ -48,7 +48,7 @@ export const UserModal: React.FC<Props> = ({
       setFullName('');
       setEmail('');
       setPhone('');
-      setPassword('password123');
+      setPassword('');
       setRoleCode('HTX_STAFF');
     }
   }, [userToEdit, isOpen]);

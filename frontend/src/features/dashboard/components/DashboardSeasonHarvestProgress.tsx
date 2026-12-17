@@ -7,12 +7,14 @@ interface DashboardSeasonHarvestProgressProps {
   harvests: HarvestItem[];
   isLoading?: boolean;
   activeSeasonName?: string;
+  plannedYieldKg?: number;
 }
 
 export const DashboardSeasonHarvestProgress: React.FC<DashboardSeasonHarvestProgressProps> = ({
   harvests = [],
   isLoading = false,
   activeSeasonName,
+  plannedYieldKg,
 }) => {
   const navigate = useNavigate();
 
@@ -28,9 +30,9 @@ export const DashboardSeasonHarvestProgress: React.FC<DashboardSeasonHarvestProg
       ? (brixItems.reduce((acc, h) => acc + (h.brix_level || 0), 0) / brixItems.length).toFixed(1)
       : '--';
 
-  // Planned season target for greenhouses (e.g. 120 tons)
-  const targetSeasonKg = 120000;
-  const progressPercent = Math.min(100, Math.round((totalHarvestKg / targetSeasonKg) * 100));
+  const targetSeasonKg = plannedYieldKg && plannedYieldKg > 0 ? plannedYieldKg : 0;
+  const progressPercent =
+    targetSeasonKg > 0 ? Math.min(100, Math.round((totalHarvestKg / targetSeasonKg) * 100)) : 0;
 
   const gradeAPercent =
     totalHarvestKg > 0 ? Math.round((totalGradeAKg / totalHarvestKg) * 100) : 0;
@@ -76,25 +78,29 @@ export const DashboardSeasonHarvestProgress: React.FC<DashboardSeasonHarvestProg
                 </span>
                 <div className="text-xl font-black text-emerald-900">
                   {isLoading ? '...' : `${(totalHarvestKg / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tấn`}
-                  <span className="text-xs font-semibold text-emerald-700 ml-1.5">
-                    / {(targetSeasonKg / 1000).toLocaleString('vi-VN')} tấn kế hoạch
-                  </span>
+                  {targetSeasonKg > 0 && (
+                    <span className="text-xs font-semibold text-emerald-700 ml-1.5">
+                      / {(targetSeasonKg / 1000).toLocaleString('vi-VN')} tấn kế hoạch
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
             <div className="text-right">
               <span className="text-xs font-extrabold text-emerald-800 bg-white px-2.5 py-1 rounded-md border border-emerald-200">
-                {progressPercent}% chỉ tiêu
+                {targetSeasonKg > 0 ? `${progressPercent}% chỉ tiêu` : `${harvests.length} lô thu hoạch`}
               </span>
             </div>
           </div>
 
-          <div className="w-full bg-emerald-200/60 h-2.5 rounded-full overflow-hidden mt-3">
-            <div
-              className="bg-emerald-600 h-full rounded-full transition-all duration-700"
-              style={{ width: `${progressPercent}%` }}
-            />
-          </div>
+          {targetSeasonKg > 0 && (
+            <div className="w-full bg-emerald-200/60 h-2.5 rounded-full overflow-hidden mt-3">
+              <div
+                className="bg-emerald-600 h-full rounded-full transition-all duration-700"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+          )}
         </div>
 
         {/* Quality KCS Split */}
@@ -103,7 +109,7 @@ export const DashboardSeasonHarvestProgress: React.FC<DashboardSeasonHarvestProg
           <div className="border border-slate-200 rounded-lg p-3 bg-white hover:border-emerald-300 transition-colors">
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-[11px] font-extrabold text-slate-700 flex items-center gap-1">
-                <Award className="w-3.5 h-3.5 text-amber-500" /> Loại A (Siêu thị WinMart)
+                <Award className="w-3.5 h-3.5 text-amber-500" /> Loại A (Thương phẩm loại 1)
               </span>
               <span className="pill-badge pill-green text-[10px]">{gradeAPercent}%</span>
             </div>
@@ -111,7 +117,7 @@ export const DashboardSeasonHarvestProgress: React.FC<DashboardSeasonHarvestProg
               {isLoading ? '...' : `${(totalGradeAKg / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tấn`}
             </div>
             <p className="text-[10.5px] text-slate-400 mt-0.5">
-              Đạt chuẩn mẫu mã, vỏ bóng đều, không vết châm
+              Đạt chuẩn mẫu mã, độ đồng đều &amp; KCS xuất xưởng
             </p>
           </div>
 
@@ -119,7 +125,7 @@ export const DashboardSeasonHarvestProgress: React.FC<DashboardSeasonHarvestProg
           <div className="border border-slate-200 rounded-lg p-3 bg-white hover:border-blue-300 transition-colors">
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-[11px] font-extrabold text-slate-700 flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5 text-blue-500" /> Loại B (Chợ đầu mối / Ép nước)
+                <Sparkles className="w-3.5 h-3.5 text-blue-500" /> Loại B (Tiêu thụ nội địa / Chế biến)
               </span>
               <span className="pill-badge pill-blue text-[10px]">{gradeBPercent}%</span>
             </div>
@@ -127,7 +133,7 @@ export const DashboardSeasonHarvestProgress: React.FC<DashboardSeasonHarvestProg
               {isLoading ? '...' : `${(totalGradeBKg / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} tấn`}
             </div>
             <p className="text-[10.5px] text-slate-400 mt-0.5">
-              Kích cỡ nhỏ hơn hoặc cong nhẹ, độ tươi ngon 100%
+              Phân loại thương mại thứ cấp, đã qua kiểm tra an toàn
             </p>
           </div>
         </div>
@@ -139,11 +145,15 @@ export const DashboardSeasonHarvestProgress: React.FC<DashboardSeasonHarvestProg
             <span>
               Độ ngọt trung bình:{' '}
               <strong className="text-slate-900 font-bold">{avgBrix}° Brix</strong>{' '}
-              <span className="text-slate-400">(chuẩn Palermo ≥ 7.5°)</span>
+              {totalRejectKg > 0 && (
+                <span className="text-slate-400">
+                  (loại thải: {totalRejectKg.toLocaleString('vi-VN')} kg)
+                </span>
+              )}
             </span>
           </div>
           <div className="flex items-center gap-1 font-semibold text-emerald-800 text-[11.5px]">
-            <span>100% Mẫu Kit Test BVTV Âm tính</span>
+            <span>{brixItems.length} mẫu có đo Brix</span>
           </div>
         </div>
       </div>

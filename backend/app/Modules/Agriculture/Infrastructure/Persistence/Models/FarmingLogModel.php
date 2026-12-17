@@ -20,7 +20,9 @@ class FarmingLogModel extends Model
     ];
 
     protected $fillable = [
+        'id',
         'crop_season_id',
+        'catalog_version_id',
         'plot_id',
         'activity_type',
         'fertigation_method',
@@ -39,6 +41,7 @@ class FarmingLogModel extends Model
         'water_volume_liters',
         'application_equipment',
         'is_phi_cleared',
+        'requires_kcs_lab',
         'activity_date',
         'description',
         'performed_by',
@@ -53,9 +56,21 @@ class FarmingLogModel extends Model
         'gps_longitude',
         'client_uuid',
         'status',
+        'compatibility_status',
+        'compatibility_warnings',
+        'conflict_acknowledged_at',
+        'conflict_acknowledgement_note',
+        'ics_risk_tier',
+        'precheck_results',
+        'ics_policy_snapshot',
+        'revision_count',
+        'void_reason',
+        'voided_by',
+        'voided_at',
         'is_backdated',
         'verified_by',
         'verified_at',
+        'batch_verify_id',
         'rejection_reason',
         'hash_sha256',
         'prev_hash',
@@ -69,13 +84,18 @@ class FarmingLogModel extends Model
         'activity_date' => 'date:Y-m-d',
         'attachment_reference' => 'array',
         'tank_composition' => 'array',
+        'compatibility_warnings' => 'array',
+        'precheck_results' => 'array',
+        'ics_policy_snapshot' => 'array',
         'quantity_applied' => 'decimal:4',
         'ec_solution' => 'decimal:2',
         'ec_drain' => 'decimal:2',
         'ph_solution' => 'decimal:2',
         'water_volume_liters' => 'decimal:2',
         'phi_days' => 'integer',
+        'revision_count' => 'integer',
         'is_phi_cleared' => 'boolean',
+        'requires_kcs_lab' => 'boolean',
         'is_external_purchase' => 'boolean',
         'gps_latitude' => 'decimal:8',
         'gps_longitude' => 'decimal:8',
@@ -83,6 +103,8 @@ class FarmingLogModel extends Model
         'is_gps_verified' => 'boolean',
         'gps_distance_to_edge_meters' => 'decimal:2',
         'verified_at' => 'datetime',
+        'conflict_acknowledged_at' => 'datetime',
+        'voided_at' => 'datetime',
     ];
 
     public function items(): HasMany
@@ -90,9 +112,34 @@ class FarmingLogModel extends Model
         return $this->hasMany(FarmingLogItemModel::class, 'farming_log_id');
     }
 
+    public function catalogVersion(): BelongsTo
+    {
+        return $this->belongsTo(PesticideCatalogVersionModel::class, 'catalog_version_id');
+    }
+
+    public function revisions(): HasMany
+    {
+        return $this->hasMany(FarmingLogRevisionModel::class, 'farming_log_id')->orderBy('version_no', 'desc');
+    }
+
+    public function amendments(): HasMany
+    {
+        return $this->hasMany(FarmingLogAmendmentModel::class, 'farming_log_id')->orderBy('created_at', 'desc');
+    }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(FarmingLogAttachmentModel::class, 'farming_log_id');
+    }
+
     public function verifier(): BelongsTo
     {
         return $this->belongsTo(UserModel::class, 'verified_by');
+    }
+
+    public function voidedBy(): BelongsTo
+    {
+        return $this->belongsTo(UserModel::class, 'voided_by');
     }
 
     public function cropSeason(): BelongsTo

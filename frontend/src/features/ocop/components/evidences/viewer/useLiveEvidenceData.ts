@@ -6,6 +6,7 @@ import { getMembersFromApi } from '@/services/memberService';
 import { fetchFarmingLogs, calculateSafeHarvestDate } from '@/services/farmingLogApi';
 import { fetchHarvests } from '@/services/harvestApi';
 import { ocopServiceFull } from '@/services/ocopService';
+import { getVietnamDateString } from '@/utils/formatters';
 
 export interface LiveEvidenceInput {
   id: string;
@@ -42,33 +43,39 @@ export function useLiveEvidenceData(evidence: LiveEvidenceInput) {
     evidence.extractedSnapshot || evidence.rawModel?.current_version?.extracted_snapshot || null;
   const snapType = snapshot?.extraction_type as string | undefined;
   const hasSnapshot = Boolean(snapshot && snapType);
+  const allowDraftAutoPreview =
+    !hasSnapshot &&
+    (Boolean(evidence.extractedType) ||
+      evidence.sourceType === 'AUTO_EXTRACTED' ||
+      String(evidence.id || '').startsWith('PENDING-'));
+  const coopKey = activeCooperative?.id || 'default';
 
   const { data: rawPlots = [] } = useQuery({
-    queryKey: ['farmPlots'],
+    queryKey: ['farmPlots', coopKey],
     queryFn: () => fetchAllPlots(),
     staleTime: 5 * 60 * 1000,
-    enabled: !hasSnapshot,
+    enabled: !hasSnapshot && allowDraftAutoPreview,
   });
 
   const { data: rawMembers = [] } = useQuery({
-    queryKey: ['members'],
+    queryKey: ['members', coopKey],
     queryFn: () => getMembersFromApi(),
     staleTime: 5 * 60 * 1000,
-    enabled: !hasSnapshot,
+    enabled: !hasSnapshot && allowDraftAutoPreview,
   });
 
   const { data: rawFarmingLogs = [] } = useQuery({
-    queryKey: ['farmingLogs'],
+    queryKey: ['farmingLogs', coopKey],
     queryFn: () => fetchFarmingLogs(),
     staleTime: 5 * 60 * 1000,
-    enabled: !hasSnapshot,
+    enabled: !hasSnapshot && allowDraftAutoPreview,
   });
 
   const { data: rawHarvests = [] } = useQuery({
-    queryKey: ['harvests'],
+    queryKey: ['harvests', coopKey],
     queryFn: () => fetchHarvests(),
     staleTime: 5 * 60 * 1000,
-    enabled: !hasSnapshot,
+    enabled: !hasSnapshot && allowDraftAutoPreview,
   });
 
   const handleSignedDownload = async () => {
@@ -77,12 +84,10 @@ export function useLiveEvidenceData(evidence: LiveEvidenceInput) {
     try {
       const signedUrl = await ocopServiceFull.getEvidenceDownloadUrl(evidence.id);
       if (signedUrl) {
-        window.open(signedUrl, '_blank');
+        window.open(signedUrl, '_blank', 'noopener,noreferrer');
         return;
       }
-      if (evidence.downloadUrl) {
-        window.open(evidence.downloadUrl, '_blank');
-      }
+      throw new Error('Không nhận được liên kết tải có chữ ký từ máy chủ.');
     } finally {
       setIsDownloadingPdf(false);
     }
@@ -100,7 +105,7 @@ export function useLiveEvidenceData(evidence: LiveEvidenceInput) {
             areaHa: String(p.area_ha ?? '0.00'),
             crop: p.crop || snapshot?.product?.name || 'Nông sản',
             yieldTons: String(p.yield_tons ?? '0.0'),
-            cert: p.cert || 'VietGAP',
+            cert: p.cert || 'Chưa cập nhật',
             unitCode: p.unit_code || '',
             gps: p.gps || '',
           }))
@@ -116,7 +121,7 @@ export function useLiveEvidenceData(evidence: LiveEvidenceInput) {
               areaHa: areaHa.toFixed(2),
               crop: p.crop || '--',
               yieldTons: quotaTons.toFixed(1),
-              cert: 'VietGAP',
+              cert: p.cert || 'Chưa cập nhật',
               unitCode: p.unit_code || '',
               gps: p.gps || '',
             };
@@ -127,8 +132,8 @@ export function useLiveEvidenceData(evidence: LiveEvidenceInput) {
   const memberChain = useMemo(
     () =>
       snapType === 'MEMBER_CHAIN' && Array.isArray(snapshot?.rows)
-        ? snapshot.rows.map((m: any, idx: number) => ({
-            code: m.member_code || `TV-${String(idx + 1).padStart(3, '0')}`,
+        ? snapshot.rows.map((m: any) => ({
+            code: m.member_code || '—',
             name: m.full_name || 'Xã viên HTX',
             cccd: m.citizen_id || 'Chưa cập nhật',
             address: m.address || 'Chưa cập nhật địa chỉ',
@@ -138,7 +143,7 @@ export function useLiveEvidenceData(evidence: LiveEvidenceInput) {
             status: m.status || 'Liên kết sản xuất & bao tiêu',
           }))
         : (evidence.extractedData?.members || rawMembers).map((m: any, idx: number) => ({
-            code: m.member_code || `TV-${String(idx + 1).padStart(3, '0')}`,
+            code: m.member_code || '—',
             name: m.full_name || m.name || `Xã viên ${idx + 1}`,
             cccd: m.citizen_id || m.cccd || 'Chưa cập nhật',
             address: m.address || 'Chưa cập nhật địa chỉ',
@@ -181,7 +186,7 @@ export function useLiveEvidenceData(evidence: LiveEvidenceInput) {
                 item.lot_code ||
                 `TH-${String(idx + 1).padStart(3, '0')}`,
               memberName: item.responsible_person || item.full_name || item.name || 'Xã viên HTX',
-              memberCode: item.member_code || `TV-${String(idx + 1).padStart(3, '0')}`,
+              memberCode: item.member_code || '—',
               volumeKg,
               avgPrice,
               grossAmount,
@@ -209,7 +214,7 @@ export function useLiveEvidenceData(evidence: LiveEvidenceInput) {
             residencyStatus: m.residency_status || 'MISSING',
           }))
         : rawMembers.map((m: any, idx: number) => ({
-            code: m.member_code || `TV-${String(idx + 1).padStart(3, '0')}`,
+            code: m.member_code || '—',
             name: m.full_name || m.name || `Nhân sự ${idx + 1}`,
             birthYear: m.birth_year || (m.date_of_birth ? String(new Date(m.date_of_birth).getFullYear()) : '---'),
             cccd: m.citizen_id || m.cccd || 'Chưa cập nhật',
@@ -222,7 +227,7 @@ export function useLiveEvidenceData(evidence: LiveEvidenceInput) {
 
   const phiCompareDate = snapshot?.extracted_at
     ? String(snapshot.extracted_at).slice(0, 10)
-    : new Date().toISOString().slice(0, 10);
+    : getVietnamDateString();
 
   const phiLogs = useMemo(
     () =>
@@ -292,105 +297,98 @@ export function useLiveEvidenceData(evidence: LiveEvidenceInput) {
   const title = snapshot?.title || evidence.title || 'Tài liệu minh chứng số';
   const criterionCode =
     evidence.criterionCode || snapshot?.indicator_code || (evidence.category?.includes('TC-') ? evidence.category : 'TC-OCOP');
-  const uploadedDate = evidence.uploadedAt || evidence.uploadDate || new Date().toLocaleString('vi-VN');
+  const uploadedDate = evidence.uploadedAt || evidence.uploadDate || 'Chưa xác định';
   const titleLower = title.toLowerCase();
 
   const isCapital = snapType
     ? snapType === 'CAPITAL_EQUITY'
-    : evidence.extractedType === 'CAPITAL_EQUITY' || titleLower.includes('vốn góp') || titleLower.includes('cổ phần');
+    : allowDraftAutoPreview &&
+      (evidence.extractedType === 'CAPITAL_EQUITY' ||
+        titleLower.includes('vốn góp') ||
+        titleLower.includes('cổ phần'));
 
   const isFarmPlot = snapType
     ? snapType === 'FARM_PLOT'
-    : !isCapital &&
+    : allowDraftAutoPreview &&
+      !isCapital &&
       (evidence.extractedType === 'FARM_PLOT' ||
         criterionCode === 'TC-A.1.1' ||
         titleLower.includes('vùng trồng') ||
         titleLower.includes('mẫu 01-puc') ||
         titleLower.includes('thửa đất') ||
-        titleLower.includes('14/xn-nn-ld') ||
         titleLower.includes('vùng nguyên liệu'));
 
   const isLabor = snapType
     ? snapType === 'MEMBER_LIST'
-    : !isCapital &&
+    : allowDraftAutoPreview &&
+      !isCapital &&
       (evidence.extractedType === 'MEMBER_LIST' ||
         criterionCode === 'TC-A.2.1' ||
         titleLower.includes('lao động') ||
-        titleLower.includes('sử dụng lao động') ||
-        titleLower.includes('01-18/hđlđ'));
+        titleLower.includes('sử dụng lao động'));
 
   const isMemberChain = snapType
     ? snapType === 'MEMBER_CHAIN'
-    : evidence.extractedType === 'MEMBER_CHAIN' ||
-      criterionCode === 'TC-A.3.1' ||
-      titleLower.includes('chuỗi') ||
-      titleLower.includes('bao tiêu') ||
-      titleLower.includes('hộ nông dân') ||
-      titleLower.includes('saigon co.op');
+    : allowDraftAutoPreview &&
+      (evidence.extractedType === 'MEMBER_CHAIN' ||
+        criterionCode === 'TC-A.3.1' ||
+        titleLower.includes('chuỗi') ||
+        titleLower.includes('bao tiêu') ||
+        titleLower.includes('hộ nông dân'));
 
   const isEnvPlan =
-    !hasSnapshot &&
+    allowDraftAutoPreview &&
     (criterionCode === 'TC-A.4.1' ||
       titleLower.includes('môi trường') ||
       titleLower.includes('bvmt') ||
-      titleLower.includes('bao gói') ||
-      titleLower.includes('09/đa-stnmt'));
+      titleLower.includes('bao gói'));
 
   const isMarketWinmart =
-    !hasSnapshot &&
-    (criterionCode === 'TC-B.1.1' ||
-      titleLower.includes('winmart') ||
-      titleLower.includes('postmart') ||
-      titleLower.includes('phân phối'));
+    allowDraftAutoPreview &&
+    (criterionCode === 'TC-B.1.1' || titleLower.includes('phân phối') || titleLower.includes('hợp đồng tiêu thụ'));
 
   const isGs1 =
-    !hasSnapshot &&
-    (criterionCode === 'TC-B.1.2' ||
-      titleLower.includes('gs1') ||
-      titleLower.includes('mã vạch') ||
-      titleLower.includes('893853123401'));
+    allowDraftAutoPreview &&
+    (criterionCode === 'TC-B.1.2' || titleLower.includes('gs1') || titleLower.includes('mã vạch'));
 
   const isProductStory =
-    !hasSnapshot &&
-    (criterionCode === 'TC-B.2.1' ||
-      titleLower.includes('câu chuyện') ||
-      titleLower.includes('ấn phẩm') ||
-      titleLower.includes('langbiang'));
+    allowDraftAutoPreview &&
+    (criterionCode === 'TC-B.2.1' || titleLower.includes('câu chuyện') || titleLower.includes('ấn phẩm'));
 
   const isQuatest =
-    !hasSnapshot &&
-    (criterionCode === 'TC-C.1.1' ||
-      titleLower.includes('quatest') ||
-      titleLower.includes('brix') ||
-      titleLower.includes('kt3-04921'));
+    allowDraftAutoPreview &&
+    (criterionCode === 'TC-C.1.1' || titleLower.includes('kiểm nghiệm') || titleLower.includes('brix'));
 
   const isVietgapCert =
-    !hasSnapshot &&
-    (criterionCode === 'TC-C.2.1' ||
-      titleLower.includes('vietgap') ||
-      titleLower.includes('vinacert') ||
-      titleLower.includes('0988/vnc'));
+    allowDraftAutoPreview && (criterionCode === 'TC-C.2.1' || titleLower.includes('vietgap'));
 
   const isPasteur =
-    !hasSnapshot &&
-    (titleLower.includes('pasteur') || titleLower.includes('dư lượng') || titleLower.includes('past-ld'));
+    allowDraftAutoPreview &&
+    (titleLower.includes('dư lượng') || titleLower.includes('an toàn thực phẩm'));
 
   const isPhi = snapType
     ? snapType === 'PHI_JOURNAL'
-    : evidence.extractedType === 'PHI_JOURNAL' ||
-      (criterionCode === 'TC-C.2.2' && !isPasteur) ||
-      titleLower.includes('nhật ký canh tác');
+    : allowDraftAutoPreview &&
+      (evidence.extractedType === 'PHI_JOURNAL' ||
+        (criterionCode === 'TC-C.2.2' && !isPasteur) ||
+        titleLower.includes('nhật ký canh tác'));
 
   const isIpShtt =
-    !hasSnapshot &&
-    (criterionCode === 'TC-C.3.1' ||
-      titleLower.includes('shtt') ||
-      titleLower.includes('nhãn hiệu') ||
-      titleLower.includes('42819/qđ-shtt'));
+    allowDraftAutoPreview &&
+    (criterionCode === 'TC-C.3.1' || titleLower.includes('shtt') || titleLower.includes('nhãn hiệu'));
 
-  const isCoopReg = !isProductStory && /đăng ký kinh doanh|đăng ký htx|đkkd/i.test(evidence.title || '');
-  const isSelfDecl = !isProductStory && /tự công bố|công bố chất lượng|tccs/i.test(evidence.title || '');
-  const isAccounting = !isProductStory && /kế toán|báo cáo tài chính|sổ quỹ/i.test(evidence.title || '');
+  const isCoopReg =
+    allowDraftAutoPreview &&
+    !isProductStory &&
+    /đăng ký kinh doanh|đăng ký htx|đkkd/i.test(evidence.title || '');
+  const isSelfDecl =
+    allowDraftAutoPreview &&
+    !isProductStory &&
+    /tự công bố|công bố chất lượng|tccs/i.test(evidence.title || '');
+  const isAccounting =
+    allowDraftAutoPreview &&
+    !isProductStory &&
+    /kế toán|báo cáo tài chính|sổ quỹ/i.test(evidence.title || '');
 
   const isImage = Boolean(
     evidence.format === 'JPG' ||

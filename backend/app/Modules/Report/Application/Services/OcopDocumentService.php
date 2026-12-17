@@ -19,6 +19,7 @@ use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\FinalDecisionModel
 use Modules\Report\Infrastructure\Persistence\Models\GeneratedDocumentModel;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
+use PhpOffice\PhpWord\Settings;
 
 class OcopDocumentService
 {
@@ -185,13 +186,21 @@ class OcopDocumentService
         }
 
         $ownerCooperativeId = $this->resolveDocumentCooperativeId($document);
-        if ($ownerCooperativeId !== null) {
-            $this->assertTenantAccess($ownerCooperativeId);
+        $this->assertTenantAccess($ownerCooperativeId);
+
+        $ref = (string) $document->file_reference;
+        if ($ref === '' || str_contains($ref, '..') || str_starts_with($ref, '/') || str_starts_with($ref, '\\')) {
+            throw new DomainException(
+                'Đường dẫn tệp tài liệu không hợp lệ',
+                'INVALID_DOCUMENT_PATH',
+                null,
+                400
+            );
         }
 
         $disk = config('filesystems.evidence_disk', 'local');
-        if (!Storage::disk($disk)->exists($document->file_reference)) {
-            if (Storage::disk('local')->exists($document->file_reference)) {
+        if (!Storage::disk($disk)->exists($ref)) {
+            if (Storage::disk('local')->exists($ref)) {
                 $disk = 'local';
             } else {
                 throw new DomainException(
@@ -203,15 +212,27 @@ class OcopDocumentService
             }
         }
 
-        $fullPath = $disk === 'local' ? Storage::disk('local')->path($document->file_reference) : null;
-        $content = Storage::disk($disk)->get($document->file_reference);
+        $fullPath = $disk === 'local' ? Storage::disk('local')->path($ref) : null;
+        $content = Storage::disk($disk)->get($ref);
+
+        if (!empty($document->checksum) && preg_match('/^[a-f0-9]{64}$/i', (string) $document->checksum) === 1) {
+            $actualHash = hash('sha256', (string) $content);
+            if (!hash_equals(strtolower((string) $document->checksum), $actualHash)) {
+                throw new DomainException(
+                    'Tệp tài liệu không khớp mã băm SHA-256 toàn vẹn',
+                    'DOCUMENT_CHECKSUM_MISMATCH',
+                    null,
+                    409
+                );
+            }
+        }
 
         return [
             'document' => $document,
             'file_path' => $fullPath,
             'content' => $content,
             'mime_type' => 'text/html',
-            'file_name' => basename($document->file_reference),
+            'file_name' => basename($ref),
         ];
     }
 
@@ -1002,42 +1023,75 @@ HTML;
         $safeCode = preg_replace('/[^A-Za-z0-9_-]/', '_', $app->application_number ?: 'OCOP');
 
         if ($format === 'zip' || $type === 'FULL_BUNDLE') {
-            $tmpZip = tempnam(sys_get_temp_dir(), 'ocop_bundle_').'.zip';
+            $tmpBase = tempnam(sys_get_temp_dir(), 'ocop_bundle_');
+            $tmpZip = $tmpBase.'.zip';
+            if (is_string($tmpBase) && file_exists($tmpBase)) {
+                @unlink($tmpBase);
+            }
+
             $zip = new \ZipArchive;
             if ($zip->open($tmpZip, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
                 throw new DomainException('Không thể khởi tạo tệp nén ZIP', 'ZIP_CREATE_FAILED', null, 500);
             }
 
-            foreach (['FORM_01' => 'Bieu_01_Phieu_Dang_Ky', 'FORM_02' => 'Bieu_02_Bao_Cao_SXKD', 'FORM_03' => 'Bieu_03_Xac_Nhan_Xa'] as $fType => $fBase) {
-                $pdfExport = $this->renderSinglePdf($applicationId, $fType);
-                $zip->addFromString("{$fBase}.pdf", $pdfExport);
-                $docxExport = $this->renderSingleDocx($app, $fType);
-                $zip->addFromString("{$fBase}.docx", $docxExport);
-            }
+            try {
+                foreach (['FORM_01' => 'Bieu_01_Phieu_Dang_Ky', 'FORM_02' => 'Bieu_02_Bao_Cao_SXKD', 'FORM_03' => 'Bieu_03_Xac_Nhan_Xa'] as $fType => $fBase) {
+                    $pdfExport = $this->renderSinglePdf($applicationId, $fType);
+                    $zip->addFromString("{$fBase}.pdf", $pdfExport);
+                    $docxExport = $this->renderSingleDocx($app, $fType);
+                    $zip->addFromString("{$fBase}.docx", $docxExport);
+                }
 
-            $evidenceDisk = config('filesystems.evidence_disk', 'local');
-            foreach ($app->evidences as $ev) {
-                if ($ev->status === 'REJECTED' || $ev->status === 'SUPERSEDED') {
-                    continue;
+                $evidenceDisk = config('filesystems.evidence_disk', 'local');
+                $usedEntryNames = [];
+                foreach ($app->evidences as $ev) {
+                    if ($ev->status === 'REJECTED' || $ev->status === 'SUPERSEDED') {
+                        continue;
+                    }
+                    $ver = $ev->currentVersion;
+                    if (!$ver || !$ver->file_reference) {
+                        continue;
+                    }
+                    $ref = (string) $ver->file_reference;
+                    if (str_contains($ref, '..') || str_starts_with($ref, '/') || str_starts_with($ref, '\\')) {
+                        continue;
+                    }
+                    $diskToRead = Storage::disk($evidenceDisk)->exists($ref)
+                        ? $evidenceDisk
+                        : (Storage::disk('local')->exists($ref) ? 'local' : null);
+                    if ($diskToRead) {
+                        // Sanitize entry filename against ZIP Slip (../) and prevent silent overwrites
+                        $rawName = basename(str_replace('\\', '/', (string) ($ver->file_name ?: basename($ref))));
+                        $sanitizedName = preg_replace('/[^A-Za-z0-9._-]/', '_', $rawName) ?: 'evidence.bin';
+                        $sanitizedName = ltrim($sanitizedName, '.');
+                        if ($sanitizedName === '') {
+                            $sanitizedName = 'evidence.bin';
+                        }
+
+                        $entryName = $sanitizedName;
+                        $suffix = 1;
+                        while (isset($usedEntryNames[strtolower($entryName)])) {
+                            $ext = pathinfo($sanitizedName, PATHINFO_EXTENSION);
+                            $stem = pathinfo($sanitizedName, PATHINFO_FILENAME);
+                            $entryName = $ext !== '' ? "{$stem}_{$suffix}.{$ext}" : "{$stem}_{$suffix}";
+                            $suffix++;
+                        }
+                        $usedEntryNames[strtolower($entryName)] = true;
+
+                        $zip->addFromString(
+                            'Minh_Chung/'.$entryName,
+                            Storage::disk($diskToRead)->get($ref)
+                        );
+                    }
                 }
-                $ver = $ev->currentVersion;
-                if (!$ver || !$ver->file_reference) {
-                    continue;
-                }
-                $diskToRead = Storage::disk($evidenceDisk)->exists($ver->file_reference)
-                    ? $evidenceDisk
-                    : (Storage::disk('local')->exists($ver->file_reference) ? 'local' : null);
-                if ($diskToRead) {
-                    $zip->addFromString(
-                        'Minh_Chung/'.($ver->file_name ?: basename($ver->file_reference)),
-                        Storage::disk($diskToRead)->get($ver->file_reference)
-                    );
+
+                $zip->close();
+                $content = file_get_contents($tmpZip) ?: '';
+            } finally {
+                if (file_exists($tmpZip)) {
+                    @unlink($tmpZip);
                 }
             }
-
-            $zip->close();
-            $content = file_get_contents($tmpZip) ?: '';
-            @unlink($tmpZip);
 
             return [
                 'content' => $content,
@@ -1079,88 +1133,101 @@ HTML;
 
     private function renderSingleDocx(OcopApplicationModel $app, string $type): string
     {
-        $phpWord = new PhpWord;
-        $phpWord->setDefaultFontName('Times New Roman');
-        $phpWord->setDefaultFontSize(12);
-        $section = $phpWord->addSection();
+        $prevEscaping = Settings::isOutputEscapingEnabled();
+        Settings::setOutputEscapingEnabled(true);
 
-        $ctx = $this->gatherLiveOperationalContext($app);
-        $coopName = $ctx['coop_name'];
-        $productName = $app->product?->product_name ?? 'Chưa cập nhật';
+        $sanitizeXmlText = static function (?string $text): string {
+            $cleaned = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', (string) ($text ?? ''));
 
-        $titleMap = [
-            'FORM_01' => 'BIỂU SỐ 01 - PHIẾU ĐĂNG KÝ ĐÁNH GIÁ, PHÂN HẠNG SẢN PHẨM OCOP',
-            'FORM_02' => 'BIỂU SỐ 02 - BÁO CÁO TỰ ĐÁNH GIÁ VỀ SẢN PHẨM & 14 MINH CHỨNG',
-            'FORM_03' => 'BIỂU SỐ 03 - BÁO CÁO ĐÁNH GIÁ CỦA UBND CẤP XÃ (QĐ 1489/QĐ-TTg)',
-            'SELF_ASSESSMENT' => 'BẢNG TỔNG HỢP ĐIỂM TỰ ĐÁNH GIÁ SẢN PHẨM OCOP',
-        ];
+            return $cleaned ?? '';
+        };
 
-        $section->addText('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', ['bold' => true, 'size' => 13], ['alignment' => 'center']);
-        $section->addText('Độc lập - Tự do - Hạnh phúc', ['bold' => true, 'size' => 12], ['alignment' => 'center']);
-        $section->addTextBreak(1);
-        $section->addText($titleMap[$type] ?? $titleMap['FORM_01'], ['bold' => true, 'size' => 14], ['alignment' => 'center']);
-        $section->addTextBreak(1);
+        try {
+            $phpWord = new PhpWord;
+            $phpWord->setDefaultFontName('Times New Roman');
+            $phpWord->setDefaultFontSize(12);
+            $section = $phpWord->addSection();
 
-        $section->addText("Mã hồ sơ: {$app->application_number}");
-        $section->addText("Chủ thể sản xuất: {$coopName} (MST/ĐK: {$ctx['tax_code']})");
-        $section->addText("Địa chỉ trụ sở: {$ctx['address']}");
-        $section->addText("Người đại diện: {$ctx['rep_name']} - {$ctx['rep_title']}");
-        $section->addText("Sản phẩm đăng ký: {$productName}");
-        $section->addText('Hạng sao mục tiêu: '.($app->target_star ?? 4).' sao');
-        $section->addTextBreak(1);
+            $ctx = $this->gatherLiveOperationalContext($app);
+            $coopName = $sanitizeXmlText($ctx['coop_name']);
+            $productName = $sanitizeXmlText($app->product?->product_name ?? 'Chưa cập nhật');
 
-        if ($type === 'FORM_01') {
-            $section->addText("Kính gửi: Hội đồng đánh giá, phân hạng sản phẩm OCOP {$ctx['province']} (QĐ 1489/QĐ-TTg)", ['bold' => true]);
-            $section->addText("Loại hình đăng ký: {$app->application_type}");
-            $section->addText('Danh mục gửi kèm: Biểu số 01, Biểu số 02, Biểu số 03, 14 minh chứng chuẩn và mẫu sản phẩm.');
-        } elseif ($type === 'FORM_03') {
-            $section->addText("Cơ quan xác nhận: UBND {$ctx['commune']} — Kính gửi UBND {$ctx['province']} / Hội đồng OCOP cấp Tỉnh", ['bold' => true]);
-            $section->addText("1. Nguyên liệu địa phương: Vùng trồng thực tế {$ctx['area_display']} ({$ctx['plot_count']} thửa) tại {$ctx['commune']}.");
-            $section->addText("2. Lao động tại chỗ: {$ctx['member_count']} thành viên HTX thường trú tại địa phương.");
-            $section->addText("3. Nguồn gốc ý tưởng: Phát triển từ nông dân & thành viên {$coopName}.");
-            $section->addText('4. Bản sắc trí tuệ địa phương: Canh tác điện tử, kiểm soát PHI (TT 17/2021) & tem QR TCVN 12850:2019.');
-        } else {
-            $section->addText("Phần II (Thực tế CSDL): Vùng trồng {$ctx['area_display']} | {$ctx['member_count']} xã viên | Sản lượng {$ctx['harvest_display']} | Doanh thu {$ctx['revenue_display']}.");
-            $section->addText('Tổng điểm tự đánh giá: '.number_format((float) $app->selfAssessments->sum('score'), 1).' / 100 điểm', ['bold' => true]);
+            $titleMap = [
+                'FORM_01' => 'BIỂU SỐ 01 - PHIẾU ĐĂNG KÝ ĐÁNH GIÁ, PHÂN HẠNG SẢN PHẨM OCOP',
+                'FORM_02' => 'BIỂU SỐ 02 - BÁO CÁO TỰ ĐÁNH GIÁ VỀ SẢN PHẨM & 14 MINH CHỨNG',
+                'FORM_03' => 'BIỂU SỐ 03 - BÁO CÁO ĐÁNH GIÁ CỦA UBND CẤP XÃ (QĐ 1489/QĐ-TTg)',
+                'SELF_ASSESSMENT' => 'BẢNG TỔNG HỢP ĐIỂM TỰ ĐÁNH GIÁ SẢN PHẨM OCOP',
+            ];
+
+            $section->addText('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', ['bold' => true, 'size' => 13], ['alignment' => 'center']);
+            $section->addText('Độc lập - Tự do - Hạnh phúc', ['bold' => true, 'size' => 12], ['alignment' => 'center']);
+            $section->addTextBreak(1);
+            $section->addText($titleMap[$type] ?? $titleMap['FORM_01'], ['bold' => true, 'size' => 14], ['alignment' => 'center']);
             $section->addTextBreak(1);
 
-            if ($app->selfAssessments->isNotEmpty()) {
-                $table = $section->addTable(['borderSize' => 6, 'borderColor' => '999999', 'cellMargin' => 80]);
-                $table->addRow();
-                $table->addCell(1800)->addText('Mã chỉ tiêu', ['bold' => true]);
-                $table->addCell(5200)->addText('Nội dung chỉ tiêu', ['bold' => true]);
-                $table->addCell(1500)->addText('Điểm tự chấm', ['bold' => true]);
+            $section->addText($sanitizeXmlText("Mã hồ sơ: {$app->application_number}"));
+            $section->addText($sanitizeXmlText("Chủ thể sản xuất: {$coopName} (MST/ĐK: {$ctx['tax_code']})"));
+            $section->addText($sanitizeXmlText("Địa chỉ trụ sở: {$ctx['address']}"));
+            $section->addText($sanitizeXmlText("Người đại diện: {$ctx['rep_name']} - {$ctx['rep_title']}"));
+            $section->addText($sanitizeXmlText("Sản phẩm đăng ký: {$productName}"));
+            $section->addText('Hạng sao mục tiêu: '.($app->target_star ?? 4).' sao');
+            $section->addTextBreak(1);
 
-                foreach ($app->selfAssessments as $sa) {
+            if ($type === 'FORM_01') {
+                $section->addText($sanitizeXmlText("Kính gửi: Hội đồng đánh giá, phân hạng sản phẩm OCOP {$ctx['province']} (QĐ 1489/QĐ-TTg)"), ['bold' => true]);
+                $section->addText($sanitizeXmlText("Loại hình đăng ký: {$app->application_type}"));
+                $section->addText('Danh mục gửi kèm: Biểu số 01, Biểu số 02, Biểu số 03, 14 minh chứng chuẩn và mẫu sản phẩm.');
+            } elseif ($type === 'FORM_03') {
+                $section->addText($sanitizeXmlText("Cơ quan xác nhận: UBND {$ctx['commune']} — Kính gửi UBND {$ctx['province']} / Hội đồng OCOP cấp Tỉnh"), ['bold' => true]);
+                $section->addText($sanitizeXmlText("1. Nguyên liệu địa phương: Vùng trồng thực tế {$ctx['area_display']} ({$ctx['plot_count']} thửa) tại {$ctx['commune']}."));
+                $section->addText("2. Lao động tại chỗ: {$ctx['member_count']} thành viên HTX thường trú tại địa phương.");
+                $section->addText($sanitizeXmlText("3. Nguồn gốc ý tưởng: Phát triển từ nông dân & thành viên {$coopName}."));
+                $section->addText('4. Bản sắc trí tuệ địa phương: Canh tác điện tử, kiểm soát PHI (TT 17/2021) & tem QR TCVN 12850:2019.');
+            } else {
+                $section->addText($sanitizeXmlText("Phần II (Thực tế CSDL): Vùng trồng {$ctx['area_display']} | {$ctx['member_count']} xã viên | Sản lượng {$ctx['harvest_display']} | Doanh thu {$ctx['revenue_display']}."));
+                $section->addText('Tổng điểm tự đánh giá: '.number_format((float) $app->selfAssessments->sum('score'), 1).' / 100 điểm', ['bold' => true]);
+                $section->addTextBreak(1);
+
+                if ($app->selfAssessments->isNotEmpty()) {
+                    $table = $section->addTable(['borderSize' => 6, 'borderColor' => '999999', 'cellMargin' => 80]);
                     $table->addRow();
-                    $table->addCell(1800)->addText($sa->indicator?->code ?? '');
-                    $table->addCell(5200)->addText($sa->indicator?->name ?? '');
-                    $table->addCell(1500)->addText((string) $sa->score);
+                    $table->addCell(1800)->addText('Mã chỉ tiêu', ['bold' => true]);
+                    $table->addCell(5200)->addText('Nội dung chỉ tiêu', ['bold' => true]);
+                    $table->addCell(1500)->addText('Điểm tự chấm', ['bold' => true]);
+
+                    foreach ($app->selfAssessments as $sa) {
+                        $table->addRow();
+                        $table->addCell(1800)->addText($sanitizeXmlText($sa->indicator?->code ?? ''));
+                        $table->addCell(5200)->addText($sanitizeXmlText($sa->indicator?->name ?? ''));
+                        $table->addCell(1500)->addText((string) $sa->score);
+                    }
+                }
+
+                $section->addTextBreak(1);
+                $section->addText('Phụ lục 14 tài liệu minh chứng (docs/42):', ['bold' => true]);
+                $evTable = $section->addTable(['borderSize' => 6, 'borderColor' => '999999', 'cellMargin' => 60]);
+                $evTable->addRow();
+                $evTable->addCell(1200)->addText('Mã MC', ['bold' => true]);
+                $evTable->addCell(4000)->addText('Đầu mục minh chứng', ['bold' => true]);
+                $evTable->addCell(3300)->addText('Tệp / Trạng thái & SHA-256', ['bold' => true]);
+
+                foreach ($this->build14EvidenceAppendixRows($app) as $evRow) {
+                    $evTable->addRow();
+                    $evTable->addCell(1200)->addText($sanitizeXmlText($evRow['short_code']));
+                    $evTable->addCell(4000)->addText($sanitizeXmlText($evRow['label']));
+                    $evTable->addCell(3300)->addText($sanitizeXmlText("{$evRow['file_name']} [{$evRow['status_label']}] {$evRow['hash_display']}"));
                 }
             }
 
-            $section->addTextBreak(1);
-            $section->addText('Phụ lục 14 tài liệu minh chứng (docs/42):', ['bold' => true]);
-            $evTable = $section->addTable(['borderSize' => 6, 'borderColor' => '999999', 'cellMargin' => 60]);
-            $evTable->addRow();
-            $evTable->addCell(1200)->addText('Mã MC', ['bold' => true]);
-            $evTable->addCell(4000)->addText('Đầu mục minh chứng', ['bold' => true]);
-            $evTable->addCell(3300)->addText('Tệp / Trạng thái & SHA-256', ['bold' => true]);
+            $tmpDocx = tempnam(sys_get_temp_dir(), 'ocop_docx_').'.docx';
+            $writer = IOFactory::createWriter($phpWord, 'Word2007');
+            $writer->save($tmpDocx);
+            $content = file_get_contents($tmpDocx) ?: '';
+            @unlink($tmpDocx);
 
-            foreach ($this->build14EvidenceAppendixRows($app) as $evRow) {
-                $evTable->addRow();
-                $evTable->addCell(1200)->addText($evRow['short_code']);
-                $evTable->addCell(4000)->addText($evRow['label']);
-                $evTable->addCell(3300)->addText("{$evRow['file_name']} [{$evRow['status_label']}] {$evRow['hash_display']}");
-            }
+            return $content;
+        } finally {
+            Settings::setOutputEscapingEnabled($prevEscaping);
         }
-
-        $tmpDocx = tempnam(sys_get_temp_dir(), 'ocop_docx_').'.docx';
-        $writer = IOFactory::createWriter($phpWord, 'Word2007');
-        $writer->save($tmpDocx);
-        $content = file_get_contents($tmpDocx) ?: '';
-        @unlink($tmpDocx);
-
-        return $content;
     }
 }

@@ -6,11 +6,14 @@ use App\Shared\Application\Responses\ApiResponse;
 use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Notification\Application\Services\SystemNotificationGeneratorService;
 use Modules\Notification\Presentation\Http\Resources\NotificationResource;
 
 class NotificationController extends BaseController
 {
+    public function __construct(private readonly TenantContext $tenantContext) {}
+
     /**
      * Get user's notifications with pagination and unread counter.
      */
@@ -79,7 +82,22 @@ class NotificationController extends BaseController
         SystemNotificationGeneratorService $generatorService
     ): JsonResponse {
         $user = auth()->user();
-        $cooperativeId = $user?->cooperative_id;
+        if (!$this->canSyncSystemNotifications($user)) {
+            return ApiResponse::error(
+                'FORBIDDEN',
+                'Bạn không có quyền đồng bộ thông báo vận hành hệ thống',
+                status: 403
+            );
+        }
+
+        $cooperativeId = $this->tenantContext->getCooperativeId() ?: $user?->cooperative_id;
+        if (!$cooperativeId && !$user?->hasRole('SYSTEM_ADMIN')) {
+            return ApiResponse::error(
+                'TENANT_REQUIRED',
+                'Cần xác định Hợp tác xã trước khi đồng bộ thông báo',
+                status: 400
+            );
+        }
 
         $result = $generatorService->generateNotifications($cooperativeId);
 
@@ -87,5 +105,24 @@ class NotificationController extends BaseController
             data: $result,
             message: $result['message']
         );
+    }
+
+    private function canSyncSystemNotifications($user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        if ($user->hasRole('SYSTEM_ADMIN')) {
+            return true;
+        }
+
+        foreach (SystemNotificationGeneratorService::MANAGEMENT_ROLE_CODES as $roleCode) {
+            if ($user->hasRole($roleCode)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

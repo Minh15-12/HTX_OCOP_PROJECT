@@ -193,9 +193,17 @@ class OcopEvidenceVaultUpgradeTest extends TestCase
         ]);
     }
 
+    private function makeValidPdf(string $name = 'doc.pdf'): UploadedFile
+    {
+        return UploadedFile::fake()->createWithContent(
+            $name,
+            "%PDF-1.4\n1 0 obj\n<< /Title (HTX OCOP Vault Evidence) >>\nendobj\n%%EOF\n"
+        );
+    }
+
     public function test_standalone_vault_upload_and_attach_to_dossier(): void
     {
-        $file = UploadedFile::fake()->create('vietgap.pdf', 200, 'application/pdf');
+        $file = $this->makeValidPdf('vietgap.pdf');
         $validTo = Carbon::today()->addDays(15)->toDateString();
 
         $res = $this->actingAs($this->ownerA)->postJson('/api/v1/ocop/evidences', [
@@ -231,7 +239,7 @@ class OcopEvidenceVaultUpgradeTest extends TestCase
 
     public function test_reject_with_reason_and_replace_version_lifecycle(): void
     {
-        $file1 = UploadedFile::fake()->create('doc_v1.pdf', 100, 'application/pdf');
+        $file1 = $this->makeValidPdf('doc_v1.pdf');
         $upload = $this->actingAs($this->ownerA)->postJson("/api/v1/ocop/applications/{$this->appA->id}/evidences", [
             'title' => 'Phiếu kiểm nghiệm',
             'evidence_type' => 'LAB_REPORT',
@@ -251,7 +259,7 @@ class OcopEvidenceVaultUpgradeTest extends TestCase
         $this->assertEquals('Thiếu dấu mộc đỏ của đơn vị kiểm nghiệm', $rejectRes->json('data.rejection_reason'));
 
         // Replace version -> old version becomes SUPERSEDED/REJECTED, new version ACTIVE, evidence ACTIVE
-        $file2 = UploadedFile::fake()->create('doc_v2.pdf', 120, 'application/pdf');
+        $file2 = $this->makeValidPdf('doc_v2.pdf');
         $replaceRes = $this->actingAs($this->ownerA)->postJson("/api/v1/ocop/evidences/{$evidenceId}/versions", [
             'replacement_reason' => 'Đã bổ sung bản có dấu mộc đỏ',
             'file' => $file2,
@@ -264,7 +272,7 @@ class OcopEvidenceVaultUpgradeTest extends TestCase
 
     public function test_tenant_isolation_and_rbac_enforcement(): void
     {
-        $fileB = UploadedFile::fake()->create('b.pdf', 100, 'application/pdf');
+        $fileB = $this->makeValidPdf('b.pdf');
         $resB = $this->actingAs($this->ownerB)->postJson('/api/v1/ocop/evidences', [
             'title' => 'Tài liệu HTX B',
             'evidence_type' => 'LEGAL_DOCUMENT',
@@ -289,13 +297,13 @@ class OcopEvidenceVaultUpgradeTest extends TestCase
             'title' => 'Member upload',
             'evidence_type' => 'LEGAL_DOCUMENT',
             'source_type' => 'FILE_UPLOAD',
-            'file' => UploadedFile::fake()->create('m.pdf', 50, 'application/pdf'),
+            'file' => $this->makeValidPdf('m.pdf'),
         ])->assertStatus(403);
     }
 
     public function test_dashboard_report_excludes_rejected_evidences(): void
     {
-        $file = UploadedFile::fake()->create('cert.pdf', 100, 'application/pdf');
+        $file = $this->makeValidPdf('cert.pdf');
         $upload = $this->actingAs($this->ownerA)->postJson("/api/v1/ocop/applications/{$this->appA->id}/evidences", [
             'title' => 'Chứng nhận bị từ chối',
             'evidence_type' => 'CERTIFICATE',

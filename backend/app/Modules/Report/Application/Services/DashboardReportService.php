@@ -334,10 +334,10 @@ class DashboardReportService
                 $validityStatus = 'EXPIRED';
             }
 
-            $starNum = match ($d->final_classification) {
-                'FIVE_STAR' => 5,
-                'FOUR_STAR' => 4,
-                'THREE_STAR' => 3,
+            $starNum = match (strtoupper((string) $d->final_classification)) {
+                'FIVE_STAR', '5_STAR' => 5,
+                'FOUR_STAR', '4_STAR' => 4,
+                'THREE_STAR', '3_STAR' => 3,
                 default => 0,
             };
 
@@ -401,9 +401,9 @@ class DashboardReportService
         ];
 
         // 5. Star Distribution computed from real final decisions
-        $threeStarCount = $decisions->where('final_classification', 'THREE_STAR')->count();
-        $fourStarCount = $decisions->where('final_classification', 'FOUR_STAR')->count();
-        $fiveStarCount = $decisions->where('final_classification', 'FIVE_STAR')->count();
+        $threeStarCount = $decisions->whereIn('final_classification', ['THREE_STAR', '3_STAR'])->count();
+        $fourStarCount = $decisions->whereIn('final_classification', ['FOUR_STAR', '4_STAR'])->count();
+        $fiveStarCount = $decisions->whereIn('final_classification', ['FIVE_STAR', '5_STAR'])->count();
         $starDist = [
             ['star' => '3 sao', 'label' => '3 sao (Cấp Huyện/Tỉnh)', 'count' => $threeStarCount, 'color' => '#0284c7'],
             ['star' => '4 sao', 'label' => '4 sao (Cấp Tỉnh)', 'count' => $fourStarCount, 'color' => '#059669'],

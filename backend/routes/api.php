@@ -2,6 +2,7 @@
 
 use App\Shared\Presentation\Http\Controllers\HealthController;
 use Illuminate\Support\Facades\Route;
+use Modules\Agriculture\Presentation\Http\Controllers\AgrochemicalCatalogController;
 use Modules\Agriculture\Presentation\Http\Controllers\CropController;
 use Modules\Agriculture\Presentation\Http\Controllers\CropSeasonController;
 use Modules\Agriculture\Presentation\Http\Controllers\FarmingLogController;
@@ -212,6 +213,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/farming-logs/pending-summary', [FarmingLogController::class, 'pendingSummary'])->name('api.farming-logs.pending-summary');
     Route::post('/farming-logs', [FarmingLogController::class, 'store'])->name('api.farming-logs.store');
     Route::get('/farming-logs/banned-pesticides', [FarmingLogController::class, 'bannedPesticides'])->name('api.farming-logs.banned-pesticides');
+    Route::post('/farming-logs/check-compatibility', [FarmingLogController::class, 'checkCompatibility'])->name('api.farming-logs.check-compatibility');
+    Route::post('/farming-logs/batch-verify', [FarmingLogController::class, 'batchVerify'])->name('api.farming-logs.batch-verify');
     Route::post('/farming-logs/batch-sync', [FarmingLogController::class, 'batchSync'])->name('api.farming-logs.batch-sync');
     Route::get('/farming-logs/{id}', [FarmingLogController::class, 'show'])->name('api.farming-logs.show');
     Route::patch('/farming-logs/{id}', [FarmingLogController::class, 'update'])->name('api.farming-logs.update');
@@ -219,6 +222,9 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::post('/farming-logs/{id}/verify', [FarmingLogController::class, 'verify'])->name('api.farming-logs.verify');
     Route::post('/farming-logs/{id}/reject', [FarmingLogController::class, 'reject'])->name('api.farming-logs.reject');
     Route::post('/farming-logs/{id}/unverify', [FarmingLogController::class, 'unverify'])->name('api.farming-logs.unverify');
+    Route::post('/farming-logs/{id}/correct', [FarmingLogController::class, 'correct'])->name('api.farming-logs.correct');
+    Route::post('/farming-logs/{id}/void', [FarmingLogController::class, 'void'])->name('api.farming-logs.void');
+    Route::post('/farming-logs/{id}/amendments', [FarmingLogController::class, 'amendments'])->name('api.farming-logs.amendments.store');
 
     // Material Usage APIs (Section 17 of 12_API_SPECIFICATION.md)
     Route::get('/farming-logs/{log_id}/material-usages', [MaterialUsageController::class, 'indexByLog'])->name('api.farming-logs.usages.index');
@@ -229,6 +235,20 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/farming-logs/{log_id}/phi-calculations', [PhiCalculationController::class, 'indexByLog'])->name('api.farming-logs.phi.index');
     Route::post('/farming-logs/{log_id}/phi-calculations', [PhiCalculationController::class, 'calculate'])->name('api.farming-logs.phi.calculate');
     Route::get('/phi-calculations/{id}', [PhiCalculationController::class, 'show'])->name('api.phi-calculations.show');
+
+    // Versioned Agrochemical Catalog & ICS Policy APIs
+    Route::get('/agrochemical-catalog/bundle', [AgrochemicalCatalogController::class, 'bundle'])->name('api.agrochem.bundle');
+    Route::get('/agrochemical-catalog/versions', [AgrochemicalCatalogController::class, 'versions'])->name('api.agrochem.versions.index');
+    Route::post('/agrochemical-catalog/versions/import-preview', [AgrochemicalCatalogController::class, 'previewImport'])->name('api.agrochem.versions.preview');
+    Route::post('/agrochemical-catalog/versions', [AgrochemicalCatalogController::class, 'createVersion'])->name('api.agrochem.versions.store');
+    Route::post('/agrochemical-catalog/versions/{id}/publish', [AgrochemicalCatalogController::class, 'publishVersion'])->name('api.agrochem.versions.publish');
+    Route::get('/agrochemical-catalog/ingredients', [AgrochemicalCatalogController::class, 'ingredients'])->name('api.agrochem.ingredients.index');
+    Route::post('/agrochemical-catalog/ingredients/promote', [AgrochemicalCatalogController::class, 'promoteIngredient'])->name('api.agrochem.ingredients.promote');
+    Route::get('/agrochemical-catalog/rules', [AgrochemicalCatalogController::class, 'rules'])->name('api.agrochem.rules.index');
+    Route::post('/agrochemical-catalog/rules', [AgrochemicalCatalogController::class, 'createRule'])->name('api.agrochem.rules.store');
+    Route::patch('/agrochemical-catalog/rules/{id}', [AgrochemicalCatalogController::class, 'toggleRule'])->name('api.agrochem.rules.toggle');
+    Route::get('/agriculture/ics-policy', [AgrochemicalCatalogController::class, 'showIcsPolicy'])->name('api.agriculture.ics-policy.show');
+    Route::put('/agriculture/ics-policy', [AgrochemicalCatalogController::class, 'updateIcsPolicy'])->name('api.agriculture.ics-policy.update');
 
     // Harvest & Lot APIs (Section 19 of 12_API_SPECIFICATION.md)
     Route::get('/harvests', [HarvestController::class, 'index'])->name('api.harvests.index');
@@ -277,7 +297,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
 
     // Material Batches FEFO APIs
     Route::get('/material-batches', [MaterialBatchController::class, 'index'])->name('api.material-batches.index');
-    Route::post('/material-batches/{id}/dispose', [MaterialBatchController::class, 'dispose'])->name('api.material-batches.dispose');
+    Route::post('/material-batches/{id}/dispose', [MaterialBatchController::class, 'dispose'])->middleware('idempotency')->name('api.material-batches.dispose');
 
     // Stock Receipt APIs (Section 22 of 12_API_SPECIFICATION.md)
     Route::get('/stock-receipts', [StockReceiptController::class, 'index'])->name('api.stock-receipts.index');
@@ -286,8 +306,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::patch('/stock-receipts/{id}', [StockReceiptController::class, 'update'])->name('api.stock-receipts.update');
     Route::delete('/stock-receipts/{id}', [StockReceiptController::class, 'destroy'])->name('api.stock-receipts.destroy');
     Route::post('/stock-receipts/{id}/submit', [StockReceiptController::class, 'submit'])->name('api.stock-receipts.submit');
-    Route::post('/stock-receipts/{id}/approve', [StockReceiptController::class, 'approve'])->name('api.stock-receipts.approve');
-    Route::post('/stock-receipts/{id}/cancel', [StockReceiptController::class, 'cancel'])->name('api.stock-receipts.cancel');
+    Route::post('/stock-receipts/{id}/approve', [StockReceiptController::class, 'approve'])->middleware('idempotency')->name('api.stock-receipts.approve');
+    Route::post('/stock-receipts/{id}/cancel', [StockReceiptController::class, 'cancel'])->middleware('idempotency')->name('api.stock-receipts.cancel');
 
     // Stock Issue APIs (Section 23 of 12_API_SPECIFICATION.md)
     Route::get('/inventory/pending-summary', [StockIssueController::class, 'pendingSummary'])->name('api.inventory.pending-summary');
@@ -297,8 +317,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::patch('/stock-issues/{id}', [StockIssueController::class, 'update'])->name('api.stock-issues.update');
     Route::delete('/stock-issues/{id}', [StockIssueController::class, 'destroy'])->name('api.stock-issues.destroy');
     Route::post('/stock-issues/{id}/submit', [StockIssueController::class, 'submit'])->name('api.stock-issues.submit');
-    Route::post('/stock-issues/{id}/approve', [StockIssueController::class, 'approve'])->name('api.stock-issues.approve');
-    Route::post('/stock-issues/{id}/cancel', [StockIssueController::class, 'cancel'])->name('api.stock-issues.cancel');
+    Route::post('/stock-issues/{id}/approve', [StockIssueController::class, 'approve'])->middleware('idempotency')->name('api.stock-issues.approve');
+    Route::post('/stock-issues/{id}/cancel', [StockIssueController::class, 'cancel'])->middleware('idempotency')->name('api.stock-issues.cancel');
     Route::get('/stock-issues/{id}/voucher-02', [StockIssueController::class, 'printVoucher02'])->name('api.stock-issues.voucher-02');
     Route::post('/stock-issues/{id}/return-packaging', [StockIssueController::class, 'returnPackaging'])->name('api.stock-issues.return-packaging');
 
@@ -318,8 +338,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::patch('/stock-counts/{id}', [StockCountController::class, 'update'])->name('api.stock-counts.update');
     Route::delete('/stock-counts/{id}', [StockCountController::class, 'destroy'])->name('api.stock-counts.destroy');
     Route::post('/stock-counts/{id}/complete', [StockCountController::class, 'complete'])->name('api.stock-counts.complete');
-    Route::post('/stock-counts/{id}/approve', [StockCountController::class, 'approve'])->name('api.stock-counts.approve');
-    Route::post('/stock-counts/{id}/cancel', [StockCountController::class, 'cancel'])->name('api.stock-counts.cancel');
+    Route::post('/stock-counts/{id}/approve', [StockCountController::class, 'approve'])->middleware('idempotency')->name('api.stock-counts.approve');
+    Route::post('/stock-counts/{id}/cancel', [StockCountController::class, 'cancel'])->middleware('idempotency')->name('api.stock-counts.cancel');
 
     // Cash Transaction APIs (Section 25 of 12_API_SPECIFICATION.md)
     Route::get('/cash-transactions', [CashTransactionController::class, 'index'])->name('api.cash-transactions.index');

@@ -64,8 +64,8 @@ class UserController extends BaseController
             'cooperative_id' => 'nullable|uuid|exists:cooperatives,id',
         ]);
 
-        if (!$isSystemAdmin && strtoupper($validated['role_code']) === 'SYSTEM_ADMIN') {
-            return ApiResponse::error('FORBIDDEN_PRIVILEGE_ESCALATION', 'Bạn không có quyền cấp vai trò Quản trị viên hệ thống', status: 403);
+        if (!$isSystemAdmin && in_array(strtoupper($validated['role_code']), RoleModel::PRIVILEGED_GLOBAL_OR_COUNCIL_ROLES, true)) {
+            return ApiResponse::error('FORBIDDEN_PRIVILEGE_ESCALATION', 'Bạn không có quyền cấp vai trò quản trị toàn hệ thống hoặc Hội đồng OCOP độc lập', status: 403);
         }
 
         $scopedCoopId = $this->tenantContext->getCooperativeId() ?: $actor?->cooperative_id;
@@ -133,8 +133,14 @@ class UserController extends BaseController
             'status' => 'nullable|string|in:ACTIVE,LOCKED,DISABLED',
         ]);
 
-        if (!$isSystemAdmin && ($user->hasRole('SYSTEM_ADMIN') || (!empty($validated['role_code']) && strtoupper($validated['role_code']) === 'SYSTEM_ADMIN'))) {
-            return ApiResponse::error('FORBIDDEN_PRIVILEGE_ESCALATION', 'Bạn không có quyền gán hoặc chỉnh sửa vai trò Quản trị viên hệ thống', status: 403);
+        $targetHasPrivilegedRole = $user->roles->contains(
+            fn ($r) => in_array(strtoupper((string) $r->code), RoleModel::PRIVILEGED_GLOBAL_OR_COUNCIL_ROLES, true)
+        );
+        $requestedPrivilegedRole = !empty($validated['role_code'])
+            && in_array(strtoupper($validated['role_code']), RoleModel::PRIVILEGED_GLOBAL_OR_COUNCIL_ROLES, true);
+
+        if (!$isSystemAdmin && ($targetHasPrivilegedRole || $requestedPrivilegedRole)) {
+            return ApiResponse::error('FORBIDDEN_PRIVILEGE_ESCALATION', 'Bạn không có quyền gán hoặc chỉnh sửa tài khoản quản trị toàn hệ thống / Hội đồng OCOP độc lập', status: 403);
         }
 
         $user->update(array_filter([
@@ -186,8 +192,11 @@ class UserController extends BaseController
             return ApiResponse::error('UNAUTHORIZED_TENANT_ACCESS', 'Bạn không có quyền thay đổi trạng thái người dùng của Hợp tác xã khác', status: 403);
         }
 
-        if (!$isSystemAdmin && $user->hasRole('SYSTEM_ADMIN')) {
-            return ApiResponse::error('FORBIDDEN_PRIVILEGE_ESCALATION', 'Bạn không có quyền khóa tài khoản Quản trị viên hệ thống', status: 403);
+        $targetHasPrivilegedRole = $user->roles->contains(
+            fn ($r) => in_array(strtoupper((string) $r->code), RoleModel::PRIVILEGED_GLOBAL_OR_COUNCIL_ROLES, true)
+        );
+        if (!$isSystemAdmin && $targetHasPrivilegedRole) {
+            return ApiResponse::error('FORBIDDEN_PRIVILEGE_ESCALATION', 'Bạn không có quyền khóa tài khoản quản trị toàn hệ thống hoặc Hội đồng OCOP độc lập', status: 403);
         }
 
         if ($actor && $user->id === $actor->id) {
@@ -233,7 +242,9 @@ class UserController extends BaseController
                 'must_change_password' => true,
             ],
             message: 'Đặt lại mật khẩu thành công. Vui lòng bàn giao mật khẩu tạm cho người dùng.'
-        );
+        )
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate, private')
+            ->header('Pragma', 'no-cache');
     }
 
     public function passwordResetRequests(Request $request): JsonResponse

@@ -4,6 +4,7 @@ import { DashboardMetrics } from '@/services/reportApi';
 import { CashTransaction, PeriodSummary } from '@/services/financeApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
+import { getVietnamDateString } from '@/utils/formatters';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -80,7 +81,7 @@ export const FinanceCashbookReportTab: React.FC<FinanceCashbookReportTabProps> =
       setIsExportingPdf(true);
       await exportPdfFromElement(
         reportRef.current,
-        `bao_cao_so_quy_${new Date().toISOString().slice(0, 10)}`,
+        `bao_cao_so_quy_${getVietnamDateString()}`,
         { orientation: 'landscape' }
       );
     } catch (err) {

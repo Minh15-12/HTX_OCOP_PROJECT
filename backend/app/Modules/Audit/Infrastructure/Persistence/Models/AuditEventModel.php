@@ -2,13 +2,15 @@
 
 namespace Modules\Audit\Infrastructure\Persistence\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
-use Modules\Cooperative\Application\Traits\BelongsToTenant;
+use Illuminate\Support\Str;
+use Modules\Cooperative\Application\Services\TenantContext;
 
 class AuditEventModel extends Model
 {
-    use BelongsToTenant, HasUuids;
+    use HasUuids;
 
     protected $table = 'audit_events';
 
@@ -29,9 +31,36 @@ class AuditEventModel extends Model
         'created_at',
     ];
 
+    public function newUniqueId(): string
+    {
+        return (string) Str::uuid7();
+    }
+
     protected $casts = [
         'before_reference' => 'array',
         'after_reference' => 'array',
         'created_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // Read-only tenant global scope: NEVER mutate cooperative_id during creating,
+        // because AuditService hashes cooperative_id BEFORE persisting into the SHA-256 chain.
+        static::addGlobalScope('tenant', function (Builder $builder): void {
+            if (!app()->bound(TenantContext::class)) {
+                return;
+            }
+
+            $tenantContext = app(TenantContext::class);
+            if ($tenantContext->hasTenant()) {
+                $table = $builder->getModel()->getTable();
+                $builder->where("{$table}.cooperative_id", $tenantContext->getCooperativeId());
+            }
+        });
+    }
+
+    public function scopeWithoutTenantScope(Builder $query): Builder
+    {
+        return $query->withoutGlobalScope('tenant');
+    }
 }

@@ -53,7 +53,9 @@ class LandContributionService
 
     public function getLandContributionById(string $id): LandContributionModel
     {
-        $land = LandContributionModel::with('contribution.member')->find($id);
+        $land = LandContributionModel::with([
+            'contribution.member' => fn ($q) => $q->withoutTenantScope()->withTrashed(),
+        ])->find($id);
 
         if (!$land) {
             throw new DomainException('Bản ghi góp vốn quyền sử dụng đất không tồn tại', 'LAND_CONTRIBUTION_NOT_FOUND', null, 404);
@@ -61,7 +63,7 @@ class LandContributionService
 
         if ($this->tenantContext->hasTenant()) {
             $memberCoopId = $land->contribution?->member?->cooperative_id;
-            if ($memberCoopId && $memberCoopId !== $this->tenantContext->getCooperativeId()) {
+            if (!$memberCoopId || $memberCoopId !== $this->tenantContext->getCooperativeId()) {
                 throw new DomainException('Bạn không có quyền truy cập dữ liệu của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
             }
         }

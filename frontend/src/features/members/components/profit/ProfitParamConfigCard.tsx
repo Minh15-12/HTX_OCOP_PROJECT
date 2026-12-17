@@ -152,7 +152,7 @@ export const ProfitParamConfigCard: React.FC<ProfitParamConfigCardProps> = ({
                   : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
               }`}
             >
-              70% Dịch vụ / 30% Vốn (HTX Tân Tiến)
+              70% Dịch vụ / 30% Vốn (Khuyến nghị)
             </button>
             <button
               type="button"

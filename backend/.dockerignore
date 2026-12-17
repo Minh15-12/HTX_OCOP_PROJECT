@@ -1,9 +1,15 @@
 vendor
 .git
 .env
+.env.*
+!.env.example
 storage/logs/*
+storage/app/backups/*
+storage/app/evidences/*
 storage/framework/cache/*
 storage/framework/sessions/*
 storage/framework/views/*
 node_modules
+tests
+.phpunit.cache
 bootstrap/cache/*.php

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { NavLink } from 'react-router-dom';
 import { navigationConfig, NavItem } from '@/router/navigation';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
@@ -6,6 +6,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { cn } from '@/utils/cn';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/services/apiClient';
+import { systemService } from '@/services/systemService';
 import { Sprout, Settings, X } from 'lucide-react';
 
 interface SidebarProps {
@@ -16,23 +17,18 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => {
   const { activeCooperative } = useTenantContextStore();
 
-  const getSavedName = () => {
-    try {
-      const raw = localStorage.getItem('htx_ocop_system_settings');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed?.system_name && parsed.system_name.trim()) return parsed.system_name.trim();
-        if (parsed?.managing_unit && parsed.managing_unit.trim()) return parsed.managing_unit.trim();
-      }
-    } catch {}
+  const getSavedName = useCallback(() => {
+    const cached = systemService.getCachedSettings(activeCooperative?.id);
+    if (cached?.system_name && cached.system_name.trim()) return cached.system_name.trim();
+    if (cached?.managing_unit && cached.managing_unit.trim()) return cached.managing_unit.trim();
     return activeCooperative?.legal_name || activeCooperative?.display_name || 'HỢP TÁC XÃ OCOP';
-  };
+  }, [activeCooperative?.id, activeCooperative?.legal_name, activeCooperative?.display_name]);
 
   const [currentName, setCurrentName] = useState<string>(getSavedName);
 
   useEffect(() => {
     setCurrentName(getSavedName());
-  }, [activeCooperative?.legal_name, activeCooperative?.display_name]);
+  }, [getSavedName]);
 
   useEffect(() => {
     const handleSettingsUpdated = (e: any) => {
@@ -52,7 +48,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
       window.removeEventListener('system-settings-updated', handleSettingsUpdated);
       window.removeEventListener('storage', handleSettingsUpdated);
     };
-  }, []);
+  }, [getSavedName]);
 
   const formatBrandHeader = (name: string) => {
     const uppercase = (name || '').toUpperCase().trim();
@@ -95,6 +91,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
   };
 
   const { user } = useAuthStore();
+  const mustChangePassword = Boolean(user?.must_change_password);
   const userRoleNames = (user?.roles || []).map((r: any) =>
     (typeof r === 'string' ? r : r?.code || r?.name || '').toUpperCase()
   );
@@ -125,7 +122,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
     );
 
   const { data: pendingSummary } = useQuery({
-    queryKey: ['inventoryPendingSummary'],
+    queryKey: ['inventoryPendingSummary', activeCooperative?.id],
     queryFn: async () => {
       try {
         const res: any = await apiClient.get('/inventory/pending-summary');
@@ -134,13 +131,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
         return { total_pending_actions: 0 };
       }
     },
-    enabled: Boolean(user) && canViewInventoryBadge,
+    enabled: Boolean(user) && !mustChangePassword && canViewInventoryBadge,
     staleTime: 30000,
     refetchInterval: 60000,
   });
 
   const { data: farmingLogsSummary } = useQuery({
-    queryKey: ['farmingLogsPendingSummary'],
+    queryKey: ['farmingLogsPendingSummary', activeCooperative?.id],
     queryFn: async () => {
       try {
         const res: any = await apiClient.get('/farming-logs/pending-summary');
@@ -149,7 +146,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
         return { pending_count: 0, anomaly_count: 0 };
       }
     },
-    enabled: Boolean(user) && canViewAgricultureBadge,
+    enabled: Boolean(user) && !mustChangePassword && canViewAgricultureBadge,
     staleTime: 30000,
     refetchInterval: 45000,
   });

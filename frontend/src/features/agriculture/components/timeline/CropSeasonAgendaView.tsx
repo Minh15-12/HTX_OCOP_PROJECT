@@ -79,7 +79,10 @@ export const CropSeasonAgendaView: React.FC<CropSeasonAgendaViewProps> = ({
     // Đang trong giai đoạn sinh trưởng
     const totalGrowthTime = hStart - pDate;
     const elapsed = now - pDate;
-    const pct = Math.min(99, Math.max(1, Math.round((elapsed / totalGrowthTime) * 100)));
+    const pct =
+      !Number.isFinite(pDate) || !Number.isFinite(hStart) || totalGrowthTime <= 0
+        ? 0
+        : Math.min(99, Math.max(1, Math.round((elapsed / totalGrowthTime) * 100)));
 
     if (pct < 30) {
       return {

@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { getVietnamDateString } from '@/utils/formatters';
 import type { Gs1LotItem, LotLifecycleStatus } from '@/types/agriculture';
 
 export async function fetchLots(params?: { status?: string; search?: string }): Promise<Gs1LotItem[]> {
@@ -67,7 +68,7 @@ export async function splitLot(
     id: c.id,
     lot_code: c.lot_code,
     harvest_id: c.harvest_id,
-    harvest_date: c.harvest_date || new Date().toISOString().slice(0, 10),
+    harvest_date: c.harvest_date || getVietnamDateString(),
     quantity: Number(c.quantity),
     remaining_quantity: Number(c.quantity),
     unit: c.unit || 'KG',

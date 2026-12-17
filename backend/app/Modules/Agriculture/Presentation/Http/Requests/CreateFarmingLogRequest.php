@@ -58,9 +58,14 @@ class CreateFarmingLogRequest extends FormRequest
             'items.*.quantity_applied' => ['required_with:items', 'numeric', 'min:0'],
             'items.*.unit' => ['required_with:items', 'string', 'max:50'],
             'items.*.phi_days' => ['nullable', 'integer', 'min:0'],
+            'items.*.dose_per_tank' => ['nullable', 'numeric', 'min:0'],
+            'items.*.tank_capacity_liters' => ['nullable', 'numeric', 'min:0'],
+            'items.*.tank_count' => ['nullable', 'numeric', 'min:0'],
             'items.*.is_external_purchase' => ['nullable', 'boolean'],
             'items.*.material_lot_number' => ['nullable', 'string', 'max:100'],
             'items.*.material_export_slip_code' => ['nullable', 'string', 'max:100'],
+            'conflict_acknowledged' => ['nullable', 'boolean'],
+            'conflict_acknowledgement_note' => ['nullable', 'string', 'max:1000'],
         ];
     }
 

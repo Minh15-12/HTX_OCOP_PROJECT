@@ -14,7 +14,7 @@ class ReplaceEvidenceVersionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'file' => ['required', 'file', 'mimes:pdf,jpeg,jpg,png', 'max:51200'],
+            'file' => ['required', 'file', 'extensions:pdf,jpeg,jpg,png,docx', 'max:51200'],
             'replacement_reason' => ['required', 'string', 'max:1000'],
         ];
     }

@@ -40,16 +40,17 @@ class CropController extends BaseController
 
         $crops = $query->orderBy('name')->get();
 
-        // Đếm số mùa vụ trong phạm vi tenant hiện tại có sử dụng giống cây này
-        $seasonQuery = DB::table('crop_seasons')
-            ->join('production_units', 'crop_seasons.production_unit_id', '=', 'production_units.id')
-            ->select('crop_seasons.crop', 'crop_seasons.id', 'crop_seasons.name', 'crop_seasons.status', 'crop_seasons.start_date', 'crop_seasons.expected_end_date');
-
-        if ($this->tenantContext->hasTenant()) {
-            $seasonQuery->where('production_units.cooperative_id', $this->tenantContext->getCooperativeId());
+        // Chỉ đếm số mùa vụ trong phạm vi HTX đã xác thực; tuyệt đối không lộ số liệu mùa vụ liên HTX ra công khai
+        $resolvedCoopId = $this->resolveCooperativeIdForCatalog($request);
+        if ($resolvedCoopId !== null) {
+            $tenantSeasons = DB::table('crop_seasons')
+                ->join('production_units', 'crop_seasons.production_unit_id', '=', 'production_units.id')
+                ->where('production_units.cooperative_id', $resolvedCoopId)
+                ->select('crop_seasons.crop', 'crop_seasons.id', 'crop_seasons.name', 'crop_seasons.status', 'crop_seasons.start_date', 'crop_seasons.expected_end_date')
+                ->get();
+        } else {
+            $tenantSeasons = collect();
         }
-
-        $tenantSeasons = $seasonQuery->get();
 
         $cropsWithMeta = $crops->map(function ($crop) use ($tenantSeasons) {
             $matched = $tenantSeasons->filter(function ($s) use ($crop) {
@@ -72,6 +73,10 @@ class CropController extends BaseController
 
     public function show(string $id): JsonResponse
     {
+        if (!Gate::allows('AGRICULTURE.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem chi tiết giống cây trồng', status: 403);
+        }
+
         $crop = DB::table('crops')->where('id', $id)->first();
         if (!$crop) {
             return ApiResponse::error('CROP_NOT_FOUND', 'Không tìm thấy thông tin giống cây trồng', status: 404);
@@ -170,8 +175,13 @@ class CropController extends BaseController
 
     public function update(string $id, Request $request): JsonResponse
     {
-        if (!Gate::allows('AGRICULTURE.UPDATE')) {
-            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền cập nhật giống cây trồng', status: 403);
+        $user = auth()->user();
+        if (!Gate::allows('AGRICULTURE.UPDATE') || !$this->isGlobalCatalogAdmin($user)) {
+            return ApiResponse::error(
+                'FORBIDDEN',
+                'Chỉ Quản trị viên hệ thống hoặc Quản trị danh mục chuẩn mới có quyền sửa danh mục giống cây trồng dùng chung',
+                status: 403
+            );
         }
 
         $crop = DB::table('crops')->where('id', $id)->first();
@@ -229,8 +239,13 @@ class CropController extends BaseController
 
     public function destroy(string $id): JsonResponse
     {
-        if (!Gate::allows('AGRICULTURE.DELETE')) {
-            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xóa giống cây trồng', status: 403);
+        $user = auth()->user();
+        if (!Gate::allows('AGRICULTURE.DELETE') || !$this->isGlobalCatalogAdmin($user)) {
+            return ApiResponse::error(
+                'FORBIDDEN',
+                'Chỉ Quản trị viên hệ thống hoặc Quản trị danh mục chuẩn mới có quyền xóa danh mục giống cây trồng dùng chung',
+                status: 403
+            );
         }
 
         $crop = DB::table('crops')->where('id', $id)->first();
@@ -238,8 +253,60 @@ class CropController extends BaseController
             return ApiResponse::error('CROP_NOT_FOUND', 'Không tìm thấy thông tin giống cây trồng', status: 404);
         }
 
+        $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
+        $inUse = DB::table('crop_seasons')
+            ->where('crop', $likeOp, '%'.$crop->name.'%')
+            ->exists();
+
+        if ($inUse) {
+            return ApiResponse::error(
+                'CROP_IN_USE',
+                'Không thể xóa giống cây trồng đang được sử dụng trong các mùa vụ. Vui lòng chuyển sang trạng thái INACTIVE.',
+                status: 409
+            );
+        }
+
         DB::table('crops')->where('id', $id)->delete();
 
         return ApiResponse::success(data: null, message: 'Đã xóa giống cây trồng thành công');
+    }
+
+    private function resolveCooperativeIdForCatalog(Request $request): ?string
+    {
+        if ($this->tenantContext->hasTenant()) {
+            return $this->tenantContext->getCooperativeId();
+        }
+
+        $authUser = $request->user('sanctum');
+        if (!$authUser || ($authUser->status ?? null) !== 'ACTIVE') {
+            return null;
+        }
+
+        if (!empty($authUser->cooperative_id)) {
+            return (string) $authUser->cooperative_id;
+        }
+
+        $isGlobalViewer = $authUser->hasRole('SYSTEM_ADMIN')
+            || $authUser->hasRole('CRITERIA_ADMIN')
+            || $authUser->hasRole('AUTHORITY')
+            || $authUser->hasRole('AUDITOR');
+
+        if ($isGlobalViewer) {
+            $headerCoop = trim((string) ($request->header('X-Cooperative-ID') ?: $request->header('X-Cooperative-Id') ?: ''));
+            if ($headerCoop !== '' && Str::isUuid($headerCoop)) {
+                return $headerCoop;
+            }
+        }
+
+        return null;
+    }
+
+    private function isGlobalCatalogAdmin($user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        return $user->hasRole('SYSTEM_ADMIN') || $user->hasRole('CRITERIA_ADMIN');
     }
 }

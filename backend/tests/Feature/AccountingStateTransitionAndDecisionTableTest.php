@@ -108,21 +108,42 @@ class AccountingStateTransitionAndDecisionTableTest extends TestCase
         $create->assertStatus(201);
         $id = $create->json('data.id');
 
-        $this->postJson("/api/v1/cash-transactions/{$id}/approve")->assertStatus(200);
-        $this->postJson("/api/v1/cash-transactions/{$id}/post")->assertStatus(200);
+        $approver = UserModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop->id,
+            'username' => 'approver_'.Str::random(6),
+            'full_name' => 'Giám đốc Kiểm thử',
+            'email' => 'approver-'.Str::random(5).'@test.local',
+            'password' => bcrypt('password'),
+            'status' => 'ACTIVE',
+        ]);
+        $approverRole = RoleModel::create([
+            'id' => (string) Str::uuid(),
+            'code' => 'ROLE_APPR_'.Str::random(5),
+            'name' => 'Approver Role',
+        ]);
+        $approvePerm = PermissionModel::firstOrCreate(
+            ['code' => 'FINANCE.TRANSACTION.APPROVE'],
+            ['id' => (string) Str::uuid(), 'module' => 'FINANCE', 'name' => 'FINANCE.TRANSACTION.APPROVE']
+        );
+        $approverRole->permissions()->sync([$approvePerm->id]);
+        $approver->roles()->attach($approverRole->id);
+
+        $this->actingAs($approver, 'sanctum')->postJson("/api/v1/cash-transactions/{$id}/approve")->assertStatus(200);
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/cash-transactions/{$id}/post")->assertStatus(200);
 
         $service = app(CashTransactionService::class);
         $this->assertEquals(5000000.0, $service->calculateCashBalance($coop->id));
 
         // Reverse
-        $rev = $this->postJson("/api/v1/cash-transactions/{$id}/reverse", [
+        $rev = $this->actingAs($user, 'sanctum')->postJson("/api/v1/cash-transactions/{$id}/reverse", [
             'reason' => 'Nhập nhầm số tiền thu bán hàng',
         ]);
         $rev->assertStatus(200);
         $this->assertEquals(0.0, $service->calculateCashBalance($coop->id));
 
         // Second reverse must fail
-        $this->postJson("/api/v1/cash-transactions/{$id}/reverse", [
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/cash-transactions/{$id}/reverse", [
             'reason' => 'Thử đảo lần 2',
         ])->assertStatus(422);
     }
@@ -145,7 +166,30 @@ class AccountingStateTransitionAndDecisionTableTest extends TestCase
         $planResp->assertStatus(201);
         $planId = $planResp->json('data.id');
 
-        $this->postJson("/api/v1/surplus-distribution-plans/{$planId}/approve")->assertStatus(400);
+        $approver = UserModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop->id,
+            'username' => 'gd_'.Str::random(6),
+            'full_name' => 'Giám đốc Duyệt Thặng dư',
+            'email' => 'gd-'.Str::random(5).'@test.local',
+            'password' => bcrypt('password'),
+            'status' => 'ACTIVE',
+        ]);
+        $approverRole = RoleModel::create([
+            'id' => (string) Str::uuid(),
+            'code' => 'ROLE_GD_'.Str::random(5),
+            'name' => 'Director Role',
+        ]);
+        $approvePerm = PermissionModel::firstOrCreate(
+            ['code' => 'FINANCE.TRANSACTION.APPROVE'],
+            ['id' => (string) Str::uuid(), 'module' => 'FINANCE', 'name' => 'FINANCE.TRANSACTION.APPROVE']
+        );
+        $approverRole->permissions()->sync([$approvePerm->id]);
+        $approver->roles()->attach($approverRole->id);
+
+        $this->actingAs($approver, 'sanctum')
+            ->postJson("/api/v1/surplus-distribution-plans/{$planId}/approve")
+            ->assertStatus(400);
     }
 
     /** TC-KT-04: Decision Table - AuditLog RBAC */

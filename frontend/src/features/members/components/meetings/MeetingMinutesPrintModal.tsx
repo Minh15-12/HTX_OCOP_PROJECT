@@ -1,9 +1,10 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { Printer, Download, FileSpreadsheet, X, Vote as VoteIcon, CheckCircle2 } from 'lucide-react';
+import { Printer, Download, FileSpreadsheet, X, Vote as VoteIcon } from 'lucide-react';
 import { Meeting, ResolutionSummary } from '@/services/meetingApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
-import * as XLSX from 'xlsx';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface MeetingMinutesPrintModalProps {
   isOpen: boolean;
@@ -34,8 +35,9 @@ export const MeetingMinutesPrintModal: React.FC<MeetingMinutesPrintModalProps> =
 
   if (!isOpen || !meeting) return null;
 
-  const coopName = activeCooperative?.legal_name || 'HỢP TÁC XÃ NÔNG NGHIỆP TÂN TIẾN';
-  const coopAddress = activeCooperative?.address || 'Ấp Tân Hưng, Xã Tân Hòa, Huyện Lai Vung, Đồng Tháp';
+  const coopName = activeCooperative?.legal_name || activeCooperative?.display_name || 'HỢP TÁC XÃ NÔNG NGHIỆP';
+  const coopAddress = activeCooperative?.address || '—';
+  const [vnYear, vnMonth, vnDay] = getVietnamDateString().split('-');
 
   const meetingTypeLabel =
     meeting.meeting_type === 'ANNUAL'
@@ -62,7 +64,7 @@ export const MeetingMinutesPrintModal: React.FC<MeetingMinutesPrintModalProps> =
   };
 
   // Excel Export
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     try {
       setIsExportingExcel(true);
       const data: (string | number)[][] = [
@@ -98,10 +100,10 @@ export const MeetingMinutesPrintModal: React.FC<MeetingMinutesPrintModalProps> =
         ]);
       });
 
-      const ws = XLSX.utils.aoa_to_sheet(data);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'BienBanNghiQuyet');
-      XLSX.writeFile(wb, `bien_ban_nghi_quyet_${meeting.meeting_date || 'htx'}.xlsx`);
+      await exportSheetsToExcel(
+        [{ name: 'BienBanNghiQuyet', rows: data }],
+        `bien_ban_nghi_quyet_${meeting.meeting_date || 'htx'}.xlsx`
+      );
     } catch (err) {
       console.error('Excel export error:', err);
     } finally {
@@ -111,15 +113,15 @@ export const MeetingMinutesPrintModal: React.FC<MeetingMinutesPrintModalProps> =
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs overflow-y-auto print:p-0 print:bg-white"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-3xl overflow-hidden rounded-3xl border border-white/40 bg-white shadow-2xl animate-fade-in p-6 space-y-4 my-8"
+        className="relative w-full max-w-3xl overflow-hidden print:overflow-visible rounded-3xl border border-white/40 bg-white shadow-2xl animate-fade-in p-6 space-y-4 my-8 print:shadow-none print:border-none print:max-w-none print:my-0"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex justify-between items-center border-b border-slate-100 pb-3">
+        <div className="flex justify-between items-center border-b border-slate-100 pb-3 print:hidden">
           <div>
             <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
               <VoteIcon className="w-5 h-5 text-emerald-600" />
@@ -139,7 +141,7 @@ export const MeetingMinutesPrintModal: React.FC<MeetingMinutesPrintModalProps> =
         </div>
 
         {/* Action Toolbar - Trio Buttons */}
-        <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 rounded-2xl border border-slate-200/80">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 rounded-2xl border border-slate-200/80 print:hidden">
           <span className="text-xs font-bold text-slate-600">Đa phương thức In &amp; Xuất hồ sơ:</span>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -171,7 +173,7 @@ export const MeetingMinutesPrintModal: React.FC<MeetingMinutesPrintModalProps> =
         <div
           ref={printContainerRef}
           data-pdf-container="true"
-          className="p-8 border border-slate-200 rounded-2xl bg-white space-y-5 text-xs font-sans text-slate-800 break-words"
+          className="p-8 border border-slate-200 rounded-2xl bg-white space-y-5 text-xs font-sans text-slate-800 break-words whitespace-normal"
           style={{ minHeight: '520px' }}
         >
           {/* Official National Header */}
@@ -184,7 +186,7 @@ export const MeetingMinutesPrintModal: React.FC<MeetingMinutesPrintModalProps> =
               <p className="font-black uppercase text-[11px] text-slate-900">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</p>
               <p className="font-bold text-[10.5px] text-slate-800">Độc lập - Tự do - Hạnh phúc</p>
               <p className="text-[10px] text-slate-500 italic mt-0.5">
-                Ngày {new Date().getDate()} tháng {new Date().getMonth() + 1} năm {new Date().getFullYear()}
+                Ngày {Number(vnDay)} tháng {Number(vnMonth)} năm {vnYear}
               </p>
             </div>
           </div>
@@ -232,7 +234,7 @@ export const MeetingMinutesPrintModal: React.FC<MeetingMinutesPrintModalProps> =
             <h5 className="font-bold text-xs uppercase text-slate-900 tracking-wide">
               KẾT QUẢ BIỂU QUYẾT VÀ NGHỊ QUYẾT ĐÃ THÔNG QUA
             </h5>
-            <table className="w-full text-left text-xs border border-slate-200 rounded-lg overflow-hidden">
+            <table className="w-full text-left text-xs border border-slate-200 rounded-lg print:overflow-visible">
               <thead className="bg-slate-100/80 border-b border-slate-200 font-bold text-slate-700 text-[10.5px]">
                 <tr>
                   <th className="py-2.5 px-3">Mã NQ</th>

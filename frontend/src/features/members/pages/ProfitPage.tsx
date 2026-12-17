@@ -89,8 +89,9 @@ export const ProfitPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: ['surplusPlans'] });
       triggerToast('Đã khởi tạo đợt phân chia thặng dư niên độ mới thành công!');
       setIsCreateModalOpen(false);
-      if (res?.data?.id) {
-        setSelectedPlanId(res.data.id);
+      const createdId = res?.data?.id || res?.id;
+      if (createdId) {
+        setSelectedPlanId(createdId);
       }
     },
     onError: (err: any) => {
@@ -114,7 +115,7 @@ export const ProfitPage: React.FC = () => {
   });
 
   const approvePlanMutation = useMutation({
-    mutationFn: approveSurplusPlanApi,
+    mutationFn: (id: string) => approveSurplusPlanApi(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['surplusPlans'] });
       queryClient.invalidateQueries({ queryKey: ['surplusPlanDetail', activePlanId] });
@@ -351,7 +352,7 @@ export const ProfitPage: React.FC = () => {
             Phân chia Thặng dư Xã viên theo Giao dịch Nội bộ
           </h1>
           <p className="text-xs text-slate-500">
-            Trích Quỹ chung không chia (NĐ 113/2024 Điều 83-84) và chia thưởng sử dụng dịch vụ nông nghiệp (Điều 85, &ge; 50%)
+            Trích Quỹ chung không chia (&ge; 5%) và phân phối thặng dư theo mức độ sử dụng dịch vụ (&ge; 51% theo quy chế HTX &amp; Điều 83–85 Luật HTX 17/2023/QH15)
           </p>
         </div>
 

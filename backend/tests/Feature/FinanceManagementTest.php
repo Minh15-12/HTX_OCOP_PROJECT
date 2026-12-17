@@ -64,7 +64,8 @@ class FinanceManagementTest extends TestCase
     public function test_cash_transaction_creation_posting_and_balance_calculation(): void
     {
         $coop = $this->createCooperative();
-        $user = $this->createUserWithPermissions($coop, ['FINANCE.CREATE', 'FINANCE.READ', 'FINANCE.UPDATE', 'FINANCE.TRANSACTION.APPROVE']);
+        $user = $this->createUserWithPermissions($coop, ['FINANCE.CREATE', 'FINANCE.READ', 'FINANCE.UPDATE']);
+        $approver = $this->createUserWithPermissions($coop, ['FINANCE.READ', 'FINANCE.TRANSACTION.APPROVE']);
 
         // 1. Create Income Voucher (DRAFT)
         $incResp = $this->actingAs($user, 'sanctum')->postJson('/api/v1/cash-transactions', [
@@ -83,7 +84,7 @@ class FinanceManagementTest extends TestCase
         $listResp1->assertJsonPath('meta.current_cash_balance', 0);
 
         // 2. Approve & Post Income
-        $this->actingAs($user, 'sanctum')->postJson("/api/v1/cash-transactions/{$incId}/approve");
+        $this->actingAs($approver, 'sanctum')->postJson("/api/v1/cash-transactions/{$incId}/approve")->assertStatus(200);
         $postIncResp = $this->actingAs($user, 'sanctum')->postJson("/api/v1/cash-transactions/{$incId}/post");
         $postIncResp->assertStatus(200);
 
@@ -99,8 +100,8 @@ class FinanceManagementTest extends TestCase
         ]);
         $expId = $expResp->json('data.id');
 
-        $this->actingAs($user, 'sanctum')->postJson("/api/v1/cash-transactions/{$expId}/approve");
-        $this->actingAs($user, 'sanctum')->postJson("/api/v1/cash-transactions/{$expId}/post");
+        $this->actingAs($approver, 'sanctum')->postJson("/api/v1/cash-transactions/{$expId}/approve")->assertStatus(200);
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/cash-transactions/{$expId}/post")->assertStatus(200);
 
         // Cash balance must be 7,000,000 (10M - 3M)
         $listResp2 = $this->actingAs($user, 'sanctum')->getJson('/api/v1/cash-transactions');
@@ -285,27 +286,26 @@ class FinanceManagementTest extends TestCase
             'contribution_date' => '2025-01-01',
         ]);
 
-        // Create Surplus Plan for 2026 (Total: 100M, Distributable: 80M, Capital Weight: 50%, Service Weight: 50%)
+        // Create Surplus Plan for 2026 (Total: 100M, Distributable: 80M, Capital Weight: 49%, Service Weight: 51% per Law)
         $planResp = $this->actingAs($user, 'sanctum')->postJson('/api/v1/surplus-distribution-plans', [
             'financial_year' => 2026,
             'total_surplus' => 100000000.0,
             'distributable_surplus' => 80000000.0,
-            'capital_weight' => 50.0,
-            'service_usage_weight' => 50.0,
+            'capital_weight' => 49.0,
+            'service_usage_weight' => 51.0,
         ]);
 
         $planResp->assertStatus(201);
         $planId = $planResp->json('data.id');
 
-        // Verify allocation calculation (Distributable 80M split 50% capital pool = 40M)
-        // Member 1 gets 60% of 40M = 24M capital share
-        // Member 2 gets 40% of 40M = 16M capital share
+        // Verify allocation calculation (Distributable 80M split 49% capital pool = 39.2M)
         $allocations = $planResp->json('data.allocations');
         $this->assertCount(2, $allocations);
 
-        // Submit & Approve Surplus Plan
-        $this->actingAs($user, 'sanctum')->postJson("/api/v1/surplus-distribution-plans/{$planId}/submit");
-        $approveResp = $this->actingAs($user, 'sanctum')->postJson("/api/v1/surplus-distribution-plans/{$planId}/approve");
+        // Submit & Approve Surplus Plan (independent approver with FINANCE.TRANSACTION.APPROVE)
+        $approver = $this->createUserWithPermissions($coop, ['FINANCE.READ', 'FINANCE.TRANSACTION.APPROVE']);
+        $this->actingAs($user, 'sanctum')->postJson("/api/v1/surplus-distribution-plans/{$planId}/submit")->assertStatus(200);
+        $approveResp = $this->actingAs($approver, 'sanctum')->postJson("/api/v1/surplus-distribution-plans/{$planId}/approve");
 
         $approveResp->assertStatus(200);
         $approveResp->assertJsonPath('data.status', 'APPROVED');
@@ -417,6 +417,19 @@ class FinanceManagementTest extends TestCase
             'status' => 'OPEN',
         ]);
 
+        CashTransactionModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop->id,
+            'voucher_number' => 'PT-OPEN-HARVEST-01',
+            'transaction_type' => 'INCOME',
+            'amount' => 20000000.0,
+            'transaction_date' => '2026-10-01',
+            'category' => 'CAPITAL_CONTRIBUTION',
+            'fund_channel' => 'CASH_111',
+            'status' => 'POSTED',
+            'description' => 'Số dư tiền mặt đầu kỳ chi trả thu mua nông sản',
+        ]);
+
         // Process harvest settlement: produce value 10,000,000 (Fee 2.5% = 250,000, Debt Offset = 3,000,000, Net = 6,750,000)
         $response = $this->actingAs($user, 'sanctum')->postJson('/api/v1/receivable-payables/harvest-settlements', [
             'member_id' => $member->id,
@@ -514,20 +527,21 @@ class FinanceManagementTest extends TestCase
             'description' => 'Thu tiền mặt góp vốn điều lệ đầu kỳ của xã viên A & B',
         ]);
 
-        // Create Plan: 100M total surplus, 80M distributable (80% <= 95%), 50/50 capital/service
+        // Create Plan: 100M total surplus, 80M distributable (80% <= 95%), 49% capital / 51% service (>=51% statutory floor)
         $createResp = $this->actingAs($user, 'sanctum')->postJson('/api/v1/surplus-distribution-plans', [
             'financial_year' => 2026,
             'total_surplus' => 100000000.0,
             'distributable_surplus' => 80000000.0,
-            'capital_weight' => 50.0,
-            'service_usage_weight' => 50.0,
+            'capital_weight' => 49.0,
+            'service_usage_weight' => 51.0,
         ]);
         $createResp->assertStatus(201);
         $planId = $createResp->json('data.id');
 
-        // Submit & Approve
+        // Submit & Approve (independent approver)
+        $approver = $this->createUserWithPermissions($coop, ['FINANCE.READ', 'FINANCE.TRANSACTION.APPROVE']);
         $this->actingAs($user, 'sanctum')->postJson("/api/v1/surplus-distribution-plans/{$planId}/submit")->assertStatus(200);
-        $this->actingAs($user, 'sanctum')->postJson("/api/v1/surplus-distribution-plans/{$planId}/approve")->assertStatus(200);
+        $this->actingAs($approver, 'sanctum')->postJson("/api/v1/surplus-distribution-plans/{$planId}/approve")->assertStatus(200);
 
         // Execute: Reinvest for Member A, cash payout for Member B
         $execResp = $this->actingAs($user, 'sanctum')->postJson("/api/v1/surplus-distribution-plans/{$planId}/execute", [
@@ -536,27 +550,27 @@ class FinanceManagementTest extends TestCase
         $execResp->assertStatus(200);
         $execResp->assertJsonPath('data.status', 'EXECUTED');
 
-        // Member A gets: 60% of 40M capPool (24M) + 50% of 40M svcPool (20M) = 44,000,000 VND reinvested
+        // Member A gets: 60% of 39.2M capPool (23.52M) + 50% of 40.8M svcPool (20.4M) = 43,920,000 VND reinvested
         $memberAContribution = CapitalContributionModel::where('member_id', $memberA->id)
             ->where('contribution_type', 'ADDITIONAL')
             ->first();
         $this->assertNotNull($memberAContribution);
-        $this->assertEquals(44000000.0, (float) $memberAContribution->amount);
+        $this->assertEquals(43920000.0, (float) $memberAContribution->amount);
         $this->assertEquals('PAID', $memberAContribution->status);
         $this->assertNotEmpty($memberAContribution->certificate_code);
 
-        // Credit limit for Member A increased by 50% of 44M = 22M (30M + 22M = 52M)
+        // Credit limit for Member A increased by 50% of 43.92M = 21.96M (30M + 21.96M = 51.96M)
         $memberAUpdated = MemberModel::find($memberA->id);
-        $this->assertEquals(52000000.0, (float) $memberAUpdated->credit_limit);
+        $this->assertEquals(51960000.0, (float) $memberAUpdated->credit_limit);
 
-        // Member B gets: 40% of 40M capPool (16M) + 50% of 40M svcPool (20M) = 36,000,000 VND paid out via Cash Transaction
+        // Member B gets: 40% of 39.2M capPool (15.68M) + 50% of 40.8M svcPool (20.4M) = 36,080,000 VND paid out via Cash Transaction
         $cashExpense = CashTransactionModel::where('cooperative_id', $coop->id)
             ->where('member_id', $memberB->id)
             ->where('transaction_type', 'EXPENSE')
             ->where('category', 'PROFIT_DISTRIBUTION')
             ->first();
         $this->assertNotNull($cashExpense);
-        $this->assertEquals(36000000.0, (float) $cashExpense->amount);
+        $this->assertEquals(36080000.0, (float) $cashExpense->amount);
         $this->assertEquals('POSTED', $cashExpense->status);
     }
 }

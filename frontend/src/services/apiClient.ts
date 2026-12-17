@@ -4,6 +4,13 @@ import { tokenStorage } from './tokenStorage';
 import { parseApiError } from './errorAdapter';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+const REFRESH_LOCK_KEY = 'htx_auth_refresh_lock';
+const LAST_REFRESH_AT_KEY = 'htx_auth_last_refresh_at';
+const REFRESH_COOLDOWN_MS = 15_000;
+const REFRESH_LOCK_TTL_MS = 10_000;
+
+let inFlightRefreshPromise: Promise<boolean> | null = null;
+let isRedirectingToLogin = false;
 
 export const apiClient: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
@@ -16,12 +23,87 @@ export const apiClient: AxiosInstance = axios.create({
 
 export const createIdempotencyKey = (): string => uuidv4();
 
+export async function refreshAuthSession(): Promise<boolean> {
+  if (!tokenStorage.getToken()) return false;
+  if (inFlightRefreshPromise) return inFlightRefreshPromise;
+
+  const lockId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  inFlightRefreshPromise = (async (): Promise<boolean> => {
+    try {
+      const now = Date.now();
+      const lastRefreshAt = Number(localStorage.getItem(LAST_REFRESH_AT_KEY) || 0);
+      if (lastRefreshAt > 0 && now - lastRefreshAt < REFRESH_COOLDOWN_MS) {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('auth-user-updated'));
+        }
+        return true;
+      }
+
+      const existingLockRaw = localStorage.getItem(REFRESH_LOCK_KEY);
+      if (existingLockRaw) {
+        try {
+          const parsed = JSON.parse(existingLockRaw) as { id?: string; expiresAt?: number };
+          if (parsed?.expiresAt && parsed.expiresAt > now) {
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            const updatedAt = Number(localStorage.getItem(LAST_REFRESH_AT_KEY) || 0);
+            if (updatedAt >= now) {
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('auth-user-updated'));
+              }
+              return true;
+            }
+          }
+        } catch {
+          localStorage.removeItem(REFRESH_LOCK_KEY);
+        }
+      }
+
+      localStorage.setItem(
+        REFRESH_LOCK_KEY,
+        JSON.stringify({ id: lockId, expiresAt: Date.now() + REFRESH_LOCK_TTL_MS })
+      );
+
+      const res: any = await apiClient.post('/auth/refresh');
+      const refreshed = res?.data || res;
+      if (refreshed?.token && refreshed?.user) {
+        tokenStorage.setToken(refreshed.token);
+        tokenStorage.setUser(refreshed.user);
+        localStorage.setItem(LAST_REFRESH_AT_KEY, String(Date.now()));
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('auth-user-updated'));
+        }
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      try {
+        const currentLockRaw = localStorage.getItem(REFRESH_LOCK_KEY);
+        if (currentLockRaw) {
+          const parsed = JSON.parse(currentLockRaw) as { id?: string };
+          if (parsed?.id === lockId) {
+            localStorage.removeItem(REFRESH_LOCK_KEY);
+          }
+        }
+      } catch {
+        localStorage.removeItem(REFRESH_LOCK_KEY);
+      }
+      inFlightRefreshPromise = null;
+    }
+  })();
+
+  return inFlightRefreshPromise;
+}
+
 // Request Interceptor
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const token = tokenStorage.getToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
+      isRedirectingToLogin = false;
     }
 
     const coop = tokenStorage.getCooperative();
@@ -40,9 +122,20 @@ apiClient.interceptors.response.use(
     return response.data;
   },
   (error) => {
-    if (error.response?.status === 401 && !error.config?.url?.includes('/auth/login')) {
+    const reqUrl: string = error.config?.url || '';
+    const isGuestAuthEndpoint =
+      reqUrl.includes('/auth/login') ||
+      reqUrl.includes('/auth/forgot-password') ||
+      reqUrl.includes('/auth/reset-password');
+
+    if (error.response?.status === 401 && !isGuestAuthEndpoint) {
       tokenStorage.clearAll();
-      if (typeof window !== 'undefined' && !window.location.pathname.includes('/auth/login')) {
+      if (
+        !isRedirectingToLogin &&
+        typeof window !== 'undefined' &&
+        !window.location.pathname.startsWith('/auth/')
+      ) {
+        isRedirectingToLogin = true;
         window.location.href = '/auth/login?reason=session_expired';
       }
     }

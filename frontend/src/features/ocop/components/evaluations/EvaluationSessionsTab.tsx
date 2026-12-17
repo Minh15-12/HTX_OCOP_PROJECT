@@ -53,8 +53,8 @@ export const EvaluationSessionsTab: React.FC<EvaluationSessionsTabProps> = ({
               : item.council_level === 'CENTRAL'
               ? 'Cấp Trung Ương (5 sao)'
               : item.council_level === 'DISTRICT'
-              ? 'Cấp Huyện (3 sao)'
-              : 'Cấp Tỉnh (4 sao)'}
+              ? 'Cấp Huyện (Hồ sơ cũ trước QĐ 1489)'
+              : 'Cấp Tỉnh (3–4 sao)'}
           </div>
         </div>
       ),

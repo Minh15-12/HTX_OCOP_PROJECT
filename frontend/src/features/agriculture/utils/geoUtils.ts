@@ -43,7 +43,9 @@ export const VIETNAM_PROVINCE_MERIDIANS: ProvinceMeridian[] = [
 
 /**
  * Chuyển đổi tọa độ trắc địa VN-2000 (Múi 3 độ, Ellipsoid WGS-84/Krasovsky) sang WGS-84 GPS (Lat, Lng)
- * @param x Tọa độ X (Northing - thường ~1.200.000m - 1.400.000m ở Lâm Đồng)
+ * Lưu ý kỹ thuật: Hàm sử dụng phép chiếu ngược Transverse Mercator trên Elipsoid WGS-84 cho hiển thị WebGIS;
+ * chưa áp dụng bộ 7 tham số chuyển dịch hệ quy chiếu Bursa-Wolf / Helmert cục bộ (sai số tương đối ~100-200m so với mốc địa chính gốc).
+ * @param x Tọa độ X (Northing - thường ~1.200.000m - 1.400.000m)
  * @param y Tọa độ Y (Easting - thường ~400.000m - 600.000m)
  * @param centralMeridian Kinh tuyến trục tỉnh thành (mặc định Lâm Đồng 107.75°)
  * @returns [lat, lng] hệ thập phân WGS-84

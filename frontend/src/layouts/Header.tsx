@@ -204,8 +204,18 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
         setNotificationOpen(false);
       }
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSearchModalOpen((prev) => !prev);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   const filteredNotifs = allNotifications.filter((n) => {
@@ -479,10 +489,10 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
             className="flex items-center gap-2.5 p-1 rounded-lg hover:bg-slate-100 transition-colors text-left cursor-pointer"
           >
             <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 font-bold flex items-center justify-center text-[12.5px] shrink-0 border border-blue-200">
-              {user?.full_name ? user.full_name.substring(0, 2).toUpperCase() : 'NA'}
+              {user?.full_name ? user.full_name.substring(0, 2).toUpperCase() : 'TV'}
             </div>
             <div className="hidden sm:block leading-tight">
-              <p className="text-[12.8px] font-bold text-slate-900">{user?.full_name || 'Nguyễn Văn A'}</p>
+              <p className="text-[12.8px] font-bold text-slate-900">{user?.full_name || user?.username || 'Tài khoản HTX'}</p>
               <p className="text-[11px] text-slate-500">{displayRole}</p>
             </div>
             <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
@@ -492,8 +502,8 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
           {dropdownOpen && (
             <div className="absolute right-0 mt-2 w-52 bg-white rounded-xl shadow-lg border border-slate-200 py-1.5 z-50 animate-fade-in">
               <div className="px-4 py-2 border-b border-slate-100">
-                <p className="text-[13px] font-bold text-slate-900">{user?.full_name || 'Nguyễn Văn A'}</p>
-                <p className="text-[11px] text-slate-500 truncate">{user?.email || 'admin@htx.vn'}</p>
+                <p className="text-[13px] font-bold text-slate-900">{user?.full_name || user?.username || 'Tài khoản HTX'}</p>
+                <p className="text-[11px] text-slate-500 truncate">{user?.email || user?.username || '—'}</p>
               </div>
               <button
                 onClick={() => {

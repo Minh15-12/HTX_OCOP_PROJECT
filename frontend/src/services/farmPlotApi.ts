@@ -1,4 +1,6 @@
 import { apiClient } from './apiClient';
+import { tokenStorage } from './tokenStorage';
+import { getVietnamDateString } from '@/utils/formatters';
 
 export type PlotStatus = 'ACTIVE' | 'IN_QUARANTINE' | 'FALLOW' | 'INACTIVE' | 'PREPARING';
 
@@ -130,7 +132,8 @@ const PLOTS_STORAGE_KEY = 'htx_ocop_farm_plots_db';
 
 export function getAllStoredPlots(): FarmPlot[] {
   try {
-    const raw = localStorage.getItem(PLOTS_STORAGE_KEY);
+    localStorage.removeItem(PLOTS_STORAGE_KEY);
+    const raw = localStorage.getItem(tokenStorage.getTenantScopedKey(PLOTS_STORAGE_KEY));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
@@ -143,7 +146,8 @@ export function getAllStoredPlots(): FarmPlot[] {
 
 export function saveAllPlotsToStorage(plots: FarmPlot[]): void {
   try {
-    localStorage.setItem(PLOTS_STORAGE_KEY, JSON.stringify(plots));
+    localStorage.removeItem(PLOTS_STORAGE_KEY);
+    localStorage.setItem(tokenStorage.getTenantScopedKey(PLOTS_STORAGE_KEY), JSON.stringify(plots));
   } catch (e) {
     console.error('Error saving farm plots to localStorage', e);
   }
@@ -233,7 +237,7 @@ export async function assignMemberToPlot(plotId: string, payload: { member_id: s
   const res: any = await apiClient.post(`/farm-plots/${plotId}/member-assignments`, {
     member_id: payload.member_id,
     assignment_type: payload.assignment_type || payload.role || 'OWNER',
-    start_date: new Date().toISOString().slice(0, 10),
+    start_date: getVietnamDateString(),
   });
   return res.data?.data || res.data;
 }

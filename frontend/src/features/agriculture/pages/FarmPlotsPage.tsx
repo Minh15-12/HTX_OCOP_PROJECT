@@ -34,6 +34,7 @@ export const FarmPlotsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const { activeCooperative } = useTenantContextStore();
+  const coopKey = activeCooperative?.id || 'default';
 
   const [activeTab, setActiveTab] = useState<'units' | 'plots'>('units');
   const [selectedUnitId, setSelectedUnitId] = useState<string | 'ALL'>('ALL');
@@ -53,19 +54,19 @@ export const FarmPlotsPage: React.FC = () => {
 
   // Queries
   const { data: units = [], isLoading: loadingUnits } = useQuery<ProductionUnit[]>({
-    queryKey: ['productionUnits'],
+    queryKey: ['productionUnits', coopKey],
     queryFn: () => fetchProductionUnits({ per_page: 50 }),
   });
 
   const selectedUnit = selectedUnitId === 'ALL' ? null : units.find((u) => u.id === selectedUnitId) || null;
 
   const { data: plots = [], isLoading: loadingPlots } = useQuery<FarmPlot[]>({
-    queryKey: ['farmPlots', selectedUnitId],
+    queryKey: ['farmPlots', coopKey, selectedUnitId],
     queryFn: async () => (selectedUnitId === 'ALL' ? fetchAllPlots() : fetchPlotsByUnit(selectedUnitId)),
   });
 
   const { data: members = [] } = useQuery<Member[]>({
-    queryKey: ['members'],
+    queryKey: ['members', coopKey],
     queryFn: () => getMembersFromApi().catch(() => []),
   });
 
@@ -76,6 +77,7 @@ export const FarmPlotsPage: React.FC = () => {
     },
     onSuccess: (savedUnit, variables) => {
       queryClient.invalidateQueries({ queryKey: ['productionUnits'] });
+      queryClient.invalidateQueries({ queryKey: ['farmPlots'] });
       setUnitModalOpen(false);
       setEditingUnit(null);
       if (savedUnit) setSelectedUnitId(savedUnit.id);
@@ -96,6 +98,7 @@ export const FarmPlotsPage: React.FC = () => {
     },
     onSuccess: (newPlot) => {
       queryClient.invalidateQueries({ queryKey: ['farmPlots'] });
+      queryClient.invalidateQueries({ queryKey: ['productionUnits'] });
       showToast(`Đã thêm thửa đất [${newPlot?.plot_code || 'mới'}] thành công!`);
     },
     onError: (err: any) => showToast(err?.message || 'Có lỗi khi thêm thửa đất', 'error'),
@@ -110,6 +113,7 @@ export const FarmPlotsPage: React.FC = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['farmPlots'] });
+      queryClient.invalidateQueries({ queryKey: ['productionUnits'] });
       showToast(`Đã xóa / ngưng canh tác thửa đất [${plotToDelete?.plot_code}] thành công`);
       setPlotToDelete(null);
     },
@@ -134,6 +138,7 @@ export const FarmPlotsPage: React.FC = () => {
     try {
       await assignMemberToPlot(selectedPlotForAssignments.id, { member_id: memberId, role });
       showToast('Đã phân công xã viên phụ trách thửa đất thành công!');
+      queryClient.invalidateQueries({ queryKey: ['farmPlots'] });
       const updated = await fetchPlotMemberAssignments(selectedPlotForAssignments.id);
       setAssignments(updated);
     } catch (err: any) {

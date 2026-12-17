@@ -601,7 +601,7 @@ class HarvestLotProductTest extends TestCase
             ->deleteJson("/api/v1/products/{$productId}")
             ->assertStatus(200);
 
-        $this->assertDatabaseMissing('products', ['id' => $productId]);
+        $this->assertSoftDeleted('products', ['id' => $productId]);
         $this->assertDatabaseHas('audit_events', [
             'action' => 'PRODUCT_DELETED',
             'entity_id' => $productId,

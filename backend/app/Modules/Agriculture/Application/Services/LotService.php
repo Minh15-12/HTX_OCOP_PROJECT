@@ -97,7 +97,7 @@ class LotService
         $logs = FarmingLogModel::with(['performer', 'material', 'items.material'])
             ->where('crop_season_id', $season->id)
             ->where('plot_id', $plot->id)
-            ->where('status', '!=', 'REJECTED')
+            ->whereNotIn('status', ['REJECTED', 'VOIDED'])
             ->where('activity_date', '<=', $harvest->harvest_date->format('Y-m-d'))
             ->orderBy('activity_date', 'desc')
             ->get();
@@ -320,17 +320,18 @@ class LotService
                 ->first();
         }
 
-        // Retrieve real farming logs for this plot and season (never fabricate fake stages)
+        // Retrieve real farming logs for this plot and season up to harvest date (never leak rejected/voided or post-harvest logs)
+        $harvestDateStr = $harvest?->harvest_date ? $harvest->harvest_date->format('Y-m-d') : null;
         $logs = ($season && $plot)
             ? FarmingLogModel::with(['performer', 'material', 'items.material'])
                 ->where('crop_season_id', $season->id)
                 ->where('plot_id', $plot->id)
-                ->where('status', '!=', 'REJECTED')
+                ->whereNotIn('status', ['REJECTED', 'VOIDED'])
+                ->when($harvestDateStr, fn ($q) => $q->whereDate('activity_date', '<=', $harvestDateStr))
                 ->orderBy('activity_date', 'asc')
                 ->get()
             : collect();
 
-        $harvestDateStr = $harvest?->harvest_date ? $harvest->harvest_date->format('Y-m-d') : null;
         $gpsPlotStr = $plot?->land_relation['gps_coordinates'] ?? null;
 
         $farmingJourney = $logs->map(function ($log, $idx) use ($gpsPlotStr) {
@@ -358,6 +359,9 @@ class LotService
             $photoUrl = is_array($log->attachment_reference)
                 ? ($log->attachment_reference['photo_url'] ?? $log->attachment_reference[0] ?? null)
                 : null;
+            $performerMasked = $log->performer?->full_name
+                ? (mb_substr($log->performer->full_name, 0, 1).'*** '.collect(explode(' ', trim($log->performer->full_name)))->last())
+                : null;
 
             return [
                 'stage_number' => $idx + 1,
@@ -365,7 +369,7 @@ class LotService
                 'date' => $log->activity_date ? $log->activity_date->format('Y-m-d') : null,
                 'activity_type' => $log->activity_type,
                 'description' => $log->description,
-                'performer_name' => $log->performer?->full_name,
+                'performer_name' => $performerMasked,
                 'materials_used' => $itemNames ?: ($log->material?->name ?? ($log->biocontrol_agent_name ? "Thiên địch {$log->biocontrol_agent_name}" : ($log->active_ingredient ? "Hoạt chất {$log->active_ingredient}" : null))),
                 'material_batch_number' => $log->material_batch_number ?? $log->material_lot_number,
                 'quantity_applied' => $log->quantity_applied !== null ? (float) $log->quantity_applied : null,
@@ -385,6 +389,7 @@ class LotService
                 'location_gps' => ($log->gps_latitude && $log->gps_longitude) ? "{$log->gps_latitude}, {$log->gps_longitude}" : $gpsPlotStr,
                 'photo_url' => $photoUrl,
                 'status' => $log->status ?? 'SUBMITTED',
+                'is_verified' => $log->status === 'VERIFIED',
             ];
         })->values()->toArray();
 
@@ -411,7 +416,6 @@ class LotService
             'variety' => $season?->plan_information['variety'] ?? $productSpec['variety'] ?? $season?->crop,
             'seed_supplier' => $season?->seed_supplier,
             'seedling_standard_checklist' => $season?->seedling_standard_checklist,
-            'buyer_contract_info' => $season?->buyer_contract_info,
             'puc_code' => $linkedProduct?->puc_code ?? $unit?->unit_code,
             'puc_quota_kg' => $season?->puc_quota_kg !== null ? (float) $season->puc_quota_kg : null,
             'puc_issuer' => $unit?->registration_information['puc_issuer'] ?? ($unit?->unit_code ? 'Cục Bảo vệ Thực vật' : null),
@@ -438,9 +442,6 @@ class LotService
             'plot_name' => $plot?->land_relation['name'] ?? ($plot?->plot_code ? "Thửa đất {$plot->plot_code}" : null),
             'production_unit_name' => $unit?->name,
             'puc_code' => $unit?->unit_code,
-            'national_cadastral_code' => $plot?->national_cadastral_code,
-            'land_sheet_number' => $plot?->land_sheet_number,
-            'land_parcel_number' => $plot?->land_parcel_number,
             'greenhouse_type' => $plot?->greenhouse_type,
             'substrate_bag_count' => $plot?->substrate_bag_count !== null ? (int) $plot->substrate_bag_count : null,
             'planting_density_per_sqm' => $plot?->planting_density_per_sqm !== null ? (float) $plot->planting_density_per_sqm : null,
@@ -448,7 +449,7 @@ class LotService
             'gps_latitude' => isset($plot?->land_relation['latitude']) ? (float) $plot->land_relation['latitude'] : null,
             'gps_longitude' => isset($plot?->land_relation['longitude']) ? (float) $plot->land_relation['longitude'] : null,
             'area_sqm' => $plot?->area !== null ? (float) $plot->area : null,
-            'assigned_member' => $member?->full_name,
+            'assigned_member' => $member?->full_name ? (mb_substr($member->full_name, 0, 1).'*** '.collect(explode(' ', trim($member->full_name)))->last()) : null,
             'soil_type' => $plot?->land_relation['soil_type'] ?? null,
         ];
 
@@ -486,13 +487,30 @@ class LotService
         }
 
         $decision = $linkedProduct?->dossier?->finalDecision;
-        $starRating = $decision?->awarded_star ?? ($linkedProduct?->ocop_status && preg_match('/([3-5])/', $linkedProduct->ocop_status, $m) ? (int) $m[1] : null);
+        $classificationMap = [
+            'FIVE_STAR' => 5,
+            '5_STAR' => 5,
+            'FOUR_STAR' => 4,
+            '4_STAR' => 4,
+            'THREE_STAR' => 3,
+            '3_STAR' => 3,
+        ];
+        $starRating = ($decision && isset($classificationMap[strtoupper((string) $decision->final_classification)]))
+            ? $classificationMap[strtoupper((string) $decision->final_classification)]
+            : ($linkedProduct?->ocop_status && preg_match('/([3-5])/', $linkedProduct->ocop_status, $m) ? (int) $m[1] : null);
+        $decisionAuthority = is_array($decision?->authority_reference)
+            ? ($decision->authority_reference['issued_authority'] ?? $decision->authority_reference['council_name'] ?? $decision->authority_reference['authority'] ?? null)
+            : (is_string($decision?->authority_reference) ? $decision->authority_reference : null);
+        $decisionValidUntil = $decision?->effective_date
+            ? $decision->effective_date->copy()->addMonths(36)->format('Y-m-d')
+            : ($decision?->decision_date ? $decision->decision_date->copy()->addMonths(36)->format('Y-m-d') : ($linkedProduct?->expiry_date ? $linkedProduct->expiry_date->format('Y-m-d') : null));
+
         if ($starRating !== null && ($decision || $linkedProduct?->decision_number)) {
             $certifications[] = [
                 'name' => "Chứng nhận Sản phẩm OCOP {$starRating} Sao",
                 'code' => $decision?->decision_number ?? $linkedProduct?->decision_number,
-                'issuer' => $decision?->issued_authority ?? ($cooperativeData['province'] ? "UBND Tỉnh {$cooperativeData['province']}" : 'Hội đồng OCOP'),
-                'valid_until' => $decision?->valid_until ? $decision->valid_until->format('Y-m-d') : ($linkedProduct?->expiry_date ? $linkedProduct->expiry_date->format('Y-m-d') : null),
+                'issuer' => $decisionAuthority ?? ($cooperativeData['province'] ? "UBND Tỉnh {$cooperativeData['province']}" : 'Hội đồng OCOP'),
+                'valid_until' => $decisionValidUntil,
                 'badge_label' => "OCOP {$starRating} Sao",
                 'description' => "Sản phẩm được công nhận đạt hạng {$starRating} sao OCOP",
             ];
@@ -582,34 +600,54 @@ class LotService
             'recall_reason' => $reason,
         ]);
 
+        $coopId = $lot->harvest?->cropSeason?->productionUnit?->cooperative_id;
+
         $this->auditService->log(
             action: 'LOT_RECALLED',
             entityType: 'Lot',
             entityId: $lot->id,
             before: $before,
             after: $lot->toArray(),
-            cooperativeId: $lot->harvest?->cropSeason?->productionUnit?->cooperative_id
+            cooperativeId: $coopId
         );
 
-        // Cascade recall downstream child lots (TCVN 12850:2019 & VietGAP TCVN 11892-1:2017 Mục 4.10)
-        $childLots = LotModel::where('parent_lot_id', $lot->id)->where('status', '!=', 'RECALLED')->get();
-        foreach ($childLots as $child) {
-            $childBefore = $child->toArray();
-            $child->update([
-                'status' => 'RECALLED',
-                'recalled_at' => now(),
-                'recalled_by' => $userId,
-                'recall_reason' => "Thu hồi dây chuyền theo lô gốc [{$lot->lot_code}]: {$reason}",
-            ]);
+        // Cascade recall downstream child lots across all generations via BFS (TCVN 12850:2019 & VietGAP TCVN 11892-1:2017 Mục 4.10)
+        $recalledAt = now();
+        $queue = [$lot->id];
+        $visited = [$lot->id => true];
 
-            $this->auditService->log(
-                action: 'LOT_CASCADE_RECALLED',
-                entityType: 'Lot',
-                entityId: $child->id,
-                before: $childBefore,
-                after: $child->toArray(),
-                cooperativeId: $lot->harvest?->cropSeason?->productionUnit?->cooperative_id
-            );
+        while (!empty($queue)) {
+            $parentId = array_shift($queue);
+            $childLots = LotModel::where('parent_lot_id', $parentId)->get();
+
+            foreach ($childLots as $child) {
+                if (isset($visited[$child->id])) {
+                    continue;
+                }
+                $visited[$child->id] = true;
+                $queue[] = $child->id;
+
+                if ($child->status === 'RECALLED') {
+                    continue;
+                }
+
+                $childBefore = $child->toArray();
+                $child->update([
+                    'status' => 'RECALLED',
+                    'recalled_at' => $recalledAt,
+                    'recalled_by' => $userId,
+                    'recall_reason' => "Thu hồi dây chuyền theo lô gốc [{$lot->lot_code}]: {$reason}",
+                ]);
+
+                $this->auditService->log(
+                    action: 'LOT_CASCADE_RECALLED',
+                    entityType: 'Lot',
+                    entityId: $child->id,
+                    before: $childBefore,
+                    after: $child->toArray(),
+                    cooperativeId: $coopId
+                );
+            }
         }
 
         return $lot->fresh(['harvest.cropSeason.productionUnit', 'harvest.plot']);
@@ -640,6 +678,7 @@ class LotService
             foreach ($splitItems as $idx => $item) {
                 $subSeq = str_pad((string) ($idx + 1), 2, '0', STR_PAD_LEFT);
                 $childLotCode = "{$parentLot->lot_code}-P{$subSeq}";
+                $pkgType = $item['packaging_type'] ?? 'PACKED_BOX';
 
                 $child = LotModel::create([
                     'id' => (string) Str::uuid(),
@@ -653,7 +692,7 @@ class LotService
                     'parent_lot_id' => $parentLot->id,
                     'transformation_type' => 'SPLIT',
                     'source_information' => array_merge($parentLot->source_information ?? [], [
-                        'packaging_type' => $item['packaging_type'] ?? 'PACKED_BOX',
+                        'packaging_type' => $pkgType,
                         'package_unit_weight' => $item['package_unit_weight'] ?? 1.0,
                         'package_count' => $item['package_count'] ?? (int) $item['quantity'],
                         'split_from_lot' => $parentLot->lot_code,
@@ -665,7 +704,7 @@ class LotService
                     'parent_lot_id' => $parentLot->id,
                     'child_lot_id' => $child->id,
                     'allocated_quantity' => (float) $item['quantity'],
-                    'notes' => $item['notes'] ?? "Đóng gói {$item['packaging_type']}",
+                    'notes' => $item['notes'] ?? "Đóng gói {$pkgType}",
                 ]);
 
                 $childLots[] = $child;

@@ -165,14 +165,18 @@ export function useMaterialsData() {
     queryClient.invalidateQueries({ queryKey: ['stockIssues'] });
     queryClient.invalidateQueries({ queryKey: ['stockCounts'] });
     queryClient.invalidateQueries({ queryKey: ['inventoryPendingSummary'] });
+    queryClient.invalidateQueries({ queryKey: ['pendingStockReceiptsDashboard'] });
+    queryClient.invalidateQueries({ queryKey: ['pendingStockIssuesDashboard'] });
     queryClient.invalidateQueries({ queryKey: ['notifications'] });
   };
 
   const invalidateFinance = () => {
     queryClient.invalidateQueries({ queryKey: ['toolTrackings'] });
     queryClient.invalidateQueries({ queryKey: ['receivablePayables'] });
+    queryClient.invalidateQueries({ queryKey: ['receivablesDashboard'] });
     queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
     queryClient.invalidateQueries({ queryKey: ['cashTransactions'] });
+    queryClient.invalidateQueries({ queryKey: ['cashTransactionsDashboard'] });
     queryClient.invalidateQueries({ queryKey: ['cashBalance'] });
     queryClient.invalidateQueries({ queryKey: ['journalEntries'] });
   };
@@ -238,8 +242,18 @@ export function useMaterialsData() {
         });
 
         if (payload.autoSubmit && created?.rawId) {
-          await inventoryApi.submitStockReceipt(created.rawId);
-          showToast(`Đã lập và gửi duyệt phiếu nhập kho "${created.id}" (+${payload.qty} ${selectedMat?.unit || ''})!`);
+          try {
+            await inventoryApi.submitStockReceipt(created.rawId);
+            showToast(`Đã lập và gửi duyệt phiếu nhập kho "${created.id}" (+${payload.qty} ${selectedMat?.unit || ''})!`);
+          } catch (submitErr: any) {
+            invalidateAllInventory();
+            setStockModal(null);
+            showToast(
+              `Đã lưu nháp phiếu "${created.id}", nhưng gửi duyệt thất bại: ${extractErr(submitErr, 'Vui lòng gửi duyệt lại trong danh sách phiếu')}`,
+              'error'
+            );
+            return;
+          }
         } else {
           showToast(`Đã lưu nháp phiếu nhập kho "${created?.id}" (+${payload.qty} ${selectedMat?.unit || ''}).`);
         }

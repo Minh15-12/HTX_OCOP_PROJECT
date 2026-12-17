@@ -1,9 +1,11 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { X, Printer, Download, Award, Star, ShieldCheck, QrCode, FileText, CheckCircle2, Loader2, Building2 } from 'lucide-react';
+import { X, Printer, Download, Award, Loader2, Building2, FileSpreadsheet, Star } from 'lucide-react';
 import { ProductItem } from '@/services/productApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { QrCodeSvg } from '@/features/agriculture/components/QrCodeSvg';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface OcopProductCatalogueModalProps {
   isOpen: boolean;
@@ -37,13 +39,46 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
   const coopName =
     activeCooperative?.display_name ||
     activeCooperative?.legal_name ||
-    'HỢP TÁC XÃ NÔNG NGHIỆP TÂN TIẾN';
-  const coopPhone = activeCooperative?.phone_number || activeCooperative?.phone || '0263.384.9999';
-  const coopAddress = activeCooperative?.address || 'TP. Đà Lạt, Tỉnh Lâm Đồng';
-  const coopEmail = activeCooperative?.email || 'contact@htxtantien.vn';
+    'HỢP TÁC XÃ NÔNG NGHIỆP';
+  const coopPhone = activeCooperative?.phone_number || activeCooperative?.phone || '—';
+  const coopAddress = activeCooperative?.address || '—';
+  const coopEmail = activeCooperative?.email || '—';
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleExportExcel = async () => {
+    const rows: unknown[][] = [
+      ['CATALOGUE & HỒ SƠ NĂNG LỰC SẢN PHẨM OCOP'],
+      ['Chủ thể HTX', coopName],
+      ['Địa chỉ', coopAddress],
+      ['Liên hệ', `${coopPhone} | ${coopEmail}`],
+      [],
+      ['STT', 'Mã SP', 'Tên sản phẩm', 'Nhóm ngành', 'Hạng OCOP', 'Số QĐ công nhận', 'Giá tham khảo (VNĐ)'],
+    ];
+    products.forEach((p: any, i) => {
+      const star = Number(p.star_rating ?? p.quality_information?.star_rating ?? 0);
+      rows.push([
+        i + 1,
+        p.product_code,
+        p.product_name,
+        p.category || '—',
+        star > 0 ? `${star} sao` : 'Tiềm năng',
+        p.decision_number || p.quality_information?.ocop_cert_number || 'Đang thẩm định',
+        Number(p.quality_information?.price || 0),
+      ]);
+    });
+    await exportSheetsToExcel(
+      [
+        {
+          name: 'Catalogue_OCOP',
+          rows,
+          colWidths: [6, 16, 32, 22, 14, 22, 18],
+        },
+      ],
+      `Catalogue_San_Pham_OCOP_${getVietnamDateString()}.xlsx`
+    );
   };
 
   const handleExportPdf = async () => {
@@ -52,7 +87,7 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
     try {
       await exportPdfFromElement(
         printRef.current,
-        `Catalogue_San_Pham_OCOP_${new Date().toISOString().slice(0, 10)}.pdf`,
+        `Catalogue_San_Pham_OCOP_${getVietnamDateString()}.pdf`,
         {
           format: 'a4',
           orientation: 'portrait',
@@ -99,7 +134,17 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
             <span>Chủ thể: <strong>{coopName}</strong> ({products.length} sản phẩm OCOP)</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-200 rounded-lg transition-colors cursor-pointer"
+              title="Xuất danh mục sản phẩm OCOP ra Excel"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Xuất Excel</span>
+            </button>
+
             <button
               type="button"
               onClick={handleExportPdf}
@@ -128,6 +173,7 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
           <div
             ref={printRef}
             id="ocop-catalogue-printable"
+            data-pdf-container="true"
             className="w-full max-w-[800px] bg-white rounded-xl shadow-md p-8 text-slate-900 font-sans space-y-6"
           >
             {/* Header Trang In */}
@@ -156,10 +202,11 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
 
             {/* Danh sách từng sản phẩm OCOP */}
             <div className="space-y-6">
-              {products.map((p, idx) => {
-                const star = p.star_rating || p.quality_information?.star_rating || (p.ocop_status === 'CERTIFIED' ? 4 : 0);
+              {products.map((p: any, idx) => {
+                const star = Number(p.star_rating ?? p.quality_information?.star_rating ?? 0);
                 const certNo = p.decision_number || p.quality_information?.ocop_cert_number || 'Đang thẩm định';
-                const traceUrl = `${window.location.origin}/trace/${p.product_code}`;
+                const traceLotRef = p.lots?.[0]?.lot_code || p.lots?.[0]?.id || p.latest_lot_id || p.id;
+                const traceUrl = `${window.location.origin}/trace/${traceLotRef}`;
 
                 return (
                   <div

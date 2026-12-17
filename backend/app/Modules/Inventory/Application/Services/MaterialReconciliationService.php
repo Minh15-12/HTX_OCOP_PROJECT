@@ -3,7 +3,6 @@
 namespace Modules\Inventory\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
-use Illuminate\Support\Facades\DB;
 use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
@@ -164,7 +163,7 @@ class MaterialReconciliationService
         ])
             ->where('crop_season_id', $cropSeasonId)
             ->where(function ($q) {
-                $q->whereNull('status')->orWhere('status', '!=', 'REJECTED');
+                $q->whereNull('status')->orWhereNotIn('status', ['REJECTED', 'VOIDED']);
             });
 
         if ($memberPlotIds !== null) {

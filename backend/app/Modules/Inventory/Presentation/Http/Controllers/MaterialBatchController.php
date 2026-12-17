@@ -143,6 +143,7 @@ class MaterialBatchController extends BaseController
 
             $locked->update([
                 'quantity' => 0,
+                'disposed_quantity' => round((float) ($locked->disposed_quantity ?? 0) + $disposedQty, 4),
                 'status' => 'DISPOSED',
             ]);
 

@@ -102,25 +102,25 @@ export const ProductionUnitModal: React.FC<ProductionUnitModalProps> = ({
       setGreenhouseType(reg.greenhouse_type || 'HIGH_TECH_GREENHOUSE');
     } else {
       setName('');
-      setUnitCode('VT-DALAT-0');
-      setCrop('Ớt chuông Sweet Palermo');
+      setUnitCode('');
+      setCrop('');
       setArea('');
       setStatus('ACTIVE');
-      setPucCode('PUC-49-');
+      setPucCode('');
       setPucStatus('ACTIVE');
       setStandard('VietGAP');
 
-      setLatitude('11.9540');
-      setLongitude('108.4620');
+      setLatitude('');
+      setLongitude('');
       setPolygonCoords([]);
-      setProvince('Lâm Đồng');
-      setDistrict('TP. Đà Lạt');
-      setCommune('Phường 12');
-      setAddressDetail('Thôn Hòn Bồ');
+      setProvince('');
+      setDistrict('');
+      setCommune('');
+      setAddressDetail('');
 
-      setTechnicianName('Nguyễn Văn Tuấn');
-      setTechnicianPhone('0912345678');
-      setWaterSource('Nước giếng khoan tầng sâu (Đạt QCVN 01-1:2018)');
+      setTechnicianName('');
+      setTechnicianPhone('');
+      setWaterSource('');
       setGreenhouseType('HIGH_TECH_GREENHOUSE');
     }
   }, [unitToEdit, isOpen]);

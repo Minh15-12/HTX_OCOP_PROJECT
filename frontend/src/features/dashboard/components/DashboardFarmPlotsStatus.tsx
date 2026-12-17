@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowRight, ShieldCheck, AlertCircle, Sprout, CheckCircle2, Calendar } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { FarmPlot } from '@/services/farmPlotApi';
+import { getVietnamDateString } from '@/utils/formatters';
 
 interface DashboardFarmPlotsStatusProps {
   plots: FarmPlot[];
@@ -14,7 +15,7 @@ export const DashboardFarmPlotsStatus: React.FC<DashboardFarmPlotsStatusProps> =
 }) => {
   const navigate = useNavigate();
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getVietnamDateString();
 
   // Compute PHI status for each plot
   const evaluatedPlots = plots.map((plot) => {
@@ -52,10 +53,12 @@ export const DashboardFarmPlotsStatus: React.FC<DashboardFarmPlotsStatusProps> =
             <h3 className="font-extrabold text-[14.5px] text-slate-900">
               Giám sát Vùng trồng & VietGAP PHI
             </h3>
-            <span className="pill-badge pill-green text-[10.5px]">15 Nhà kính màng</span>
+            <span className="pill-badge pill-green text-[10.5px]">
+              {isLoading ? '...' : `${plots.length} thửa canh tác`}
+            </span>
           </div>
           <p className="text-[11.8px] text-slate-500 mt-0.5">
-            Thời hạn cách ly thuốc BVTV & an toàn thu hoạch Ớt chuông Sweet Palermo
+            Thời hạn cách ly thuốc BVTV (PHI) &amp; an toàn thu hoạch nông sản
           </p>
         </div>
         <button

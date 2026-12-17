@@ -22,8 +22,13 @@ class SeasonReconciliationService
 
     public function getReconciliationsBySeason(string $seasonId, bool $forceRefresh = false): Collection
     {
-        $season = CropSeasonModel::with('productionUnit')->findOrFail($seasonId);
-        $this->validateTenant($season->productionUnit->cooperative_id);
+        $season = CropSeasonModel::with([
+            'productionUnit' => fn ($q) => $q->withoutTenantScope(),
+        ])->find($seasonId);
+        if (!$season) {
+            throw new DomainException('Mùa vụ sản xuất không tồn tại', 'CROP_SEASON_NOT_FOUND', null, 404);
+        }
+        $this->validateTenant($season->productionUnit?->cooperative_id);
 
         $live = $this->materialReconciliationService->reconcileSeasonMaterials($seasonId);
         $liveItems = collect($live['items'] ?? [])->keyBy('material_id');
@@ -93,8 +98,13 @@ class SeasonReconciliationService
 
     public function saveReconciliation(string $seasonId, array $items, ?string $reconciledBy = null): Collection
     {
-        $season = CropSeasonModel::with('productionUnit')->findOrFail($seasonId);
-        $this->validateTenant($season->productionUnit->cooperative_id);
+        $season = CropSeasonModel::with([
+            'productionUnit' => fn ($q) => $q->withoutTenantScope(),
+        ])->find($seasonId);
+        if (!$season) {
+            throw new DomainException('Mùa vụ sản xuất không tồn tại', 'CROP_SEASON_NOT_FOUND', null, 404);
+        }
+        $this->validateTenant($season->productionUnit?->cooperative_id);
 
         if ($season->logbook_status === 'FROZEN_ARCHIVED') {
             throw new DomainException('Sổ nhật ký của mùa vụ này đã bị khóa đóng băng, không thể chỉnh sửa', 'LOGBOOK_FROZEN', null, 403);
@@ -166,8 +176,16 @@ class SeasonReconciliationService
 
     public function freezeLogbook(string $seasonId, ?string $frozenBy = null): CropSeasonModel
     {
-        $season = CropSeasonModel::with(['productionUnit', 'farmingLogs.items', 'harvests', 'reconciliations'])->findOrFail($seasonId);
-        $this->validateTenant($season->productionUnit->cooperative_id);
+        $season = CropSeasonModel::with([
+            'productionUnit' => fn ($q) => $q->withoutTenantScope(),
+            'farmingLogs.items',
+            'harvests',
+            'reconciliations',
+        ])->find($seasonId);
+        if (!$season) {
+            throw new DomainException('Mùa vụ sản xuất không tồn tại', 'CROP_SEASON_NOT_FOUND', null, 404);
+        }
+        $this->validateTenant($season->productionUnit?->cooperative_id);
 
         if ($season->logbook_status === 'FROZEN_ARCHIVED') {
             throw new DomainException('Sổ nhật ký vụ mùa đã được khóa trước đó', 'ALREADY_FROZEN', null, 400);
@@ -222,9 +240,9 @@ class SeasonReconciliationService
         return $season;
     }
 
-    private function validateTenant(string $tenantId): void
+    private function validateTenant(?string $tenantId): void
     {
-        if ($this->tenantContext->hasTenant() && $this->tenantContext->getCooperativeId() !== $tenantId) {
+        if ($this->tenantContext->hasTenant() && (!$tenantId || $this->tenantContext->getCooperativeId() !== $tenantId)) {
             throw new DomainException('Bạn không có quyền truy cập dữ liệu của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
         }
     }

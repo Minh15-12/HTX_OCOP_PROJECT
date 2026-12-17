@@ -6,6 +6,7 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
 use Modules\Ocop\Evaluation\Domain\Entities\ConsolidatedResult;
 use Modules\Ocop\Evaluation\Domain\Entities\ProposedClassification;
@@ -17,12 +18,17 @@ use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\ProposedClassifica
 class EvaluationConsolidationService
 {
     public function __construct(
-        private readonly AuditService $auditService
+        private readonly AuditService $auditService,
+        private readonly TenantContext $tenantContext
     ) {}
 
     public function consolidate(string $sessionId): ConsolidatedResultModel
     {
-        $session = EvaluationSessionModel::with(['application', 'assignments'])->find($sessionId);
+        $session = EvaluationSessionModel::with([
+            'application' => fn ($q) => $q->withoutTenantScope(),
+            'councilLevel',
+            'assignments',
+        ])->find($sessionId);
         if (!$session) {
             throw new DomainException(
                 "Không tìm thấy phiên họp đánh giá với ID: {$sessionId}",
@@ -31,6 +37,8 @@ class EvaluationConsolidationService
                 404
             );
         }
+
+        $this->assertApplicationTenantAccess($session->application?->cooperative_id);
 
         $assignments = $session->assignments;
         if ($assignments->isEmpty()) {
@@ -94,26 +102,36 @@ class EvaluationConsolidationService
             // Calculate total average score
             $totalScore = round(array_sum($indicatorAverages), 2);
 
+            $existingResult = ConsolidatedResultModel::where('evaluation_session_id', $session->id)->first();
+
             // Create domain entity to run score range validation invariant
             $domainResult = new ConsolidatedResult(
-                id: (string) Str::uuid(),
+                id: $existingResult ? $existingResult->id : (string) Str::uuid(),
                 applicationId: $session->application_id,
                 evaluationSessionId: $session->id,
                 totalScore: $totalScore,
                 consolidationStatus: 'CALCULATED'
             );
 
-            // Save ConsolidatedResultModel
-            $resultModel = ConsolidatedResultModel::updateOrCreate(
-                ['evaluation_session_id' => $session->id],
-                [
-                    'id' => $domainResult->id,
+            // Save ConsolidatedResultModel without regenerating primary key
+            if ($existingResult) {
+                $existingResult->update([
                     'application_id' => $domainResult->applicationId,
                     'total_score' => $domainResult->totalScore,
                     'consolidation_status' => $domainResult->consolidationStatus,
                     'calculated_at' => now(),
-                ]
-            );
+                ]);
+                $resultModel = $existingResult;
+            } else {
+                $resultModel = ConsolidatedResultModel::create([
+                    'id' => $domainResult->id,
+                    'application_id' => $domainResult->applicationId,
+                    'evaluation_session_id' => $session->id,
+                    'total_score' => $domainResult->totalScore,
+                    'consolidation_status' => $domainResult->consolidationStatus,
+                    'calculated_at' => now(),
+                ]);
+            }
 
             // Determine Raw Star Classification
             $rawClassification = ProposedClassification::calculateRawClassification($totalScore);
@@ -153,20 +171,34 @@ class EvaluationConsolidationService
                 }
             }
 
+            // Enforce QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg: Provincial council approves up to 4_STAR and recommends 5_STAR to Central Council
+            $councilType = strtoupper((string) ($session->councilLevel?->level_type ?? $session->application?->eval_level ?? ''));
+            if ($proposedLevel === '5_STAR' && !str_contains($councilType, 'CENTRAL')) {
+                $proposedLevel = '4_STAR';
+                $reasons[] = 'Theo QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg, Hội đồng cấp Tỉnh công nhận tối đa 4_STAR và lập hồ sơ đề nghị Hội đồng Trung ương đánh giá 5_STAR.';
+            }
+
             $reasonText = implode(' | ', $reasons);
 
-            // Save ProposedClassificationModel
-            ProposedClassificationModel::updateOrCreate(
-                ['result_id' => $resultModel->id],
-                [
+            // Save ProposedClassificationModel without regenerating primary key
+            $existingProposed = ProposedClassificationModel::where('result_id', $resultModel->id)->first();
+            if ($existingProposed) {
+                $existingProposed->update([
+                    'application_id' => $session->application_id,
+                    'proposed_level' => $proposedLevel,
+                    'reason' => $reasonText ?: null,
+                    'status' => 'PROPOSED',
+                ]);
+            } else {
+                ProposedClassificationModel::create([
                     'id' => (string) Str::uuid(),
                     'application_id' => $session->application_id,
                     'result_id' => $resultModel->id,
                     'proposed_level' => $proposedLevel,
                     'reason' => $reasonText ?: null,
                     'status' => 'PROPOSED',
-                ]
-            );
+                ]);
+            }
 
             // Update session status
             $session->update([
@@ -193,7 +225,11 @@ class EvaluationConsolidationService
 
     public function getConsolidatedResult(string $sessionId): ConsolidatedResultModel
     {
-        $result = ConsolidatedResultModel::with(['application', 'proposedClassification', 'session'])
+        $result = ConsolidatedResultModel::with([
+            'application' => fn ($q) => $q->withoutTenantScope(),
+            'proposedClassification',
+            'session',
+        ])
             ->where('evaluation_session_id', $sessionId)
             ->first();
 
@@ -206,6 +242,20 @@ class EvaluationConsolidationService
             );
         }
 
+        $this->assertApplicationTenantAccess($result->application?->cooperative_id);
+
         return $result;
+    }
+
+    private function assertApplicationTenantAccess(?string $applicationCoopId): void
+    {
+        if ($this->tenantContext->hasTenant() && (!$applicationCoopId || $applicationCoopId !== $this->tenantContext->getCooperativeId())) {
+            throw new DomainException(
+                'Bạn không có quyền truy cập kết quả tổng hợp OCOP của Hợp tác xã khác',
+                'UNAUTHORIZED_TENANT_ACCESS',
+                null,
+                403
+            );
+        }
     }
 }
