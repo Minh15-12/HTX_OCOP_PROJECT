@@ -6,6 +6,7 @@ use Database\Seeders\AgrochemicalCatalogSeeder;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogItemModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
@@ -350,7 +351,7 @@ class FarmingLogIcsTriageAndBatchVerifyTest extends TestCase
             'active_ingredient' => 'Abamectin',
             'status' => 'VERIFIED',
         ]);
-        \Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogItemModel::create([
+        FarmingLogItemModel::create([
             'id' => (string) Str::uuid(),
             'farming_log_id' => $recentSpray->id,
             'material_name' => 'Abamectin 1.8EC',

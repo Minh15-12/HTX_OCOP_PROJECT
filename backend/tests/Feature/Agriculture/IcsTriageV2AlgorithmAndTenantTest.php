@@ -9,6 +9,7 @@ use Illuminate\Support\Str;
 use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
@@ -577,7 +578,7 @@ class IcsTriageV2AlgorithmAndTenantTest extends TestCase
         ]);
 
         // 2. Officer A maps Item 2 ("GoldMancozeb 80WP") to existing national Mancozeb ingredient
-        $mancozeb = \Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel::where('canonical_name', 'Mancozeb')->firstOrFail();
+        $mancozeb = PesticideActiveIngredientModel::where('canonical_name', 'Mancozeb')->firstOrFail();
         $mapRes = $this->actingAs($ctx['officerA'], 'sanctum')
             ->postJson('/api/v1/agrochemical-catalog/ingredients/promote', [
                 'existing_ingredient_id' => $mancozeb->id,
@@ -614,8 +615,8 @@ class IcsTriageV2AlgorithmAndTenantTest extends TestCase
         $storekeeperA->roles()->attach($storeRole->id);
 
         // 1. Linking active_ingredient_id on Material creation auto-enriches safety_information
-        $abamectin = \Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel::where('canonical_name', 'Abamectin')->firstOrFail();
-        $banned = \Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel::where('regulatory_status', 'BANNED')->firstOrFail();
+        $abamectin = PesticideActiveIngredientModel::where('canonical_name', 'Abamectin')->firstOrFail();
+        $banned = PesticideActiveIngredientModel::where('regulatory_status', 'BANNED')->firstOrFail();
 
         // Linking a BANNED ingredient must be blocked (422)
         $this->actingAs($storekeeperA, 'sanctum')
@@ -630,7 +631,7 @@ class IcsTriageV2AlgorithmAndTenantTest extends TestCase
             ])->assertStatus(422);
 
         // Linking a private ingredient of Coop B from Coop A must be blocked (403)
-        $coopBPrivate = \Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel::create([
+        $coopBPrivate = PesticideActiveIngredientModel::create([
             'id' => (string) Str::uuid(),
             'catalog_version_id' => $abamectin->catalog_version_id,
             'cooperative_id' => $ctx['coopB']->id,

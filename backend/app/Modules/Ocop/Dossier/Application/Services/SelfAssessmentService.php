@@ -43,16 +43,17 @@ class SelfAssessmentService
         );
         $domainApp->assertEditable();
 
-        $indicatorQuery = IndicatorModel::query();
-        if ($app->criteria_version_id) {
-            $indicatorQuery->whereHas('criterion.group', function ($q) use ($app) {
-                $q->where('criteria_version_id', $app->criteria_version_id);
-            });
+        if (Str::isUuid($dto->indicatorId)) {
+            $indicator = IndicatorModel::find($dto->indicatorId);
+        } else {
+            $indicatorQuery = IndicatorModel::query()->where('code', $dto->indicatorId);
+            if ($app->criteria_version_id) {
+                $indicatorQuery->whereHas('criterion.group', function ($q) use ($app) {
+                    $q->where('criteria_version_id', $app->criteria_version_id);
+                });
+            }
+            $indicator = $indicatorQuery->first();
         }
-
-        $indicator = Str::isUuid($dto->indicatorId)
-            ? (clone $indicatorQuery)->where('id', $dto->indicatorId)->first()
-            : (clone $indicatorQuery)->where('code', $dto->indicatorId)->first();
         if (!$indicator) {
             throw new DomainException('Chỉ tiêu không tồn tại trong phiên bản tiêu chí của hồ sơ', 'INDICATOR_NOT_FOUND', null, 404);
         }
