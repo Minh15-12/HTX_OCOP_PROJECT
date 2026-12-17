@@ -105,4 +105,34 @@ class CriteriaVersionController extends BaseController
             message: 'Phát hành phiên bản bộ tiêu chí thành công'
         );
     }
+
+    public function clone(Request $request, string $id): JsonResponse
+    {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền nhân bản bộ tiêu chí OCOP', status: 403);
+        }
+
+        $validated = $request->validate([
+            'version_code' => ['required', 'string', 'max:100'],
+            'name' => ['required', 'string', 'max:255'],
+            'effective_from' => ['nullable', 'date'],
+            'effective_to' => ['nullable', 'date'],
+            'source_reference' => ['nullable'],
+        ]);
+
+        $version = $this->versionService->cloneVersion(
+            sourceId: $id,
+            versionCode: trim($validated['version_code']),
+            name: trim($validated['name']),
+            effectiveFrom: $validated['effective_from'] ?? null,
+            effectiveTo: $validated['effective_to'] ?? null,
+            sourceReference: $validated['source_reference'] ?? null
+        );
+
+        return $this->success(
+            data: new CriteriaVersionResource($version),
+            message: 'Nhân bản phiên bản bộ tiêu chí thành bản nháp thành công',
+            status: 201
+        );
+    }
 }

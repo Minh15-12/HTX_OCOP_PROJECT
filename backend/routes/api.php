@@ -393,6 +393,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/ocop/criteria-versions/{id}', [CriteriaVersionController::class, 'show'])->name('api.ocop.criteria-versions.show');
     Route::patch('/ocop/criteria-versions/{id}', [CriteriaVersionController::class, 'update'])->name('api.ocop.criteria-versions.update');
     Route::post('/ocop/criteria-versions/{id}/publish', [CriteriaVersionController::class, 'publish'])->name('api.ocop.criteria-versions.publish');
+    Route::post('/ocop/criteria-versions/{id}/clone', [CriteriaVersionController::class, 'clone'])->name('api.ocop.criteria-versions.clone');
     Route::get('/ocop/criteria-versions/{versionId}/groups', [CriteriaGroupController::class, 'indexByVersion'])->name('api.ocop.criteria-versions.groups.index');
     Route::post('/ocop/criteria-versions/{versionId}/groups', [CriteriaGroupController::class, 'storeInVersion'])->name('api.ocop.criteria-versions.groups.store');
     Route::get('/ocop/criteria-groups/{groupId}/criteria', [CriterionController::class, 'indexByGroup'])->name('api.ocop.criteria-groups.criteria.index');

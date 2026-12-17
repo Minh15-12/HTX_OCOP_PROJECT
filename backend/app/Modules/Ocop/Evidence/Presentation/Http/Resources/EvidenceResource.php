@@ -19,7 +19,7 @@ class EvidenceResource extends JsonResource
         $fileSizeBytes = (int) ($currentVer?->file_size ?? 0);
         $fileSizeFormatted = $fileSizeBytes > 1024 * 1024
             ? number_format($fileSizeBytes / (1024 * 1024), 1).' MB'
-            : ($fileSizeBytes > 0 ? number_format($fileSizeBytes / 1024, 0).' KB' : '2.1 MB');
+            : ($fileSizeBytes > 0 ? number_format($fileSizeBytes / 1024, 0).' KB' : '0 KB');
 
         $indicatorCode = $primaryIndicator?->code;
         if (!$indicatorCode) {

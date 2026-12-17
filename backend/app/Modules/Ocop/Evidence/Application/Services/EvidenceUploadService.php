@@ -128,8 +128,7 @@ class EvidenceUploadService
         $evidenceModel->update(['current_version_id' => $versionModel->id]);
 
         if ($dto->indicatorId) {
-            $indicator = (Str::isUuid($dto->indicatorId) ? IndicatorModel::find($dto->indicatorId) : null)
-                ?? IndicatorModel::where('code', $dto->indicatorId)->first();
+            $indicator = $this->resolveIndicator($dto->indicatorId, $app?->criteria_version_id);
             if ($indicator) {
                 EvidenceLinkModel::firstOrCreate(
                     ['evidence_id' => $evidenceModel->id, 'indicator_id' => $indicator->id],
@@ -213,8 +212,7 @@ class EvidenceUploadService
 
         $targetIndicatorCodeOrId = $indicatorId ?: $source->indicators->first()?->id;
         if ($targetIndicatorCodeOrId) {
-            $indicator = (Str::isUuid($targetIndicatorCodeOrId) ? IndicatorModel::find($targetIndicatorCodeOrId) : null)
-                ?? IndicatorModel::where('code', $targetIndicatorCodeOrId)->first();
+            $indicator = $this->resolveIndicator($targetIndicatorCodeOrId, $app->criteria_version_id);
             if ($indicator) {
                 EvidenceLinkModel::firstOrCreate(
                     ['evidence_id' => $attached->id, 'indicator_id' => $indicator->id],
@@ -314,5 +312,19 @@ class EvidenceUploadService
         foreach ($filesToDelete as $fileRef) {
             Storage::disk($disk)->delete($fileRef);
         }
+    }
+
+    private function resolveIndicator(string $indicatorIdOrCode, ?string $criteriaVersionId): ?IndicatorModel
+    {
+        $query = IndicatorModel::query();
+        if ($criteriaVersionId) {
+            $query->whereHas('criterion.group', function ($q) use ($criteriaVersionId) {
+                $q->where('criteria_version_id', $criteriaVersionId);
+            });
+        }
+
+        return Str::isUuid($indicatorIdOrCode)
+            ? (clone $query)->where('id', $indicatorIdOrCode)->first()
+            : (clone $query)->where('code', $indicatorIdOrCode)->first();
     }
 }

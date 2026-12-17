@@ -365,7 +365,13 @@ class OcopEvidenceAutoExtractionService
 
         $evidenceModel->update(['current_version_id' => $versionModel->id]);
 
-        $indicator = IndicatorModel::where('code', $indicatorCode)->first();
+        $indicator = IndicatorModel::where('code', $indicatorCode)
+            ->when($application->criteria_version_id, function ($q) use ($application) {
+                $q->whereHas('criterion.group', function ($sub) use ($application) {
+                    $sub->where('criteria_version_id', $application->criteria_version_id);
+                });
+            })
+            ->first();
         if ($indicator) {
             EvidenceLinkModel::firstOrCreate(
                 [

@@ -33,6 +33,7 @@ export interface OcopDossierItem {
   submittedBy?: string;
   selfScore?: number;
   criteriaVersion?: string;
+  criteriaVersionDetail?: any;
   mandatoryPassed?: boolean;
   rawMaterialInfo?: {
     location_text?: string | null;
@@ -82,6 +83,11 @@ export interface EvidenceItem {
   fileSize: string;
   fileHashSha256: string;
   status: 'VALID' | 'PENDING' | 'INVALID';
+  verificationStatus?: string;
+  rejectionReason?: string | null;
+  validFrom?: string | null;
+  validTo?: string | null;
+  expiryStatus?: 'NO_EXPIRY' | 'VALID' | 'EXPIRING_SOON' | 'EXPIRED';
   evidenceType?: string;
   sourceType?: string;
   format?: 'PDF' | 'JPG' | 'PNG' | 'DOCX';
@@ -156,6 +162,7 @@ export const mapApiOcopDossierToFrontend = (item: any, index: number = 0): OcopD
     submittedBy: item.submitted_by_name || item.submittedBy,
     selfScore: Number(item.total_self_assessment_score || item.self_score || item.selfScore || 0),
     criteriaVersion: item.criteria_version?.name || item.criteria_version_name || item.criteriaVersion || 'QĐ 148/QĐ-TTg',
+    criteriaVersionDetail: item.criteria_version || null,
     mandatoryPassed: item.mandatory_passed ?? true,
     rawMaterialInfo: item.raw_material_info ?? item.product_snapshot?.raw_material_info ?? null,
     productSnapshot: item.product_snapshot ?? null,
@@ -324,6 +331,11 @@ export const ocopServiceFull = {
         fileSize: sizeFormatted,
         fileHashSha256: checksum,
         status: isVerified ? 'VALID' : item.status === 'REJECTED' ? 'INVALID' : 'PENDING',
+        verificationStatus: item.status || 'ACTIVE',
+        rejectionReason: item.rejection_reason || null,
+        validFrom: item.valid_from || null,
+        validTo: item.valid_to || null,
+        expiryStatus: item.expiry_status || 'NO_EXPIRY',
         evidenceType: item.evidence_type,
         sourceType: item.source_type,
         format: (curVer?.mime_type === 'image/jpeg' ? 'JPG' : 'PDF') as 'PDF' | 'JPG' | 'PNG' | 'DOCX',

@@ -1,15 +1,40 @@
-import React, { useState } from 'react';
-import { Sparkles, FileSpreadsheet, Printer, ShieldAlert, CheckCircle2, Award, ChevronRight, Lock, BarChart3, MapPin } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import {
+  Sparkles,
+  FileSpreadsheet,
+  Printer,
+  ShieldAlert,
+  CheckCircle2,
+  Lock,
+  BarChart3,
+  MapPin,
+  FileText,
+  Maximize2,
+  X,
+  AlertTriangle,
+  Database,
+  Upload,
+} from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts';
 import { RealtimeProgressBar } from './RealtimeProgressBar';
 import { FarmerCriterionCard } from './FarmerCriterionCard';
-import { OCOP_QD148_CRITERIA_DATA } from '../data/ocopQd148Data';
+import { LiveEvidenceDocumentViewer } from './evidences/LiveEvidenceDocumentViewer';
+import { CriteriaGroup, OCOP_QD148_CRITERIA_DATA } from '../data/ocopQd148Data';
 import { EvidenceItem } from '@/services/ocopService';
+import {
+  getEvidenceExpiryLabel,
+  isEvidenceExpiringSoon,
+  isEvidenceValidForMandatory,
+  isSystemVerifiedEvidence,
+  matchesIndicatorCode,
+} from '../utils/evidenceHelpers';
 
 interface DossierSelfEvalTabProps {
   calculation: any;
+  criteriaGroups?: CriteriaGroup[];
   criteriaScores: Record<string, number>;
   explanations?: Record<string, string>;
+  scoreSuggestionsMap?: Record<string, { suggestedScore: number; reason: string; dataSource?: string }>;
   evidences?: EvidenceItem[];
   rawMaterialInfo?: {
     location_text?: string | null;
@@ -33,8 +58,10 @@ interface DossierSelfEvalTabProps {
 
 export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
   calculation,
+  criteriaGroups = OCOP_QD148_CRITERIA_DATA,
   criteriaScores,
   explanations = {},
+  scoreSuggestionsMap = {},
   evidences = [],
   rawMaterialInfo,
   onEditRawMaterial,
@@ -48,24 +75,60 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
   onSaveDraft,
   isReadOnly = false,
 }) => {
-  const [activeGroupCode, setActiveGroupCode] = useState<'ALL' | 'MANDATORY' | 'GA' | 'GB' | 'GC'>('ALL');
+  const [activeGroupCode, setActiveGroupCode] = useState<
+    'ALL' | 'URGENT' | 'DISCREPANCY' | 'MANDATORY' | 'GA' | 'GB' | 'GC'
+  >('ALL');
+  const [splitPreviewEvidence, setSplitPreviewEvidence] = useState<EvidenceItem | null>(null);
+
+  const partAMax = calculation.partAMax ?? criteriaGroups[0]?.maxScore ?? 40;
+  const partBMax = calculation.partBMax ?? criteriaGroups[1]?.maxScore ?? 25;
+  const partCMax = calculation.partCMax ?? criteriaGroups[2]?.maxScore ?? 35;
 
   const pillarChartData = [
-    { name: 'Phần A (Sản phẩm)', actual: Number(calculation.partAScore.toFixed(1)), max: 40 },
-    { name: 'Phần B (Tiếp thị)', actual: Number(calculation.partBScore.toFixed(1)), max: 25 },
-    { name: 'Phần C (Chất lượng)', actual: Number(calculation.partCScore.toFixed(1)), max: 35 },
+    { name: 'Phần A (Sản phẩm)', actual: Number(calculation.partAScore.toFixed(1)), max: partAMax },
+    { name: 'Phần B (Tiếp thị)', actual: Number(calculation.partBScore.toFixed(1)), max: partBMax },
+    { name: 'Phần C (Chất lượng)', actual: Number(calculation.partCScore.toFixed(1)), max: partCMax },
   ];
 
-  // Thống kê chỉ tiêu bắt buộc khống chế cứng (*)
-  const allMandatoryIndicators = OCOP_QD148_CRITERIA_DATA.flatMap((g) => g.indicators).filter(
+  // Thống kê chỉ tiêu bắt buộc khống chế cứng (*) — chỉ tính đạt khi có điểm > 0 VÀ minh chứng hợp lệ (không bị REJECTED/hết hạn)
+  const totalIndicatorsCount = criteriaGroups.reduce((sum, g) => sum + g.indicators.length, 0);
+  const allMandatoryIndicators = criteriaGroups.flatMap((g) => g.indicators).filter(
     (ind) => ind.isMandatory
   );
   const completedMandatoryCount = allMandatoryIndicators.filter((ind) => {
     const hasScore = (criteriaScores[ind.code] || 0) > 0;
-    const hasEvidence = evidences.some((e) => e.criterionCode === ind.code);
-    return hasScore && hasEvidence;
+    const hasValidEvidence = evidences.some(
+      (e) => matchesIndicatorCode(e, ind.code) && isEvidenceValidForMandatory(e)
+    );
+    return hasScore && hasValidEvidence;
   }).length;
   const isAllMandatoryPassed = completedMandatoryCount === allMandatoryIndicators.length;
+
+  const { urgentIndicatorCodes, discrepancyIndicatorCodes } = useMemo(() => {
+    const urgent = new Set<string>();
+    const discrepancy = new Set<string>();
+
+    criteriaGroups.forEach((group) => {
+      group.indicators.forEach((ind) => {
+        const linked = evidences.filter((e) => matchesIndicatorCode(e, ind.code));
+        const hasValid = linked.some(isEvidenceValidForMandatory);
+        const hasInvalidOrExpiring = linked.some(
+          (e) => !isEvidenceValidForMandatory(e) || isEvidenceExpiringSoon(e)
+        );
+        const score = criteriaScores[ind.code];
+        if ((ind.isMandatory && (!hasValid || !score || score <= 0)) || hasInvalidOrExpiring) {
+          urgent.add(ind.code);
+        }
+
+        const suggested = scoreSuggestionsMap[ind.code]?.suggestedScore ?? ind.smartSuggestion.suggestedScore;
+        if (score !== undefined && score > suggested) {
+          discrepancy.add(ind.code);
+        }
+      });
+    });
+
+    return { urgentIndicatorCodes: urgent, discrepancyIndicatorCodes: discrepancy };
+  }, [evidences, criteriaScores, scoreSuggestionsMap]);
 
   return (
     <div className="space-y-5">
@@ -304,7 +367,7 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
             }`}
           >
-            Tất cả (11 chỉ tiêu)
+            Tất cả ({totalIndicatorsCount} chỉ tiêu)
           </button>
           <button
             type="button"
@@ -317,6 +380,29 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
           >
             <ShieldAlert className="w-3.5 h-3.5" />
             <span>(*) Tiêu chí bắt buộc ({allMandatoryIndicators.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveGroupCode('URGENT')}
+            className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
+              activeGroupCode === 'URGENT'
+                ? 'bg-amber-600 text-white shadow-xs font-black'
+                : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200'
+            }`}
+          >
+            <AlertTriangle className="w-3.5 h-3.5" />
+            <span>Cần xem gấp ({urgentIndicatorCodes.size})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveGroupCode('DISCREPANCY')}
+            className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 ${
+              activeGroupCode === 'DISCREPANCY'
+                ? 'bg-orange-600 text-white shadow-xs font-black'
+                : 'bg-orange-50 text-orange-900 hover:bg-orange-100 border border-orange-200'
+            }`}
+          >
+            <span>Chênh lệch gợi ý ({discrepancyIndicatorCodes.size})</span>
           </button>
           <button
             type="button"
@@ -376,58 +462,223 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
         </div>
       </div>
 
-      {/* Criterion Cards Grid */}
-      <div className="space-y-4">
-        {OCOP_QD148_CRITERIA_DATA.map((group) => {
-          const filteredIndicators = group.indicators.filter((ind) => {
-            if (activeGroupCode === 'MANDATORY') return ind.isMandatory;
-            if (activeGroupCode === 'ALL') return true;
-            return activeGroupCode === group.code;
-          });
+      {/* Split-View 2 Columns: Left Criteria List (45-50%) + Right Sticky Evidence Preview (50-55%) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        {/* Left Column: Criteria List */}
+        <div className="xl:col-span-6 space-y-4">
+          {criteriaGroups.map((group) => {
+            const filteredIndicators = group.indicators.filter((ind) => {
+              if (activeGroupCode === 'MANDATORY') return ind.isMandatory;
+              if (activeGroupCode === 'URGENT') return urgentIndicatorCodes.has(ind.code);
+              if (activeGroupCode === 'DISCREPANCY') return discrepancyIndicatorCodes.has(ind.code);
+              if (activeGroupCode === 'ALL') return true;
+              return activeGroupCode === group.code;
+            });
 
-          if (filteredIndicators.length === 0) return null;
+            if (filteredIndicators.length === 0) return null;
 
-          return (
-            <div key={group.code} className="space-y-3">
-              <div className="flex items-center justify-between bg-slate-100/90 px-4 py-2.5 rounded-xl border border-slate-200">
-                <span className="font-black text-xs text-slate-900 uppercase tracking-wide">
-                  {group.name}: {group.fullName} (Tối đa {group.maxScore.toFixed(1)}đ)
-                </span>
-                <span className="text-xs font-mono font-black text-emerald-800">
-                  Thực đạt:{' '}
-                  {group.code === 'GA'
-                    ? calculation.partAScore.toFixed(1)
-                    : group.code === 'GB'
-                    ? calculation.partBScore.toFixed(1)
-                    : calculation.partCScore.toFixed(1)}{' '}
-                  / {group.maxScore.toFixed(1)}đ
-                </span>
+            return (
+              <div key={group.code} className="space-y-3">
+                <div className="flex items-center justify-between bg-slate-100/90 px-4 py-2.5 rounded-xl border border-slate-200">
+                  <span className="font-black text-xs text-slate-900 uppercase tracking-wide">
+                    {group.name}: {group.fullName} (Tối đa {group.maxScore.toFixed(1)}đ)
+                  </span>
+                  <span className="text-xs font-mono font-black text-emerald-800">
+                    Thực đạt:{' '}
+                    {group.code === 'GA'
+                      ? calculation.partAScore.toFixed(1)
+                      : group.code === 'GB'
+                      ? calculation.partBScore.toFixed(1)
+                      : calculation.partCScore.toFixed(1)}{' '}
+                    / {group.maxScore.toFixed(1)}đ
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  {filteredIndicators.map((ind) => {
+                    const linked = evidences.filter((e) => matchesIndicatorCode(e, ind.code));
+                    return (
+                      <FarmerCriterionCard
+                        key={ind.code}
+                        indicator={ind}
+                        selectedScore={criteriaScores[ind.code]}
+                        onSelectScore={(newScore) => onScoreChange(ind.code, newScore)}
+                        explanation={explanations[ind.code] || ''}
+                        onExplanationChange={(newExp) => onExplanationChange?.(ind.code, newExp)}
+                        linkedEvidences={linked}
+                        liveSuggestion={scoreSuggestionsMap[ind.code]}
+                        activePreviewEvidenceId={splitPreviewEvidence?.id || null}
+                        onViewEvidenceDetail={(ev) => setSplitPreviewEvidence(ev)}
+                        onAttachEvidence={() => onAttachEvidence?.(ind.code)}
+                        isReadOnly={isReadOnly}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+
+          {activeGroupCode !== 'ALL' &&
+            criteriaGroups.every((g) =>
+              g.indicators.every((ind) => {
+                if (activeGroupCode === 'MANDATORY') return !ind.isMandatory;
+                if (activeGroupCode === 'URGENT') return !urgentIndicatorCodes.has(ind.code);
+                if (activeGroupCode === 'DISCREPANCY') return !discrepancyIndicatorCodes.has(ind.code);
+                return activeGroupCode !== g.code;
+              })
+            ) && (
+              <div className="p-8 bg-white border border-slate-200 rounded-2xl text-center text-xs text-slate-500 space-y-2">
+                <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
+                <p className="font-bold text-slate-800">Không có chỉ tiêu nào thuộc bộ lọc này.</p>
+                <button
+                  type="button"
+                  onClick={() => setActiveGroupCode('ALL')}
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 rounded-xl font-bold text-slate-700 cursor-pointer"
+                >
+                  Hiển thị tất cả chỉ tiêu
+                </button>
+              </div>
+            )}
+        </div>
+
+        {/* Right Column: Sticky Split-View Evidence Preview */}
+        <div className="xl:col-span-6 xl:sticky xl:top-4">
+          {splitPreviewEvidence ? (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col max-h-[calc(100vh-2rem)]">
+              <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between gap-2 border-b border-slate-800 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileText className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="font-extrabold text-xs truncate">
+                    {splitPreviewEvidence.title}
+                  </span>
+                  <span className="font-mono text-[10.5px] bg-emerald-950 text-emerald-300 px-2 py-0.5 rounded border border-emerald-800 font-bold shrink-0">
+                    {splitPreviewEvidence.criterionCode}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {onViewEvidenceDetail && (
+                    <button
+                      type="button"
+                      onClick={() => onViewEvidenceDetail(splitPreviewEvidence)}
+                      className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800 transition cursor-pointer"
+                      title="Mở rộng toàn màn hình"
+                    >
+                      <Maximize2 className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setSplitPreviewEvidence(null)}
+                    className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800 transition cursor-pointer"
+                    title="Đóng khung xem trước"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
 
-              <div className="space-y-3">
-                {filteredIndicators.map((ind) => {
-                  const linked = evidences.filter(
-                    (e) => e.criterionCode === ind.code || (e as any).rawModel?.indicator_code === ind.code
-                  );
+              {/* Metadata Verification Strip */}
+              <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 flex items-center flex-wrap gap-2 text-[11px] shrink-0">
+                {isSystemVerifiedEvidence(splitPreviewEvidence) ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold border border-emerald-200">
+                    <Database className="w-3 h-3" />
+                    Đã xác thực từ CSDL HTX
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 font-bold border border-blue-200">
+                    <Upload className="w-3 h-3" />
+                    Tệp pháp lý / Scan tải lên ngoài
+                  </span>
+                )}
+                {(() => {
+                  const expiry = getEvidenceExpiryLabel(splitPreviewEvidence);
+                  if (!expiry) return null;
                   return (
-                    <FarmerCriterionCard
-                      key={ind.code}
-                      indicator={ind}
-                      selectedScore={criteriaScores[ind.code]}
-                      onSelectScore={(newScore) => onScoreChange(ind.code, newScore)}
-                      explanation={explanations[ind.code] || ''}
-                      onExplanationChange={(newExp) => onExplanationChange?.(ind.code, newExp)}
-                      linkedEvidences={linked}
-                      onViewEvidenceDetail={onViewEvidenceDetail}
-                      onAttachEvidence={() => onAttachEvidence?.(ind.code)}
-                      isReadOnly={isReadOnly}
-                    />
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded-md font-bold border ${
+                        expiry.tone === 'rose'
+                          ? 'bg-rose-100 text-rose-800 border-rose-200'
+                          : expiry.tone === 'amber'
+                          ? 'bg-amber-100 text-amber-800 border-amber-200'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      }`}
+                    >
+                      {expiry.label}
+                    </span>
                   );
-                })}
+                })()}
+                {(splitPreviewEvidence.status === 'INVALID' ||
+                  splitPreviewEvidence.verificationStatus === 'REJECTED') && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 font-extrabold border border-rose-200">
+                    Trạng thái: Đã từ chối
+                  </span>
+                )}
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3">
+                <LiveEvidenceDocumentViewer
+                  evidence={{
+                    id: splitPreviewEvidence.id,
+                    title: splitPreviewEvidence.title,
+                    criterionCode: splitPreviewEvidence.criterionCode,
+                    category: splitPreviewEvidence.categoryLabel,
+                    fileName: splitPreviewEvidence.fileName,
+                    fileSize: splitPreviewEvidence.fileSize,
+                    sha256: splitPreviewEvidence.fileHashSha256,
+                    checksum: splitPreviewEvidence.fileHashSha256,
+                    status: splitPreviewEvidence.status === 'VALID' ? 'Đã thẩm định' : 'Chờ duyệt',
+                    format: splitPreviewEvidence.format || 'PDF',
+                    uploadedAt: splitPreviewEvidence.uploadedAt,
+                    downloadUrl: splitPreviewEvidence.downloadUrl,
+                    sourceType: splitPreviewEvidence.sourceType,
+                    extractedSnapshot: splitPreviewEvidence.extractedSnapshot,
+                    versionNumber: splitPreviewEvidence.versionNumber,
+                    uploader: 'Quản trị viên HTX',
+                  }}
+                />
               </div>
             </div>
-          );
-        })}
+          ) : (
+            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-6 text-center space-y-3 shadow-2xs">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mx-auto">
+                <FileText className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h4 className="text-sm font-black text-slate-900">
+                  Trình xem Minh chứng Gắn liền (Split-View)
+                </h4>
+                <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+                  Bấm vào bất kỳ thẻ minh chứng nào ở khung bên trái để mở xem song song PDF/Ảnh/Dữ liệu CSDL tại đây mà không cần đóng mở cửa sổ lặp lại.
+                </p>
+              </div>
+              {evidences.length > 0 && (
+                <div className="pt-2 border-t border-slate-100 text-left space-y-1.5">
+                  <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">
+                    Mở nhanh minh chứng hiện có ({evidences.length}):
+                  </p>
+                  <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                    {evidences.slice(0, 6).map((ev) => (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        onClick={() => setSplitPreviewEvidence(ev)}
+                        className="w-full p-2 rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/60 flex items-center justify-between gap-2 text-left transition cursor-pointer"
+                      >
+                        <span className="text-xs font-bold text-slate-800 break-words whitespace-normal">
+                          {ev.title}
+                        </span>
+                        <span className="font-mono text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 shrink-0">
+                          {ev.criterionCode}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Bottom Sticky Action Footer */}

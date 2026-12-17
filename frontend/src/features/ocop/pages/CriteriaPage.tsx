@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { Award, ShieldCheck, Landmark, Layers } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Award, ShieldCheck, Landmark, Layers, Copy, Edit3, Send, Loader2 } from 'lucide-react';
 import { PageHeader } from '@/layouts/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { apiClient } from '@/services/apiClient';
+import { useAuthStore } from '@/stores/authStore';
 import {
   CriteriaGroupItem,
   CriteriaVersionItem,
@@ -13,6 +14,10 @@ import {
 } from '../data/criteriaCatalogData';
 import { SubProductSetSelector } from '../components/criteria/SubProductSetSelector';
 import { CriteriaGroupCard } from '../components/criteria/CriteriaGroupCard';
+import {
+  CriteriaVersionFormValues,
+  CriteriaVersionManageModal,
+} from '../components/criteria/CriteriaVersionManageModal';
 
 interface CouncilLevelApiItem {
   id: string;
@@ -22,9 +27,15 @@ interface CouncilLevelApiItem {
 }
 
 export const CriteriaPage: React.FC = () => {
+  const queryClient = useQueryClient();
+  const { hasRole } = useAuthStore();
+  const canManageCriteria = hasRole(['SYSTEM_ADMIN', 'HTX_OWNER', 'ADMIN']);
+
   const [selectedCategory, setSelectedCategory] = useState<string>('FOOD');
   const [selectedSubSetId, setSelectedSubSetId] = useState<string>('sp-01');
   const [selectedVersionId, setSelectedVersionId] = useState<string>('');
+  const [modalMode, setModalMode] = useState<'CLONE' | 'EDIT' | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const activeSubSet =
     OCOP_26_SUB_PRODUCT_SETS.find((s) => s.id === selectedSubSetId) ||
@@ -61,6 +72,64 @@ export const CriteriaPage: React.FC = () => {
     () => versionList.find((v) => v.id === effectiveVersionId) || versionList[0],
     [versionList, effectiveVersionId]
   );
+
+  const versionMutation = useMutation({
+    mutationFn: async (values: CriteriaVersionFormValues) => {
+      if (!effectiveVersionId) throw new Error('Chưa chọn phiên bản nguồn');
+      if (modalMode === 'CLONE') {
+        const res: any = await apiClient.post(`/ocop/criteria-versions/${effectiveVersionId}/clone`, values);
+        return res?.data || res;
+      }
+      const res: any = await apiClient.patch(`/ocop/criteria-versions/${effectiveVersionId}`, {
+        name: values.name,
+        effective_from: values.effective_from || null,
+        effective_to: values.effective_to || null,
+      });
+      return res?.data || res;
+    },
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ['criteria-versions'] });
+      queryClient.invalidateQueries({ queryKey: ['criteria-version-detail'] });
+      if (modalMode === 'CLONE' && data?.id) {
+        setSelectedVersionId(String(data.id));
+      }
+      setActionFeedback({
+        type: 'success',
+        text:
+          modalMode === 'CLONE'
+            ? `Đã nhân bản phiên bản [${data?.version_code || ''}] thành bản nháp mới!`
+            : 'Đã cập nhật thông tin bản nháp bộ tiêu chí!',
+      });
+      setModalMode(null);
+    },
+    onError: (err: any) => {
+      setActionFeedback({
+        type: 'error',
+        text: err?.message || err?.response?.data?.message || 'Thao tác phiên bản tiêu chí thất bại',
+      });
+    },
+  });
+
+  const publishMutation = useMutation({
+    mutationFn: async (versionId: string) => {
+      const res: any = await apiClient.post(`/ocop/criteria-versions/${versionId}/publish`);
+      return res?.data || res;
+    },
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ['criteria-versions'] });
+      queryClient.invalidateQueries({ queryKey: ['criteria-version-detail'] });
+      setActionFeedback({
+        type: 'success',
+        text: `Đã phát hành chính thức phiên bản [${data?.version_code || ''}]!`,
+      });
+    },
+    onError: (err: any) => {
+      setActionFeedback({
+        type: 'error',
+        text: err?.message || err?.response?.data?.message || 'Không thể phát hành (kiểm tra tổng điểm phải bằng 100.0đ)',
+      });
+    },
+  });
 
   const { data: versionDetailData } = useQuery({
     queryKey: ['criteria-version-detail', effectiveVersionId],
@@ -230,10 +299,75 @@ export const CriteriaPage: React.FC = () => {
             )}
             <StatusBadge
               status={activeVersionMeta?.status || 'PUBLISHED'}
-              label="Ban hành chính thức"
+              label={
+                activeVersionMeta?.status === 'DRAFT'
+                  ? 'Bản nháp (Có thể chỉnh sửa)'
+                  : activeVersionMeta?.status === 'ARCHIVED'
+                  ? 'Đã lưu trữ'
+                  : 'Ban hành chính thức'
+              }
             />
+            {canManageCriteria && effectiveVersionId && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionFeedback(null);
+                    setModalMode('CLONE');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  Nhân bản (Clone)
+                </button>
+                {activeVersionMeta?.status === 'DRAFT' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionFeedback(null);
+                        setModalMode('EDIT');
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      Sửa bản nháp
+                    </button>
+                    <button
+                      type="button"
+                      disabled={publishMutation.isPending}
+                      onClick={() => {
+                        if (window.confirm(`Phát hành chính thức phiên bản [${activeVersionMeta.version_code}]? Sau khi phát hành sẽ khóa chỉnh sửa.`)) {
+                          publishMutation.mutate(effectiveVersionId);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                    >
+                      {publishMutation.isPending ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Send className="w-3.5 h-3.5" />
+                      )}
+                      Phát hành
+                    </button>
+                  </>
+                )}
+              </>
+            )}
           </div>
         </div>
+
+        {actionFeedback && (
+          <div
+            className={`mb-4 p-3 rounded-xl border text-xs font-bold ${
+              actionFeedback.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-rose-50 border-rose-200 text-rose-800'
+            }`}
+          >
+            {actionFeedback.text}
+          </div>
+        )}
 
         {/* 26 Sub-Product Sets Selector */}
         <SubProductSetSelector
@@ -251,6 +385,16 @@ export const CriteriaPage: React.FC = () => {
           ))}
         </div>
       </Card>
+
+      <CriteriaVersionManageModal
+        isOpen={modalMode !== null}
+        mode={modalMode || 'CLONE'}
+        sourceVersion={activeVersionMeta}
+        isSubmitting={versionMutation.isPending}
+        errorMessage={actionFeedback?.type === 'error' ? actionFeedback.text : null}
+        onClose={() => setModalMode(null)}
+        onSubmit={(values) => versionMutation.mutate(values)}
+      />
     </div>
   );
 };
