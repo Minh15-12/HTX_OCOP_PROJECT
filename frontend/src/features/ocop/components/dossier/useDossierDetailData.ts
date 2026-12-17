@@ -2,7 +2,12 @@ import { useState, useEffect, useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ocopServiceFull, OcopDossierItem, EvidenceItem } from '../../../../services/ocopService';
-import { ALL_INDICATORS, DEFAULT_SUGGESTED_SCORES, calculateOcopScores } from '../../data/ocopQd148Data';
+import { DEFAULT_SUGGESTED_SCORES } from '../../data/ocopQd148Data';
+import {
+  buildCriteriaGroupsFromDossier,
+  calculateDynamicOcopScores,
+} from '../../utils/dynamicCriteriaHelper';
+import { isEvidenceValidForMandatory } from '../../utils/evidenceHelpers';
 import { exportToExcel } from '@/utils/exportUtils';
 import { apiClient } from '@/services/apiClient';
 
@@ -33,6 +38,38 @@ export function useDossierDetailData() {
     queryFn: () => (dossier?.id ? ocopServiceFull.getSelfAssessments(dossier.id) : Promise.resolve([])),
     enabled: !!dossier?.id,
   });
+
+  const { data: apiScoreSuggestions } = useQuery<any>({
+    queryKey: ['ocop-score-suggestions', dossier?.id],
+    queryFn: () => (dossier?.id ? ocopServiceFull.getScoreSuggestions(dossier.id) : Promise.resolve(null)),
+    enabled: !!dossier?.id,
+  });
+
+  const scoreSuggestionsMap = useMemo(() => {
+    const map: Record<string, { suggestedScore: number; reason: string; dataSource?: string }> = {};
+    const rawSuggestions = apiScoreSuggestions?.suggestions;
+    const entries: any[] = Array.isArray(rawSuggestions)
+      ? rawSuggestions
+      : rawSuggestions && typeof rawSuggestions === 'object'
+      ? Object.entries(rawSuggestions).map(([key, item]: [string, any]) => ({
+          ...(typeof item === 'object' && item !== null ? item : {}),
+          indicator_code: (item as any)?.indicator_code || key,
+        }))
+      : [];
+
+    entries.forEach((s: any) => {
+      const code = s.indicator_code || s.criterion_code || s.code;
+      const val = Number(s.suggested_score ?? s.score);
+      if (code && !Number.isNaN(val)) {
+        map[code] = {
+          suggestedScore: val,
+          reason: String(s.reason || 'Gợi ý tính toán từ dữ liệu thực tế HTX'),
+          dataSource: s.data_source || 'CSDL HTX (Live)',
+        };
+      }
+    });
+    return map;
+  }, [apiScoreSuggestions]);
 
   const [activeTab, setActiveTab] = useState<DossierTabKey>('self_eval');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -206,12 +243,23 @@ export function useDossierDetailData() {
     }
   };
 
+  const criteriaGroups = useMemo(
+    () => buildCriteriaGroupsFromDossier(dossier?.criteriaVersionDetail),
+    [dossier?.criteriaVersionDetail]
+  );
+
+  const dynamicIndicators = useMemo(
+    () => criteriaGroups.flatMap((g) => g.indicators),
+    [criteriaGroups]
+  );
+
   const evidenceCountMap: Record<string, number> = useMemo(() => {
     const map: Record<string, number> = {};
-    ALL_INDICATORS.forEach((ind) => {
+    dynamicIndicators.forEach((ind) => {
       map[ind.code] = 0;
     });
     allEvidences.forEach((ev) => {
+      if (!isEvidenceValidForMandatory(ev)) return;
       if (ev.criterionCode) {
         ev.criterionCode.split(',').forEach((code) => {
           const c = code.trim();
@@ -220,9 +268,9 @@ export function useDossierDetailData() {
       }
     });
     return map;
-  }, [allEvidences]);
+  }, [allEvidences, dynamicIndicators]);
 
-  const calculation = calculateOcopScores(criteriaScores, evidenceCountMap);
+  const calculation = calculateDynamicOcopScores(criteriaGroups, criteriaScores, evidenceCountMap);
 
   const handleApplySmartSuggestions = async () => {
     if (!dossier?.id) return;
@@ -287,7 +335,7 @@ export function useDossierDetailData() {
   };
 
   const handleExportCriteriaExcel = () => {
-    const exportData = ALL_INDICATORS.map((ind) => ({
+    const exportData = dynamicIndicators.map((ind) => ({
       'Mã chỉ tiêu': ind.code,
       'Tiêu chí': ind.criterionName,
       'Nội dung đánh giá': ind.name,
@@ -383,6 +431,8 @@ export function useDossierDetailData() {
     isReadOnly,
     criteriaScores,
     criteriaExplanations,
+    criteriaGroups,
+    scoreSuggestionsMap,
     calculation,
     handleExplanationChange,
     handleScoreChange,

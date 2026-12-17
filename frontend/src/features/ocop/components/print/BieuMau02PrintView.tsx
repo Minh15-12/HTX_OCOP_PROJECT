@@ -1,6 +1,9 @@
 import React, { useMemo } from 'react';
 import { OcopDossier, EvidenceItem } from '../../../../services/ocopService';
-import { ALL_INDICATORS } from '../../data/ocopQd148Data';
+import {
+  buildCriteriaGroupsFromDossier,
+  calculateDynamicOcopScores,
+} from '../../utils/dynamicCriteriaHelper';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 
 interface BieuMau02PrintViewProps {
@@ -23,27 +26,26 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
   const year = currentDate.getFullYear();
   const provinceName = activeCooperative?.province || 'Tỉnh';
 
-  const getScore = (code: string) => scores[code] ?? 0;
   const getExp = (code: string, fallback: string) => explanations[code] || fallback;
 
-  const partAScore =
-    getScore('TC-A.1.1') +
-    getScore('TC-A.2.1') +
-    getScore('TC-A.3.1') +
-    getScore('TC-A.4.1');
+  const criteriaGroups = useMemo(
+    () => buildCriteriaGroupsFromDossier(dossier.criteriaVersionDetail),
+    [dossier.criteriaVersionDetail]
+  );
 
-  const partBScore =
-    getScore('TC-B.1.1') +
-    getScore('TC-B.1.2') +
-    getScore('TC-B.2.1');
+  const dynamicCalc = useMemo(
+    () => calculateDynamicOcopScores(criteriaGroups, scores, {}),
+    [criteriaGroups, scores]
+  );
 
-  const partCScore =
-    getScore('TC-C.1.1') +
-    getScore('TC-C.2.1') +
-    getScore('TC-C.2.2') +
-    getScore('TC-C.3.1');
-
-  const totalScore = Math.round((partAScore + partBScore + partCScore) * 10) / 10;
+  const partAScore = dynamicCalc.partAScore;
+  const partBScore = dynamicCalc.partBScore;
+  const partCScore = dynamicCalc.partCScore;
+  const partAMax = dynamicCalc.partAMax || 40;
+  const partBMax = dynamicCalc.partBMax || 25;
+  const partCMax = dynamicCalc.partCMax || 35;
+  const totalScore = dynamicCalc.totalScore;
+  const totalMaxScore = Math.round((partAMax + partBMax + partCMax) * 10) / 10 || 100;
 
   // Verbatim 14 Evidence Requirements from Quyết định số 148/QĐ-TTg Phụ lục II Biểu số 02
   const standardEvidenceRequirements = [
@@ -390,36 +392,36 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
           <tbody>
             <tr>
               <td className="border border-black p-1.5 font-bold">Phần A: Sản phẩm và sức mạnh cộng đồng</td>
-              <td className="border border-black p-1.5 text-center">40.0</td>
+              <td className="border border-black p-1.5 text-center">{partAMax.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center font-bold">{partAScore.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center">{((partAScore / 40.0) * 100).toFixed(1)}%</td>
+              <td className="border border-black p-1.5 text-center">{((partAScore / partAMax) * 100).toFixed(1)}%</td>
               <td className="border border-black p-1.5 text-[11pt]">
-                {getExp('TC-A.1.1', '100% nguyên liệu địa phương từ vùng trồng liên kết, hồ sơ pháp lý đầy đủ.')}
+                {getExp(criteriaGroups[0]?.indicators[0]?.code || 'TC-A.1.1', '100% nguyên liệu địa phương từ vùng trồng liên kết, hồ sơ pháp lý đầy đủ.')}
               </td>
             </tr>
             <tr>
               <td className="border border-black p-1.5 font-bold">Phần B: Khả năng tiếp thị</td>
-              <td className="border border-black p-1.5 text-center">25.0</td>
+              <td className="border border-black p-1.5 text-center">{partBMax.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center font-bold">{partBScore.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center">{((partBScore / 25.0) * 100).toFixed(1)}%</td>
+              <td className="border border-black p-1.5 text-center">{((partBScore / partBMax) * 100).toFixed(1)}%</td>
               <td className="border border-black p-1.5 text-[11pt]">
-                {getExp('TC-B.1.2', 'Hệ thống phân phối siêu thị, tem nhãn mã vạch GS1 và QR truy xuất nguồn gốc.')}
+                {getExp(criteriaGroups[1]?.indicators[0]?.code || 'TC-B.1.2', 'Hệ thống phân phối siêu thị, tem nhãn mã vạch GS1 và QR truy xuất nguồn gốc.')}
               </td>
             </tr>
             <tr>
               <td className="border border-black p-1.5 font-bold">Phần C: Chất lượng sản phẩm</td>
-              <td className="border border-black p-1.5 text-center">35.0</td>
+              <td className="border border-black p-1.5 text-center">{partCMax.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center font-bold">{partCScore.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center">{((partCScore / 35.0) * 100).toFixed(1)}%</td>
+              <td className="border border-black p-1.5 text-center">{((partCScore / partCMax) * 100).toFixed(1)}%</td>
               <td className="border border-black p-1.5 text-[11pt]">
-                {getExp('TC-C.2.1', 'Chứng nhận VietGAP, kiểm soát dư lượng BVTV định kỳ và bảo hộ nhãn hiệu.')}
+                {getExp(criteriaGroups[2]?.indicators[0]?.code || 'TC-C.2.1', 'Chứng nhận VietGAP, kiểm soát dư lượng BVTV định kỳ và bảo hộ nhãn hiệu.')}
               </td>
             </tr>
             <tr className="bg-slate-50 font-bold">
               <td className="border border-black p-1.5 uppercase text-center">TỔNG ĐIỂM TỰ ĐÁNH GIÁ</td>
-              <td className="border border-black p-1.5 text-center">100.0</td>
+              <td className="border border-black p-1.5 text-center">{totalMaxScore.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center text-[13pt] font-black">{totalScore.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center">{((totalScore / 100.0) * 100).toFixed(1)}%</td>
+              <td className="border border-black p-1.5 text-center">{((totalScore / totalMaxScore) * 100).toFixed(1)}%</td>
               <td className="border border-black p-1.5 text-center font-bold">ĐỀ NGHỊ PHÂN HẠNG {dossier.targetStar || 4} SAO OCOP</td>
             </tr>
           </tbody>

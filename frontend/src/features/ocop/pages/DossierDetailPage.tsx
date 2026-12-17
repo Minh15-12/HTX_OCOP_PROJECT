@@ -106,8 +106,10 @@ export const DossierDetailPage: React.FC = () => {
       {vm.activeTab === 'self_eval' && (
         <DossierSelfEvalTab
           calculation={vm.calculation}
+          criteriaGroups={vm.criteriaGroups}
           criteriaScores={vm.criteriaScores}
           explanations={vm.criteriaExplanations}
+          scoreSuggestionsMap={vm.scoreSuggestionsMap}
           evidences={vm.allEvidences}
           rawMaterialInfo={dossier.rawMaterialInfo}
           onEditRawMaterial={() => vm.setIsRawMaterialModalOpen(true)}

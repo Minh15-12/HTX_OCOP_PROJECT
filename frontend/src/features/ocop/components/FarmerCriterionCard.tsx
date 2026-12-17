@@ -6,6 +6,11 @@ import {
 import { CriterionStatusBadge } from './CriterionStatusBadge';
 import { SmartSuggestionButton } from './SmartSuggestionButton';
 import { EvidenceItem } from '@/services/ocopService';
+import {
+  getEvidenceExpiryLabel,
+  isEvidenceValidForMandatory,
+  isSystemVerifiedEvidence,
+} from '../utils/evidenceHelpers';
 import { 
   FileCheck, 
   AlertCircle, 
@@ -16,8 +21,17 @@ import {
   Eye,
   Plus,
   Lock,
-  Edit3
+  Edit3,
+  Database,
+  Upload,
+  AlertTriangle
 } from 'lucide-react';
+
+interface LiveSuggestion {
+  suggestedScore: number;
+  reason: string;
+  dataSource?: string;
+}
 
 interface FarmerCriterionCardProps {
   indicator: CriterionIndicator;
@@ -29,6 +43,8 @@ interface FarmerCriterionCardProps {
   linkedEvidences?: EvidenceItem[];
   onViewEvidenceDetail?: (evidence: EvidenceItem) => void;
   onAttachEvidence?: () => void;
+  liveSuggestion?: LiveSuggestion;
+  activePreviewEvidenceId?: string | null;
   isReadOnly?: boolean;
   className?: string;
 }
@@ -43,13 +59,19 @@ export const FarmerCriterionCard: React.FC<FarmerCriterionCardProps> = ({
   linkedEvidences = [],
   onViewEvidenceDetail,
   onAttachEvidence,
+  liveSuggestion,
+  activePreviewEvidenceId = null,
   isReadOnly = false,
   className = '',
 }) => {
   const [showPlainHelp, setShowPlainHelp] = useState<boolean>(false);
-  const effectiveHasEvidence = hasEvidence !== undefined ? hasEvidence : linkedEvidences.length > 0;
+  const validLinkedEvidences = linkedEvidences.filter(isEvidenceValidForMandatory);
+  const effectiveHasEvidence = hasEvidence !== undefined ? hasEvidence : validLinkedEvidences.length > 0;
   const badgeInfo = getCriterionBadgeStatus(indicator, selectedScore, effectiveHasEvidence);
-  const isAppliedSuggestion = selectedScore === indicator.smartSuggestion.suggestedScore;
+  const effectiveSuggestion = liveSuggestion || indicator.smartSuggestion;
+  const isAppliedSuggestion = selectedScore === effectiveSuggestion.suggestedScore;
+  const hasDiscrepancy =
+    selectedScore !== undefined && selectedScore > effectiveSuggestion.suggestedScore;
 
   return (
     <div
@@ -254,37 +276,102 @@ export const FarmerCriterionCard: React.FC<FarmerCriterionCardProps> = ({
         </div>
 
         {linkedEvidences.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {linkedEvidences.map((ev) => (
-              <div
-                key={ev.id}
-                onClick={() => onViewEvidenceDetail?.(ev)}
-                className="p-2.5 bg-slate-50 hover:bg-emerald-50/70 border border-slate-200 hover:border-emerald-300 rounded-xl flex items-center justify-between gap-2 transition-all cursor-pointer group"
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <FileText className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-slate-800 truncate group-hover:text-emerald-900">
-                      {ev.title}
-                    </p>
-                    <div className="flex items-center gap-1 text-[10px] text-slate-400 font-mono">
-                      <span>{ev.fileSize || '2.1 MB'}</span>
-                      <span>&bull;</span>
-                      <span className="truncate max-w-[110px]" title={ev.fileHashSha256}>
-                        {ev.fileHashSha256 ? `${ev.fileHashSha256.slice(0, 8)}...` : 'SHA-256'}
-                      </span>
+          <div className="grid grid-cols-1 gap-2">
+            {linkedEvidences.map((ev) => {
+              const isSystem = isSystemVerifiedEvidence(ev);
+              const isValid = isEvidenceValidForMandatory(ev);
+              const expiry = getEvidenceExpiryLabel(ev);
+              const isActivePreview = activePreviewEvidenceId === ev.id;
+
+              return (
+                <div
+                  key={ev.id}
+                  onClick={() => onViewEvidenceDetail?.(ev)}
+                  className={`p-2.5 rounded-xl flex items-center justify-between gap-2 transition-all cursor-pointer group border ${
+                    isActivePreview
+                      ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-200'
+                      : !isValid
+                      ? 'bg-rose-50/70 border-rose-200 hover:border-rose-300'
+                      : 'bg-slate-50 hover:bg-emerald-50/70 border-slate-200 hover:border-emerald-300'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                    <FileText
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        !isValid ? 'text-rose-600' : 'text-emerald-600'
+                      }`}
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-xs font-bold text-slate-800 break-words whitespace-normal group-hover:text-emerald-900">
+                        {ev.title}
+                      </p>
+                      <div className="flex items-center flex-wrap gap-1.5 text-[10px]">
+                        {isSystem ? (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold border border-emerald-200">
+                            <Database className="w-2.5 h-2.5" />
+                            CSDL HTX
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 text-blue-800 font-bold border border-blue-200">
+                            <Upload className="w-2.5 h-2.5" />
+                            Tệp ngoài
+                          </span>
+                        )}
+
+                        {(ev.status === 'INVALID' || ev.verificationStatus === 'REJECTED') && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-extrabold border border-rose-200">
+                            Đã từ chối
+                          </span>
+                        )}
+                        {ev.verificationStatus === 'VERIFIED' && isValid && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-200">
+                            Đã thẩm định
+                          </span>
+                        )}
+
+                        {expiry && (
+                          <span
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded font-bold border ${
+                              expiry.tone === 'rose'
+                                ? 'bg-rose-100 text-rose-800 border-rose-200'
+                                : expiry.tone === 'amber'
+                                ? 'bg-amber-100 text-amber-800 border-amber-200'
+                                : 'bg-slate-100 text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            {expiry.label}
+                          </span>
+                        )}
+
+                        <span className="text-slate-400 font-mono">{ev.fileSize || '0 KB'}</span>
+                        <span className="text-slate-300">&bull;</span>
+                        <span className="text-slate-400 font-mono" title={ev.fileHashSha256}>
+                          {ev.fileHashSha256 ? `${ev.fileHashSha256.slice(0, 8)}...` : 'SHA-256'}
+                        </span>
+                      </div>
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    className={`p-1.5 rounded-lg transition shrink-0 ${
+                      isActivePreview
+                        ? 'bg-emerald-600 text-white'
+                        : 'hover:bg-emerald-100 text-emerald-700'
+                    }`}
+                    title="Bấm để xem văn bản số hóa bên khung phải"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="p-1 hover:bg-emerald-100 text-emerald-700 rounded-lg transition shrink-0"
-                  title="Bấm để xem văn bản số hóa"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                </button>
+              );
+            })}
+
+            {!effectiveHasEvidence && (
+              <div className="p-2 bg-rose-50 border border-rose-200 rounded-xl text-[11px] text-rose-800 font-semibold flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                <span>Minh chứng hiện tại đã hết hạn hoặc bị từ chối — cần bổ sung/cập nhật để hợp lệ.</span>
               </div>
-            ))}
+            )}
           </div>
         ) : (
           <div className="p-2.5 bg-amber-50/70 border border-amber-200/80 rounded-xl flex items-center justify-between text-xs text-amber-900">
@@ -304,19 +391,31 @@ export const FarmerCriterionCard: React.FC<FarmerCriterionCardProps> = ({
 
       {/* Smart Suggestion Assistant Footer */}
       {!isReadOnly && (
-        <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <SmartSuggestionButton
-            suggestedScore={indicator.smartSuggestion.suggestedScore}
-            reason={indicator.smartSuggestion.reason}
-            dataSource={indicator.smartSuggestion.dataSource}
-            isApplied={isAppliedSuggestion}
-            onApply={() => onSelectScore(indicator.smartSuggestion.suggestedScore)}
-            size="sm"
-          />
+        <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <SmartSuggestionButton
+              suggestedScore={effectiveSuggestion.suggestedScore}
+              reason={effectiveSuggestion.reason}
+              dataSource={effectiveSuggestion.dataSource}
+              isApplied={isAppliedSuggestion}
+              onApply={() => onSelectScore(effectiveSuggestion.suggestedScore)}
+              size="sm"
+            />
 
-          <span className="text-[11px] text-slate-400 italic">
-            Gợi ý tự động từ nguồn dữ liệu thực tế HTX
-          </span>
+            <span className="text-[11px] text-slate-400 italic">
+              {liveSuggestion ? 'Đồng bộ trực tiếp từ API dữ liệu HTX' : 'Gợi ý tham chiếu theo bộ tiêu chí'}
+            </span>
+          </div>
+
+          {hasDiscrepancy && (
+            <div className="p-2 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>
+                Điểm tự chấm (<strong>{selectedScore?.toFixed(1)}đ</strong>) đang cao hơn mức dữ liệu CSDL gợi ý (
+                <strong>{effectiveSuggestion.suggestedScore.toFixed(1)}đ</strong>). Hãy đảm bảo có minh chứng bổ sung giải trình.
+              </span>
+            </div>
+          )}
         </div>
       )}
     </div>
