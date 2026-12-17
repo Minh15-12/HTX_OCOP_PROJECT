@@ -10,7 +10,12 @@ use Modules\Audit\Application\Services\AuditService;
 use Modules\Ocop\Criteria\Application\DTOs\CreateCriteriaVersionDTO;
 use Modules\Ocop\Criteria\Application\DTOs\UpdateCriteriaVersionDTO;
 use Modules\Ocop\Criteria\Domain\Entities\CriteriaVersion;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriterionModel;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\MandatoryConditionModel;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\ScoringRuleModel;
 
 class CriteriaVersionService
 {
@@ -186,5 +191,107 @@ class CriteriaVersionService
         );
 
         return $version->fresh(['groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']);
+    }
+
+    public function cloneVersion(
+        string $sourceId,
+        string $versionCode,
+        string $name,
+        ?string $effectiveFrom = null,
+        ?string $effectiveTo = null,
+        mixed $sourceReference = null
+    ): CriteriaVersionModel {
+        $source = $this->getVersionById($sourceId);
+
+        if (CriteriaVersionModel::where('version_code', $versionCode)->exists()) {
+            throw new DomainException("Mã phiên bản tiêu chí [{$versionCode}] đã tồn tại trong hệ thống", 'DUPLICATE_VERSION_CODE', null, 409);
+        }
+
+        $cloned = DB::transaction(function () use ($source, $versionCode, $name, $effectiveFrom, $effectiveTo, $sourceReference) {
+            $newVersion = CriteriaVersionModel::create([
+                'id' => (string) Str::uuid(),
+                'version_code' => $versionCode,
+                'name' => $name,
+                'effective_from' => $effectiveFrom ?? now()->toDateString(),
+                'effective_to' => $effectiveTo,
+                'source_reference' => $sourceReference ?? $source->source_reference,
+                'status' => 'DRAFT',
+            ]);
+
+            foreach ($source->groups as $group) {
+                $newGroup = CriteriaGroupModel::create([
+                    'id' => (string) Str::uuid(),
+                    'criteria_version_id' => $newVersion->id,
+                    'code' => $group->code,
+                    'name' => $group->name,
+                    'description' => $group->description,
+                    'display_order' => $group->display_order,
+                ]);
+
+                foreach ($group->criteria as $criterion) {
+                    $newCriterion = CriterionModel::create([
+                        'id' => (string) Str::uuid(),
+                        'criteria_group_id' => $newGroup->id,
+                        'code' => $criterion->code,
+                        'name' => $criterion->name,
+                        'description' => $criterion->description,
+                        'max_score' => $criterion->max_score,
+                        'mandatory' => $criterion->mandatory,
+                        'display_order' => $criterion->display_order,
+                    ]);
+
+                    foreach ($criterion->indicators as $indicator) {
+                        IndicatorModel::create([
+                            'id' => (string) Str::uuid(),
+                            'criterion_id' => $newCriterion->id,
+                            'code' => $indicator->code,
+                            'name' => $indicator->name,
+                            'description' => $indicator->description,
+                            'max_score' => $indicator->max_score,
+                            'mandatory' => $indicator->mandatory,
+                            'evidence_requirement' => $indicator->evidence_requirement,
+                            'display_order' => $indicator->display_order,
+                        ]);
+                    }
+                }
+            }
+
+            foreach ($source->scoringRules as $rule) {
+                ScoringRuleModel::create([
+                    'id' => (string) Str::uuid(),
+                    'criteria_version_id' => $newVersion->id,
+                    'rule_code' => $rule->rule_code,
+                    'rule_type' => $rule->rule_type,
+                    'configuration' => $rule->configuration,
+                    'priority' => $rule->priority,
+                    'status' => $rule->status,
+                ]);
+            }
+
+            foreach ($source->mandatoryConditions as $cond) {
+                MandatoryConditionModel::create([
+                    'id' => (string) Str::uuid(),
+                    'criteria_version_id' => $newVersion->id,
+                    'condition_code' => $cond->condition_code,
+                    'name' => $cond->name,
+                    'description' => $cond->description,
+                    'condition_type' => $cond->condition_type,
+                    'configuration' => $cond->configuration,
+                    'blocking' => $cond->blocking,
+                ]);
+            }
+
+            return $newVersion;
+        });
+
+        $this->auditService->log(
+            action: 'CRITERIA_VERSION_CLONED',
+            entityType: 'CriteriaVersion',
+            entityId: $cloned->id,
+            before: ['source_version_id' => $source->id, 'source_version_code' => $source->version_code],
+            after: $cloned->toArray()
+        );
+
+        return $cloned->load(['groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']);
     }
 }
