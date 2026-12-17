@@ -431,8 +431,8 @@ class FarmingLogIcsTriageAndBatchVerifyTest extends TestCase
         $rejectRes->assertStatus(200);
 
         // 1. Notification goes ONLY to farmerA (owner), NOT to farmerA2
-        $this->assertEquals(1, $ctx['farmerA']->notifications()->where('data->type', 'FIELD_LOG_REJECTED')->count());
-        $this->assertEquals(0, $farmerA2->notifications()->where('data->type', 'FIELD_LOG_REJECTED')->count());
+        $this->assertEquals(1, $ctx['farmerA']->notifications()->get()->where('data.type', 'FIELD_LOG_REJECTED')->count());
+        $this->assertEquals(0, $farmerA2->notifications()->get()->where('data.type', 'FIELD_LOG_REJECTED')->count());
 
         // 2. GET /api/v1/farming-logs?status=REJECTED returns the rejected log for farmerA, EMPTY for farmerA2
         $listA1 = $this->actingAs($ctx['farmerA'], 'sanctum')

@@ -2092,7 +2092,7 @@ class FarmingLogService
                 ->whereHas('productionUnit', fn ($q) => $q->where('cooperative_id', $coopId))
                 ->first();
             if ($plot) {
-                $targetMemberIds = MemberPlotAssignmentModel::where('farm_plot_id', $plot->id)
+                $targetMemberIds = MemberPlotAssignmentModel::where('plot_id', $plot->id)
                     ->where('status', 'ACTIVE')
                     ->pluck('member_id')
                     ->filter()
