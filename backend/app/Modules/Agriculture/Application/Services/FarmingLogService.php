@@ -1726,7 +1726,7 @@ class FarmingLogService
         }
     }
 
-    private function calculateGpsDistanceToPlot(FarmPlotModel $plot, ?float $lat, ?float $lon, float $toleranceMeters = 50.0): array
+    public function calculateGpsDistanceToPlot(FarmPlotModel $plot, ?float $lat, ?float $lon, float $toleranceMeters = 50.0): array
     {
         if ($lat === null || $lon === null) {
             return ['distance' => null, 'verified' => true];

@@ -416,24 +416,33 @@ export const IcsFailedChecksDiffCol: React.FC<IcsFailedChecksDiffColProps> = ({
                     </div>
                   </div>
 
-                  {canReview && (isFail || isWarn) && (log.status || 'SUBMITTED') === 'SUBMITTED' && (
-                    <button
-                      type="button"
-                      onClick={() => onToggleDismissCheck(chk.code)}
-                      title={
-                        isDismissed
-                          ? 'Khôi phục cảnh báo này'
-                          : 'Đánh dấu là báo động giả / ngoại lệ hợp lệ ngoài thực địa'
-                      }
-                      className={`shrink-0 px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition ${
-                        isDismissed
-                          ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
-                          : 'bg-white/90 border-current/25 text-slate-700 hover:bg-white'
-                      }`}
-                    >
-                      {isDismissed ? <Undo2 className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                      <span>{isDismissed ? 'Hoàn tác' : 'Báo động giả'}</span>
-                    </button>
+                  {canReview &&
+                    (isFail || isWarn) &&
+                    chk.code !== 'policy_spraying_review' &&
+                    (log.status || 'SUBMITTED') === 'SUBMITTED' && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleDismissCheck(chk.code)}
+                        title={
+                          isDismissed
+                            ? 'Khôi phục cảnh báo này'
+                            : 'Đánh dấu là báo động giả / ngoại lệ hợp lệ ngoài thực địa'
+                        }
+                        className={`shrink-0 px-2 py-1 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer transition ${
+                          isDismissed
+                            ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                            : 'bg-white/90 border-current/25 text-slate-700 hover:bg-white'
+                        }`}
+                      >
+                        {isDismissed ? <Undo2 className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                        <span>{isDismissed ? 'Hoàn tác' : 'Báo động giả'}</span>
+                      </button>
+                    )}
+
+                  {chk.code === 'policy_spraying_review' && (
+                    <span className="shrink-0 px-2 py-0.5 rounded-md bg-amber-100/90 border border-amber-300 text-amber-900 text-[9.5px] font-black">
+                      Quy chế bắt buộc
+                    </span>
                   )}
                 </div>
 

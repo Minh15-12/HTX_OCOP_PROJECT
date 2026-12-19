@@ -7,9 +7,7 @@ import {
   FilePlus2,
   History,
   Lock,
-  Pencil,
   RotateCcw,
-  Trash2,
 } from 'lucide-react';
 import type { FarmingLog } from '@/types/agriculture';
 import {
@@ -30,10 +28,10 @@ interface IcsInlineInspectionPanelProps {
   onReject: (log: FarmingLog, reason: string) => Promise<void>;
   onSelectPhoto: (url: string) => void;
   onOpenDetailModal: (log: FarmingLog) => void;
-  onOpenEditModal: (log: FarmingLog) => void;
-  onOpenDeleteModal: (log: FarmingLog) => void;
+  onOpenEditModal?: (log: FarmingLog) => void;
+  onOpenDeleteModal?: (log: FarmingLog) => void;
   onUnverifyLog: (log: FarmingLog) => void;
-  onCorrectOrVoidLog: (log: FarmingLog) => void;
+  onCorrectOrVoidLog: (log: FarmingLog, initialTab?: 'CORRECT' | 'VOID') => void;
   onOpenAmendmentModal: (log: FarmingLog) => void;
   onRefresh: () => void;
   focusRejectSignal?: number;
@@ -50,8 +48,6 @@ export const IcsInlineInspectionPanel: React.FC<IcsInlineInspectionPanelProps> =
   onReject,
   onSelectPhoto,
   onOpenDetailModal,
-  onOpenEditModal,
-  onOpenDeleteModal,
   onUnverifyLog,
   onCorrectOrVoidLog,
   onOpenAmendmentModal,
@@ -194,33 +190,27 @@ export const IcsInlineInspectionPanel: React.FC<IcsInlineInspectionPanelProps> =
           {/* Thao tác quản trị vòng đời bổ sung */}
           {!isSeasonReadOnly && (
             <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100 text-[10.5px]">
-              {!isVoided && (statusUpper === 'REJECTED' || statusUpper === 'SUBMITTED') && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onCorrectOrVoidLog(log)}
-                    className="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <History className="w-3 h-3" />
-                    <span>Sửa &amp; Giải trình / Void</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenEditModal(log)}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Pencil className="w-3 h-3" />
-                    <span>Sửa</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onOpenDeleteModal(log)}
-                    className="px-2.5 py-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-700 font-bold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                    <span>Xóa</span>
-                  </button>
-                </>
+              {!isVoided && statusUpper === 'SUBMITTED' && canReview && (
+                <button
+                  type="button"
+                  onClick={() => onCorrectOrVoidLog(log, 'VOID')}
+                  title="Hủy mềm phiếu trùng/ghi nhầm và bảo toàn chuỗi kiểm toán SHA-256"
+                  className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-800 font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Ban className="w-3 h-3" />
+                  <span>Hủy mềm (Void)</span>
+                </button>
+              )}
+
+              {!isVoided && statusUpper === 'REJECTED' && (
+                <button
+                  type="button"
+                  onClick={() => onCorrectOrVoidLog(log, 'CORRECT')}
+                  className="px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <History className="w-3 h-3" />
+                  <span>Sửa &amp; Giải trình / Void</span>
+                </button>
               )}
 
               {statusUpper === 'VERIFIED' && (

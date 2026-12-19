@@ -169,7 +169,7 @@ export const FarmingLogsPage: React.FC = () => {
           onOpenDeleteModal={data.setLogToDelete}
           onSelectPhoto={data.setSelectedPhoto}
           onUnverifyLog={data.handleUnverifyLog}
-          onCorrectOrVoidLog={data.setCorrectModalLog}
+          onCorrectOrVoidLog={data.openCorrectOrVoidModal}
           onOpenAmendmentModal={data.setAmendmentModalLog}
           onRefresh={data.invalidateLogQueries}
         />
@@ -213,7 +213,7 @@ export const FarmingLogsPage: React.FC = () => {
         }}
         onVerifyLog={data.handleVerifyLog}
         onRejectLog={data.handleOpenRejectModal}
-        onOpenCorrectFromDetail={(log) => data.setCorrectModalLog(log)}
+        onOpenCorrectFromDetail={(log) => data.openCorrectOrVoidModal(log, 'CORRECT')}
         onOpenAmendFromDetail={(log) => data.setAmendmentModalLog(log)}
         selectedLogForEdit={data.selectedLogForEdit}
         onCloseEditModal={() => data.setSelectedLogForEdit(null)}
@@ -271,6 +271,7 @@ export const FarmingLogsPage: React.FC = () => {
         isOpen={!!data.correctModalLog}
         onClose={() => data.setCorrectModalLog(null)}
         log={data.correctModalLog}
+        initialTab={data.correctModalTab}
         onSuccess={data.invalidateLogQueries}
       />
     </div>

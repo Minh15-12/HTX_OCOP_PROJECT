@@ -123,9 +123,11 @@ export const IcsEvidenceAndDecisionCol: React.FC<IcsEvidenceAndDecisionColProps>
   const statusUpper = (log.status || 'SUBMITTED').toUpperCase();
   const isSelfCreated = Boolean(currentUserId && log.performed_by && log.performed_by === currentUserId);
   const checks = log.precheck_results?.checks || [];
-  const remainingFailChecks = checks.filter((c) => c.status === 'FAIL' && !dismissedChecks.includes(c.code));
+  const failChecks = checks.filter((c) => c.status === 'FAIL');
+  const dismissedFailChecks = failChecks.filter((c) => dismissedChecks.includes(c.code));
   const needsRedOverrideNote =
-    (log.ics_risk_tier === 'RED' && remainingFailChecks.length > 0) ||
+    (log.ics_risk_tier === 'RED' && failChecks.length > 0) ||
+    dismissedFailChecks.length > 0 ||
     log.compatibility_status === 'CRITICAL_CONFLICT';
 
   const contextRejectChips = useMemo(() => buildContextRejectChips(checks), [checks]);
@@ -173,10 +175,15 @@ export const IcsEvidenceAndDecisionCol: React.FC<IcsEvidenceAndDecisionColProps>
     if (needsRedOverrideNote) {
       if (redApproveReason.trim().length < 5) {
         showToast(
-          'Phiếu vẫn còn lỗi Luồng Đỏ chưa bác bỏ: Vui lòng chọn hoặc nhập lý do duyệt ngoại lệ (≥5 ký tự).',
+          dismissedFailChecks.length > 0
+            ? 'Đã bác bỏ lỗi mức Đỏ (FAIL): Vui lòng nhập lý do xác minh cụ thể (≥5 ký tự) trước khi Phê chuẩn.'
+            : 'Phiếu Luồng Đỏ có lỗi FAIL: Vui lòng chọn hoặc nhập lý do duyệt ngoại lệ (≥5 ký tự).',
           'warning'
         );
         return;
+      }
+      if (effectiveDismissed.length > 0) {
+        noteParts.push(`[Bác bỏ cảnh báo: ${effectiveDismissed.join(', ')}]`);
       }
       noteParts.push(`[Duyệt ngoại lệ Luồng Đỏ] ${redApproveReason.trim()}`);
     }

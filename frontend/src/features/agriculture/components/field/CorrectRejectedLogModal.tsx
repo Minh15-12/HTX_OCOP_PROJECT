@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { X, AlertTriangle, RotateCcw, Ban, Save, Loader2, Camera, ZoomIn } from 'lucide-react';
+import { X, AlertTriangle, RotateCcw, Ban, Save, Loader2, Camera, ZoomIn, MapPin } from 'lucide-react';
 import type { FarmingLog, FarmingLogItem } from '@/types/agriculture';
 import {
   calculateSafeHarvestDate,
@@ -27,6 +27,7 @@ interface CorrectRejectedLogModalProps {
   isOpen: boolean;
   onClose: () => void;
   log: FarmingLog | null;
+  initialTab?: 'CORRECT' | 'VOID';
   onSuccess: () => void;
 }
 
@@ -34,6 +35,7 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
   isOpen,
   onClose,
   log,
+  initialTab = 'CORRECT',
   onSuccess,
 }) => {
   const { showToast } = useToast();
@@ -69,6 +71,11 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
   const [voidReason, setVoidReason] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
   const [isCompressingPhoto, setIsCompressingPhoto] = useState(false);
+  const [gpsLatitude, setGpsLatitude] = useState<number | null>(null);
+  const [gpsLongitude, setGpsLongitude] = useState<number | null>(null);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsUpdated, setGpsUpdated] = useState(false);
+  const [gpsFeedback, setGpsFeedback] = useState<string | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -86,9 +93,13 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
 
   useEffect(() => {
     if (log && isOpen) {
-      setTab('CORRECT');
+      setTab(initialTab);
       setActivityDate(log.activity_date || '');
       setDescription(log.description || '');
+      setGpsLatitude(log.gps_latitude ?? null);
+      setGpsLongitude(log.gps_longitude ?? null);
+      setGpsUpdated(false);
+      setGpsFeedback(null);
       setWaterVolumeLiters(log.water_volume_liters ? String(log.water_volume_liters) : '');
       setFertigationMethod((log.fertigation_method as any) || (log.activity_type === 'IRRIGATION' ? 'DRIP_EMITTER' : 'DRENCH'));
       setMaterialId(log.material_id || '');
@@ -134,7 +145,7 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
           : []
       );
     }
-  }, [log, isOpen]);
+  }, [log, isOpen, initialTab]);
 
   const actType = log?.activity_type || 'CARE';
   const isSprayMode = actType === 'SPRAYING' || tankMixItems.length > 0;
@@ -234,6 +245,9 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
             }
           : {}),
         attachment_reference: photos.length > 0 ? photos : undefined,
+        ...(gpsUpdated && gpsLatitude !== null && gpsLongitude !== null
+          ? { gps_latitude: gpsLatitude, gps_longitude: gpsLongitude }
+          : {}),
         correction_reason: correctionReason.trim(),
       });
       showToast('Đã lưu phiên bản giải trình và gửi lại ban ICS kiểm tra!', 'success');
@@ -454,6 +468,83 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
                   onAppendDescriptionChip={handleAppendDescriptionChip}
                 />
               )}
+
+              {/* Tọa độ GPS thực địa: cho phép lấy lại khi bị từ chối vì thiếu GPS / lệch ranh giới thửa */}
+              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-700 inline-flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Vị trí GPS tại ruộng</span>
+                    {gpsUpdated && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-black">
+                        Sẽ cập nhật
+                      </span>
+                    )}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {log.plot_geofence?.center_lat != null && log.plot_geofence?.center_lng != null && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGpsLatitude(Number(log.plot_geofence!.center_lat));
+                          setGpsLongitude(Number(log.plot_geofence!.center_lng));
+                          setGpsUpdated(true);
+                          setGpsFeedback(`Đã lấy tọa độ tâm thửa ${log.plot_code || ''}. Hệ thống sẽ tính lại khoảng cách ranh giới khi lưu.`);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-[11px] font-bold cursor-pointer"
+                      >
+                        <MapPin className="w-3 h-3 text-slate-500" />
+                        <span>Dùng GPS thửa {log.plot_code || ''}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={gpsLoading}
+                      onClick={() => {
+                        if (!navigator.geolocation) {
+                          setGpsFeedback('Trình duyệt/thiết bị không hỗ trợ GPS. Vui lòng dùng nút "Dùng GPS thửa" hoặc kiểm tra quyền vị trí.');
+                          return;
+                        }
+                        setGpsLoading(true);
+                        setGpsFeedback(null);
+                        navigator.geolocation.getCurrentPosition(
+                          (pos) => {
+                            setGpsLatitude(Number(pos.coords.latitude.toFixed(6)));
+                            setGpsLongitude(Number(pos.coords.longitude.toFixed(6)));
+                            setGpsUpdated(true);
+                            setGpsLoading(false);
+                            setGpsFeedback(`Đã lấy tọa độ mới (±${Math.round(pos.coords.accuracy)}m). Hệ thống sẽ tự kiểm tra lại ranh giới khi lưu.`);
+                          },
+                          () => {
+                            setGpsLoading(false);
+                            setGpsFeedback('Không lấy được vị trí GPS (hãy bật quyền định vị trên thiết bị hoặc dùng GPS thửa).');
+                          },
+                          { enableHighAccuracy: true, timeout: 10000 }
+                        );
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {gpsLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <MapPin className="w-3 h-3" />}
+                      <span>{gpsLatitude !== null ? 'Lấy lại tọa độ GPS' : 'Lấy tọa độ tại ruộng'}</span>
+                    </button>
+                  </div>
+                </div>
+                <div className="text-[11px] text-slate-600 font-mono flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>
+                    {gpsLatitude !== null && gpsLongitude !== null
+                      ? `Tọa độ: ${gpsLatitude.toFixed(5)}, ${gpsLongitude.toFixed(5)}`
+                      : 'Chưa có tọa độ GPS'}
+                  </span>
+                  {!gpsUpdated && log.gps_distance_to_edge_meters != null && (
+                    <span className={log.gps_distance_to_edge_meters > 50 ? 'text-rose-700 font-sans font-bold' : 'text-emerald-700 font-sans font-bold'}>
+                      Cách mép thửa (cũ): {Number(log.gps_distance_to_edge_meters).toFixed(1)}m
+                    </span>
+                  )}
+                </div>
+                {gpsFeedback && (
+                  <p className="text-[10.5px] font-semibold text-emerald-800">{gpsFeedback}</p>
+                )}
+              </div>
 
               {/* Ảnh hiện trường: xem phóng to ảnh cũ hoặc chụp bổ sung/thay ảnh mới */}
               <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">

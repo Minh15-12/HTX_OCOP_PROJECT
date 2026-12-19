@@ -11,6 +11,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogAmendmentMod
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogItemModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogRevisionModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\MemberPlotAssignmentModel;
@@ -225,8 +226,22 @@ class FarmingLogCorrectionService
             $lat = $payload['gps_latitude'] ?? $payload['gps_lat'] ?? null;
             $lng = $payload['gps_longitude'] ?? $payload['gps_lng'] ?? null;
             if ($lat !== null && $lng !== null) {
-                $scalarFields['gps_latitude'] = (float) $lat;
-                $scalarFields['gps_longitude'] = (float) $lng;
+                $newLat = (float) $lat;
+                $newLng = (float) $lng;
+                $scalarFields['gps_latitude'] = $newLat;
+                $scalarFields['gps_longitude'] = $newLng;
+
+                $plot = $log->plot ?: FarmPlotModel::find($log->plot_id);
+                if ($plot) {
+                    $geoCheck = $this->farmingLogService->calculateGpsDistanceToPlot(
+                        $plot,
+                        $newLat,
+                        $newLng,
+                        (float) $policy->gpsToleranceMeters
+                    );
+                    $scalarFields['gps_distance_to_edge_meters'] = $geoCheck['distance'];
+                    $scalarFields['is_gps_verified'] = $geoCheck['verified'];
+                }
             }
             if ($conflictAck) {
                 $scalarFields['conflict_acknowledged_at'] = now();

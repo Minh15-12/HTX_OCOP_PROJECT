@@ -46,7 +46,7 @@ interface IcsUnifiedTriageTableProps {
   onOpenEditModal: (log: FarmingLog) => void;
   onOpenDeleteModal: (log: FarmingLog) => void;
   onUnverifyLog: (log: FarmingLog) => void;
-  onCorrectOrVoidLog: (log: FarmingLog) => void;
+  onCorrectOrVoidLog: (log: FarmingLog, initialTab?: 'CORRECT' | 'VOID') => void;
   onOpenAmendmentModal: (log: FarmingLog) => void;
   onRefresh: () => void;
   expandedLogId: string | null;

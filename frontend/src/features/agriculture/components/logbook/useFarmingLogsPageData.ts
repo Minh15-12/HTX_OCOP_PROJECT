@@ -121,6 +121,11 @@ export function useFarmingLogsPageData() {
   // Modals & Dossier
   const [amendmentModalLog, setAmendmentModalLog] = useState<FarmingLog | null>(null);
   const [correctModalLog, setCorrectModalLog] = useState<FarmingLog | null>(null);
+  const [correctModalTab, setCorrectModalTab] = useState<'CORRECT' | 'VOID'>('CORRECT');
+  const openCorrectOrVoidModal = (log: FarmingLog, initialTab: 'CORRECT' | 'VOID' = 'CORRECT') => {
+    setCorrectModalTab(initialTab);
+    setCorrectModalLog(log);
+  };
   const [isDossierModalOpen, setIsDossierModalOpen] = useState<boolean>(false);
   const [rejectionModalLog, setRejectionModalLog] = useState<FarmingLog | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string>('');
@@ -713,6 +718,8 @@ export function useFarmingLogsPageData() {
     setAmendmentModalLog,
     correctModalLog,
     setCorrectModalLog,
+    correctModalTab,
+    openCorrectOrVoidModal,
     invalidateLogQueries,
     isExporting,
     isSavingReconciliation,
