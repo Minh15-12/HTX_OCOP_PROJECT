@@ -12,6 +12,8 @@ class UpdateIndicatorDTO extends BaseDTO
         public readonly ?float $maxScore = null,
         public readonly ?bool $mandatory = null,
         public readonly ?array $evidenceRequirement = null,
+        public readonly ?string $metricKey = null,
+        public readonly ?array $requiredEvidenceTags = null,
         public readonly ?int $displayOrder = null
     ) {}
 
@@ -23,6 +25,8 @@ class UpdateIndicatorDTO extends BaseDTO
             maxScore: isset($data['max_score']) ? (float) $data['max_score'] : null,
             mandatory: isset($data['mandatory']) ? (bool) $data['mandatory'] : null,
             evidenceRequirement: isset($data['evidence_requirement']) && is_array($data['evidence_requirement']) ? $data['evidence_requirement'] : null,
+            metricKey: isset($data['metric_key']) ? (string) $data['metric_key'] : null,
+            requiredEvidenceTags: isset($data['required_evidence_tags']) && is_array($data['required_evidence_tags']) ? $data['required_evidence_tags'] : null,
             displayOrder: isset($data['display_order']) ? (int) $data['display_order'] : null
         );
     }

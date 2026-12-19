@@ -22,43 +22,25 @@ class EvidenceDetailResource extends JsonResource
             : ($fileSizeBytes > 0 ? number_format($fileSizeBytes / 1024, 0).' KB' : '0 KB');
 
         $indicatorCode = $primaryIndicator?->code;
-        $suggestedCode = $indicatorCode;
-        if (!$suggestedCode) {
-            $t = mb_strtolower($this->title);
-            if (str_contains($t, '14/xn-nn-ld') || str_contains($t, 'vùng nguyên liệu') || str_contains($t, '01-puc') || str_contains($t, 'vùng chuyên canh')) {
-                $suggestedCode = 'TC-A.1.1';
-            } elseif (str_contains($t, 'lao động') || str_contains($t, 'xã viên') || str_contains($t, 'hđlđ') || str_contains($t, 'việc làm')) {
-                $suggestedCode = 'TC-A.2.1';
-            } elseif (str_contains($t, 'bao tiêu') || str_contains($t, 'saigon co.op') || str_contains($t, 'hộ nông dân') || str_contains($t, 'liên kết chuỗi')) {
-                $suggestedCode = 'TC-A.3.1';
-            } elseif (str_contains($t, 'môi trường') || str_contains($t, 'bvmt') || str_contains($t, 'bao gói')) {
-                $suggestedCode = 'TC-A.4.1';
-            } elseif (str_contains($t, 'winmart') || str_contains($t, 'postmart') || str_contains($t, 'kênh phân phối')) {
-                $suggestedCode = 'TC-B.1.1';
-            } elseif (str_contains($t, 'gs1') || str_contains($t, 'mã vạch') || str_contains($t, '893853123401') || str_contains($t, 'tem qr') || str_contains($t, 'truy xuất')) {
-                $suggestedCode = 'TC-B.1.2';
-            } elseif (str_contains($t, 'câu chuyện') || str_contains($t, 'langbiang') || str_contains($t, 'ấn phẩm')) {
-                $suggestedCode = 'TC-B.2.1';
-            } elseif (str_contains($t, 'quatest') || str_contains($t, 'brix') || str_contains($t, 'thử nghiệm') || str_contains($t, 'dinh dưỡng')) {
-                $suggestedCode = 'TC-C.1.1';
-            } elseif (str_contains($t, 'vietgap') || str_contains($t, 'vinacert') || str_contains($t, '0988/vnc')) {
-                $suggestedCode = 'TC-C.2.1';
-            } elseif (str_contains($t, 'pasteur') || str_contains($t, 'dư lượng') || str_contains($t, 'bvtv') || str_contains($t, 'phi')) {
-                $suggestedCode = 'TC-C.2.2';
-            } elseif (str_contains($t, 'shtt') || str_contains($t, 'nhãn hiệu') || str_contains($t, 'bảo hộ')) {
-                $suggestedCode = 'TC-C.3.1';
-            }
-        }
+        $semanticTag = $this->semantic_tag;
 
-        $catCode = (string) ($indicatorCode ?? $suggestedCode ?? '');
+        // Phân loại theo evidence_type / semantic_tag (không đoán cứng mã TC-* theo từ khóa tiêu đề)
+        $qualityTypes = ['LAB_REPORT', 'CERTIFICATE', 'MC_05_LAB_TEST', 'TEST_RESULT_CERTIFICATE', 'VIETGAP_CERTIFICATE'];
+        $qualityTags = ['LAB_TEST_RESULT', 'QUALITY_CERTIFICATE', 'TEST_RESULT_CERTIFICATE', 'VIETGAP_CERTIFICATE'];
+        $processTypes = ['PROCESS_PHOTO', 'MC_08_ENVIRONMENT', 'MC_06_BARCODE_QR', 'ENVIRONMENTAL_COMMITMENT', 'PACKAGING_AND_QR_LABEL', 'PHI_LOG'];
+        $processTags = ['PROCESS_RECORD', 'ENVIRONMENTAL_COMMITMENT', 'PACKAGING_AND_QR_LABEL', 'PHI_LOG', 'SUPPLY_CONTRACT', 'FARM_PLOT_OR_LAND_USE'];
+
         $category = 'LEGAL';
         $categoryLabel = 'Hồ sơ pháp lý';
-        if (str_starts_with($catCode, 'TC-C.1') || str_starts_with($catCode, 'TC-C.2') || $this->evidence_type === 'LAB_REPORT' || $this->evidence_type === 'CERTIFICATE') {
+        if (in_array($this->evidence_type, $qualityTypes, true) || in_array($semanticTag, $qualityTags, true)) {
             $category = 'QUALITY';
             $categoryLabel = 'Chất lượng & ATTP';
-        } elseif (str_starts_with($catCode, 'TC-A.4') || str_starts_with($catCode, 'TC-B') || str_starts_with($catCode, 'TC-A.3') || $this->evidence_type === 'PROCESS_PHOTO') {
+        } elseif (in_array($this->evidence_type, $processTypes, true) || in_array($semanticTag, $processTags, true)) {
             $category = 'PROCESS';
-            $categoryLabel = 'Quy trình canh tác';
+            $categoryLabel = 'Quy trình canh tác & chuỗi cung ứng';
+        } elseif (in_array($semanticTag, ['IP_TRADEMARK_CERTIFICATE', 'IP_CERTIFICATE'], true)) {
+            $category = 'LEGAL';
+            $categoryLabel = 'Sở hữu trí tuệ & pháp lý';
         }
 
         $today = now()->toDateString();
@@ -89,6 +71,7 @@ class EvidenceDetailResource extends JsonResource
             }),
             'title' => $this->title,
             'evidence_type' => $this->evidence_type,
+            'semantic_tag' => $semanticTag,
             'source_type' => $this->source_type,
             'status' => $this->status,
             'rejection_reason' => $this->rejection_reason,

@@ -7,6 +7,8 @@ interface SmartSuggestionButtonProps {
   reason?: string;
   dataSource?: string;
   isApplied?: boolean;
+  disabled?: boolean;
+  disabledHint?: string;
   className?: string;
   size?: 'sm' | 'md' | 'lg';
 }
@@ -17,6 +19,8 @@ export const SmartSuggestionButton: React.FC<SmartSuggestionButtonProps> = ({
   reason,
   dataSource,
   isApplied = false,
+  disabled = false,
+  disabledHint,
   className = '',
   size = 'md',
 }) => {
@@ -30,13 +34,16 @@ export const SmartSuggestionButton: React.FC<SmartSuggestionButtonProps> = ({
     <div className={`inline-flex flex-col gap-1 ${className}`}>
       <button
         type="button"
-        onClick={onApply}
+        onClick={disabled ? undefined : onApply}
+        disabled={disabled}
+        title={disabled && disabledHint ? disabledHint : reason ? `Căn cứ: ${reason}` : 'Tự động phân tích dữ liệu HTX để điền điểm tối ưu'}
         className={`group font-black rounded-xl border transition-all flex items-center justify-center gap-2 shadow-xs active:scale-98 ${sizeClasses[size]} ${
-          isApplied
+          disabled
+            ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed shadow-none'
+            : isApplied
             ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
-            : 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white border-amber-600 hover:shadow-amber-200'
+            : 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white border-amber-600 hover:shadow-amber-200 cursor-pointer'
         }`}
-        title={reason ? `Căn cứ: ${reason}` : 'Tự động phân tích dữ liệu HTX để điền điểm tối ưu'}
       >
         {isApplied ? (
           <>

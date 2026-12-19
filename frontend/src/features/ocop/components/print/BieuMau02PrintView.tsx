@@ -450,6 +450,37 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
           </tbody>
         </table>
 
+        {/* Bảng chi tiết chỉ tiêu động theo đúng phiên bản tiêu chí của hồ sơ */}
+        <table className="w-full border-collapse border border-black text-[11pt] mt-3">
+          <thead>
+            <tr className="bg-slate-50 font-bold">
+              <th className="border border-black p-1 text-center w-10">STT</th>
+              <th className="border border-black p-1 text-center w-28">Mã chỉ tiêu</th>
+              <th className="border border-black p-1">Nội dung chỉ tiêu</th>
+              <th className="border border-black p-1 text-center w-20">Điểm tối đa</th>
+              <th className="border border-black p-1 text-center w-20">Điểm tự chấm</th>
+              <th className="border border-black p-1">Căn cứ minh chứng</th>
+            </tr>
+          </thead>
+          <tbody>
+            {criteriaGroups.flatMap((g) => g.indicators).map((ind, idx) => (
+              <tr key={ind.code}>
+                <td className="border border-black p-1 text-center">{idx + 1}</td>
+                <td className="border border-black p-1 font-bold">
+                  {ind.code}
+                  {ind.isMandatory ? ' (*)' : ''}
+                </td>
+                <td className="border border-black p-1">{ind.name}</td>
+                <td className="border border-black p-1 text-center">{Number(ind.maxScore ?? 0).toFixed(1)}</td>
+                <td className="border border-black p-1 text-center font-bold">
+                  {Number(scores[ind.code] ?? 0).toFixed(1)}
+                </td>
+                <td className="border border-black p-1 text-[10.5pt]">{getExp(ind.code)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+
         {/* Verbatim 14 Evidence Table from docx */}
         <div className="pt-2">
           <p className="font-bold text-[12.5pt] mb-1">

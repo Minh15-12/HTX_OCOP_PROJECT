@@ -46,7 +46,7 @@ export function useDossierDetailData() {
   });
 
   const scoreSuggestionsMap = useMemo(() => {
-    const map: Record<string, { suggestedScore: number; reason: string; dataSource?: string }> = {};
+    const map: Record<string, { suggestedScore: number; reason: string; dataSource?: string; mandatoryFloor?: number }> = {};
     const rawSuggestions = apiScoreSuggestions?.suggestions;
     const entries: any[] = Array.isArray(rawSuggestions)
       ? rawSuggestions
@@ -65,6 +65,7 @@ export function useDossierDetailData() {
           suggestedScore: val,
           reason: String(s.reason || 'Gợi ý tính toán từ dữ liệu thực tế HTX'),
           dataSource: s.data_source || 'CSDL HTX (Live)',
+          mandatoryFloor: s.mandatory_floor != null ? Number(s.mandatory_floor) : undefined,
         };
       }
     });

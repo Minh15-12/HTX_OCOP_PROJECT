@@ -21,6 +21,7 @@ class UploadEvidenceRequest extends FormRequest
             'valid_from' => ['nullable', 'date'],
             'valid_to' => ['nullable', 'date', 'after_or_equal:valid_from'],
             'indicator_id' => ['nullable', 'string', 'max:50'],
+            'semantic_tag' => ['nullable', 'string', 'max:100'],
         ];
     }
 }

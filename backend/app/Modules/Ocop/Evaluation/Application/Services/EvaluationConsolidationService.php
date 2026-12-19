@@ -8,6 +8,8 @@ use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\MandatoryConditionModel;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\ScoringRuleModel;
 use Modules\Ocop\Evaluation\Domain\Entities\ConsolidatedResult;
 use Modules\Ocop\Evaluation\Domain\Entities\ProposedClassification;
 use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\ConsolidatedResultModel;
@@ -26,6 +28,7 @@ class EvaluationConsolidationService
     {
         $session = EvaluationSessionModel::with([
             'application' => fn ($q) => $q->withoutTenantScope(),
+            'application.criteriaVersion',
             'councilLevel',
             'assignments',
         ])->find($sessionId);
@@ -78,6 +81,19 @@ class EvaluationConsolidationService
             // Fetch all scores for these assignments
             $scores = EvaluatorScoreModel::whereIn('assignment_id', $assignmentIds)->get();
 
+            // Ngưỡng lệch điểm giám khảo đọc động từ scoring_rules (mặc định 10.00)
+            $versionId = $session->application?->criteria_version_id;
+            $discrepancyTolerance = 10.0;
+            if ($versionId) {
+                $toleranceRule = ScoringRuleModel::where('criteria_version_id', $versionId)
+                    ->where('rule_type', 'DISCREPANCY_TOLERANCE')
+                    ->first();
+                $cfgTolerance = $toleranceRule?->configuration['tolerance'] ?? null;
+                if (is_numeric($cfgTolerance)) {
+                    $discrepancyTolerance = (float) $cfgTolerance;
+                }
+            }
+
             // Group scores by indicator_id
             $indicatorScores = $scores->groupBy('indicator_id');
 
@@ -93,7 +109,7 @@ class EvaluationConsolidationService
 
                 $maxScore = $scoreValues->max();
                 $minScore = $scoreValues->min();
-                if (($maxScore - $minScore) > 10.00) {
+                if (($maxScore - $minScore) > $discrepancyTolerance) {
                     $discrepancyDetected = true;
                     $discrepancyIndicators[] = $indicatorId;
                 }
@@ -133,11 +149,18 @@ class EvaluationConsolidationService
                 ]);
             }
 
-            // Determine Raw Star Classification
-            $rawClassification = ProposedClassification::calculateRawClassification($totalScore);
+            // Determine Raw Star Classification theo ngưỡng cấu hình của phiên bản tiêu chí
+            $thresholds = self::resolveStarThresholds($session->application?->criteriaVersion?->star_thresholds);
+            $rawClassification = ProposedClassification::calculateRawClassificationWithThresholds($totalScore, $thresholds);
 
             // Check mandatory star-limit indicators algorithm (scoped to application criteria version)
             $versionId = $session->application?->criteria_version_id;
+            $conditionMap = MandatoryConditionModel::query()
+                ->where('criteria_version_id', $versionId)
+                ->get()
+                ->filter(fn ($c) => is_array($c->configuration) && !empty($c->configuration['indicator_code']))
+                ->keyBy(fn ($c) => $c->configuration['indicator_code']);
+
             $mandatoryIndicators = IndicatorModel::query()
                 ->where('mandatory', true)
                 ->when($versionId, function ($q) use ($versionId) {
@@ -148,8 +171,13 @@ class EvaluationConsolidationService
 
             foreach ($mandatoryIndicators as $mInd) {
                 $avg = $indicatorAverages[$mInd->id] ?? 0.0;
-                if ($avg <= 0.0) {
-                    $failedMandatory[] = $mInd->name ?? $mInd->code ?? $mInd->id;
+                $condition = $conditionMap->get($mInd->code);
+                $minScore = $condition
+                    ? (float) ($condition->configuration['min_score'] ?? 0.0)
+                    : 0.0;
+                if ($avg < $minScore) {
+                    $failedMandatory[] = trim(($mInd->name ?? $mInd->code)
+                        .($minScore > 0.0 ? " (điểm TB {$avg}/ngưỡng tối thiểu {$minScore})" : ''));
                 }
             }
 
@@ -157,11 +185,12 @@ class EvaluationConsolidationService
             $reasons = [];
 
             if ($discrepancyDetected) {
-                $reasons[] = 'CẢNH BÁO: Phát hiện độ lệch điểm giữa các giám khảo vượt quá 10.00 điểm (SCORE_DISCREPANCY_DETECTED).';
+                $reasons[] = "CẢNH BÁO: Phát hiện độ lệch điểm giữa các giám khảo vượt quá {$discrepancyTolerance} điểm (SCORE_DISCREPANCY_DETECTED).";
             }
 
-            // Apply Star-limit Downgrade Algorithm if mandatory indicator not passed and score >= 50
-            if (!empty($failedMandatory) && $totalScore >= 50.0) {
+            // Apply Star-limit Downgrade Algorithm if mandatory indicator not passed and score >= ngưỡng 3 sao
+            $threeStarFloor = (float) ($thresholds['3'] ?? 50.0);
+            if (!empty($failedMandatory) && $totalScore >= $threeStarFloor) {
                 if (in_array($rawClassification, ['4_STAR', '5_STAR'], true)) {
                     $proposedLevel = '3_STAR';
                     $reasons[] = 'Tự động khống chế hạ mức xếp hạng xuống 3_STAR do không đạt chỉ tiêu bắt buộc dấu sao (*): '.implode(', ', $failedMandatory);
@@ -245,6 +274,23 @@ class EvaluationConsolidationService
         $this->assertApplicationTenantAccess($result->application?->cooperative_id);
 
         return $result;
+    }
+
+    /**
+     * Ngưỡng phân sao từ criteria_versions.star_thresholds; fallback QĐ 148/QĐ 1489.
+     */
+    private static function resolveStarThresholds(mixed $configured): array
+    {
+        $thresholds = ProposedClassification::DEFAULT_THRESHOLDS;
+        if (is_array($configured)) {
+            foreach (['2', '3', '4', '5'] as $level) {
+                if (isset($configured[$level]) && is_numeric($configured[$level])) {
+                    $thresholds[$level] = (float) $configured[$level];
+                }
+            }
+        }
+
+        return $thresholds;
     }
 
     private function assertApplicationTenantAccess(?string $applicationCoopId): void

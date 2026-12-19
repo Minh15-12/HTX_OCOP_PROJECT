@@ -104,6 +104,7 @@ class EvidenceUploadService
             'application_id' => $domainEvidence->applicationId,
             'title' => $domainEvidence->title,
             'evidence_type' => $domainEvidence->evidenceType,
+            'semantic_tag' => $dto->semanticTag ?: $this->deriveSemanticTag($dto->evidenceType, $dto->title),
             'source_type' => $domainEvidence->sourceType,
             'status' => $domainEvidence->status,
             'valid_from' => $domainEvidence->validFrom,
@@ -186,6 +187,7 @@ class EvidenceUploadService
             'source_evidence_id' => $source->id,
             'title' => $source->title,
             'evidence_type' => $source->evidence_type,
+            'semantic_tag' => $source->semantic_tag,
             'source_type' => 'VAULT_ATTACH',
             'status' => 'ACTIVE',
             'valid_from' => $source->valid_from,
@@ -326,5 +328,21 @@ class EvidenceUploadService
         return Str::isUuid($indicatorIdOrCode)
             ? (clone $query)->where('id', $indicatorIdOrCode)->first()
             : (clone $query)->where('code', $indicatorIdOrCode)->first();
+    }
+
+    /**
+     * Tag ngữ nghĩa mặc định theo loại minh chứng; dùng để lọc/ghép chỉ tiêu mà không đoán cứng mã TC-*.
+     */
+    private function deriveSemanticTag(string $evidenceType, ?string $title): ?string
+    {
+        $type = strtoupper(trim($evidenceType));
+        $mapping = [
+            'CERTIFICATE' => 'QUALITY_CERTIFICATE',
+            'LAB_REPORT' => 'LAB_TEST_RESULT',
+            'PROCESS_PHOTO' => 'PROCESS_RECORD',
+            'LEGAL_DOCUMENT' => 'LEGAL_DOCUMENT',
+        ];
+
+        return $mapping[$type] ?? null;
     }
 }

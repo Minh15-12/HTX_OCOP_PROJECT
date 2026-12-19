@@ -28,13 +28,17 @@ interface AutoExtractInternalEvidenceTabProps {
   }) => void;
   onCancel: () => void;
   isSubmitting?: boolean;
+  /** Danh sách chỉ tiêu động theo phiên bản tiêu chí của hồ sơ; rơi về danh sách tĩnh khi không có. */
+  indicatorOptions?: Array<{ code: string; name?: string; criterionName?: string }>;
 }
 
 export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenceTabProps> = ({
   onAttachEvidence,
   onCancel,
   isSubmitting = false,
+  indicatorOptions,
 }) => {
+  const indicatorList = indicatorOptions && indicatorOptions.length > 0 ? indicatorOptions : ALL_INDICATORS;
   const [selectedSource, setSelectedSource] = useState<
     'FARM_PLOT' | 'LOCAL_LABOR' | 'MEMBER_CHAIN' | 'PHI_JOURNAL' | 'CAPITAL_EQUITY' | 'ALL'
   >('FARM_PLOT');
@@ -379,13 +383,13 @@ export const AutoExtractInternalEvidenceTab: React.FC<AutoExtractInternalEvidenc
           Chỉ tiêu OCOP đích (QĐ 148/QĐ-TTg) *
         </label>
         <select
-          value={targetIndicator}
+          value={indicatorList.some((i) => i.code === targetIndicator) ? targetIndicator : indicatorList[0]?.code || ''}
           onChange={(e) => setTargetIndicator(e.target.value)}
           className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800"
         >
-          {ALL_INDICATORS.map((ind) => (
+          {indicatorList.map((ind) => (
             <option key={ind.code} value={ind.code}>
-              {ind.code} - {ind.criterionName}
+              {ind.code} - {ind.name || ind.criterionName || ''}
             </option>
           ))}
         </select>

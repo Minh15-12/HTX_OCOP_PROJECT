@@ -136,6 +136,9 @@ class CriteriaVersionService
         if ($dto->sourceReference !== null) {
             $updates['source_reference'] = $dto->sourceReference;
         }
+        if ($dto->starThresholds !== null) {
+            $updates['star_thresholds'] = $dto->starThresholds;
+        }
 
         if (!empty($updates)) {
             $version->update($updates);
