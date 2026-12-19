@@ -85,6 +85,7 @@ class AuthServiceProvider extends ServiceProvider
                             'PRODUCT.UPDATE',
                             'PRODUCT.DELETE',
                             'INVENTORY.DELETE',
+                            'STOCK.APPROVE',
                             'OCOP.CREATE',
                             'OCOP.READ',
                             'OCOP.UPDATE',

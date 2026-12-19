@@ -28,6 +28,7 @@ const fmtDate = (iso?: string) => {
 interface StockCountsTableProps {
   counts: StockCount[];
   isLoading?: boolean;
+  currentUserId?: string;
   busyActionId?: string | null;
   onOpenCreateModal?: () => void;
   onCompleteCount?: (id: string) => void;
@@ -39,6 +40,7 @@ interface StockCountsTableProps {
 export const StockCountsTable: React.FC<StockCountsTableProps> = ({
   counts,
   isLoading = false,
+  currentUserId,
   busyActionId,
   onOpenCreateModal,
   onCompleteCount,
@@ -179,6 +181,7 @@ export const StockCountsTable: React.FC<StockCountsTableProps> = ({
               ) : (
                 pagedCounts.map((c) => {
                   const isBusy = busyActionId === c.id;
+                  const isSelfCreated = Boolean(currentUserId && c.createdBy && currentUserId === c.createdBy);
                   return (
                     <tr key={c.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3 px-4 font-mono font-bold text-slate-900">
@@ -250,9 +253,10 @@ export const StockCountsTable: React.FC<StockCountsTableProps> = ({
                           {c.status === 'COMPLETED' && onApproveCount && (
                             <button
                               type="button"
-                              disabled={isBusy}
+                              disabled={isBusy || isSelfCreated}
                               onClick={() => onApproveCount(c.id)}
-                              className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                              title={isSelfCreated ? 'Bất kiêm nhiệm (SoD): Người lập phiếu kiểm kê không thể tự phê duyệt chốt sổ' : 'Phê duyệt chốt sổ kiểm kê'}
+                              className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-[11px] font-bold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                             >
                               {isBusy ? 'Đang duyệt...' : 'Duyệt tồn kho'}
                             </button>

@@ -38,6 +38,7 @@ class RoleModel extends Model
         'OCOP_EVALUATION.SCORE',
         'OCOP_EVALUATION.LOCK',
         'FINANCE.TRANSACTION.APPROVE',
+        'STOCK.APPROVE',
     ];
 
     protected $fillable = [

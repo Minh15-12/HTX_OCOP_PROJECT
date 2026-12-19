@@ -147,6 +147,7 @@ export interface StockCount {
   lines?: any[];
   scope?: Record<string, any>;
   note?: string;
+  createdBy?: string;
   creatorName?: string;
   approverName?: string;
 }

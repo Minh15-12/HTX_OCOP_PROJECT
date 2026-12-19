@@ -478,6 +478,7 @@ export const inventoryApi = {
       lines: Array.isArray(c.lines) ? c.lines : [],
       scope: c.scope,
       note: c.notes || c.reason || '',
+      createdBy: c.created_by,
       creatorName: c.creator_name,
       approverName: c.approver_name,
     }));

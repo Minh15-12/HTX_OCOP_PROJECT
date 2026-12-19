@@ -130,8 +130,8 @@ class StockReceiptController extends BaseController
 
     public function approve(string $id): JsonResponse
     {
-        if (!Gate::allows('INVENTORY.UPDATE')) {
-            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền phê duyệt phiếu nhập kho', status: 403);
+        if (!Gate::allows('STOCK.APPROVE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền phê duyệt phiếu nhập kho (yêu cầu quyền STOCK.APPROVE)', status: 403);
         }
 
         $receipt = $this->receiptService->approveReceipt($id);

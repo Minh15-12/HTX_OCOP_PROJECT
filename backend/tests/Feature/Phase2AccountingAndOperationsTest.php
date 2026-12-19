@@ -68,6 +68,7 @@ class Phase2AccountingAndOperationsTest extends TestCase
             'INVENTORY.UPDATE',
             'INVENTORY.DELETE',
             'INVENTORY.APPROVE',
+            'STOCK.APPROVE',
             'FINANCE.READ',
             'FINANCE.CREATE',
             'FINANCE.UPDATE',

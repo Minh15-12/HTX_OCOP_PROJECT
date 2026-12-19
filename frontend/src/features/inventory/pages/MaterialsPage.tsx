@@ -326,6 +326,7 @@ export const MaterialsPage: React.FC = () => {
             <StockCountsTable
               counts={m.counts}
               isLoading={m.loadingCounts}
+              currentUserId={m.currentUserId}
               busyActionId={m.busyActionId}
               onOpenCreateModal={m.canManageInventory ? () => m.setIsStockCountModalOpen(true) : undefined}
               onCompleteCount={m.canManageInventory ? m.handleCompleteStockCount : undefined}

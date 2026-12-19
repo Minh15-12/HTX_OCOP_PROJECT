@@ -51,7 +51,7 @@ class CooperativeFinancialCircleE2ETest extends TestCase
 
         $permissions = [
             'MEMBER.CREATE', 'MEMBER.READ', 'MEMBER.UPDATE',
-            'INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE',
+            'INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE', 'STOCK.APPROVE',
             'FINANCE.CREATE', 'FINANCE.READ', 'FINANCE.UPDATE', 'FINANCE.TRANSACTION.APPROVE',
             'OCOP.READ', 'OCOP.CREATE', 'OCOP.UPDATE',
         ];

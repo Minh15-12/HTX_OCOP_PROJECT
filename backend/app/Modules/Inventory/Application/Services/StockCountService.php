@@ -25,7 +25,8 @@ class StockCountService
         private readonly MaterialService $materialService,
         private readonly AuditService $auditService,
         private readonly AccountingPeriodService $accountingPeriodService,
-        private readonly JournalPostingService $journalPostingService
+        private readonly JournalPostingService $journalPostingService,
+        private readonly StockPendingNotifier $stockPendingNotifier
     ) {}
 
     public function listCounts(array $filters = [], int $perPage = 15, string $sort = '-count_date'): LengthAwarePaginator
@@ -174,6 +175,9 @@ class StockCountService
             after: $count->toArray(),
             cooperativeId: $count->cooperative_id
         );
+
+        $actorId = auth()->check() ? auth()->id() : null;
+        $this->stockPendingNotifier->notifyCountCompleted($count, $actorId);
 
         return $count->fresh(['lines.material', 'creator']);
     }

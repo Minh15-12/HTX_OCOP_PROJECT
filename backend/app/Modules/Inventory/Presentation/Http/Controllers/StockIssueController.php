@@ -150,8 +150,8 @@ class StockIssueController extends BaseController
 
     public function approve(string $id): JsonResponse
     {
-        if (!Gate::allows('INVENTORY.UPDATE')) {
-            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền phê duyệt phiếu xuất kho', status: 403);
+        if (!Gate::allows('STOCK.APPROVE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền phê duyệt phiếu xuất kho (yêu cầu quyền STOCK.APPROVE)', status: 403);
         }
 
         $issue = $this->issueService->approveIssue($id);
