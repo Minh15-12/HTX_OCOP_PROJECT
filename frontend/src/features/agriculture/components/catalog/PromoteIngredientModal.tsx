@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { X, FlaskConical, Loader2, AlertTriangle, Plus } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { X, FlaskConical, Loader2, AlertTriangle, Plus, Link2 } from 'lucide-react';
+import type { AgrochemicalIngredient } from '@/types/agriculture';
 import { promoteIngredientToCoopDictionary } from '@/services/agrochemicalApi';
 import { useToast } from '@/components/ui/ToastNotification';
 import {
@@ -9,16 +10,20 @@ import {
 
 interface PromoteIngredientModalProps {
   isOpen: boolean;
+  existingIngredients?: AgrochemicalIngredient[];
   onClose: () => void;
   onSuccess: () => void;
 }
 
 export const PromoteIngredientModal: React.FC<PromoteIngredientModalProps> = ({
   isOpen,
+  existingIngredients = [],
   onClose,
   onSuccess,
 }) => {
   const { showToast } = useToast();
+  const [mode, setMode] = useState<'NEW' | 'MAP_ALIAS'>('NEW');
+  const [existingIngredientId, setExistingIngredientId] = useState('');
   const [canonicalName, setCanonicalName] = useState('');
   const [aliasesRaw, setAliasesRaw] = useState('');
   const [regulatoryStatus, setRegulatoryStatus] = useState<'ALLOWED' | 'RESTRICTED'>('ALLOWED');
@@ -40,41 +45,72 @@ export const PromoteIngredientModal: React.FC<PromoteIngredientModalProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const allowedExisting = useMemo(
+    () => existingIngredients.filter((i) => i.regulatory_status !== 'BANNED'),
+    [existingIngredients]
+  );
+
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (!canonicalName.trim()) {
+
+    const parsedAliases = aliasesRaw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (mode === 'MAP_ALIAS') {
+      if (!existingIngredientId) {
+        setErrorMsg('Vui lòng chọn hoạt chất hợp chuẩn sẵn có để ánh xạ biệt dược.');
+        return;
+      }
+      if (parsedAliases.length === 0) {
+        setErrorMsg('Vui lòng nhập ít nhất 1 tên biệt dược / tên thương mại cần ánh xạ.');
+        return;
+      }
+    } else if (!canonicalName.trim()) {
       setErrorMsg('Vui lòng nhập tên hoạt chất chuẩn (canonical_name).');
       return;
     }
+
     try {
       setIsSubmitting(true);
-      await promoteIngredientToCoopDictionary({
-        canonical_name: canonicalName.trim(),
-        aliases: aliasesRaw
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        regulatory_status: regulatoryStatus,
-        category,
-        resistance_group: resistanceGroup.trim() || undefined,
-        formulation: formulation.trim() || undefined,
-        compatibility_tags: selectedTags,
-        default_phi_days: Math.max(0, Number(defaultPhiDays) || 0),
-        recommended_dose_min: doseMin ? Number(doseMin) : null,
-        recommended_dose_max: doseMax ? Number(doseMax) : null,
-        dose_unit: doseUnit.trim() || undefined,
-        safety_notes: safetyNotes.trim() || undefined,
-        create_material: createMaterial,
-        material_sku: createMaterial && materialSku.trim() ? materialSku.trim().toUpperCase() : undefined,
-        material_name: createMaterial && materialName.trim() ? materialName.trim() : undefined,
-        material_unit: createMaterial && materialUnit.trim() ? materialUnit.trim() : undefined,
-      });
+      if (mode === 'MAP_ALIAS') {
+        await promoteIngredientToCoopDictionary({
+          existing_ingredient_id: existingIngredientId,
+          aliases: parsedAliases,
+          create_material: createMaterial,
+          material_sku: createMaterial && materialSku.trim() ? materialSku.trim().toUpperCase() : undefined,
+          material_name: createMaterial && materialName.trim() ? materialName.trim() : undefined,
+          material_unit: createMaterial && materialUnit.trim() ? materialUnit.trim() : undefined,
+        });
+      } else {
+        await promoteIngredientToCoopDictionary({
+          canonical_name: canonicalName.trim(),
+          aliases: parsedAliases,
+          regulatory_status: regulatoryStatus,
+          category,
+          resistance_group: resistanceGroup.trim() || undefined,
+          formulation: formulation.trim() || undefined,
+          compatibility_tags: selectedTags,
+          default_phi_days: Math.max(0, Number(defaultPhiDays) || 0),
+          recommended_dose_min: doseMin ? Number(doseMin) : null,
+          recommended_dose_max: doseMax ? Number(doseMax) : null,
+          dose_unit: doseUnit.trim() || undefined,
+          safety_notes: safetyNotes.trim() || undefined,
+          create_material: createMaterial,
+          material_sku: createMaterial && materialSku.trim() ? materialSku.trim().toUpperCase() : undefined,
+          material_name: createMaterial && materialName.trim() ? materialName.trim() : undefined,
+          material_unit: createMaterial && materialUnit.trim() ? materialUnit.trim() : undefined,
+        });
+      }
 
       showToast(
-        createMaterial
+        mode === 'MAP_ALIAS'
+          ? 'Đã ánh xạ biệt dược mới vào hoạt chất chuẩn trong Từ điển HTX!'
+          : createMaterial
           ? 'Đã chuẩn hóa hoạt chất vào Từ điển HTX và tạo Vật tư kho liên kết!'
           : 'Đã thêm/chuẩn hóa hoạt chất vào Từ điển HTX thành công!',
         'success'
@@ -113,6 +149,37 @@ export const PromoteIngredientModal: React.FC<PromoteIngredientModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-3">
+          {allowedExisting.length > 0 && (
+            <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('NEW');
+                  setErrorMsg(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold cursor-pointer ${
+                  mode === 'NEW' ? 'bg-white text-emerald-800 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Thêm hoạt chất mới cho HTX</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('MAP_ALIAS');
+                  setErrorMsg(null);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold cursor-pointer ${
+                  mode === 'MAP_ALIAS' ? 'bg-white text-emerald-800 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>Gắn biệt dược mới vào hoạt chất sẵn có</span>
+              </button>
+            </div>
+          )}
+
           {errorMsg && (
             <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 flex items-center gap-2 font-medium">
               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -120,6 +187,42 @@ export const PromoteIngredientModal: React.FC<PromoteIngredientModalProps> = ({
             </div>
           )}
 
+          {mode === 'MAP_ALIAS' ? (
+            <div className="space-y-3 p-4 rounded-2xl bg-emerald-50/40 border border-emerald-200">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Chọn hoạt chất hợp chuẩn sẵn có (*)</label>
+                <select
+                  required
+                  value={existingIngredientId}
+                  onChange={(e) => setExistingIngredientId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold"
+                >
+                  <option value="">-- Chọn hoạt chất trong Kho Tri thức --</option>
+                  {allowedExisting.map((ing) => (
+                    <option key={ing.id} value={ing.id}>
+                      {ing.canonical_name} — PHI {ing.default_phi_days}d {ing.cooperative_id ? '(HTX)' : '(Quốc gia)'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Tên thương mại / Biệt dược mới cần ánh xạ (phẩy ngăn cách) (*)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={aliasesRaw}
+                  onChange={(e) => setAliasesRaw(e.target.value)}
+                  placeholder="VD: Radiant 60SC, Sâu tơ Xanh 60SC"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-semibold"
+                />
+                <p className="text-[10.5px] text-slate-500 mt-1">
+                  Hệ thống tự động tạo bản mở rộng riêng cho HTX mà không làm thay đổi dữ liệu Danh mục Pháp lý Quốc gia.
+                </p>
+              </div>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block font-bold text-slate-700 mb-1">Tên hoạt chất chuẩn (*)</label>
@@ -280,6 +383,7 @@ export const PromoteIngredientModal: React.FC<PromoteIngredientModalProps> = ({
               />
             </div>
           </div>
+          )}
 
           <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
             <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">

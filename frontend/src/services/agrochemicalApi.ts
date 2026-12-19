@@ -11,18 +11,24 @@ export async function fetchCatalogVersions(): Promise<CatalogVersion[]> {
   return res?.data?.data ?? res?.data ?? [];
 }
 
-export async function importPreviewCatalogVersion(payload: {
-  ingredients: Array<Partial<AgrochemicalIngredient> & { canonical_name: string; regulatory_status: 'ALLOWED' | 'BANNED' | 'RESTRICTED' }>;
-  rules?: Array<Partial<TankMixRule>>;
-}): Promise<{
+export interface ImportPreviewResult {
   base_version: { id: string; version_code: string; legal_document_no?: string | null } | null;
+  current_version_code?: string | null;
+  total_incoming?: number;
+  new_additions_count: number;
+  added_allowed_count?: number;
+  added_banned_count?: number;
   newly_banned_from_allowed_count: number;
   newly_banned: Array<{ canonical_name: string; affected_materials_count: number }>;
   affected_materials_count: number;
-  affected_materials: Array<{ id: string; sku: string; name: string }>;
-  new_additions_count: number;
+  affected_materials: Array<{ id: string; sku: string; name: string; matched_banned_ingredient?: string }>;
   updated_count: number;
-}> {
+}
+
+export async function importPreviewCatalogVersion(payload: {
+  ingredients: Array<Partial<AgrochemicalIngredient> & { canonical_name: string; regulatory_status: 'ALLOWED' | 'BANNED' | 'RESTRICTED' }>;
+  rules?: Array<Partial<TankMixRule>>;
+}): Promise<ImportPreviewResult> {
   const res: any = await apiClient.post('/agrochemical-catalog/versions/import-preview', payload);
   return res?.data?.data ?? res?.data ?? res;
 }
@@ -35,11 +41,64 @@ export async function createCatalogVersion(payload: {
   effective_from: string;
   effective_to?: string | null;
   status?: 'DRAFT' | 'SCHEDULED';
+  schedule_auto_publish?: boolean;
   inherit_current?: boolean;
+  confirm_zero_banned?: boolean;
   ingredients?: Array<Partial<AgrochemicalIngredient> & { canonical_name: string; regulatory_status: 'ALLOWED' | 'BANNED' | 'RESTRICTED' }>;
   rules?: Array<Partial<TankMixRule>>;
 }): Promise<CatalogVersion> {
   const res: any = await apiClient.post('/agrochemical-catalog/versions', payload);
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+export async function updateCatalogVersion(
+  id: string,
+  payload: {
+    name?: string;
+    legal_document_no?: string | null;
+    source_url?: string | null;
+    effective_from?: string;
+    effective_to?: string | null;
+    status?: 'DRAFT' | 'SCHEDULED';
+  }
+): Promise<CatalogVersion> {
+  const res: any = await apiClient.patch(`/agrochemical-catalog/versions/${id}`, payload);
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+export async function deleteDraftCatalogVersion(id: string): Promise<{ id: string; version_code: string; deleted: boolean }> {
+  const res: any = await apiClient.delete(`/agrochemical-catalog/versions/${id}`);
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+export async function upsertDraftVersionIngredient(
+  versionId: string,
+  payload: {
+    ingredient_id?: string;
+    canonical_name: string;
+    aliases?: string[];
+    regulatory_status: 'ALLOWED' | 'RESTRICTED' | 'BANNED';
+    category?: 'BIO' | 'CHEMICAL' | 'MINERAL' | 'FERTILIZER' | 'ADJUVANT';
+    resistance_group?: string | null;
+    formulation?: string | null;
+    compatibility_tags?: string[];
+    default_phi_days?: number;
+    recommended_dose_min?: number | null;
+    recommended_dose_max?: number | null;
+    dose_unit?: string | null;
+    crop_scopes?: string[];
+    safety_notes?: string | null;
+  }
+): Promise<AgrochemicalIngredient> {
+  const res: any = await apiClient.post(`/agrochemical-catalog/versions/${versionId}/ingredients`, payload);
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+export async function deleteDraftVersionIngredient(
+  versionId: string,
+  ingredientId: string
+): Promise<{ id: string; canonical_name: string; deleted: boolean }> {
+  const res: any = await apiClient.delete(`/agrochemical-catalog/versions/${versionId}/ingredients/${ingredientId}`);
   return res?.data?.data ?? res?.data ?? res;
 }
 
@@ -48,12 +107,26 @@ export async function publishCatalogVersion(id: string): Promise<CatalogVersion>
   return res?.data?.data ?? res?.data ?? res;
 }
 
+export async function fetchCatalogIngredientsWithMeta(params?: {
+  date?: string;
+  version_id?: string;
+  regulatory_status?: 'ALLOWED' | 'BANNED' | 'RESTRICTED';
+  national_only?: boolean;
+}): Promise<{ ingredients: AgrochemicalIngredient[]; catalogVersion: CatalogVersion | null }> {
+  const res: any = await apiClient.get('/agrochemical-catalog/ingredients', { params });
+  const list = Array.isArray(res?.data) ? res.data : Array.isArray(res?.data?.data) ? res.data.data : [];
+  const catalogVersion: CatalogVersion | null = res?.meta?.catalog_version ?? null;
+  return { ingredients: list, catalogVersion };
+}
+
 export async function fetchCatalogIngredients(params?: {
   date?: string;
+  version_id?: string;
   regulatory_status?: 'ALLOWED' | 'BANNED' | 'RESTRICTED';
+  national_only?: boolean;
 }): Promise<AgrochemicalIngredient[]> {
-  const res: any = await apiClient.get('/agrochemical-catalog/ingredients', { params });
-  return res?.data?.data ?? res?.data ?? [];
+  const { ingredients } = await fetchCatalogIngredientsWithMeta(params);
+  return ingredients;
 }
 
 export async function promoteIngredientToCoopDictionary(payload: {
@@ -106,6 +179,24 @@ export async function createCompatibilityRule(payload: {
 
 export async function toggleCompatibilityRule(id: string, is_active?: boolean): Promise<TankMixRule> {
   const res: any = await apiClient.patch(`/agrochemical-catalog/rules/${id}`, is_active === undefined ? {} : { is_active });
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+export async function updateCompatibilityRule(
+  id: string,
+  payload: {
+    is_active?: boolean;
+    match_type?: 'TAG_PAIR' | 'FORMULATION_PAIR' | 'INGREDIENT_PAIR' | 'TEMPORAL_WINDOW';
+    left_key?: string;
+    right_key?: string;
+    window_days?: number | null;
+    severity?: 'CAUTION' | 'CRITICAL_CONFLICT';
+    reason?: string;
+    recommendation?: string | null;
+    source_reference?: string | null;
+  }
+): Promise<TankMixRule> {
+  const res: any = await apiClient.patch(`/agrochemical-catalog/rules/${id}`, payload);
   return res?.data?.data ?? res?.data ?? res;
 }
 

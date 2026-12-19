@@ -326,4 +326,211 @@ class AgrochemicalCatalogVersioningTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('data.target_version.id', $activeVer->id);
     }
+
+    public function test_p0_p1_draft_version_lifecycle_scheduled_source_url_category_and_zero_banned_guard(): void
+    {
+        $this->seed(AgrochemicalCatalogSeeder::class);
+
+        $coop = CooperativeModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_code' => 'HTX-P0P1-01',
+            'legal_name' => 'HTX Kiểm Thử P0 P1',
+            'status' => 'ACTIVE',
+        ]);
+
+        $criteriaAdmin = $this->seedRolesAndUsers($coop, 'CRITERIA_ADMIN', [
+            'AGRICULTURE.READ', 'AGRICULTURE.UPDATE', 'OCOP_CRITERIA.READ',
+        ]);
+        $htxOwner = $this->seedRolesAndUsers($coop, 'HTX_OWNER', [
+            'AGRICULTURE.READ', 'AGRICULTURE.UPDATE',
+        ]);
+
+        // P0-1: previewImport accepts FERTILIZER & ADJUVANT and returns normalized FE keys
+        $previewRes = $this->actingAs($criteriaAdmin, 'sanctum')
+            ->postJson('/api/v1/agrochemical-catalog/versions/import-preview', [
+                'ingredients' => [
+                    [
+                        'canonical_name' => 'Calcium Nitrate Foliar',
+                        'regulatory_status' => 'ALLOWED',
+                        'category' => 'FERTILIZER',
+                    ],
+                    [
+                        'canonical_name' => 'Silicone Surfactant',
+                        'regulatory_status' => 'ALLOWED',
+                        'category' => 'ADJUVANT',
+                    ],
+                ],
+            ]);
+        $previewRes->assertStatus(200)
+            ->assertJsonPath('data.new_additions_count', 2)
+            ->assertJsonPath('data.base_version.version_code', 'TT75-2025-BNNMT');
+
+        // P1 safety guard: inherit_current=false with 0 banned ingredients blocked without explicit confirmation
+        $this->actingAs($criteriaAdmin, 'sanctum')
+            ->postJson('/api/v1/agrochemical-catalog/versions', [
+                'version_code' => 'TT-UNSAFE-ZERO-BANNED',
+                'name' => 'Bản thử không kế thừa thiếu chất cấm',
+                'effective_from' => '2028-01-01',
+                'inherit_current' => false,
+                'ingredients' => [
+                    ['canonical_name' => 'Calcium Nitrate Foliar', 'regulatory_status' => 'ALLOWED', 'category' => 'FERTILIZER'],
+                ],
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'ERR_CATALOG_ZERO_BANNED_UNCONFIRMED');
+
+        // P0-2 & P0-3: status=SCHEDULED and source_url persist properly, FERTILIZER accepted
+        $createRes = $this->actingAs($criteriaAdmin, 'sanctum')
+            ->postJson('/api/v1/agrochemical-catalog/versions', [
+                'version_code' => 'TT88-2027-BNNMT',
+                'legal_document_no' => 'Thông tư 88/2027/TT-BNNMT',
+                'name' => 'Danh mục BVTV dự kiến 2027',
+                'source_url' => 'https://vbpl.vn/bnnptnt/tt88-2027',
+                'effective_from' => '2027-06-01',
+                'status' => 'SCHEDULED',
+                'inherit_current' => true,
+                'ingredients' => [
+                    [
+                        'canonical_name' => 'Calcium Nitrate Foliar',
+                        'regulatory_status' => 'ALLOWED',
+                        'category' => 'FERTILIZER',
+                        'default_phi_days' => 0,
+                    ],
+                ],
+            ]);
+        $createRes->assertStatus(201)
+            ->assertJsonPath('data.status', 'SCHEDULED')
+            ->assertJsonPath('data.source_url', 'https://vbpl.vn/bnnptnt/tt88-2027');
+
+        $draftId = (string) $createRes->json('data.id');
+
+        // Non-global admin (HTX_OWNER) cannot edit/delete/inspect unpublished version
+        $this->actingAs($htxOwner, 'sanctum')
+            ->patchJson("/api/v1/agrochemical-catalog/versions/{$draftId}", ['status' => 'DRAFT'])
+            ->assertStatus(403);
+        $this->actingAs($htxOwner, 'sanctum')
+            ->getJson("/api/v1/agrochemical-catalog/ingredients?version_id={$draftId}")
+            ->assertStatus(403);
+
+        // Cannot delete SCHEDULED before returning to DRAFT
+        $this->actingAs($criteriaAdmin, 'sanctum')
+            ->deleteJson("/api/v1/agrochemical-catalog/versions/{$draftId}")
+            ->assertStatus(422);
+
+        // Unschedule SCHEDULED -> DRAFT and edit metadata
+        $this->actingAs($criteriaAdmin, 'sanctum')
+            ->patchJson("/api/v1/agrochemical-catalog/versions/{$draftId}", [
+                'status' => 'DRAFT',
+                'name' => 'Danh mục BVTV dự kiến 2027 (Đã chỉnh sửa)',
+                'source_url' => 'https://vbpl.vn/bnnptnt/tt88-2027-rev2',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.status', 'DRAFT')
+            ->assertJsonPath('data.name', 'Danh mục BVTV dự kiến 2027 (Đã chỉnh sửa)')
+            ->assertJsonPath('data.source_url', 'https://vbpl.vn/bnnptnt/tt88-2027-rev2');
+
+        // Add & update & delete individual ingredient inside DRAFT version
+        $upsertRes = $this->actingAs($criteriaAdmin, 'sanctum')
+            ->postJson("/api/v1/agrochemical-catalog/versions/{$draftId}/ingredients", [
+                'canonical_name' => 'Flonicamid',
+                'regulatory_status' => 'ALLOWED',
+                'category' => 'CHEMICAL',
+                'resistance_group' => 'IRAC 29',
+                'formulation' => 'WG',
+                'default_phi_days' => 5,
+            ]);
+        $upsertRes->assertStatus(201)
+            ->assertJsonPath('data.canonical_name', 'Flonicamid')
+            ->assertJsonPath('data.default_phi_days', 5);
+        $draftIngId = (string) $upsertRes->json('data.id');
+
+        // Inspect ingredients by version_id returns meta.catalog_version
+        $this->actingAs($criteriaAdmin, 'sanctum')
+            ->getJson("/api/v1/agrochemical-catalog/ingredients?version_id={$draftId}&national_only=1")
+            ->assertStatus(200)
+            ->assertJsonPath('meta.catalog_version.id', $draftId);
+
+        // Delete draft ingredient
+        $this->actingAs($criteriaAdmin, 'sanctum')
+            ->deleteJson("/api/v1/agrochemical-catalog/versions/{$draftId}/ingredients/{$draftIngId}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.deleted', true);
+        $this->assertDatabaseMissing('pesticide_active_ingredients', ['id' => $draftIngId]);
+
+        // Published version is immutable (cannot PATCH or DELETE)
+        $publishedVer = PesticideCatalogVersionModel::where('status', 'PUBLISHED')->firstOrFail();
+        $this->actingAs($criteriaAdmin, 'sanctum')
+            ->patchJson("/api/v1/agrochemical-catalog/versions/{$publishedVer->id}", ['name' => 'Hack'])
+            ->assertStatus(422);
+        $this->actingAs($criteriaAdmin, 'sanctum')
+            ->deleteJson("/api/v1/agrochemical-catalog/versions/{$publishedVer->id}")
+            ->assertStatus(422);
+
+        // Delete unused DRAFT version succeeds & writes audit log
+        $this->actingAs($criteriaAdmin, 'sanctum')
+            ->deleteJson("/api/v1/agrochemical-catalog/versions/{$draftId}")
+            ->assertStatus(200)
+            ->assertJsonPath('data.deleted', true);
+        $this->assertDatabaseMissing('pesticide_catalog_versions', ['id' => $draftId]);
+        $this->assertDatabaseHas('audit_events', [
+            'action' => 'AGROCHEM_CATALOG_DRAFT_DELETED',
+            'entity_id' => $draftId,
+        ]);
+    }
+
+    public function test_p1_cooperative_tank_mix_rule_edit_and_tenant_isolation(): void
+    {
+        $this->seed(AgrochemicalCatalogSeeder::class);
+
+        $coop1 = CooperativeModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_code' => 'HTX-RULE-1',
+            'legal_name' => 'HTX Quy Tắc 1',
+            'status' => 'ACTIVE',
+        ]);
+        $coop2 = CooperativeModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_code' => 'HTX-RULE-2',
+            'legal_name' => 'HTX Quy Tắc 2',
+            'status' => 'ACTIVE',
+        ]);
+
+        $officer1 = $this->seedRolesAndUsers($coop1, 'AGRICULTURE_OFFICER', ['AGRICULTURE.READ', 'AGRICULTURE.UPDATE']);
+        $officer2 = $this->seedRolesAndUsers($coop2, 'AGRICULTURE_OFFICER', ['AGRICULTURE.READ', 'AGRICULTURE.UPDATE']);
+
+        $created = $this->actingAs($officer1, 'sanctum')
+            ->postJson('/api/v1/agrochemical-catalog/rules', [
+                'match_type' => 'INGREDIENT_PAIR',
+                'left_key' => 'AZOXYSTROBIN',
+                'right_key' => 'CALCIUM',
+                'severity' => 'CAUTION',
+                'reason' => 'Dễ kết tủa nhẹ trong nước cứng.',
+            ])
+            ->assertStatus(201);
+        $ruleId = (string) $created->json('data.id');
+
+        // Officer 1 edits full content of their cooperative rule
+        $this->actingAs($officer1, 'sanctum')
+            ->patchJson("/api/v1/agrochemical-catalog/rules/{$ruleId}", [
+                'severity' => 'CRITICAL_CONFLICT',
+                'reason' => 'Gây cháy lá ớt chuông nhà màng khi pha nồng độ cao.',
+                'recommendation' => 'Tách riêng 2 bình, phun cách nhau 5 ngày.',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.severity', 'CRITICAL_CONFLICT')
+            ->assertJsonPath('data.recommendation', 'Tách riêng 2 bình, phun cách nhau 5 ngày.');
+
+        $this->assertDatabaseHas('audit_events', [
+            'action' => 'TANK_MIX_RULE_UPDATED',
+            'entity_id' => $ruleId,
+            'cooperative_id' => $coop1->id,
+        ]);
+
+        // Cross-tenant officer 2 cannot edit coop1's rule (403)
+        $this->actingAs($officer2, 'sanctum')
+            ->patchJson("/api/v1/agrochemical-catalog/rules/{$ruleId}", [
+                'reason' => 'Cross-tenant tamper attempt',
+            ])
+            ->assertStatus(403);
+    }
 }

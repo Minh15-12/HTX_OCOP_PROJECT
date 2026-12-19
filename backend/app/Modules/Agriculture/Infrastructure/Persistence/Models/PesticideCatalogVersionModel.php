@@ -35,6 +35,18 @@ class PesticideCatalogVersionModel extends Model
         'published_at' => 'datetime',
     ];
 
+    protected $appends = [
+        'source_url',
+    ];
+
+    public function getSourceUrlAttribute(): ?string
+    {
+        $meta = is_array($this->source_metadata) ? $this->source_metadata : [];
+        $url = $meta['source_url'] ?? null;
+
+        return is_string($url) && trim($url) !== '' ? $url : null;
+    }
+
     public function ingredients(): HasMany
     {
         return $this->hasMany(PesticideActiveIngredientModel::class, 'catalog_version_id');

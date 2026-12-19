@@ -443,10 +443,14 @@ export const IngredientDetailDrawer: React.FC<IngredientDetailDrawerProps> = ({
                     {Object.entries(mrl).map(([k, v]) => (
                       <div key={k} className="px-3 py-2 rounded-xl bg-white border border-blue-100 flex items-center justify-between gap-2">
                         <span className="text-[11px] font-bold text-slate-600">
-                          {k === 'vn_tt50_mg_kg'
-                            ? 'Chuẩn VN (TT 50/2016)'
-                            : k === 'eu_mg_kg'
-                            ? 'Chuẩn EU (Export)'
+                          {k === 'vn_tt50_mg_kg' || k === 'VN_TT50'
+                            ? 'Chuẩn VN (TT 50/2016/TT-BYT)'
+                            : k === 'eu_mg_kg' || k === 'EU_MRL'
+                            ? 'Chuẩn EU (Xuất khẩu)'
+                            : k === 'CAPSICUM_SWEET'
+                            ? 'Ớt chuông ngọt (MRL)'
+                            : k === 'CODEX' || k === 'codex_mg_kg'
+                            ? 'Chuẩn Codex quốc tế'
                             : k === 'crop_note'
                             ? 'Ghi chú áp dụng'
                             : k}

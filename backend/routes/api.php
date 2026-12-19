@@ -246,6 +246,10 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/agrochemical-catalog/versions', [AgrochemicalCatalogController::class, 'versions'])->name('api.agrochem.versions.index');
     Route::post('/agrochemical-catalog/versions/import-preview', [AgrochemicalCatalogController::class, 'previewImport'])->name('api.agrochem.versions.preview');
     Route::post('/agrochemical-catalog/versions', [AgrochemicalCatalogController::class, 'createVersion'])->name('api.agrochem.versions.store');
+    Route::patch('/agrochemical-catalog/versions/{id}', [AgrochemicalCatalogController::class, 'updateVersion'])->name('api.agrochem.versions.update');
+    Route::delete('/agrochemical-catalog/versions/{id}', [AgrochemicalCatalogController::class, 'deleteVersion'])->name('api.agrochem.versions.destroy');
+    Route::post('/agrochemical-catalog/versions/{id}/ingredients', [AgrochemicalCatalogController::class, 'upsertVersionIngredient'])->name('api.agrochem.versions.ingredients.upsert');
+    Route::delete('/agrochemical-catalog/versions/{id}/ingredients/{ingredientId}', [AgrochemicalCatalogController::class, 'deleteVersionIngredient'])->name('api.agrochem.versions.ingredients.destroy');
     Route::post('/agrochemical-catalog/versions/{id}/publish', [AgrochemicalCatalogController::class, 'publishVersion'])->name('api.agrochem.versions.publish');
     Route::get('/agrochemical-catalog/versions/{id}/diff', [AgrochemicalCatalogController::class, 'versionDiff'])->name('api.agrochem.versions.diff');
     Route::get('/agrochemical-catalog/warehouse-audit', [AgrochemicalCatalogController::class, 'warehouseAudit'])->name('api.agrochem.warehouse-audit');

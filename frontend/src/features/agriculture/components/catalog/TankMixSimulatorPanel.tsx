@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { FlaskConical, Plus, Play, RotateCcw, Trash2, MapPin, Calendar } from 'lucide-react';
-import type { AgrochemicalIngredient, TankMixCheckResult } from '@/types/agriculture';
+import { FlaskConical, Plus, Play, RotateCcw, Trash2, MapPin, Calendar, ArrowRight, ShieldAlert, Droplets } from 'lucide-react';
+import type { AgrochemicalIngredient, CatalogVersion, TankMixCheckResult } from '@/types/agriculture';
 import { inventoryApi } from '@/services/inventoryApi';
 import { fetchAllPlots } from '@/services/farmPlotApi';
 import { checkTankMixCompatibility, calculateSafeHarvestDate } from '@/services/farmingLogApi';
@@ -30,12 +31,16 @@ const createEmptyRow = (): SimulatorRow => ({
 
 interface TankMixSimulatorPanelProps {
   ingredients: AgrochemicalIngredient[];
+  activeVersion?: CatalogVersion | null;
 }
 
-export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({ ingredients }) => {
+export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({ ingredients, activeVersion }) => {
+  const navigate = useNavigate();
   const [rows, setRows] = useState<SimulatorRow[]>([createEmptyRow(), createEmptyRow()]);
   const [selectedPlotId, setSelectedPlotId] = useState<string>('');
   const [activityDate, setActivityDate] = useState<string>(getVietnamDateString());
+  const [tankCapacityLiters, setTankCapacityLiters] = useState<number>(20);
+  const [tankCount, setTankCount] = useState<number>(1);
   const [result, setResult] = useState<TankMixCheckResult | null>(null);
   const [isChecking, setIsChecking] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -85,7 +90,7 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({ in
           material_id: it.material_id || undefined,
           material_name: it.material_name || it.active_ingredient,
           active_ingredient: it.active_ingredient || undefined,
-          quantity_applied: it.quantity_applied || 200,
+          quantity_applied: Math.max(0.01, (it.quantity_applied || 200) * Math.max(1, tankCount)),
           unit: it.unit || 'ml',
           phi_days: it.phi_days || 0,
         })),
@@ -119,10 +124,16 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({ in
             <span>Mô phỏng Phối trộn Bình phun (Tank-Mix Simulator — Không ghi vào Nhật ký)</span>
           </h3>
           <p className="text-[11.5px] text-indigo-900/90 leading-relaxed max-w-3xl">
-            Công cụ tra cứu nhanh giúp kỹ sư và xã viên kiểm tra trước <strong>thuốc cấm TT 75/2025</strong>,{' '}
+            Công cụ tra cứu nhanh giúp kỹ sư và xã viên kiểm tra trước <strong>thuốc cấm theo Thông tư hiện hành</strong>,{' '}
             <strong>tương kỵ hóa lý / sinh học</strong>, <strong>cửa sổ bảo vệ thiên địch 21 ngày trên thửa</strong>,{' '}
             <strong>thứ tự đổ thuốc W-A-L-E-S</strong> và <strong>ngày cách ly an toàn PHI</strong> trước khi mua hoặc pha thuốc.
           </p>
+          {activeVersion && (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white border border-indigo-200 text-[11px] font-bold text-indigo-900 mt-1">
+              <span>Thông tư đang hiệu lực:</span>
+              <span className="font-mono font-black">{activeVersion.version_code}</span>
+            </div>
+          )}
         </div>
         <button
           type="button"
@@ -135,12 +146,12 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({ in
       </div>
 
       <form onSubmit={handleRunSimulation} className="space-y-4">
-        {/* Ngữ cảnh thửa đất & ngày dự kiến phun */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
-          <div>
+        {/* Ngữ cảnh thửa đất, ngày dự kiến phun & dung tích bình */}
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+          <div className="sm:col-span-2">
             <label className="block font-bold text-slate-700 mb-1 flex items-center gap-1">
               <MapPin className="w-3.5 h-3.5 text-emerald-700" />
-              <span>Thửa đất dự kiến phun (tùy chọn — để kiểm tra lịch sử 21 ngày thiên địch / Lưu huỳnh)</span>
+              <span>Thửa đất dự kiến phun (kiểm tra lịch sử 21 ngày &amp; định mức/ha)</span>
             </label>
             <select
               value={selectedPlotId}
@@ -158,7 +169,7 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({ in
           <div>
             <label className="block font-bold text-slate-700 mb-1 flex items-center gap-1">
               <Calendar className="w-3.5 h-3.5 text-emerald-700" />
-              <span>Ngày dự kiến phun (áp dụng đúng phiên bản Thông tư có hiệu lực)</span>
+              <span>Ngày dự kiến phun</span>
             </label>
             <input
               type="date"
@@ -166,6 +177,33 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({ in
               onChange={(e) => setActivityDate(e.target.value)}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-mono font-bold text-slate-800"
             />
+          </div>
+          <div>
+            <label className="block font-bold text-slate-700 mb-1 flex items-center gap-1">
+              <Droplets className="w-3.5 h-3.5 text-blue-600" />
+              <span>Bình (L) × Số bình</span>
+            </label>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                min={5}
+                max={2000}
+                value={tankCapacityLiters}
+                onChange={(e) => setTankCapacityLiters(Math.max(1, Number(e.target.value) || 20))}
+                className="w-1/2 rounded-xl border border-slate-300 bg-white px-2.5 py-2 font-mono font-bold text-slate-800"
+                title="Dung tích mỗi bình phun (Lít)"
+              />
+              <span className="font-bold text-slate-400">×</span>
+              <input
+                type="number"
+                min={1}
+                max={200}
+                value={tankCount}
+                onChange={(e) => setTankCount(Math.max(1, Number(e.target.value) || 1))}
+                className="w-1/2 rounded-xl border border-slate-300 bg-white px-2.5 py-2 font-mono font-bold text-slate-800"
+                title="Tổng số bình phun cho thửa"
+              />
+            </div>
           </div>
         </div>
 
@@ -272,10 +310,19 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({ in
                     className="w-full rounded-xl border border-amber-300 bg-amber-50/30 px-3 py-2 font-semibold"
                   />
                 )}
+                {row.source === 'CATALOG' &&
+                  ingredients.find((i) => i.canonical_name === row.active_ingredient)?.regulatory_status === 'BANNED' && (
+                    <span className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-100 text-rose-900 border border-rose-300 text-[10.5px] font-black">
+                      <ShieldAlert className="w-3 h-3" />
+                      Hoạt chất thuộc Danh mục CẤM — không được phép sử dụng!
+                    </span>
+                  )}
               </div>
 
               <div className="md:col-span-2">
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Liều thử</label>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Liều / bình {tankCount > 1 ? `(Tổng: ${(row.quantity_applied || 0) * tankCount})` : ''}
+                </label>
                 <div className="flex gap-1">
                   <input
                     type="number"
@@ -352,6 +399,29 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({ in
         safeHarvestDate={safeHarvestDate}
         itemCount={rows.filter((r) => r.material_name.trim() || r.active_ingredient.trim()).length}
       />
+
+      {result && result.overall_severity !== 'PROHIBITED' && (
+        <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-emerald-950">
+            <strong className="block">
+              Công thức đã kiểm tra ({result.overall_severity}) — PHI {effectiveMaxPhi} ngày
+              {result.catalog_version?.version_code ? ` • Thông tư ${result.catalog_version.version_code}` : ''}
+            </strong>
+            <span className="text-[11px] text-emerald-800">
+              Tổng dung dịch dự kiến: {tankCapacityLiters * tankCount} Lít ({tankCount} bình × {tankCapacityLiters} L).
+              Bạn có thể chuyển sang màn hình Tác nghiệp Ngoài đồng để ghi nhận nhật ký phun chính thức.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/agriculture/field-entry')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer"
+          >
+            <span>Chuyển sang Ghi Nhật ký Phun</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

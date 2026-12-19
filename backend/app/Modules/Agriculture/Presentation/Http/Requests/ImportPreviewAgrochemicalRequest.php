@@ -17,7 +17,7 @@ class ImportPreviewAgrochemicalRequest extends FormRequest
             'ingredients' => ['required', 'array', 'min:1'],
             'ingredients.*.canonical_name' => ['required', 'string', 'max:255'],
             'ingredients.*.regulatory_status' => ['required', 'string', 'in:ALLOWED,RESTRICTED,BANNED'],
-            'ingredients.*.category' => ['nullable', 'string', 'in:BIO,CHEMICAL,MINERAL'],
+            'ingredients.*.category' => ['nullable', 'string', 'in:BIO,CHEMICAL,MINERAL,FERTILIZER,ADJUVANT'],
         ];
     }
 }

@@ -15,7 +15,10 @@ use Modules\Agriculture\Presentation\Http\Requests\CreateAgrochemicalVersionRequ
 use Modules\Agriculture\Presentation\Http\Requests\ImportPreviewAgrochemicalRequest;
 use Modules\Agriculture\Presentation\Http\Requests\PromoteAgrochemicalIngredientRequest;
 use Modules\Agriculture\Presentation\Http\Requests\StoreCompatibilityRuleRequest;
+use Modules\Agriculture\Presentation\Http\Requests\UpdateAgrochemicalVersionRequest;
+use Modules\Agriculture\Presentation\Http\Requests\UpdateCompatibilityRuleRequest;
 use Modules\Agriculture\Presentation\Http\Requests\UpdateCooperativeIngredientRequest;
+use Modules\Agriculture\Presentation\Http\Requests\UpsertVersionIngredientRequest;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 
@@ -63,14 +66,38 @@ class AgrochemicalCatalogController extends BaseController
         }
 
         $coopId = $this->resolveCooperativeId();
-        $date = $request->filled('date') ? Carbon::parse((string) $request->input('date')) : now();
         $status = $request->input('regulatory_status');
 
-        $list = $this->catalogService->getIngredientsForDate($date, $coopId, $status);
+        if ($request->filled('version_id')) {
+            $result = $this->catalogService->getIngredientsForVersion(
+                versionId: (string) $request->input('version_id'),
+                cooperativeId: $request->boolean('national_only', false) ? null : $coopId,
+                statusFilter: $status,
+                allowUnpublished: $this->isGlobalCatalogAdmin()
+            );
+            $version = $result['version'];
+            $list = $result['ingredients'];
+        } else {
+            $date = $request->filled('date') ? Carbon::parse((string) $request->input('date')) : now();
+            $version = $this->catalogService->resolveVersionForDate($date);
+            $list = $this->catalogService->getIngredientsForDate($date, $coopId, $status);
+        }
 
         return ApiResponse::success(
             data: $list,
-            message: 'Lấy danh mục hoạt chất nông dược thành công'
+            message: 'Lấy danh mục hoạt chất nông dược thành công',
+            meta: [
+                'catalog_version' => $version ? [
+                    'id' => $version->id,
+                    'version_code' => $version->version_code,
+                    'legal_document_no' => $version->legal_document_no,
+                    'name' => $version->name,
+                    'effective_from' => $version->effective_from?->format('Y-m-d'),
+                    'effective_to' => $version->effective_to?->format('Y-m-d'),
+                    'status' => $version->status,
+                    'source_url' => $version->source_url,
+                ] : null,
+            ]
         );
     }
 
@@ -119,6 +146,63 @@ class AgrochemicalCatalogController extends BaseController
         return ApiResponse::success(
             data: $published,
             message: 'Phát hành phiên bản danh mục nông dược và kích hoạt quét kho vật tư thành công'
+        );
+    }
+
+    public function updateVersion(string $id, UpdateAgrochemicalVersionRequest $request): JsonResponse
+    {
+        if (!$this->isGlobalCatalogAdmin()) {
+            return ApiResponse::error('FORBIDDEN', 'Chỉ Quản trị hệ thống hoặc Quản trị danh mục mới được cập nhật phiên bản Thông tư', status: 403);
+        }
+
+        $updated = $this->catalogService->updateDraftOrScheduledVersion($id, $request->validated(), auth()->id());
+
+        return ApiResponse::success(
+            data: $updated,
+            message: 'Cập nhật phiên bản Thông tư BVTV thành công'
+        );
+    }
+
+    public function deleteVersion(string $id): JsonResponse
+    {
+        if (!$this->isGlobalCatalogAdmin()) {
+            return ApiResponse::error('FORBIDDEN', 'Chỉ Quản trị hệ thống hoặc Quản trị danh mục mới được xóa bản nháp Thông tư', status: 403);
+        }
+
+        $result = $this->catalogService->deleteDraftVersion($id, auth()->id());
+
+        return ApiResponse::success(
+            data: $result,
+            message: 'Đã xóa bản nháp phiên bản Thông tư thành công'
+        );
+    }
+
+    public function upsertVersionIngredient(string $id, UpsertVersionIngredientRequest $request): JsonResponse
+    {
+        if (!$this->isGlobalCatalogAdmin()) {
+            return ApiResponse::error('FORBIDDEN', 'Chỉ Quản trị hệ thống hoặc Quản trị danh mục mới được chỉnh sửa hoạt chất trong bản nháp Thông tư', status: 403);
+        }
+
+        $saved = $this->catalogService->upsertDraftVersionIngredient($id, $request->validated(), auth()->id());
+
+        return ApiResponse::success(
+            data: $saved,
+            message: 'Đã lưu hoạt chất vào bản nháp Thông tư thành công',
+            status: 201
+        );
+    }
+
+    public function deleteVersionIngredient(string $id, string $ingredientId): JsonResponse
+    {
+        if (!$this->isGlobalCatalogAdmin()) {
+            return ApiResponse::error('FORBIDDEN', 'Chỉ Quản trị hệ thống hoặc Quản trị danh mục mới được gỡ hoạt chất khỏi bản nháp Thông tư', status: 403);
+        }
+
+        $result = $this->catalogService->deleteDraftVersionIngredient($id, $ingredientId, auth()->id());
+
+        return ApiResponse::success(
+            data: $result,
+            message: 'Đã gỡ hoạt chất khỏi bản nháp Thông tư thành công'
         );
     }
 
@@ -283,26 +367,23 @@ class AgrochemicalCatalogController extends BaseController
         );
     }
 
-    public function toggleRule(string $id, Request $request): JsonResponse
+    public function toggleRule(string $id, UpdateCompatibilityRuleRequest $request): JsonResponse
     {
         if (!$this->canManageCooperativeCatalog()) {
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền cập nhật quy tắc tương kỵ Tank-Mix', status: 403);
         }
 
-        $validated = $request->validate([
-            'is_active' => ['required', 'boolean'],
-        ]);
-
-        $rule = $this->catalogService->toggleRule(
-            $id,
-            (bool) $validated['is_active'],
-            $this->resolveCooperativeId(),
-            $this->isGlobalCatalogAdmin()
+        $rule = $this->catalogService->updateRule(
+            ruleId: $id,
+            data: $request->validated(),
+            cooperativeId: $this->resolveCooperativeId(),
+            isGlobalAdmin: $this->isGlobalCatalogAdmin(),
+            actorId: auth()->id()
         );
 
         return ApiResponse::success(
             data: $rule,
-            message: 'Cập nhật trạng thái quy tắc tương kỵ thành công'
+            message: 'Cập nhật quy tắc tương kỵ thành công'
         );
     }
 
