@@ -18,6 +18,7 @@ use Modules\Agriculture\Presentation\Http\Requests\StoreCompatibilityRuleRequest
 use Modules\Agriculture\Presentation\Http\Requests\UpdateAgrochemicalVersionRequest;
 use Modules\Agriculture\Presentation\Http\Requests\UpdateCompatibilityRuleRequest;
 use Modules\Agriculture\Presentation\Http\Requests\UpdateCooperativeIngredientRequest;
+use Modules\Agriculture\Presentation\Http\Requests\UploadAgrochemicalVersionDocumentRequest;
 use Modules\Agriculture\Presentation\Http\Requests\UpsertVersionIngredientRequest;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
@@ -204,6 +205,29 @@ class AgrochemicalCatalogController extends BaseController
             data: $result,
             message: 'Đã gỡ hoạt chất khỏi bản nháp Thông tư thành công'
         );
+    }
+
+    public function uploadVersionDocument(string $id, UploadAgrochemicalVersionDocumentRequest $request): JsonResponse
+    {
+        if (!$this->isGlobalCatalogAdmin()) {
+            return ApiResponse::error('FORBIDDEN', 'Chỉ Quản trị hệ thống hoặc Quản trị danh mục mới được đính kèm tệp Thông tư gốc', status: 403);
+        }
+
+        $updated = $this->catalogService->attachVersionDocument($id, $request->file('document'), auth()->id());
+
+        return ApiResponse::success(
+            data: $updated,
+            message: 'Đã lưu tệp Thông tư gốc (kèm mã băm SHA-256) thành công'
+        );
+    }
+
+    public function downloadVersionDocument(string $id)
+    {
+        if (!Gate::allows('AGRICULTURE.READ') && !Gate::allows('OCOP_CRITERIA.READ') && !Gate::allows('INVENTORY.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền tải tệp Thông tư BVTV', status: 403);
+        }
+
+        return $this->catalogService->streamVersionDocument($id, $this->isGlobalCatalogAdmin());
     }
 
     public function versionDiff(string $id, Request $request): JsonResponse
@@ -440,6 +464,28 @@ class AgrochemicalCatalogController extends BaseController
         return ApiResponse::success(
             data: $result,
             message: "Đã chấm lại phân luồng cho {$result['recalculated_count']} nhật ký đang chờ hậu kiểm"
+        );
+    }
+
+    public function icsPolicyHistory(Request $request): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.READ') && !Gate::allows('COOPERATIVE.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem lịch sử điều chỉnh Quy chế ICS', status: 403);
+        }
+
+        $coopId = $this->resolveCooperativeId();
+        if (!$coopId) {
+            return ApiResponse::success(
+                data: [],
+                message: 'Không xác định Hợp tác xã đang chọn'
+            );
+        }
+
+        $limit = (int) $request->query('limit', 20);
+
+        return ApiResponse::success(
+            data: $this->icsPolicyService->getHistoryForCooperative($coopId, $limit),
+            message: 'Lấy lịch sử thay đổi Quy chế ICS thành công'
         );
     }
 

@@ -9,7 +9,9 @@ use Modules\Agriculture\Application\Support\AgrochemicalCacheKeys;
 use Modules\Agriculture\Domain\ValueObjects\IcsPolicyConfig;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Audit\Application\Services\AuditService;
+use Modules\Audit\Infrastructure\Persistence\Models\AuditEventModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
+use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 
 class IcsPolicyConfigService
 {
@@ -210,5 +212,81 @@ class IcsPolicyConfigService
         }
 
         return $counts;
+    }
+
+    /**
+     * Retrieve tenant-isolated audit history of ICS policy threshold changes for Tab 5.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getHistoryForCooperative(string $cooperativeId, int $limit = 20): array
+    {
+        $events = AuditEventModel::where('cooperative_id', $cooperativeId)
+            ->where('action', 'ICS_POLICY_UPDATED')
+            ->where('entity_id', $cooperativeId)
+            ->orderByDesc('created_at')
+            ->limit(max(1, min(50, $limit)))
+            ->get();
+
+        if ($events->isEmpty()) {
+            return [];
+        }
+
+        $actorIds = $events->pluck('actor_id')->filter()->unique()->values()->all();
+        $actors = !empty($actorIds)
+            ? UserModel::whereIn('id', $actorIds)->get(['id', 'full_name', 'username'])->keyBy('id')
+            : collect();
+
+        $fieldLabels = [
+            'gps_tolerance_meters' => ['Chuẩn GPS hợp lệ Xanh', 'm'],
+            'gps_red_escalation_meters' => ['Ngưỡng GPS lệch nghiêm trọng Đỏ', 'm'],
+            'backdate_grace_hours' => ['Khung ân hạn ghi trễ Xanh', 'giờ'],
+            'backdate_red_escalation_hours' => ['Ngưỡng ghi lùi sâu Đỏ', 'giờ'],
+            'biocontrol_protection_days' => ['Bảo vệ thiên địch', 'ngày'],
+            'dose_lower_ratio_alert' => ['Cảnh báo phun loãng', '×'],
+            'dose_warn_ratio_alert' => ['Vượt liều/kho Vàng', '×'],
+            'dose_upper_ratio_alert' => ['Vượt liều/kho Đỏ', '×'],
+            'phash_hamming_warn_threshold' => ['Độ nhạy trùng ảnh dHash', 'bit'],
+            'burst_log_count_threshold' => ['Ngưỡng gửi dồn dập', 'phiếu'],
+            'burst_log_window_minutes' => ['Cửa sổ gửi dồn dập', 'phút'],
+            'force_spraying_yellow_lane' => ['Ép phiếu Phun thuốc vào Luồng Vàng', ''],
+            'batch_verify_max_size' => ['Giới hạn số phiếu mỗi lần duyệt', 'phiếu'],
+            'batch_spot_check_percent' => ['Tỷ lệ đối soát chéo', '%'],
+        ];
+
+        return $events->map(function (AuditEventModel $ev) use ($actors, $fieldLabels): array {
+            $before = is_array($ev->before_reference) ? $ev->before_reference : [];
+            $after = is_array($ev->after_reference) ? $ev->after_reference : [];
+            $changes = [];
+
+            foreach ($fieldLabels as $key => [$label, $unit]) {
+                if (!array_key_exists($key, $after)) {
+                    continue;
+                }
+                $oldVal = $before[$key] ?? null;
+                $newVal = $after[$key];
+                if ($oldVal !== $newVal) {
+                    $changes[] = [
+                        'field' => $key,
+                        'label' => $label,
+                        'unit' => $unit,
+                        'before' => $oldVal,
+                        'after' => $newVal,
+                    ];
+                }
+            }
+
+            $actor = $ev->actor_id ? $actors->get($ev->actor_id) : null;
+
+            return [
+                'id' => $ev->id,
+                'action' => $ev->action,
+                'actor_id' => $ev->actor_id,
+                'actor_name' => $actor?->full_name ?: ($actor?->username ?: 'Hệ thống'),
+                'created_at' => $ev->created_at?->toIso8601String(),
+                'current_hash' => $ev->current_hash,
+                'changes' => $changes,
+            ];
+        })->values()->all();
     }
 }

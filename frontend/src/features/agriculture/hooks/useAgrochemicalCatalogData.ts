@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   deleteDraftCatalogVersion,
+  downloadCatalogVersionDocument,
   fetchCatalogIngredientsWithMeta,
   fetchCatalogVersions,
   fetchCompatibilityRules,
@@ -9,6 +10,7 @@ import {
   fetchWarehouseCatalogAudit,
   publishCatalogVersion,
   updateCatalogVersion,
+  uploadCatalogVersionDocument,
   type WarehouseCatalogAuditData,
 } from '@/services/agrochemicalApi';
 import type { AgrochemicalIngredient, CatalogVersion, IcsPolicyConfig, TankMixRule } from '@/types/agriculture';
@@ -200,6 +202,32 @@ export function useAgrochemicalCatalogData() {
     }
   };
 
+  const handleUploadVersionDocument = async (ver: CatalogVersion, file: File) => {
+    if (!isGlobalCatalogAdmin) return;
+    try {
+      setBusyVersionId(ver.id);
+      await uploadCatalogVersionDocument(ver.id, file);
+      showToast(`Đã đính kèm tệp văn bản gốc "${file.name}" (kèm mã băm SHA-256) cho ${ver.version_code}!`, 'success');
+      refreshAll();
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể tải lên tệp văn bản Thông tư.', 'error');
+    } finally {
+      setBusyVersionId(null);
+    }
+  };
+
+  const handleDownloadVersionDocument = async (ver: CatalogVersion) => {
+    try {
+      setBusyVersionId(ver.id);
+      await downloadCatalogVersionDocument(ver.id, ver.source_document?.original_name || `${ver.version_code}.pdf`);
+      showToast(`Đang tải tệp Thông tư gốc ${ver.version_code}!`, 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể tải tệp văn bản Thông tư gốc.', 'error');
+    } finally {
+      setBusyVersionId(null);
+    }
+  };
+
   const handleExportExcelByActiveTab = () => {
     if (activeTab === 'versions') {
       if (versions.length === 0) {
@@ -329,6 +357,8 @@ export function useAgrochemicalCatalogData() {
     handlePublishVersion,
     handleToggleScheduleVersion,
     handleDeleteDraftVersion,
+    handleUploadVersionDocument,
+    handleDownloadVersionDocument,
     handleExportExcelByActiveTab,
   };
 }

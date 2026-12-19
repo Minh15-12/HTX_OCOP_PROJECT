@@ -301,6 +301,13 @@ export interface CatalogVersion {
   name: string;
   legal_document_no?: string | null;
   source_url?: string | null;
+  source_document?: {
+    original_name: string;
+    mime_type: string;
+    size_bytes: number;
+    sha256_hash: string;
+    uploaded_at?: string | null;
+  } | null;
   effective_from: string;
   effective_to?: string | null;
   status: 'DRAFT' | 'SCHEDULED' | 'PUBLISHED' | 'RETIRED';

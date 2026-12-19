@@ -18,6 +18,7 @@ import {
 } from '@/services/agrochemicalApi';
 import type { IcsPolicyConfig } from '@/types/agriculture';
 import { useToast } from '@/components/ui/ToastNotification';
+import { IcsPolicyAuditHistoryPanel } from './IcsPolicyAuditHistoryPanel';
 
 interface IcsPolicyConfigFormProps {
   canEdit: boolean;
@@ -167,6 +168,7 @@ export const IcsPolicyConfigForm: React.FC<IcsPolicyConfigFormProps> = ({
         showToast('Đã lưu quy chế ngưỡng phân luồng ICS thành công!', 'success');
       }
 
+      queryClient.invalidateQueries({ queryKey: ['ics-policy-history'] });
       queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
       queryClient.invalidateQueries({ queryKey: ['farmingLogsPendingSummary'] });
       onSavedAndRecalculated?.();
@@ -505,6 +507,8 @@ export const IcsPolicyConfigForm: React.FC<IcsPolicyConfigFormProps> = ({
           </div>
         </div>
       )}
+
+      <IcsPolicyAuditHistoryPanel defaultExpanded={!compact} />
     </div>
   );
 };

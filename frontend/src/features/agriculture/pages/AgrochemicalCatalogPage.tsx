@@ -152,6 +152,8 @@ export const AgrochemicalCatalogPage: React.FC = () => {
             onPublishVersion={catalog.handlePublishVersion}
             onToggleSchedule={catalog.handleToggleScheduleVersion}
             onDeleteDraft={catalog.handleDeleteDraftVersion}
+            onUploadDocument={catalog.handleUploadVersionDocument}
+            onDownloadDocument={catalog.handleDownloadVersionDocument}
             onGoToCoopDictionary={() => catalog.setActiveTab('ingredients')}
           />
         )}

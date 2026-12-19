@@ -107,6 +107,30 @@ export async function publishCatalogVersion(id: string): Promise<CatalogVersion>
   return res?.data?.data ?? res?.data ?? res;
 }
 
+export async function uploadCatalogVersionDocument(id: string, file: File): Promise<CatalogVersion> {
+  const formData = new FormData();
+  formData.append('document', file);
+  const res: any = await apiClient.post(`/agrochemical-catalog/versions/${id}/document`, formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+export async function downloadCatalogVersionDocument(id: string, fallbackName = 'thong-tu-bvtv.pdf'): Promise<void> {
+  const blob: any = await apiClient.get(`/agrochemical-catalog/versions/${id}/document`, {
+    responseType: 'blob',
+  });
+  const fileBlob = blob instanceof Blob ? blob : new Blob([blob], { type: 'application/pdf' });
+  const url = URL.createObjectURL(fileBlob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fallbackName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 export async function fetchCatalogIngredientsWithMeta(params?: {
   date?: string;
   version_id?: string;
@@ -216,6 +240,29 @@ export async function recalculatePendingIcs(): Promise<{
 }> {
   const res: any = await apiClient.post('/agriculture/ics-policy/recalculate-pending', {});
   return res?.data?.data ?? res?.data ?? res;
+}
+
+export interface IcsPolicyHistoryChange {
+  field: string;
+  label: string;
+  unit: string;
+  before: any;
+  after: any;
+}
+
+export interface IcsPolicyHistoryItem {
+  id: string;
+  action: string;
+  actor_id?: string | null;
+  actor_name: string;
+  created_at: string;
+  current_hash?: string | null;
+  changes: IcsPolicyHistoryChange[];
+}
+
+export async function fetchIcsPolicyHistory(limit = 20): Promise<IcsPolicyHistoryItem[]> {
+  const res: any = await apiClient.get('/agriculture/ics-policy/history', { params: { limit } });
+  return Array.isArray(res?.data) ? res.data : Array.isArray(res?.data?.data) ? res.data.data : [];
 }
 
 export interface WarehouseCatalogAuditData {

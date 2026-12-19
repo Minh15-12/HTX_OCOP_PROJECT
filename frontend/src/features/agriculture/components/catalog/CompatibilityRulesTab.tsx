@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Lock, Plus, ShieldAlert, AlertTriangle, CheckCircle2, X, Loader2, Search, Edit3 } from 'lucide-react';
+import { Lock, Plus, ShieldAlert, AlertTriangle, CheckCircle2, X, Loader2, Search, Edit3, LayoutGrid, List } from 'lucide-react';
 import type { AgrochemicalIngredient, TankMixRule } from '@/types/agriculture';
 import { createCompatibilityRule, toggleCompatibilityRule, updateCompatibilityRule } from '@/services/agrochemicalApi';
 import { useToast } from '@/components/ui/ToastNotification';
@@ -7,6 +7,7 @@ import {
   COMPATIBILITY_TAG_OPTIONS,
   FORMULATION_OPTIONS,
 } from '../../constants/agrochemicalTaxonomy';
+import { TankMixMatrixGrid } from './TankMixMatrixGrid';
 
 interface CompatibilityRulesTabProps {
   rules: TankMixRule[];
@@ -23,6 +24,7 @@ export const CompatibilityRulesTab: React.FC<CompatibilityRulesTabProps> = ({
 }) => {
   const { showToast } = useToast();
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'LIST' | 'MATRIX'>('LIST');
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [editingRule, setEditingRule] = useState<TankMixRule | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -94,6 +96,22 @@ export const CompatibilityRulesTab: React.FC<CompatibilityRulesTabProps> = ({
     setIsAddOpen(true);
   };
 
+  const openQuickCreatePair = (
+    prefillType: 'TAG_PAIR' | 'FORMULATION_PAIR',
+    prefillLeft: string,
+    prefillRight: string
+  ) => {
+    setEditingRule(null);
+    setMatchType(prefillType);
+    setLeftKey(prefillLeft);
+    setRightKey(prefillRight);
+    setWindowDays('');
+    setSeverity('CAUTION');
+    setReason('');
+    setRecommendation('');
+    setIsAddOpen(true);
+  };
+
   const openEditModal = (rule: TankMixRule) => {
     setEditingRule(rule);
     setMatchType(rule.match_type);
@@ -150,17 +168,51 @@ export const CompatibilityRulesTab: React.FC<CompatibilityRulesTabProps> = ({
           </p>
         </div>
 
-        {canManageRules && (
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Thêm quy tắc HTX</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode('LIST')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold cursor-pointer ${
+                viewMode === 'LIST' ? 'bg-white text-emerald-800 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>Danh sách thẻ</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('MATRIX')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-bold cursor-pointer ${
+                viewMode === 'MATRIX' ? 'bg-white text-emerald-800 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Ma trận 2 chiều</span>
+            </button>
+          </div>
+
+          {canManageRules && (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Thêm quy tắc HTX</span>
+            </button>
+          )}
+        </div>
       </div>
+
+      {viewMode === 'MATRIX' ? (
+        <TankMixMatrixGrid
+          rules={rules}
+          canManageRules={canManageRules}
+          onQuickCreatePair={openQuickCreatePair}
+        />
+      ) : (
+      <>
 
       <div className="flex flex-wrap items-center gap-2 print:hidden">
         <div className="relative flex-1 min-w-[200px]">
@@ -292,6 +344,8 @@ export const CompatibilityRulesTab: React.FC<CompatibilityRulesTabProps> = ({
           );
         })}
       </div>
+      )}
+      </>
       )}
 
       {isAddOpen && (

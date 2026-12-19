@@ -250,6 +250,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::delete('/agrochemical-catalog/versions/{id}', [AgrochemicalCatalogController::class, 'deleteVersion'])->name('api.agrochem.versions.destroy');
     Route::post('/agrochemical-catalog/versions/{id}/ingredients', [AgrochemicalCatalogController::class, 'upsertVersionIngredient'])->name('api.agrochem.versions.ingredients.upsert');
     Route::delete('/agrochemical-catalog/versions/{id}/ingredients/{ingredientId}', [AgrochemicalCatalogController::class, 'deleteVersionIngredient'])->name('api.agrochem.versions.ingredients.destroy');
+    Route::post('/agrochemical-catalog/versions/{id}/document', [AgrochemicalCatalogController::class, 'uploadVersionDocument'])->name('api.agrochem.versions.document.upload');
+    Route::get('/agrochemical-catalog/versions/{id}/document', [AgrochemicalCatalogController::class, 'downloadVersionDocument'])->name('api.agrochem.versions.document.download');
     Route::post('/agrochemical-catalog/versions/{id}/publish', [AgrochemicalCatalogController::class, 'publishVersion'])->name('api.agrochem.versions.publish');
     Route::get('/agrochemical-catalog/versions/{id}/diff', [AgrochemicalCatalogController::class, 'versionDiff'])->name('api.agrochem.versions.diff');
     Route::get('/agrochemical-catalog/warehouse-audit', [AgrochemicalCatalogController::class, 'warehouseAudit'])->name('api.agrochem.warehouse-audit');
@@ -261,6 +263,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::post('/agrochemical-catalog/rules', [AgrochemicalCatalogController::class, 'createRule'])->name('api.agrochem.rules.store');
     Route::patch('/agrochemical-catalog/rules/{id}', [AgrochemicalCatalogController::class, 'toggleRule'])->name('api.agrochem.rules.toggle');
     Route::get('/agriculture/ics-policy', [AgrochemicalCatalogController::class, 'showIcsPolicy'])->name('api.agriculture.ics-policy.show');
+    Route::get('/agriculture/ics-policy/history', [AgrochemicalCatalogController::class, 'icsPolicyHistory'])->name('api.agriculture.ics-policy.history');
     Route::put('/agriculture/ics-policy', [AgrochemicalCatalogController::class, 'updateIcsPolicy'])->name('api.agriculture.ics-policy.update');
     Route::post('/agriculture/ics-policy/recalculate-pending', [AgrochemicalCatalogController::class, 'recalculatePendingIcs'])->name('api.agriculture.ics-policy.recalculate');
 

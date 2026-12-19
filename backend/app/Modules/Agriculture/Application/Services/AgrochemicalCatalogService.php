@@ -4,10 +4,14 @@ namespace Modules\Agriculture\Application\Services;
 
 use App\Shared\Domain\Constants\ProhibitedPesticides;
 use App\Shared\Domain\Exceptions\DomainException;
+use App\Shared\Infrastructure\Security\MalwareScanGuard;
 use Carbon\Carbon;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Agriculture\Application\Support\AgrochemicalCacheKeys;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel;
@@ -746,6 +750,179 @@ class AgrochemicalCatalogService
             'canonical_name' => $snapshot['canonical_name'],
             'deleted' => true,
         ];
+    }
+
+    /**
+     * Attach an official circular source document (PDF/DOCX) to a catalog version on MinIO/local storage
+     * with MalwareScanGuard verification, SHA-256 checksum, and audit trail.
+     */
+    public function attachVersionDocument(string $versionId, UploadedFile $file, ?string $actorId = null): PesticideCatalogVersionModel
+    {
+        $version = PesticideCatalogVersionModel::find($versionId);
+        if (!$version) {
+            throw new DomainException('Phiên bản danh mục nông dược không tồn tại.', 'CATALOG_VERSION_NOT_FOUND', null, 404);
+        }
+
+        if ($version->status === 'RETIRED') {
+            throw new DomainException(
+                'Không thể thay đổi tệp đính kèm trên phiên bản Thông tư đã lưu trữ lịch sử (RETIRED).',
+                'ERR_CATALOG_VERSION_IMMUTABLE',
+                ['status' => $version->status],
+                422
+            );
+        }
+
+        $binary = (string) file_get_contents($file->getRealPath());
+        if ($binary === '') {
+            throw new DomainException('Tệp Thông tư tải lên rỗng hoặc không đọc được.', 'EMPTY_UPLOAD_FILE', null, 422);
+        }
+
+        $originalName = preg_replace('/[\r\n\x00-\x1F"]+/', '_', (string) $file->getClientOriginalName()) ?: 'thong-tu-bvtv.pdf';
+
+        app(MalwareScanGuard::class)->assertBinaryClean(
+            binary: $binary,
+            cooperativeId: null,
+            context: 'AgrochemicalCatalogVersionDocument',
+            entityId: $version->id,
+            fileName: $originalName
+        );
+
+        $mimeType = (string) ($file->getMimeType() ?: 'application/pdf');
+        $ext = match ($mimeType) {
+            'application/msword' => 'doc',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
+            default => 'pdf',
+        };
+
+        $sha256 = hash('sha256', $binary);
+        $safeCode = preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $version->version_code) ?: 'circular';
+        $storagePath = "agrochemical-circulars/{$safeCode}/".Str::uuid().".{$ext}";
+        $preferredDisk = (string) config('filesystems.evidence_disk', 'local');
+        $usedDisk = $this->writeCircularFileWithFallback($preferredDisk, $storagePath, $binary);
+
+        $meta = is_array($version->source_metadata) ? $version->source_metadata : [];
+        $beforeDoc = $meta['source_document'] ?? null;
+        $newDoc = [
+            'storage_disk' => $usedDisk,
+            'storage_path' => $storagePath,
+            'original_name' => $originalName,
+            'mime_type' => $mimeType,
+            'size_bytes' => strlen($binary),
+            'sha256_hash' => $sha256,
+            'uploaded_by' => $actorId,
+            'uploaded_at' => now()->toIso8601String(),
+        ];
+        $meta['source_document'] = $newDoc;
+
+        DB::transaction(function () use ($version, $meta, $beforeDoc, $newDoc, $actorId): void {
+            $version->update(['source_metadata' => $meta]);
+            $this->auditService->log(
+                action: 'AGROCHEM_CATALOG_DOCUMENT_ATTACHED',
+                entityType: 'PesticideCatalogVersion',
+                entityId: $version->id,
+                before: $beforeDoc ? ['sha256_hash' => $beforeDoc['sha256_hash'] ?? null, 'original_name' => $beforeDoc['original_name'] ?? null] : null,
+                after: [
+                    'version_code' => $version->version_code,
+                    'original_name' => $newDoc['original_name'],
+                    'sha256_hash' => $newDoc['sha256_hash'],
+                    'size_bytes' => $newDoc['size_bytes'],
+                    'storage_disk' => $newDoc['storage_disk'],
+                ],
+                actorId: $actorId
+            );
+        });
+
+        return $version->fresh()->loadCount([
+            'ingredients as allowed_count' => fn ($q) => $q->where('regulatory_status', 'ALLOWED'),
+            'ingredients as banned_count' => fn ($q) => $q->where('regulatory_status', 'BANNED'),
+            'ingredients as restricted_count' => fn ($q) => $q->where('regulatory_status', 'RESTRICTED'),
+        ]);
+    }
+
+    /**
+     * Stream an attached official circular document after authorization and SHA-256 integrity verification.
+     */
+    public function streamVersionDocument(string $versionId, bool $allowUnpublished = false)
+    {
+        $version = PesticideCatalogVersionModel::find($versionId);
+        if (!$version) {
+            throw new DomainException('Phiên bản danh mục nông dược không tồn tại.', 'CATALOG_VERSION_NOT_FOUND', null, 404);
+        }
+
+        if (!$allowUnpublished && !in_array($version->status, ['PUBLISHED', 'RETIRED'], true)) {
+            throw new DomainException(
+                'Bạn không có quyền tải tệp đính kèm của phiên bản Thông tư chưa ban hành.',
+                'FORBIDDEN_UNPUBLISHED_VERSION',
+                null,
+                403
+            );
+        }
+
+        $meta = is_array($version->source_metadata) ? $version->source_metadata : [];
+        $doc = $meta['source_document'] ?? null;
+        if (!is_array($doc) || empty($doc['storage_path'])) {
+            throw new DomainException('Phiên bản Thông tư này chưa có tệp văn bản gốc đính kèm.', 'DOCUMENT_NOT_FOUND', null, 404);
+        }
+
+        $path = (string) $doc['storage_path'];
+        if (str_contains($path, '..') || str_starts_with($path, '/') || str_starts_with($path, '\\')) {
+            throw new DomainException('Đường dẫn tệp Thông tư không hợp lệ.', 'INVALID_FILE_REFERENCE', null, 400);
+        }
+
+        $disk = (string) ($doc['storage_disk'] ?? config('filesystems.evidence_disk', 'local'));
+        if (!Storage::disk($disk)->exists($path)) {
+            if ($disk !== 'local' && Storage::disk('local')->exists($path)) {
+                $disk = 'local';
+            } else {
+                throw new DomainException('Tệp văn bản Thông tư vật lý không tồn tại trên kho lưu trữ.', 'FILE_NOT_FOUND', null, 404);
+            }
+        }
+
+        if (!empty($doc['sha256_hash']) && preg_match('/^[a-f0-9]{64}$/i', (string) $doc['sha256_hash']) === 1) {
+            $bytes = (string) Storage::disk($disk)->get($path);
+            if (!hash_equals(strtolower((string) $doc['sha256_hash']), hash('sha256', $bytes))) {
+                throw new DomainException(
+                    'Tệp Thông tư gốc không khớp mã băm toàn vẹn SHA-256.',
+                    'DOCUMENT_CHECKSUM_MISMATCH',
+                    null,
+                    409
+                );
+            }
+        }
+
+        $safeName = preg_replace('/[\r\n\x00-\x1F"]+/', '_', (string) ($doc['original_name'] ?? basename($path))) ?: 'thong-tu-bvtv.pdf';
+
+        return Storage::disk($disk)->response(
+            $path,
+            $safeName,
+            [
+                'Content-Type' => (string) ($doc['mime_type'] ?? 'application/pdf'),
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'private, max-age=3600',
+            ]
+        );
+    }
+
+    private function writeCircularFileWithFallback(string $preferredDisk, string $storagePath, string $binary): string
+    {
+        try {
+            Storage::disk($preferredDisk)->put($storagePath, $binary);
+
+            return $preferredDisk;
+        } catch (\Throwable $e) {
+            if ($preferredDisk !== 'local') {
+                Log::warning('MinIO/S3 unavailable for agrochemical circular PDF upload; falling back to local disk.', [
+                    'disk' => $preferredDisk,
+                    'path' => $storagePath,
+                    'error' => $e->getMessage(),
+                ]);
+                Storage::disk('local')->put($storagePath, $binary);
+
+                return 'local';
+            }
+
+            throw $e;
+        }
     }
 
     public function publishVersion(string $versionId, ?string $actorId = null): PesticideCatalogVersionModel

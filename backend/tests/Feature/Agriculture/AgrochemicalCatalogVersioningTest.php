@@ -4,7 +4,9 @@ namespace Tests\Feature\Agriculture;
 
 use Carbon\Carbon;
 use Database\Seeders\AgrochemicalCatalogSeeder;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Agriculture\Application\Services\AgrochemicalCatalogService;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel;
@@ -532,5 +534,64 @@ class AgrochemicalCatalogVersioningTest extends TestCase
                 'reason' => 'Cross-tenant tamper attempt',
             ])
             ->assertStatus(403);
+    }
+
+    public function test_p2_circular_pdf_document_upload_sha256_download_and_rbac(): void
+    {
+        Storage::fake('local');
+        config(['filesystems.evidence_disk' => 'local']);
+
+        $this->seed(AgrochemicalCatalogSeeder::class);
+
+        $coop = CooperativeModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_code' => 'HTX-DOC-01',
+            'legal_name' => 'HTX Minh Chứng PDF',
+            'status' => 'ACTIVE',
+        ]);
+
+        $admin = $this->seedRolesAndUsers($coop, 'SYSTEM_ADMIN', ['AGRICULTURE.READ', 'AGRICULTURE.UPDATE']);
+        $htxOwner = $this->seedRolesAndUsers($coop, 'HTX_OWNER', ['AGRICULTURE.READ', 'AGRICULTURE.UPDATE']);
+
+        $publishedVer = PesticideCatalogVersionModel::where('status', 'PUBLISHED')->firstOrFail();
+
+        $pdfContent = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF";
+        $fakePdf = UploadedFile::fake()->createWithContent('TT75_2025_BNNMT.pdf', $pdfContent);
+
+        // Non-global admin cannot upload circular PDF (403)
+        $this->actingAs($htxOwner, 'sanctum')
+            ->post("/api/v1/agrochemical-catalog/versions/{$publishedVer->id}/document", [
+                'document' => $fakePdf,
+            ])
+            ->assertStatus(403);
+
+        // Global admin uploads valid PDF -> stores SHA-256 + audit event
+        $uploadRes = $this->actingAs($admin, 'sanctum')
+            ->post("/api/v1/agrochemical-catalog/versions/{$publishedVer->id}/document", [
+                'document' => UploadedFile::fake()->createWithContent('TT75_2025_BNNMT.pdf', $pdfContent),
+            ]);
+
+        $uploadRes->assertStatus(200)
+            ->assertJsonPath('data.source_document.original_name', 'TT75_2025_BNNMT.pdf')
+            ->assertJsonPath('data.source_document.sha256_hash', hash('sha256', $pdfContent));
+
+        $this->assertDatabaseHas('audit_events', [
+            'action' => 'AGROCHEM_CATALOG_DOCUMENT_ATTACHED',
+            'entity_id' => $publishedVer->id,
+        ]);
+
+        // Authorized HTX user can stream/download published circular PDF
+        $downloadRes = $this->actingAs($htxOwner, 'sanctum')
+            ->get("/api/v1/agrochemical-catalog/versions/{$publishedVer->id}/document");
+        $downloadRes->assertStatus(200);
+        $this->assertSame('application/pdf', $downloadRes->headers->get('Content-Type'));
+
+        // Retired version blocks replacing document (422)
+        $publishedVer->update(['status' => 'RETIRED']);
+        $this->actingAs($admin, 'sanctum')
+            ->post("/api/v1/agrochemical-catalog/versions/{$publishedVer->id}/document", [
+                'document' => UploadedFile::fake()->createWithContent('TT75_tamper.pdf', $pdfContent),
+            ])
+            ->assertStatus(422);
     }
 }

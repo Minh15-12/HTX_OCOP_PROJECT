@@ -8,12 +8,15 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  FileText,
   GitCompare,
   Info,
   Loader2,
+  Paperclip,
   Plus,
   RotateCcw,
   Send,
+  ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import type { CatalogVersion } from '@/types/agriculture';
@@ -31,6 +34,8 @@ interface CatalogVersionsTabProps {
   onPublishVersion: (ver: CatalogVersion) => void;
   onToggleSchedule: (ver: CatalogVersion, nextStatus: 'DRAFT' | 'SCHEDULED') => void;
   onDeleteDraft: (ver: CatalogVersion) => void;
+  onUploadDocument: (ver: CatalogVersion, file: File) => void;
+  onDownloadDocument: (ver: CatalogVersion) => void;
   onGoToCoopDictionary: () => void;
 }
 
@@ -47,6 +52,8 @@ export const CatalogVersionsTab: React.FC<CatalogVersionsTabProps> = ({
   onPublishVersion,
   onToggleSchedule,
   onDeleteDraft,
+  onUploadDocument,
+  onDownloadDocument,
   onGoToCoopDictionary,
 }) => {
   return (
@@ -185,9 +192,54 @@ export const CatalogVersionsTab: React.FC<CatalogVersionsTabProps> = ({
                     <strong className="text-amber-700">{ver.restricted_count ?? 0}</strong> • Cấm:{' '}
                     <strong className="text-rose-700">{ver.banned_count ?? 0}</strong>
                   </p>
+
+                  {ver.source_document && (
+                    <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px]">
+                      <span
+                        title={`SHA-256: ${ver.source_document.sha256_hash}`}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-emerald-200 text-emerald-900 font-semibold"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                        <span className="break-words whitespace-normal">{ver.source_document.original_name}</span>
+                        <span className="font-mono text-[10px] text-slate-500">
+                          ({Math.max(1, Math.round(ver.source_document.size_bytes / 1024))} KB • SHA-256:{' '}
+                          {ver.source_document.sha256_hash.slice(0, 10)}…)
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => onDownloadDocument(ver)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer disabled:opacity-50 print:hidden"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Tải tệp gốc</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 print:hidden">
+                  {isGlobalCatalogAdmin && ver.status !== 'RETIRED' && (
+                    <label
+                      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 text-xs font-bold cursor-pointer ${
+                        isBusy ? 'opacity-50 pointer-events-none' : ''
+                      }`}
+                    >
+                      <Paperclip className="w-3.5 h-3.5" />
+                      <span>{ver.source_document ? 'Đổi PDF gốc' : 'Đính kèm PDF gốc'}</span>
+                      <input
+                        type="file"
+                        accept=".pdf,.doc,.docx,application/pdf"
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) onUploadDocument(ver, f);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  )}
                   {canInspect && (
                     <button
                       type="button"
