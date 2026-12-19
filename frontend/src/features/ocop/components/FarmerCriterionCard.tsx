@@ -31,6 +31,7 @@ interface LiveSuggestion {
   suggestedScore: number;
   reason: string;
   dataSource?: string;
+  mandatoryFloor?: number;
 }
 
 interface FarmerCriterionCardProps {
@@ -72,6 +73,23 @@ export const FarmerCriterionCard: React.FC<FarmerCriterionCardProps> = ({
   const isAppliedSuggestion = selectedScore === effectiveSuggestion.suggestedScore;
   const hasDiscrepancy =
     selectedScore !== undefined && selectedScore > effectiveSuggestion.suggestedScore;
+
+  // Guardrail: điểm gợi ý không vượt điểm tối đa chỉ tiêu; cảnh báo nếu dưới ngưỡng bắt buộc.
+  const safeSuggestedScore = Math.min(
+    Number(effectiveSuggestion.suggestedScore) || 0,
+    Number(indicator.maxScore) || 0
+  );
+  const mandatoryFloor =
+    (effectiveSuggestion as LiveSuggestion).mandatoryFloor ?? undefined;
+  const belowMandatoryFloor =
+    indicator.isMandatory &&
+    mandatoryFloor !== undefined &&
+    safeSuggestedScore < mandatoryFloor;
+
+  // Hàng rào hiệu lực minh chứng: chưa có minh chứng hợp lệ (ACTIVE/VERIFIED, chưa hết hạn)
+  // thì không cho áp nhanh điểm gợi ý > 0, tránh chấm không căn cứ pháp lý.
+  const hasValidEvidence = validLinkedEvidences.length > 0 || effectiveHasEvidence === true;
+  const applyDisabled = safeSuggestedScore > 0 && !hasValidEvidence;
 
   return (
     <div
@@ -394,11 +412,13 @@ export const FarmerCriterionCard: React.FC<FarmerCriterionCardProps> = ({
         <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <SmartSuggestionButton
-              suggestedScore={effectiveSuggestion.suggestedScore}
+              suggestedScore={safeSuggestedScore}
               reason={effectiveSuggestion.reason}
               dataSource={effectiveSuggestion.dataSource}
               isApplied={isAppliedSuggestion}
-              onApply={() => onSelectScore(effectiveSuggestion.suggestedScore)}
+              disabled={applyDisabled}
+              disabledHint='Chưa có minh chứng hợp lệ còn hiệu lực; cần đính kèm tài liệu ACTIVE/VERIFIED trước khi áp điểm gợi ý.'
+              onApply={() => onSelectScore(safeSuggestedScore)}
               size="sm"
             />
 
@@ -406,6 +426,25 @@ export const FarmerCriterionCard: React.FC<FarmerCriterionCardProps> = ({
               {liveSuggestion ? 'Đồng bộ trực tiếp từ API dữ liệu HTX' : 'Gợi ý tham chiếu theo bộ tiêu chí'}
             </span>
           </div>
+
+          {belowMandatoryFloor && (
+            <div className="p-2 bg-rose-50 border border-rose-200 rounded-xl text-[11px] text-rose-800 flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+              <span>
+                Chỉ tiêu bắt buộc (*) cần đạt tối thiểu <strong>{mandatoryFloor}đ</strong>; mức gợi ý hiện tại (
+                {safeSuggestedScore.toFixed(1)}đ) có thể bị khống chế hạ sao khi tổng hợp. Hãy bổ sung minh chứng nâng điểm.
+              </span>
+            </div>
+          )}
+
+          {applyDisabled && (
+            <div className="p-2 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-center gap-1.5">
+              <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>
+                Chưa có minh chứng hợp lệ còn hiệu lực (ACTIVE/VERIFIED, chưa hết hạn). Nút áp điểm gợi ý đang khóa; hãy đính kèm/duyệt minh chứng trước để tránh chấm không căn cứ.
+              </span>
+            </div>
+          )}
 
           {hasDiscrepancy && (
             <div className="p-2 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-center gap-1.5">

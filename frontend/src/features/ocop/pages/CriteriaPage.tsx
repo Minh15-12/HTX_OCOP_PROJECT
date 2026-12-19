@@ -14,6 +14,7 @@ import {
 } from '../data/criteriaCatalogData';
 import { SubProductSetSelector } from '../components/criteria/SubProductSetSelector';
 import { CriteriaGroupCard } from '../components/criteria/CriteriaGroupCard';
+import { CriteriaVersionBuilderPanel } from '../components/criteria/CriteriaVersionBuilderPanel';
 import {
   CriteriaVersionFormValues,
   CriteriaVersionManageModal,
@@ -385,6 +386,15 @@ export const CriteriaPage: React.FC = () => {
           ))}
         </div>
       </Card>
+
+      {/* Version Builder: cấu hình DB cho phiên bản nháp */}
+      {canManageCriteria && activeVersionMeta?.status === 'DRAFT' && (
+        <CriteriaVersionBuilderPanel
+          versionId={effectiveVersionId}
+          detail={versionDetailData}
+          canManage={canManageCriteria}
+        />
+      )}
 
       <CriteriaVersionManageModal
         isOpen={modalMode !== null}

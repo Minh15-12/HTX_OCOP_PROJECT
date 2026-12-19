@@ -200,11 +200,13 @@ class CriteriaTreeService
             'id' => $indicatorEntity->id,
             'criterion_id' => $indicatorEntity->criterionId,
             'code' => $indicatorEntity->code,
+            'metric_key' => $dto->metricKey,
             'name' => $indicatorEntity->name,
             'description' => $indicatorEntity->description,
             'max_score' => $indicatorEntity->maxScore,
             'mandatory' => $indicatorEntity->mandatory,
             'evidence_requirement' => $indicatorEntity->evidenceRequirement,
+            'required_evidence_tags' => $dto->requiredEvidenceTags,
             'display_order' => $indicatorEntity->displayOrder,
         ]);
 
@@ -252,6 +254,12 @@ class CriteriaTreeService
         }
         if ($dto->evidenceRequirement !== null) {
             $updates['evidence_requirement'] = $dto->evidenceRequirement;
+        }
+        if ($dto->metricKey !== null) {
+            $updates['metric_key'] = $dto->metricKey;
+        }
+        if ($dto->requiredEvidenceTags !== null) {
+            $updates['required_evidence_tags'] = $dto->requiredEvidenceTags;
         }
         if ($dto->displayOrder !== null) {
             $updates['display_order'] = $dto->displayOrder;

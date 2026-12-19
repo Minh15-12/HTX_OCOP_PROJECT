@@ -16,6 +16,7 @@ class CriteriaVersionResource extends JsonResource
             'effective_from' => $this->effective_from?->format('Y-m-d'),
             'effective_to' => $this->effective_to?->format('Y-m-d'),
             'source_reference' => $this->source_reference,
+            'star_thresholds' => $this->star_thresholds,
             'status' => $this->status,
             'groups' => CriteriaGroupResource::collection($this->whenLoaded('groups')),
             'scoring_rules' => $this->whenLoaded('scoringRules'),
