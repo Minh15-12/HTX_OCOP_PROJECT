@@ -401,6 +401,7 @@ export interface PrecheckCriterion {
   label: string;
   status: 'PASS' | 'WARN' | 'FAIL' | 'UNVERIFIABLE';
   detail: string;
+  is_policy_gate?: boolean;
   metrics?: Record<string, any> | null;
 }
 
@@ -549,6 +550,7 @@ export interface FarmingLogPayload {
   attachment_reference?: string[];
   performed_by?: string;
   client_uuid?: string;
+  client_captured_at?: string;
   items?: FarmingLogItem[];
   voice_raw_text?: string;
   status?: string;

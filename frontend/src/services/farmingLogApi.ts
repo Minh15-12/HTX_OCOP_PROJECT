@@ -60,8 +60,8 @@ function buildFarmingLogBackendPayload(payload: Partial<FarmingLogPayload>): Rec
     ...(payload.conflict_acknowledgement_note !== undefined && {
       conflict_acknowledgement_note: payload.conflict_acknowledgement_note,
     }),
-    ...((payload as any).client_captured_at !== undefined && {
-      client_captured_at: (payload as any).client_captured_at,
+    ...(payload.client_captured_at !== undefined && {
+      client_captured_at: payload.client_captured_at,
     }),
   };
 
@@ -348,6 +348,11 @@ export interface FarmingLogsPendingSummary {
   latest_pending_id?: string | null;
   latest_plot_code?: string | null;
   latest_pending_at?: string | null;
+  pending_by_season?: Array<{
+    crop_season_id: string;
+    crop_season_name: string;
+    pending_count: number;
+  }>;
 }
 
 export async function fetchFarmingLogsPendingSummary(): Promise<FarmingLogsPendingSummary> {

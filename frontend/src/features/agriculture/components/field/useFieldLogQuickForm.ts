@@ -544,6 +544,7 @@ export function useFieldLogQuickForm({
       plot_id: selectedPlotId,
       activity_type: activityType,
       activity_date: activityDate,
+      client_captured_at: new Date().toISOString(),
       description: mergedDescription || undefined,
       voice_raw_text: voiceRawText.trim() || undefined,
       gps_latitude: gpsLatitude || undefined,

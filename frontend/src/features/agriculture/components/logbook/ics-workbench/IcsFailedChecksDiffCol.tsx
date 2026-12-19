@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
+  ExternalLink,
   EyeOff,
   HelpCircle,
   Scale,
@@ -413,11 +415,21 @@ export const IcsFailedChecksDiffCol: React.FC<IcsFailedChecksDiffColProps> = ({
                         </span>
                       </div>
                       <p className="mt-0.5 opacity-95 break-words whitespace-normal">{chk.detail}</p>
+                      {chk.code === 'phi_and_harvest_conflict' && chk.status === 'UNVERIFIABLE' && log.crop_season_id && (
+                        <Link
+                          to="/agriculture/seasons"
+                          className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-700 hover:underline"
+                        >
+                          <span>Khai lịch dự kiến thu hoạch ở Kế hoạch mùa vụ</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </Link>
+                      )}
                     </div>
                   </div>
 
                   {canReview &&
                     (isFail || isWarn) &&
+                    !chk.is_policy_gate &&
                     chk.code !== 'policy_spraying_review' &&
                     (log.status || 'SUBMITTED') === 'SUBMITTED' && (
                       <button
@@ -439,8 +451,11 @@ export const IcsFailedChecksDiffCol: React.FC<IcsFailedChecksDiffColProps> = ({
                       </button>
                     )}
 
-                  {chk.code === 'policy_spraying_review' && (
-                    <span className="shrink-0 px-2 py-0.5 rounded-md bg-amber-100/90 border border-amber-300 text-amber-900 text-[9.5px] font-black">
+                  {(chk.is_policy_gate || chk.code === 'policy_spraying_review') && (
+                    <span
+                      title="Quy chế bắt buộc rà soát thủ công của HTX — không trừ điểm kỹ thuật của xã viên"
+                      className="shrink-0 px-2 py-0.5 rounded-md bg-amber-100/90 border border-amber-300 text-amber-900 text-[9.5px] font-black"
+                    >
                       Quy chế bắt buộc
                     </span>
                   )}

@@ -80,6 +80,22 @@ class FarmingLogService
             ->orderByDesc('created_at')
             ->first();
 
+        $pendingBySeason = (clone $baseQuery)
+            ->where('status', 'SUBMITTED')
+            ->whereNotNull('crop_season_id')
+            ->selectRaw('crop_season_id, COUNT(*) as pending_count')
+            ->groupBy('crop_season_id')
+            ->orderByDesc('pending_count')
+            ->with('cropSeason:id,name')
+            ->get()
+            ->map(fn ($row) => [
+                'crop_season_id' => $row->crop_season_id,
+                'crop_season_name' => $row->cropSeason?->name ?? 'Mùa vụ',
+                'pending_count' => (int) $row->pending_count,
+            ])
+            ->values()
+            ->all();
+
         return [
             'pending_count' => $pendingCount,
             'rejected_count' => $rejectedCount,
@@ -91,6 +107,7 @@ class FarmingLogService
             'latest_pending_id' => $latestPending?->id,
             'latest_plot_code' => $latestPending?->plot?->plot_code,
             'latest_pending_at' => $latestPending?->created_at?->toIso8601String(),
+            'pending_by_season' => $pendingBySeason,
         ];
     }
 
@@ -1186,6 +1203,19 @@ class FarmingLogService
         $cleanedDismissed = is_array($dismissedChecks)
             ? array_values(array_unique(array_filter(array_map('strval', $dismissedChecks))))
             : [];
+
+        $precheckChecks = is_array($log->precheck_results['checks'] ?? null)
+            ? $log->precheck_results['checks']
+            : [];
+        $hasFailChecks = collect($precheckChecks)->contains(fn ($c) => ($c['status'] ?? null) === 'FAIL');
+        if (strtoupper((string) $log->ics_risk_tier) === 'RED' && $hasFailChecks && mb_strlen(trim((string) $notes)) < 5) {
+            throw new DomainException(
+                'Phiếu Luồng Đỏ có lỗi kỹ thuật (FAIL) bắt buộc nhập lý do xác minh / giải trình ngoại lệ (tối thiểu 5 ký tự) kể cả khi đã bác bỏ cảnh báo.',
+                'ERR_RED_OVERRIDE_REASON_REQUIRED',
+                ['log_id' => $log->id],
+                422
+            );
+        }
 
         $existingMeta = is_array($log->ics_review_metadata) ? $log->ics_review_metadata : [];
         if (!empty($cleanedDismissed) || $notes) {

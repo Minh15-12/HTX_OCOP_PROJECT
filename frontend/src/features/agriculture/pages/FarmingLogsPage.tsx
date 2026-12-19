@@ -1,5 +1,8 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { AlertCircle, ArrowRight } from 'lucide-react';
+import { fetchFarmingLogsPendingSummary } from '@/services/farmingLogApi';
 import { LogbookCoverTab } from '../components/logbook/LogbookCoverTab';
 import { FertigationLogTab } from '../components/logbook/FertigationLogTab';
 import { IpmPestControlTab } from '../components/logbook/IpmPestControlTab';
@@ -30,6 +33,19 @@ export type LogbookTabKey =
 export const FarmingLogsPage: React.FC = () => {
   const navigate = useNavigate();
   const data = useFarmingLogsPageData();
+  const { data: pendingSummary } = useQuery({
+    queryKey: ['farmingLogsPendingSummary'],
+    queryFn: fetchFarmingLogsPendingSummary,
+    staleTime: 30_000,
+  });
+
+  const otherPendingSeasons =
+    data.icsSummary.pendingCount === 0 && pendingSummary?.pending_by_season
+      ? pendingSummary.pending_by_season.filter(
+          (s) => s.pending_count > 0 && s.crop_season_id !== data.selectedSeasonId
+        )
+      : [];
+  const totalOtherPending = otherPendingSeasons.reduce((sum, s) => sum + s.pending_count, 0);
 
   return (
     <div className="space-y-6 pb-20 animate-fade-in text-slate-800">
@@ -65,6 +81,32 @@ export const FarmingLogsPage: React.FC = () => {
       />
 
       <FarmingLogsKpiStats stats={data.stats} />
+
+      {totalOtherPending > 0 && otherPendingSeasons.length > 0 && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950 shadow-2xs">
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="break-words whitespace-normal">
+              <strong>Mùa vụ đang chọn không có phiếu chờ hậu kiểm</strong>, nhưng hệ thống đang có{' '}
+              <strong>{totalOtherPending} phiếu</strong> chờ duyệt ở mùa vụ khác:{' '}
+              {otherPendingSeasons.map((s) => `${s.crop_season_name} (${s.pending_count})`).join(', ')}.
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              data.setSelectedSeasonId(otherPendingSeasons[0].crop_season_id);
+              data.setActiveTab('all_logs');
+              data.setIcsStatusFilter('SUBMITTED');
+              data.setCurrentPage(1);
+            }}
+            className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-bold transition cursor-pointer"
+          >
+            <span>Chuyển tới ({otherPendingSeasons[0].pending_count} phiếu chờ)</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {data.activeTab === 'cover' && (
         <LogbookCoverTab

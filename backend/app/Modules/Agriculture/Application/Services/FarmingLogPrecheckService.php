@@ -208,13 +208,14 @@ class FarmingLogPrecheckService
             $hasWarn = true;
         }
 
-        // Policy Override: SPRAYING Yellow Lane enforcement
+        // Policy Override: SPRAYING Yellow Lane enforcement (does not deduct farmer technical score)
         if ($isSprayingActivity && $policy->forceSprayingYellowLane) {
             $checks[] = [
                 'code' => 'policy_spraying_review',
                 'label' => 'Quy chế hậu kiểm phun thuốc HTX',
                 'status' => 'WARN',
-                'detail' => 'Quy chế HTX yêu cầu mọi nhật ký phun thuốc BVTV đều rà soát kỹ ở Luồng Vàng.',
+                'is_policy_gate' => true,
+                'detail' => 'Quy chế HTX yêu cầu mọi nhật ký phun thuốc BVTV đều rà soát kỹ ở Luồng Vàng (không trừ điểm kỹ thuật).',
             ];
             if (!$hasFail) {
                 $flags[] = 'Phun thuốc BVTV (Quy chế HTX)';
@@ -226,6 +227,9 @@ class FarmingLogPrecheckService
 
         $score = 100;
         foreach ($checks as $chk) {
+            if (!empty($chk['is_policy_gate'])) {
+                continue;
+            }
             if ($chk['status'] === 'FAIL') {
                 $score -= 35;
             } elseif ($chk['status'] === 'WARN') {
