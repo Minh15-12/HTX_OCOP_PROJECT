@@ -1,6 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { X, AlertTriangle, RotateCcw, Ban, Save, Loader2, Camera, ZoomIn, MapPin } from 'lucide-react';
+import { X, AlertTriangle, RotateCcw, Ban, Save, Loader2, Camera, ZoomIn, MapPin, ArrowDown, CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
+import {
+  buildFarmerIssueGuides,
+  groupGuidesBySection,
+  type CorrectionSectionKey,
+  type FarmerIssueGuide,
+} from './farmerCorrectionGuides';
 import type { FarmingLog, FarmingLogItem } from '@/types/agriculture';
 import {
   calculateSafeHarvestDate,
@@ -28,6 +34,7 @@ interface CorrectRejectedLogModalProps {
   onClose: () => void;
   log: FarmingLog | null;
   initialTab?: 'CORRECT' | 'VOID';
+  initialFocusSection?: CorrectionSectionKey;
   onSuccess: () => void;
 }
 
@@ -36,6 +43,7 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
   onClose,
   log,
   initialTab = 'CORRECT',
+  initialFocusSection,
   onSuccess,
 }) => {
   const { showToast } = useToast();
@@ -79,6 +87,20 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [focusMode, setFocusMode] = useState(true);
+  const [showOtherSections, setShowOtherSections] = useState(false);
+  const [activeJumpSection, setActiveJumpSection] = useState<CorrectionSectionKey | null>(null);
+
+  const sectionRefs = useRef<Record<CorrectionSectionKey, HTMLDivElement | null>>({
+    date: null,
+    material: null,
+    gps: null,
+    photo: null,
+  });
+
+  const issueGuides = useMemo(() => (log ? buildFarmerIssueGuides(log) : []), [log]);
+  const guidesBySection = useMemo(() => groupGuidesBySection(issueGuides), [issueGuides]);
+  const hasTargetedIssues = issueGuides.length > 0;
 
   const {
     data: warehouseMaterials = [],
@@ -125,6 +147,10 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
       setPhotos(resolveFarmingLogPhotoUrls(log));
       setLightboxIdx(null);
       setErrorMsg(null);
+      const initialGuides = buildFarmerIssueGuides(log);
+      setFocusMode(initialGuides.length > 0);
+      setShowOtherSections(initialGuides.length === 0);
+      setActiveJumpSection(initialFocusSection || initialGuides[0]?.section || null);
       setTankMixItems(
         log.items && log.items.length > 0
           ? log.items.map((it) => ({ ...it }))
@@ -145,7 +171,61 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
           : []
       );
     }
-  }, [log, isOpen, initialTab]);
+  }, [log, isOpen, initialTab, initialFocusSection]);
+
+  useEffect(() => {
+    if (!isOpen || !log || tab !== 'CORRECT') return;
+    const target = initialFocusSection || issueGuides[0]?.section;
+    if (!target) return;
+    const timer = window.setTimeout(() => {
+      sectionRefs.current[target]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, log, tab, initialFocusSection, issueGuides]);
+
+  const jumpToSection = (section: CorrectionSectionKey) => {
+    const sectionHasIssue = guidesBySection[section].length > 0;
+    if (!sectionHasIssue) {
+      setShowOtherSections(true);
+    }
+    setActiveJumpSection(section);
+    window.setTimeout(() => {
+      sectionRefs.current[section]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+  };
+
+  const renderSectionBadge = (guides: FarmerIssueGuide[]) => {
+    if (guides.length === 0) return null;
+    const isFail = guides.some((g) => g.severity === 'FAIL');
+    return (
+      <span
+        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black border ${
+          isFail
+            ? 'bg-rose-600 text-white border-rose-700'
+            : 'bg-amber-200 text-amber-950 border-amber-300'
+        }`}
+      >
+        <span>{isFail ? 'Cần sửa chỗ này' : 'Cần kiểm tra'}</span>
+      </span>
+    );
+  };
+
+  const sectionWrapperClass = (section: CorrectionSectionKey): string => {
+    const guides = guidesBySection[section];
+    const isFocused = activeJumpSection === section;
+    if (guides.some((g) => g.severity === 'FAIL')) {
+      return `rounded-2xl p-3 border-2 border-rose-400 bg-rose-50/40 space-y-2 transition ${isFocused ? 'ring-2 ring-rose-300' : ''}`;
+    }
+    if (guides.length > 0) {
+      return `rounded-2xl p-3 border-2 border-amber-300 bg-amber-50/40 space-y-2 transition ${isFocused ? 'ring-2 ring-amber-200' : ''}`;
+    }
+    return 'space-y-2';
+  };
+
+  const isSectionVisible = (section: CorrectionSectionKey): boolean => {
+    if (!hasTargetedIssues || !focusMode || showOtherSections) return true;
+    return guidesBySection[section].length > 0;
+  };
 
   const actType = log?.activity_type || 'CARE';
   const isSprayMode = actType === 'SPRAYING' || tankMixItems.length > 0;
@@ -285,10 +365,10 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
       <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
         <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-black">Xử Lý Nhật Ký Sai Sót / Bị Từ Chối ICS</h3>
+            <h3 className="text-sm font-black">Sửa Phiếu Nhật Ký Bị Trả Về</h3>
             <p className="text-[11px] text-slate-300 mt-0.5">
               Thửa <span className="font-mono font-bold text-emerald-300">{log.plot_code}</span> &bull;{' '}
-              {getActivityIcon(actType)} {getActivityFriendlyLabel(actType)} &bull; Ngày {formatVietnamDate(log.activity_date)} &bull; Phiên bản sửa: {log.revision_count || 0}
+              {getActivityIcon(actType)} {getActivityFriendlyLabel(actType)} &bull; Ngày {formatVietnamDate(log.activity_date)} &bull; Lần sửa: {log.revision_count || 0}
             </p>
           </div>
           <button type="button" onClick={onClose} className="p-1.5 rounded-full hover:bg-slate-800 cursor-pointer">
@@ -305,7 +385,7 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
             }`}
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Sửa &amp; Giải trình gửi lại</span>
+            <span>Sửa &amp; gửi lại</span>
           </button>
           <button
             type="button"
@@ -315,22 +395,77 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
             }`}
           >
             <Ban className="w-3.5 h-3.5" />
-            <span>Đánh dấu Hủy (Ghi nhầm / Trùng)</span>
+            <span>Hủy phiếu ghi nhầm / trùng</span>
           </button>
         </div>
 
         <div className="p-5 overflow-y-auto space-y-4 text-xs">
-          {log.rejection_reason && (
-            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 space-y-2">
-              <div>
-                <strong className="block text-[11px] uppercase text-rose-700">Lý do ICS từ chối:</strong>
-                <p className="font-semibold mt-0.5 break-words whitespace-normal">{log.rejection_reason}</p>
-              </div>
-              <div className="pt-2 border-t border-rose-200/80 text-[11px] text-rose-900 flex flex-wrap gap-x-4 gap-y-1">
-                <span><strong>Bước 1:</strong> Đọc kỹ lý do ở trên</span>
-                <span><strong>Bước 2:</strong> Sửa đúng thông tin/thuốc/ảnh hoặc chọn tab <em>Đánh dấu Hủy</em> nếu bấm trùng</span>
-                <span><strong>Bước 3:</strong> Bấm chạm mẫu giải trình nhanh &amp; Gửi lại</span>
-              </div>
+          {(log.rejection_reason || issueGuides.length > 0) && tab === 'CORRECT' && (
+            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-950 space-y-2.5">
+              {log.rejection_reason && (
+                <div>
+                  <strong className="block text-[11px] uppercase text-rose-700">Ghi chú của Kỹ sư:</strong>
+                  <p className="font-semibold mt-0.5 break-words whitespace-normal">{log.rejection_reason}</p>
+                </div>
+              )}
+
+              {issueGuides.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-rose-200/80">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong className="text-[11px] font-black text-rose-900">
+                      Cần sửa đúng chỗ nào ({issueGuides.length} mục):
+                    </strong>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextFocus = !focusMode;
+                        setFocusMode(nextFocus);
+                        setShowOtherSections(!nextFocus);
+                      }}
+                      className="text-[10.5px] font-bold text-emerald-800 bg-white hover:bg-emerald-50 border border-emerald-300 px-2.5 py-1 rounded-lg cursor-pointer"
+                    >
+                      {focusMode && !showOtherSections ? 'Hiện đầy đủ tất cả mục' : 'Chế độ sửa gọn'}
+                    </button>
+                  </div>
+                  <div className="space-y-1.5">
+                    {issueGuides.map((g) => (
+                      <div
+                        key={g.code}
+                        className={`p-2.5 rounded-xl border bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                          g.severity === 'FAIL' ? 'border-rose-300' : 'border-amber-300'
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="font-black text-[11.5px] flex items-center gap-1.5 flex-wrap">
+                            <span>{g.emoji}</span>
+                            <span>{g.title}</span>
+                            {!g.farmerCanFix && (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-700 text-[9.5px] font-bold">
+                                Việc của HTX / Thủ kho
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-700 leading-snug break-words whitespace-normal">
+                            {g.instruction}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => jumpToSection(g.section)}
+                          className={`shrink-0 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg text-[10.5px] font-black border cursor-pointer transition ${
+                            g.severity === 'FAIL'
+                              ? 'bg-rose-600 hover:bg-rose-700 text-white border-rose-700'
+                              : 'bg-amber-100 hover:bg-amber-200 text-amber-950 border-amber-300'
+                          }`}
+                        >
+                          <span>{g.jumpLabel}</span>
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -343,28 +478,75 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
 
           {tab === 'CORRECT' ? (
             <form onSubmit={handleCorrectSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Ngày thực hiện</label>
-                  <input
-                    type="date"
-                    value={activityDate}
-                    onChange={(e) => setActivityDate(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Ghi chú công việc</label>
-                  <input
-                    type="text"
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                  />
-                </div>
-              </div>
+              {hasTargetedIssues && focusMode && (
+                <button
+                  type="button"
+                  onClick={() => setShowOtherSections((v) => !v)}
+                  className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-emerald-50/70 hover:bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-900 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>
+                      {showOtherSections
+                        ? 'Thu gọn các mục đã đúng (chỉ hiện chỗ cần sửa)'
+                        : 'Đang mở đúng chỗ cần sửa — bấm để xem thêm các mục khác'}
+                    </span>
+                  </span>
+                  {showOtherSections ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </button>
+              )}
 
-              {isSprayMode && (
+              {isSectionVisible('date') && (
+                <div
+                  ref={(el) => {
+                    sectionRefs.current.date = el;
+                  }}
+                  className={sectionWrapperClass('date')}
+                >
+                  {guidesBySection.date.length > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-black text-slate-800">📅 Ngày làm &amp; Ghi chú</span>
+                      {renderSectionBadge(guidesBySection.date)}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Ngày thực hiện</label>
+                      <input
+                        type="date"
+                        value={activityDate}
+                        onChange={(e) => setActivityDate(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Ghi chú công việc</label>
+                      <input
+                        type="text"
+                        value={description}
+                        onChange={(e) => setDescription(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {isSectionVisible('material') && (isSprayMode || isFertMode || isOtherDetailMode) && (
+                <div
+                  ref={(el) => {
+                    sectionRefs.current.material = el;
+                  }}
+                  className={sectionWrapperClass('material')}
+                >
+                  {guidesBySection.material.length > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-black text-slate-800">⚖️ Thuốc / Vật tư &amp; Liều lượng</span>
+                      {renderSectionBadge(guidesBySection.material)}
+                    </div>
+                  )}
+
+                  {isSprayMode && (
                 <FieldTankMixSection
                   tankMixItems={tankMixItems}
                   warehouseMaterials={warehouseMaterials}
@@ -468,13 +650,26 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
                   onAppendDescriptionChip={handleAppendDescriptionChip}
                 />
               )}
+                </div>
+              )}
 
               {/* Tọa độ GPS thực địa: cho phép lấy lại khi bị từ chối vì thiếu GPS / lệch ranh giới thửa */}
-              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+              {isSectionVisible('gps') && (
+              <div
+                ref={(el) => {
+                  sectionRefs.current.gps = el;
+                }}
+                className={
+                  guidesBySection.gps.length > 0
+                    ? sectionWrapperClass('gps')
+                    : 'p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2'
+                }
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-slate-700 inline-flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-slate-700 inline-flex items-center gap-1.5 flex-wrap">
                     <MapPin className="w-3.5 h-3.5 text-emerald-700" />
                     <span>Vị trí GPS tại ruộng</span>
+                    {renderSectionBadge(guidesBySection.gps)}
                     {gpsUpdated && (
                       <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-black">
                         Sẽ cập nhật
@@ -545,13 +740,25 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
                   <p className="text-[10.5px] font-semibold text-emerald-800">{gpsFeedback}</p>
                 )}
               </div>
+              )}
 
               {/* Ảnh hiện trường: xem phóng to ảnh cũ hoặc chụp bổ sung/thay ảnh mới */}
-              <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+              {isSectionVisible('photo') && (
+              <div
+                ref={(el) => {
+                  sectionRefs.current.photo = el;
+                }}
+                className={
+                  guidesBySection.photo.length > 0
+                    ? sectionWrapperClass('photo')
+                    : 'p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2'
+                }
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold text-slate-700 inline-flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-slate-700 inline-flex items-center gap-1.5 flex-wrap">
                     <Camera className="w-3.5 h-3.5 text-emerald-700" />
                     <span>Ảnh hiện trường đính kèm ({photos.length})</span>
+                    {renderSectionBadge(guidesBySection.photo)}
                   </span>
                   <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-[11px] font-bold cursor-pointer">
                     <Camera className="w-3.5 h-3.5 text-emerald-700" />
@@ -615,17 +822,19 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
                   </p>
                 )}
               </div>
+              )}
 
               <div>
                 <label className="block text-[11px] font-black text-emerald-900 mb-1.5">
-                  Lý do chỉnh sửa &amp; Giải trình gửi Ban Kỹ thuật ICS *
+                  Bà con ghi ngắn đã sửa gì (gửi lại Kỹ sư kiểm tra) *
                 </label>
                 <div className="flex flex-wrap gap-1.5 mb-2">
                   {[
                     'Ghi nhầm liều lượng / đơn vị, đã chỉnh đúng theo vỏ bao',
                     'Đã tách 2 thuốc thành 2 lần phun riêng biệt',
+                    'Đã lấy lại đúng vị trí GPS tại ruộng',
                     'Ghi nhầm ngày thực hiện, đã chỉnh đúng ngày làm',
-                    'Đã bổ sung đầy đủ ảnh chụp và thông số thực tế ngoài vườn',
+                    'Đã chụp lại ảnh mới rõ nét ngoài vườn',
                   ].map((preset) => (
                     <button
                       key={preset}
@@ -656,19 +865,19 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
                   className="px-5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                  <span>Lưu Phiên Bản Mới &amp; Gửi Lại ICS</span>
+                  <span>Lưu &amp; Gửi Lại Cho Kỹ Sư</span>
                 </button>
               </div>
             </form>
           ) : (
             <form onSubmit={handleVoidSubmit} className="space-y-4">
               <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 leading-relaxed">
-                <strong>Nguyên tắc VietGAP &ldquo;Không tẩy xóa&rdquo;:</strong> Dòng nhật ký cũ vẫn giữ nguyên trong sổ lịch sử với trạng thái{' '}
-                <strong className="text-rose-700">ĐÃ HỦY (VOIDED)</strong> để phục vụ thanh tra, không tính vào ngày cách ly PHI hoặc đối soát vật tư.
+                <strong>Lưu lịch sử rõ ràng:</strong> Phiếu cũ vẫn được giữ trong sổ với trạng thái{' '}
+                <strong className="text-rose-700">Đã hủy</strong> để dễ đối chiếu, nhưng sẽ không còn tính vào ngày cách ly hay lượng thuốc đã dùng.
               </div>
               <div>
                 <label className="block text-[11px] font-black text-rose-900 mb-1.5">
-                  Lý do đánh dấu hủy bản ghi (bắt buộc) *
+                  Lý do hủy phiếu ghi nhầm / trùng (bắt buộc) *
                 </label>
                 <div className="flex flex-wrap gap-1.5 mb-2">
                   {[
@@ -704,7 +913,7 @@ export const CorrectRejectedLogModal: React.FC<CorrectRejectedLogModalProps> = (
                   className="px-5 py-2 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Ban className="w-4 h-4" />}
-                  <span>Xác Nhận Hủy Bản Ghi (VOIDED)</span>
+                  <span>Xác Nhận Hủy Phiếu</span>
                 </button>
               </div>
             </form>

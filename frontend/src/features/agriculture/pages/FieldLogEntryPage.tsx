@@ -19,6 +19,7 @@ import {
 import { FieldPlotSelectorCard, FieldPlotItem } from '../components/field/FieldPlotSelectorCard';
 import { FieldLogQuickForm } from '../components/field/FieldLogQuickForm';
 import { CorrectRejectedLogModal } from '../components/field/CorrectRejectedLogModal';
+import type { CorrectionSectionKey } from '../components/field/farmerCorrectionGuides';
 import { FieldRejectedAndGuideSection } from '../components/field/FieldRejectedAndGuideSection';
 import { fetchAllPlots, FarmPlot } from '@/services/farmPlotApi';
 import { fetchCropSeasons, CropSeason } from '@/services/cropSeasonApi';
@@ -49,6 +50,7 @@ export const FieldLogEntryPage: React.FC = () => {
   const [isSyncingOffline, setIsSyncingOffline] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
   const [editingLogForCorrection, setEditingLogForCorrection] = useState<FarmingLog | null>(null);
+  const [correctionFocusSection, setCorrectionFocusSection] = useState<CorrectionSectionKey | undefined>(undefined);
 
   // Monitor network status & IndexedDB offline queue
   useEffect(() => {
@@ -438,11 +440,12 @@ export const FieldLogEntryPage: React.FC = () => {
       <FieldRejectedAndGuideSection
         rejectedLogs={rejectedLogs}
         isManagerOrOfficer={isManagerOrOfficer}
-        onStartCorrection={(rl) => {
+        onStartCorrection={(rl, focusSection) => {
           const matchedPlot = plots.find((p) => p.id === rl.plot_id);
           if (matchedPlot) {
             setSelectedPlot(matchedPlot);
           }
+          setCorrectionFocusSection(focusSection);
           setEditingLogForCorrection(rl);
         }}
         onNavigateLogbook={() => navigate('/agriculture/logs')}
@@ -744,8 +747,12 @@ export const FieldLogEntryPage: React.FC = () => {
 
       <CorrectRejectedLogModal
         isOpen={Boolean(editingLogForCorrection)}
-        onClose={() => setEditingLogForCorrection(null)}
+        onClose={() => {
+          setEditingLogForCorrection(null);
+          setCorrectionFocusSection(undefined);
+        }}
         log={editingLogForCorrection}
+        initialFocusSection={correctionFocusSection}
         onSuccess={() => {
           void queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
           void queryClient.invalidateQueries({ queryKey: ['farmingLogsPendingSummary'] });

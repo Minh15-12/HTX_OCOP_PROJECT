@@ -10,11 +10,12 @@ import {
 } from 'lucide-react';
 import type { FarmingLog } from '@/types/agriculture';
 import { ACTIVITY_TYPES_META } from '@/types/agriculture';
+import { buildFarmerIssueGuides, type CorrectionSectionKey } from './farmerCorrectionGuides';
 
 interface FieldRejectedAndGuideSectionProps {
   rejectedLogs: FarmingLog[];
   isManagerOrOfficer: boolean;
-  onStartCorrection: (log: FarmingLog) => void;
+  onStartCorrection: (log: FarmingLog, focusSection?: CorrectionSectionKey) => void;
   onNavigateLogbook: () => void;
 }
 
@@ -41,10 +42,11 @@ export const FieldRejectedAndGuideSection: React.FC<FieldRejectedAndGuideSection
               </div>
               <div className="min-w-0">
                 <h2 className="text-sm font-black text-rose-900">
-                  Cần Sửa / Ghi Lại Ngay: Có {rejectedLogs.length} nhật ký bị Kỹ sư ICS trả về
+                  Cần Sửa / Ghi Lại Ngay: Có {rejectedLogs.length} nhật ký cần bà con chỉnh lại
                 </h2>
                 <p className="text-[11.5px] text-rose-800 font-medium mt-0.5 leading-relaxed">
-                  Bà con không cần viết lại từ đầu hoặc xóa mất sổ. Chỉ cần bấm nút <strong>&ldquo;Sửa &amp; Gửi lại ngay&rdquo;</strong> ở từng phiếu bên dưới:
+                  Bà con không cần viết lại từ đầu. Bấm thẳng vào <strong>nhãn lỗi màu đỏ/vàng</strong> hoặc nút{' '}
+                  <strong>&ldquo;Sửa &amp; Gửi lại ngay&rdquo;</strong> để nhảy đúng chỗ cần sửa:
                 </p>
               </div>
             </div>
@@ -95,6 +97,7 @@ export const FieldRejectedAndGuideSection: React.FC<FieldRejectedAndGuideSection
           <div className="space-y-2">
             {rejectedLogs.map((rl) => {
               const actLabel = ACTIVITY_TYPES_META[rl.activity_type]?.label || rl.activity_type;
+              const issueGuides = buildFarmerIssueGuides(rl);
               const materialSummary =
                 rl.items && rl.items.length > 0
                   ? rl.items.map((it) => `${it.material_name} (${it.quantity_applied} ${it.unit})`).join(' + ')
@@ -107,7 +110,7 @@ export const FieldRejectedAndGuideSection: React.FC<FieldRejectedAndGuideSection
                   key={rl.id}
                   className="p-3.5 rounded-2xl bg-white border border-rose-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div className="min-w-0 flex-1 space-y-1">
+                  <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono font-black text-rose-900 bg-rose-100 px-2 py-0.5 rounded-lg border border-rose-200">
                         {rl.plot_code || 'Thửa đất'}
@@ -120,20 +123,40 @@ export const FieldRejectedAndGuideSection: React.FC<FieldRejectedAndGuideSection
                         </span>
                       )}
                     </div>
+                    {issueGuides.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {issueGuides.map((g) => (
+                          <button
+                            key={g.code}
+                            type="button"
+                            onClick={() => onStartCorrection(rl, g.section)}
+                            title={`${g.title} — bấm để nhảy tới đúng chỗ sửa`}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-black border cursor-pointer transition ${
+                              g.severity === 'FAIL'
+                                ? 'bg-rose-100 hover:bg-rose-200 text-rose-900 border-rose-300'
+                                : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300'
+                            }`}
+                          >
+                            <span>{g.emoji}</span>
+                            <span>{g.shortChip}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                     {materialSummary && (
                       <div className="text-[11px] font-semibold text-slate-700 break-words whitespace-normal">
                         Vật tư đã ghi: <span className="text-slate-900">{materialSummary}</span>
                       </div>
                     )}
                     <div className="p-2 rounded-xl bg-rose-50/90 border border-rose-200 text-rose-900 font-semibold break-words whitespace-normal">
-                      <span className="font-black text-rose-700">Yêu cầu của Kỹ sư: </span>
+                      <span className="font-black text-rose-700">Ghi chú của Kỹ sư: </span>
                       {rl.rejection_reason || 'Cần kiểm tra lại thông tin thực tế và bổ sung giải trình.'}
                     </div>
                   </div>
 
                   <button
                     type="button"
-                    onClick={() => onStartCorrection(rl)}
+                    onClick={() => onStartCorrection(rl, issueGuides[0]?.section)}
                     className="px-4 py-2.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-white font-black text-xs flex items-center justify-center gap-1.5 shrink-0 transition shadow-xs cursor-pointer active:scale-95"
                   >
                     <Edit3 className="w-4 h-4" />
