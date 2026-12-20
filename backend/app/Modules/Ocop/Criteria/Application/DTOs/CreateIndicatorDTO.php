@@ -14,6 +14,8 @@ class CreateIndicatorDTO extends BaseDTO
         public readonly float $maxScore = 0.0,
         public readonly bool $mandatory = false,
         public readonly ?array $evidenceRequirement = null,
+        public readonly ?string $metricKey = null,
+        public readonly ?array $requiredEvidenceTags = null,
         public readonly int $displayOrder = 0
     ) {}
 
@@ -27,6 +29,8 @@ class CreateIndicatorDTO extends BaseDTO
             maxScore: isset($data['max_score']) ? (float) $data['max_score'] : 0.0,
             mandatory: isset($data['mandatory']) ? (bool) $data['mandatory'] : false,
             evidenceRequirement: isset($data['evidence_requirement']) && is_array($data['evidence_requirement']) ? $data['evidence_requirement'] : null,
+            metricKey: isset($data['metric_key']) ? (string) $data['metric_key'] : null,
+            requiredEvidenceTags: isset($data['required_evidence_tags']) && is_array($data['required_evidence_tags']) ? $data['required_evidence_tags'] : null,
             displayOrder: isset($data['display_order']) ? (int) $data['display_order'] : 0
         );
     }

@@ -20,6 +20,7 @@ export interface UploadedEvidence {
 
 export interface WizardFormData {
   dossierCode: string;
+  criteriaVersionId?: string;
   evalYear: string;
   evalBatch: string;
   createdDate: string;

@@ -408,12 +408,22 @@ class OcopDocumentService
         $usedIds = [];
         $rows = [];
 
-        foreach (OcopReadinessService::CHECKLIST_DEFINITIONS as $def) {
+        // Danh mục minh chứng có thể tùy biến theo phiên bản tiêu chí (source_reference.checklist_definitions)
+        $definitions = OcopReadinessService::CHECKLIST_DEFINITIONS;
+        $sourceRef = is_array($app->criteriaVersion?->source_reference) ? $app->criteriaVersion->source_reference : [];
+        if (!empty($sourceRef['checklist_definitions']) && is_array($sourceRef['checklist_definitions'])) {
+            $definitions = array_values($sourceRef['checklist_definitions']);
+        }
+
+        foreach ($definitions as $def) {
             $matched = $validEvidences->first(function ($ev) use ($def, $usedIds) {
                 if (in_array($ev->id, $usedIds, true)) {
                     return false;
                 }
                 if (strtoupper((string) ($ev->evidence_type ?? '')) === $def['code']) {
+                    return true;
+                }
+                if (!empty($ev->semantic_tag) && strtoupper((string) $ev->semantic_tag) === $def['code']) {
                     return true;
                 }
                 $titleLower = mb_strtolower((string) ($ev->title ?? ''));
@@ -630,19 +640,11 @@ HTML;
 
         $assessments = ($app->selfAssessments ?? collect())->keyBy(fn ($a) => $a->indicator?->code ?? $a->indicator_id);
 
-        $criteriaRows = [
-            ['group' => 'PHẦN A', 'code' => 'TC-A.1', 'ind' => 'TC-A.1.1', 'name' => 'Nguồn nguyên liệu địa phương', 'max' => 10.0, 'mand' => 'Có (*)', 'key' => 'TC-A.1.1'],
-            ['group' => 'PHẦN A', 'code' => 'TC-A.2', 'ind' => 'TC-A.2.1', 'name' => 'Sử dụng lao động tại chỗ', 'max' => 5.0, 'mand' => 'Không', 'key' => 'TC-A.2.1'],
-            ['group' => 'PHẦN A', 'code' => 'TC-A.3', 'ind' => 'TC-A.3.1', 'name' => 'Tổ chức sản xuất & liên kết chuỗi', 'max' => 10.0, 'mand' => 'Không', 'key' => 'TC-A.3.1'],
-            ['group' => 'PHẦN A', 'code' => 'TC-A.4', 'ind' => 'TC-A.4.1', 'name' => 'Bảo vệ môi trường trong sản xuất', 'max' => 15.0, 'mand' => 'Có (*)', 'key' => 'TC-A.4.1'],
-            ['group' => 'PHẦN B', 'code' => 'TC-B.1.1', 'ind' => 'TC-B.1.1', 'name' => 'Hệ thống kênh phân phối thương mại', 'max' => 8.0, 'mand' => 'Không', 'key' => 'TC-B.1.1'],
-            ['group' => 'PHẦN B', 'code' => 'TC-B.1.2', 'ind' => 'TC-B.1.2', 'name' => 'Bao bì đóng gói & Tem nhãn truy xuất nguồn gốc', 'max' => 7.0, 'mand' => 'Có (*)', 'key' => 'TC-B.1.2'],
-            ['group' => 'PHẦN B', 'code' => 'TC-B.2', 'ind' => 'TC-B.2.1', 'name' => 'Câu chuyện về sản phẩm', 'max' => 10.0, 'mand' => 'Không', 'key' => 'TC-B.2.1'],
-            ['group' => 'PHẦN C', 'code' => 'TC-C.1', 'ind' => 'TC-C.1.1', 'name' => 'Chỉ tiêu cảm quan, dinh dưỡng & ATTP ISO 17025', 'max' => 10.0, 'mand' => 'Không', 'key' => 'TC-C.1.1'],
-            ['group' => 'PHẦN C', 'code' => 'TC-C.2.1', 'ind' => 'TC-C.2.1', 'name' => 'Tiêu chuẩn chất lượng VietGAP / GlobalGAP', 'max' => 10.0, 'mand' => 'Có (*)', 'key' => 'TC-C.2.1'],
-            ['group' => 'PHẦN C', 'code' => 'TC-C.2.2', 'ind' => 'TC-C.2.2', 'name' => 'Kiểm soát tồn dư thuốc BVTV & an toàn PHI', 'max' => 5.0, 'mand' => 'Có (*)', 'key' => 'TC-C.2.2'],
-            ['group' => 'PHẦN C', 'code' => 'TC-C.3', 'ind' => 'TC-C.3.1', 'name' => 'Sở hữu trí tuệ & Nhãn hiệu bảo hộ', 'max' => 10.0, 'mand' => 'Không', 'key' => 'TC-C.3.1'],
-        ];
+        // Rows động đọc từ đúng phiên bản tiêu chí của hồ sơ; fallback bảng 11 chỉ tiêu legacy khi bộ tiêu chí trống.
+        $criteriaRows = $this->buildDynamicForm02Rows($app);
+        if (empty($criteriaRows)) {
+            $criteriaRows = $this->legacyForm02Rows();
+        }
 
         $tableRowsHtml = '';
         $totalSelfScore = 0.0;
@@ -810,6 +812,58 @@ HTML;
 </body>
 </html>
 HTML;
+    }
+
+    /**
+     * Xây dựng bảng chỉ tiêu Biểu 02 động theo đúng phiên bản tiêu chí gắn hồ sơ.
+     */
+    private function buildDynamicForm02Rows(OcopApplicationModel $app): array
+    {
+        $version = $app->criteriaVersion;
+        if (!$version || !$version->groups || $version->groups->isEmpty()) {
+            return [];
+        }
+
+        $rows = [];
+        foreach ($version->groups as $group) {
+            $partLabel = 'PHẦN '.mb_strtoupper((string) ($group->code ?? ''), 'UTF-8');
+            foreach ($group->criteria as $criterion) {
+                foreach ($criterion->indicators as $indicator) {
+                    $rows[] = [
+                        'group' => $partLabel,
+                        'code' => $criterion->code ?? $indicator->code,
+                        'ind' => $indicator->code,
+                        'name' => $indicator->name,
+                        'max' => (float) $indicator->max_score,
+                        'mand' => $indicator->mandatory ? 'Có (*)' : 'Không',
+                        'key' => $indicator->code,
+                        'metric_key' => $indicator->metric_key,
+                    ];
+                }
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Bảng 11 chỉ tiêu mặc định QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg (fallback khi hồ sơ chưa gắn phiên bản DB).
+     */
+    private function legacyForm02Rows(): array
+    {
+        return [
+            ['group' => 'PHẦN A', 'code' => 'TC-A.1', 'ind' => 'TC-A.1.1', 'name' => 'Nguồn nguyên liệu địa phương', 'max' => 10.0, 'mand' => 'Có (*)', 'key' => 'TC-A.1.1'],
+            ['group' => 'PHẦN A', 'code' => 'TC-A.2', 'ind' => 'TC-A.2.1', 'name' => 'Sử dụng lao động tại chỗ', 'max' => 5.0, 'mand' => 'Không', 'key' => 'TC-A.2.1'],
+            ['group' => 'PHẦN A', 'code' => 'TC-A.3', 'ind' => 'TC-A.3.1', 'name' => 'Tổ chức sản xuất & liên kết chuỗi', 'max' => 10.0, 'mand' => 'Không', 'key' => 'TC-A.3.1'],
+            ['group' => 'PHẦN A', 'code' => 'TC-A.4', 'ind' => 'TC-A.4.1', 'name' => 'Bảo vệ môi trường trong sản xuất', 'max' => 15.0, 'mand' => 'Có (*)', 'key' => 'TC-A.4.1'],
+            ['group' => 'PHẦN B', 'code' => 'TC-B.1.1', 'ind' => 'TC-B.1.1', 'name' => 'Hệ thống kênh phân phối thương mại', 'max' => 8.0, 'mand' => 'Không', 'key' => 'TC-B.1.1'],
+            ['group' => 'PHẦN B', 'code' => 'TC-B.1.2', 'ind' => 'TC-B.1.2', 'name' => 'Bao bì đóng gói & Tem nhãn truy xuất nguồn gốc', 'max' => 7.0, 'mand' => 'Có (*)', 'key' => 'TC-B.1.2'],
+            ['group' => 'PHẦN B', 'code' => 'TC-B.2', 'ind' => 'TC-B.2.1', 'name' => 'Câu chuyện về sản phẩm', 'max' => 10.0, 'mand' => 'Không', 'key' => 'TC-B.2.1'],
+            ['group' => 'PHẦN C', 'code' => 'TC-C.1', 'ind' => 'TC-C.1.1', 'name' => 'Chỉ tiêu cảm quan, dinh dưỡng & ATTP ISO 17025', 'max' => 10.0, 'mand' => 'Không', 'key' => 'TC-C.1.1'],
+            ['group' => 'PHẦN C', 'code' => 'TC-C.2.1', 'ind' => 'TC-C.2.1', 'name' => 'Tiêu chuẩn chất lượng VietGAP / GlobalGAP', 'max' => 10.0, 'mand' => 'Có (*)', 'key' => 'TC-C.2.1'],
+            ['group' => 'PHẦN C', 'code' => 'TC-C.2.2', 'ind' => 'TC-C.2.2', 'name' => 'Kiểm soát tồn dư thuốc BVTV & an toàn PHI', 'max' => 5.0, 'mand' => 'Có (*)', 'key' => 'TC-C.2.2'],
+            ['group' => 'PHẦN C', 'code' => 'TC-C.3', 'ind' => 'TC-C.3.1', 'name' => 'Sở hữu trí tuệ & Nhãn hiệu bảo hộ', 'max' => 10.0, 'mand' => 'Không', 'key' => 'TC-C.3.1'],
+        ];
     }
 
     public function buildForm03HtmlContent($app): string

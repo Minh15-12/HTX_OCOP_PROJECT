@@ -19,7 +19,10 @@ class CreateIndicatorRequest extends FormRequest
             'description' => ['nullable', 'string'],
             'max_score' => ['required', 'numeric', 'min:0', 'max:100'],
             'mandatory' => ['nullable', 'boolean'],
+            'metric_key' => ['nullable', 'string', 'max:100'],
             'evidence_requirement' => ['nullable', 'array'],
+            'required_evidence_tags' => ['nullable', 'array'],
+            'required_evidence_tags.*' => ['string', 'max:100'],
             'display_order' => ['nullable', 'integer', 'min:0'],
         ];
     }

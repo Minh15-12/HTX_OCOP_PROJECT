@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Award, ShieldCheck, Landmark, Layers, Copy, Edit3, Send, Loader2 } from 'lucide-react';
+import { Award, ShieldCheck, Landmark, Layers, Copy, Edit3, Send, Loader2, Archive, Trash2 } from 'lucide-react';
 import { PageHeader } from '@/layouts/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { apiClient } from '@/services/apiClient';
+import { ocopServiceFull } from '@/services/ocopService';
 import { useAuthStore } from '@/stores/authStore';
 import {
   CriteriaGroupItem,
@@ -14,6 +15,7 @@ import {
 } from '../data/criteriaCatalogData';
 import { SubProductSetSelector } from '../components/criteria/SubProductSetSelector';
 import { CriteriaGroupCard } from '../components/criteria/CriteriaGroupCard';
+import { CriteriaVersionBuilderPanel } from '../components/criteria/CriteriaVersionBuilderPanel';
 import {
   CriteriaVersionFormValues,
   CriteriaVersionManageModal,
@@ -131,6 +133,43 @@ export const CriteriaPage: React.FC = () => {
     },
   });
 
+  const archiveMutation = useMutation({
+    mutationFn: (versionId: string) => ocopServiceFull.archiveCriteriaVersion(versionId),
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ['criteria-versions'] });
+      queryClient.invalidateQueries({ queryKey: ['criteria-version-detail'] });
+      setActionFeedback({
+        type: 'success',
+        text: `Đã chuyển phiên bản [${data?.version_code || activeVersionMeta?.version_code || ''}] sang trạng thái Lưu trữ (ARCHIVED). Các hồ sơ cũ vẫn được bảo toàn nguyên vẹn.`,
+      });
+    },
+    onError: (err: any) => {
+      setActionFeedback({
+        type: 'error',
+        text: err?.response?.data?.message || err?.message || 'Lưu trữ phiên bản thất bại',
+      });
+    },
+  });
+
+  const deleteDraftMutation = useMutation({
+    mutationFn: (versionId: string) => ocopServiceFull.deleteCriteriaVersion(versionId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['criteria-versions'] });
+      queryClient.invalidateQueries({ queryKey: ['criteria-version-detail'] });
+      setSelectedVersionId('');
+      setActionFeedback({
+        type: 'success',
+        text: `Đã xóa bản nháp phiên bản [${activeVersionMeta?.version_code || ''}].`,
+      });
+    },
+    onError: (err: any) => {
+      setActionFeedback({
+        type: 'error',
+        text: err?.response?.data?.message || err?.message || 'Không thể xóa bản nháp',
+      });
+    },
+  });
+
   const { data: versionDetailData } = useQuery({
     queryKey: ['criteria-version-detail', effectiveVersionId],
     enabled: Boolean(effectiveVersionId),
@@ -229,6 +268,28 @@ export const CriteriaPage: React.FC = () => {
     }));
   }, [versionDetailData]);
 
+  const draftTotalScore = useMemo(() => {
+    if (typeof versionDetailData?.total_score === 'number') {
+      return Math.round(versionDetailData.total_score * 100) / 100;
+    }
+    const groups = versionDetailData?.groups;
+    if (!Array.isArray(groups)) return 0;
+    const sum = groups.reduce(
+      (gSum: number, g: any) =>
+        gSum +
+        (g.criteria || []).reduce(
+          (cSum: number, c: any) =>
+            cSum +
+            (c.indicators || []).reduce((iSum: number, i: any) => iSum + Number(i.max_score ?? 0), 0),
+          0
+        ),
+      0
+    );
+    return Math.round(sum * 100) / 100;
+  }, [versionDetailData]);
+
+  const isDraftScoreReady = Math.abs(draftTotalScore - 100.0) <= 0.001;
+
   const currentCategoryKey =
     selectedCategory in CRITERIA_TREES_BY_CATEGORY ? selectedCategory : 'FOOD';
   const activeTree: CriteriaGroupItem[] =
@@ -302,8 +363,8 @@ export const CriteriaPage: React.FC = () => {
               label={
                 activeVersionMeta?.status === 'DRAFT'
                   ? 'Bản nháp (Có thể chỉnh sửa)'
-                  : activeVersionMeta?.status === 'ARCHIVED'
-                  ? 'Đã lưu trữ'
+                  : activeVersionMeta?.status === 'ARCHIVED' || activeVersionMeta?.status === 'RETIRED'
+                  ? 'Đã lưu trữ (Ngừng áp dụng mới)'
                   : 'Ban hành chính thức'
               }
             />
@@ -320,6 +381,29 @@ export const CriteriaPage: React.FC = () => {
                   <Copy className="w-3.5 h-3.5" />
                   Nhân bản (Clone)
                 </button>
+                {(activeVersionMeta?.status === 'PUBLISHED' || activeVersionMeta?.status === 'ACTIVE') && (
+                  <button
+                    type="button"
+                    disabled={archiveMutation.isPending}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `Chuyển phiên bản [${activeVersionMeta.version_code}] sang trạng thái Lưu trữ (ARCHIVED)? Hồ sơ cũ vẫn đọc bình thường nhưng không thể chọn cho hồ sơ mới.`
+                        )
+                      ) {
+                        archiveMutation.mutate(effectiveVersionId);
+                      }
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                  >
+                    {archiveMutation.isPending ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Archive className="w-3.5 h-3.5" />
+                    )}
+                    Lưu trữ
+                  </button>
+                )}
                 {activeVersionMeta?.status === 'DRAFT' && (
                   <>
                     <button
@@ -335,13 +419,18 @@ export const CriteriaPage: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      disabled={publishMutation.isPending}
+                      disabled={publishMutation.isPending || !isDraftScoreReady}
+                      title={
+                        isDraftScoreReady
+                          ? 'Phát hành phiên bản đủ 100.0đ'
+                          : `Tổng điểm hiện tại là ${draftTotalScore.toFixed(1)}đ — cần đạt đúng 100.0đ để phát hành`
+                      }
                       onClick={() => {
                         if (window.confirm(`Phát hành chính thức phiên bản [${activeVersionMeta.version_code}]? Sau khi phát hành sẽ khóa chỉnh sửa.`)) {
                           publishMutation.mutate(effectiveVersionId);
                         }
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                     >
                       {publishMutation.isPending ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -350,12 +439,63 @@ export const CriteriaPage: React.FC = () => {
                       )}
                       Phát hành
                     </button>
+                    <button
+                      type="button"
+                      disabled={deleteDraftMutation.isPending}
+                      onClick={() => {
+                        if (window.confirm(`Xóa vĩnh viễn bản nháp [${activeVersionMeta.version_code}]?`)) {
+                          deleteDraftMutation.mutate(effectiveVersionId);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                    >
+                      {deleteDraftMutation.isPending ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
+                      Xóa nháp
+                    </button>
                   </>
                 )}
               </>
             )}
           </div>
         </div>
+
+        {activeVersionMeta?.status === 'DRAFT' && (
+          <div
+            className={`mb-4 p-3 rounded-xl border text-xs space-y-1.5 ${
+              isDraftScoreReady
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : draftTotalScore > 100
+                ? 'bg-rose-50 border-rose-200 text-rose-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            <div className="flex items-center justify-between font-bold">
+              <span>
+                Tiến độ tổng điểm bản nháp:{' '}
+                <span className="font-mono text-sm">{draftTotalScore.toFixed(1)} / 100.0đ</span>
+              </span>
+              <span>
+                {isDraftScoreReady
+                  ? 'Đủ điều kiện phát hành (100.0đ)'
+                  : draftTotalScore > 100
+                  ? `Vượt quá ${(draftTotalScore - 100).toFixed(1)}đ — cần giảm điểm chỉ tiêu`
+                  : `Còn thiếu ${(100 - draftTotalScore).toFixed(1)}đ để đủ 100.0đ`}
+              </span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-white/80 overflow-hidden border border-black/5">
+              <div
+                className={`h-full transition-all ${
+                  isDraftScoreReady ? 'bg-emerald-600' : draftTotalScore > 100 ? 'bg-rose-600' : 'bg-amber-500'
+                }`}
+                style={{ width: `${Math.min(Math.max(draftTotalScore, 0), 100)}%` }}
+              />
+            </div>
+          </div>
+        )}
 
         {actionFeedback && (
           <div
@@ -385,6 +525,15 @@ export const CriteriaPage: React.FC = () => {
           ))}
         </div>
       </Card>
+
+      {/* Version Builder: cấu hình DB cho phiên bản nháp */}
+      {canManageCriteria && activeVersionMeta?.status === 'DRAFT' && (
+        <CriteriaVersionBuilderPanel
+          versionId={effectiveVersionId}
+          detail={versionDetailData}
+          canManage={canManageCriteria}
+        />
+      )}
 
       <CriteriaVersionManageModal
         isOpen={modalMode !== null}

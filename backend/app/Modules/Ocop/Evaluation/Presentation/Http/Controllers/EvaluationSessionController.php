@@ -11,6 +11,7 @@ use Modules\Ocop\Evaluation\Application\DTOs\CreateEvaluationSessionDTO;
 use Modules\Ocop\Evaluation\Application\Services\EvaluationSessionService;
 use Modules\Ocop\Evaluation\Presentation\Http\Requests\AssignEvaluatorsRequest;
 use Modules\Ocop\Evaluation\Presentation\Http\Requests\CreateEvaluationSessionRequest;
+use Modules\Ocop\Evaluation\Presentation\Http\Resources\EvaluatorAssignmentResource;
 use Modules\Ocop\Evaluation\Presentation\Http\Resources\EvaluationSessionResource;
 
 class EvaluationSessionController extends BaseController
@@ -100,6 +101,20 @@ class EvaluationSessionController extends BaseController
         return $this->success(
             data: new EvaluationSessionResource($session),
             message: 'Phân công giám khảo đánh giá thành công'
+        );
+    }
+
+    public function listAssignments(string $id): JsonResponse
+    {
+        if (!Gate::allows('OCOP_EVALUATION.READ') && !Gate::allows('OCOP_EVALUATION.CONSOLIDATE') && !Gate::allows('OCOP_DECISION.READ')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem phân công giám khảo OCOP', status: 403);
+        }
+
+        $session = $this->sessionService->getSession($id);
+
+        return $this->success(
+            data: EvaluatorAssignmentResource::collection($session->assignments),
+            message: 'Tải danh sách phân công giám khảo thành công'
         );
     }
 }

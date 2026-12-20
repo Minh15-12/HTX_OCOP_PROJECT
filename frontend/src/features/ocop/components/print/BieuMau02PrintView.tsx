@@ -403,8 +403,8 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
 
         {/* 3-Part Summary Score Table */}
         <table className="w-full border-collapse border border-black text-[12pt] my-2">
-          <thead>
-            <tr className="bg-slate-50 font-bold">
+          <thead style={{ display: 'table-header-group' }}>
+            <tr className="bg-slate-50 font-bold break-inside-avoid">
               <th className="border border-black p-1.5 text-center">Phần / Nhóm Tiêu chí</th>
               <th className="border border-black p-1.5 text-center w-24">Điểm Tối Đa</th>
               <th className="border border-black p-1.5 text-center w-28">Điểm Tự Chấm</th>
@@ -413,40 +413,70 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td className="border border-black p-1.5 font-bold">Phần A: Sản phẩm và sức mạnh cộng đồng</td>
-              <td className="border border-black p-1.5 text-center">{partAMax.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center font-bold">{partAScore.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center">{((partAScore / partAMax) * 100).toFixed(1)}%</td>
-              <td className="border border-black p-1.5 text-[11pt]">
-                {getExp(criteriaGroups[0]?.indicators[0]?.code || 'TC-A.1.1', '100% nguyên liệu địa phương từ vùng trồng liên kết, hồ sơ pháp lý đầy đủ.')}
-              </td>
-            </tr>
-            <tr>
-              <td className="border border-black p-1.5 font-bold">Phần B: Khả năng tiếp thị</td>
-              <td className="border border-black p-1.5 text-center">{partBMax.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center font-bold">{partBScore.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center">{((partBScore / partBMax) * 100).toFixed(1)}%</td>
-              <td className="border border-black p-1.5 text-[11pt]">
-                {getExp(criteriaGroups[1]?.indicators[0]?.code || 'TC-B.1.2', 'Hệ thống phân phối siêu thị, tem nhãn mã vạch GS1 và QR truy xuất nguồn gốc.')}
-              </td>
-            </tr>
-            <tr>
-              <td className="border border-black p-1.5 font-bold">Phần C: Chất lượng sản phẩm</td>
-              <td className="border border-black p-1.5 text-center">{partCMax.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center font-bold">{partCScore.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center">{((partCScore / partCMax) * 100).toFixed(1)}%</td>
-              <td className="border border-black p-1.5 text-[11pt]">
-                {getExp(criteriaGroups[2]?.indicators[0]?.code || 'TC-C.2.1', 'Chứng nhận VietGAP, kiểm soát dư lượng BVTV định kỳ và bảo hộ nhãn hiệu.')}
-              </td>
-            </tr>
-            <tr className="bg-slate-50 font-bold">
+            {dynamicCalc.groupSummaries.map((gs, idx) => {
+              const groupObj = criteriaGroups.find((g) => g.code === gs.code) || criteriaGroups[idx];
+              const pct = gs.max > 0 ? ((gs.actual / gs.max) * 100).toFixed(1) : '0.0';
+              const firstCode = groupObj?.indicators?.[0]?.code || '';
+              return (
+                <tr key={gs.code} className="break-inside-avoid">
+                  <td className="border border-black p-1.5 font-bold break-words whitespace-normal">
+                    {gs.fullName || gs.name || gs.code}
+                  </td>
+                  <td className="border border-black p-1.5 text-center">{gs.max.toFixed(1)}</td>
+                  <td className="border border-black p-1.5 text-center font-bold">{gs.actual.toFixed(1)}</td>
+                  <td className="border border-black p-1.5 text-center">{pct}%</td>
+                  <td className="border border-black p-1.5 text-[11pt] break-words whitespace-normal">
+                    {firstCode
+                      ? getExp(firstCode, 'Hồ sơ minh chứng kèm theo đầy đủ theo bộ tiêu chí phiên bản áp dụng.')
+                      : 'Hồ sơ minh chứng kèm theo đầy đủ theo bộ tiêu chí phiên bản áp dụng.'}
+                  </td>
+                </tr>
+              );
+            })}
+            <tr className="bg-slate-50 font-bold break-inside-avoid">
               <td className="border border-black p-1.5 uppercase text-center">TỔNG ĐIỂM TỰ ĐÁNH GIÁ</td>
               <td className="border border-black p-1.5 text-center">{totalMaxScore.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center text-[13pt] font-black">{totalScore.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center">{((totalScore / totalMaxScore) * 100).toFixed(1)}%</td>
-              <td className="border border-black p-1.5 text-center font-bold">ĐỀ NGHỊ PHÂN HẠNG {dossier.targetStar || 4} SAO OCOP</td>
+              <td className="border border-black p-1.5 text-center">
+                {totalMaxScore > 0 ? ((totalScore / totalMaxScore) * 100).toFixed(1) : '0.0'}%
+              </td>
+              <td className="border border-black p-1.5 text-center font-bold break-words whitespace-normal">
+                ĐỀ NGHỊ PHÂN HẠNG {dossier.targetStar || 4} SAO OCOP
+              </td>
             </tr>
+          </tbody>
+        </table>
+
+        {/* Bảng chi tiết chỉ tiêu động theo đúng phiên bản tiêu chí của hồ sơ */}
+        <table className="w-full border-collapse border border-black text-[11pt] mt-3">
+          <thead style={{ display: 'table-header-group' }}>
+            <tr className="bg-slate-50 font-bold break-inside-avoid">
+              <th className="border border-black p-1 text-center w-10">STT</th>
+              <th className="border border-black p-1 text-center w-28">Mã chỉ tiêu</th>
+              <th className="border border-black p-1">Nội dung chỉ tiêu</th>
+              <th className="border border-black p-1 text-center w-20">Điểm tối đa</th>
+              <th className="border border-black p-1 text-center w-20">Điểm tự chấm</th>
+              <th className="border border-black p-1">Căn cứ minh chứng</th>
+            </tr>
+          </thead>
+          <tbody>
+            {criteriaGroups.flatMap((g) => g.indicators).map((ind, idx) => (
+              <tr key={ind.code} className="break-inside-avoid">
+                <td className="border border-black p-1 text-center">{idx + 1}</td>
+                <td className="border border-black p-1 font-bold break-words whitespace-normal">
+                  {ind.code}
+                  {ind.isMandatory ? ' (*)' : ''}
+                </td>
+                <td className="border border-black p-1 break-words whitespace-normal">{ind.name}</td>
+                <td className="border border-black p-1 text-center">{Number(ind.maxScore ?? 0).toFixed(1)}</td>
+                <td className="border border-black p-1 text-center font-bold">
+                  {Number(scores[ind.code] ?? 0).toFixed(1)}
+                </td>
+                <td className="border border-black p-1 text-[10.5pt] break-words whitespace-normal">
+                  {getExp(ind.code)}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
 

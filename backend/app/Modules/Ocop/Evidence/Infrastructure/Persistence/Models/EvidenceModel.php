@@ -66,6 +66,7 @@ class EvidenceModel extends Model
         'source_evidence_id',
         'title',
         'evidence_type',
+        'semantic_tag',
         'source_type',
         'status',
         'current_version_id',

@@ -412,5 +412,152 @@ export const ocopServiceFull = {
     a.remove();
     window.URL.revokeObjectURL(url);
   },
+
+  // ---------------------------------------------------------------------------
+  // Đánh giá hội đồng: phiên, phân công, phiếu chấm, khóa phiếu, tổng hợp
+  // ---------------------------------------------------------------------------
+
+  async getEvaluationSessions(): Promise<any> {
+    const res = await apiClient.get<any>('/ocop/evaluation-sessions');
+    return res?.data ?? res;
+  },
+
+  async assignEvaluators(
+    sessionId: string,
+    evaluators: { evaluator_id: string; role: 'CHAIRMAN' | 'SECRETARY' | 'REVIEWER' | 'MEMBER' }[]
+  ): Promise<any> {
+    const res = await apiClient.post(`/ocop/evaluation-sessions/${sessionId}/assignments`, { evaluators });
+    return res?.data ?? res;
+  },
+
+  async getSessionAssignments(sessionId: string): Promise<any[]> {
+    const res = await apiClient.get<any>(`/ocop/evaluation-sessions/${sessionId}/assignments`);
+    const data = res?.data ?? res;
+    return Array.isArray(data) ? data : data?.data ?? [];
+  },
+
+  async getSessionScores(sessionId: string): Promise<any[]> {
+    const res = await apiClient.get<any>(`/ocop/evaluation-sessions/${sessionId}/scores`);
+    const data = res?.data ?? res;
+    return Array.isArray(data) ? data : data?.data ?? [];
+  },
+
+  async saveEvaluatorScores(
+    sessionId: string,
+    scores: { indicator_id: string; score: number; comment?: string }[]
+  ): Promise<any> {
+    const res = await apiClient.post(`/ocop/evaluation-sessions/${sessionId}/scores`, { scores });
+    return res?.data ?? res;
+  },
+
+  async lockEvaluatorScore(assignmentId: string): Promise<any> {
+    const res = await apiClient.post(`/ocop/evaluation-scores/${assignmentId}/lock`);
+    return res?.data ?? res;
+  },
+
+  async getConsolidation(sessionId: string, applicationId?: string): Promise<any> {
+    const params = applicationId ? { application_id: applicationId } : {};
+    const res = await apiClient.get<any>(`/ocop/evaluation-sessions/${sessionId}/consolidation`, { params });
+    return res?.data?.data ?? res?.data ?? res;
+  },
+
+  async consolidateSession(sessionId: string, applicationId?: string): Promise<any> {
+    const res = await apiClient.post(`/ocop/evaluation-sessions/${sessionId}/consolidate`, {
+      application_id: applicationId,
+    });
+    return res?.data ?? res;
+  },
+
+  // Version Builder: quy tắc chấm điểm & điều kiện bắt buộc theo phiên bản tiêu chí
+
+  async getVersionScoringRules(versionId: string): Promise<any[]> {
+    const res = await apiClient.get<any>(`/ocop/criteria-versions/${versionId}/scoring-rules`);
+    const data = res?.data ?? res;
+    return Array.isArray(data) ? data : data?.data ?? [];
+  },
+
+  async saveVersionScoringRule(versionId: string, payload: Record<string, any>, ruleId?: string): Promise<any> {
+    const res = ruleId
+      ? await apiClient.patch(`/ocop/scoring-rules/${ruleId}`, payload)
+      : await apiClient.post(`/ocop/criteria-versions/${versionId}/scoring-rules`, payload);
+    return res?.data ?? res;
+  },
+
+  async getVersionMandatoryConditions(versionId: string): Promise<any[]> {
+    const res = await apiClient.get<any>(`/ocop/criteria-versions/${versionId}/mandatory-conditions`);
+    const data = res?.data ?? res;
+    return Array.isArray(data) ? data : data?.data ?? [];
+  },
+
+  async saveVersionMandatoryCondition(versionId: string, payload: Record<string, any>, conditionId?: string): Promise<any> {
+    const res = conditionId
+      ? await apiClient.patch(`/ocop/mandatory-conditions/${conditionId}`, payload)
+      : await apiClient.post(`/ocop/criteria-versions/${versionId}/mandatory-conditions`, payload);
+    return res?.data ?? res;
+  },
+
+  async deleteVersionScoringRule(ruleId: string): Promise<void> {
+    await apiClient.delete(`/ocop/scoring-rules/${ruleId}`);
+  },
+
+  async deleteVersionMandatoryCondition(conditionId: string): Promise<void> {
+    await apiClient.delete(`/ocop/mandatory-conditions/${conditionId}`);
+  },
+
+  async archiveCriteriaVersion(versionId: string): Promise<any> {
+    const res = await apiClient.post(`/ocop/criteria-versions/${versionId}/archive`);
+    return res?.data ?? res;
+  },
+
+  async deleteCriteriaVersion(versionId: string): Promise<void> {
+    await apiClient.delete(`/ocop/criteria-versions/${versionId}`);
+  },
+
+  async updateCriteriaVersion(versionId: string, payload: Record<string, any>): Promise<any> {
+    const res = await apiClient.patch(`/ocop/criteria-versions/${versionId}`, payload);
+    return res?.data ?? res;
+  },
+
+  async createCriteriaGroup(versionId: string, payload: Record<string, any>): Promise<any> {
+    const res = await apiClient.post(`/ocop/criteria-versions/${versionId}/groups`, payload);
+    return res?.data ?? res;
+  },
+
+  async updateCriteriaGroup(groupId: string, payload: Record<string, any>): Promise<any> {
+    const res = await apiClient.patch(`/ocop/criteria-groups/${groupId}`, payload);
+    return res?.data ?? res;
+  },
+
+  async deleteCriteriaGroup(groupId: string): Promise<void> {
+    await apiClient.delete(`/ocop/criteria-groups/${groupId}`);
+  },
+
+  async createCriterion(groupId: string, payload: Record<string, any>): Promise<any> {
+    const res = await apiClient.post(`/ocop/criteria-groups/${groupId}/criteria`, payload);
+    return res?.data ?? res;
+  },
+
+  async updateCriterion(criterionId: string, payload: Record<string, any>): Promise<any> {
+    const res = await apiClient.patch(`/ocop/criteria/${criterionId}`, payload);
+    return res?.data ?? res;
+  },
+
+  async deleteCriterion(criterionId: string): Promise<void> {
+    await apiClient.delete(`/ocop/criteria/${criterionId}`);
+  },
+
+  async createIndicator(criterionId: string, payload: Record<string, any>): Promise<any> {
+    const res = await apiClient.post(`/ocop/criteria/${criterionId}/indicators`, payload);
+    return res?.data ?? res;
+  },
+
+  async updateIndicator(indicatorId: string, payload: Record<string, any>): Promise<any> {
+    const res = await apiClient.patch(`/ocop/indicators/${indicatorId}`, payload);
+    return res?.data ?? res;
+  },
+
+  async deleteIndicator(indicatorId: string): Promise<void> {
+    await apiClient.delete(`/ocop/indicators/${indicatorId}`);
+  },
 };
 

@@ -56,6 +56,8 @@ class OcopReadinessService
             'cooperative',
             'product',
             'criteriaVersion.groups.criteria.indicators',
+            'criteriaVersion.mandatoryConditions',
+            'criteriaVersion.scoringRules',
             'selfAssessments.indicator',
             'evidences.currentVersion',
             'evidences.indicators',
@@ -79,7 +81,7 @@ class OcopReadinessService
         $totalScore = round((float) $app->selfAssessments->sum('score'), 1);
         $criteriaPercent = $totalIndicators > 0 ? round(($assessedIndicators / $totalIndicators) * 100, 1) : 0.0;
 
-        $groupScores = ['GA' => 0.0, 'GB' => 0.0, 'GC' => 0.0];
+        $groupScores = [];
         if ($app->criteriaVersion && $app->criteriaVersion->groups) {
             foreach ($app->criteriaVersion->groups as $group) {
                 $gCode = strtoupper((string) $group->code);
@@ -89,18 +91,22 @@ class OcopReadinessService
                         $gScore += (float) ($assessmentsByInd->get($ind->id)?->score ?? 0);
                     }
                 }
-                if (isset($groupScores[$gCode])) {
-                    $groupScores[$gCode] = round($gScore, 1);
-                }
+                $groupScores[$gCode] = round($gScore, 1);
             }
         }
+        // Giữ key nhóm mặc định để tương thích giao diện cũ (GA/GB/GC)
+        foreach (['GA', 'GB', 'GC'] as $legacyCode) {
+            $groupScores[$legacyCode] ??= 0.0;
+        }
 
+        // Ngưỡng phân sao đọc động từ phiên bản tiêu chí; fallback QĐ 148/QĐ 1489
+        $thresholds = $this->resolveStarThresholds($app->criteriaVersion?->star_thresholds);
         $estimatedStar = 0;
-        if ($totalScore >= 90.0) {
+        if ($totalScore >= $thresholds['5']) {
             $estimatedStar = 5;
-        } elseif ($totalScore >= 70.0) {
+        } elseif ($totalScore >= $thresholds['4']) {
             $estimatedStar = 4;
-        } elseif ($totalScore >= 50.0) {
+        } elseif ($totalScore >= $thresholds['3']) {
             $estimatedStar = 3;
         }
         $targetStar = (int) ($app->target_star ?? ($estimatedStar >= 3 ? $estimatedStar : 4));
@@ -146,19 +152,41 @@ class OcopReadinessService
             }
         }
 
-        // Mandatory indicators check
+        // Mandatory indicators check: ngưỡng điểm tối thiểu đọc từ mandatory_conditions.configuration (indicator_code hoặc required_indicator)
+        $conditionMap = $app->criteriaVersion?->mandatoryConditions
+            ?->filter(fn ($c) => is_array($c->configuration) && !empty($c->configuration['indicator_code'] ?? $c->configuration['required_indicator'] ?? null))
+            ->keyBy(fn ($c) => $c->configuration['indicator_code'] ?? $c->configuration['required_indicator']);
+
         $mandatoryFailures = [];
         foreach ($allIndicators as $ind) {
-            if ($ind->mandatory) {
-                $sa = $assessmentsByInd->get($ind->id);
-                if (!$sa || (float) $sa->score <= 0.0) {
-                    $mandatoryFailures[] = "Chỉ tiêu bắt buộc [{$ind->code}] chưa đạt điểm (> 0)";
-                }
+            if (!$ind->mandatory) {
+                continue;
+            }
+            $sa = $assessmentsByInd->get($ind->id);
+            $actualScore = (float) ($sa?->score ?? 0.0);
+            $condition = $conditionMap?->get($ind->code);
+            $minScore = $condition
+                ? (float) ($condition->configuration['min_score'] ?? 0.0)
+                : 0.0;
+
+            $failed = !$sa || ($minScore > 0.0 ? $actualScore < $minScore : $actualScore <= 0.0);
+            if ($failed) {
+                $mandatoryFailures[] = $minScore > 0.0
+                    ? "Chỉ tiêu bắt buộc [{$ind->code}] cần đạt tối thiểu {$minScore}đ (hiện {$actualScore}đ)."
+                    : "Chỉ tiêu bắt buộc [{$ind->code}] chưa đạt điểm (> 0)";
             }
         }
 
-        // 3. Evaluate 14 Checklist Items (MC_01..MC_14) from explicit state + auto-matched valid evidences
+        // 3. Evaluate 14 Checklist Items (MC_01..MC_14) từ trạng thái tường minh + tự khớp minh chứng hợp lệ
         $rawChecklist = is_array($app->checklist_state) ? $app->checklist_state : self::defaultChecklistState();
+
+        // Cho phép bộ tiêu chí phiên bản mới tùy biến danh mục minh chứng (source_reference.checklist_definitions)
+        $checklistDefinitions = self::CHECKLIST_DEFINITIONS;
+        $sourceReference = is_array($app->criteriaVersion?->source_reference) ? $app->criteriaVersion->source_reference : [];
+        if (!empty($sourceReference['checklist_definitions']) && is_array($sourceReference['checklist_definitions'])) {
+            $checklistDefinitions = array_values($sourceReference['checklist_definitions']);
+        }
+
         $checklistItems = [];
         $completedChecklist = 0;
         $groupAMissing = [];
@@ -183,7 +211,7 @@ class OcopReadinessService
             ->pluck('id')
             ->all();
 
-        foreach (self::CHECKLIST_DEFINITIONS as $def) {
+        foreach ($checklistDefinitions as $def) {
             $code = $def['code'];
             $entry = $rawChecklist[$code] ?? ['status' => $code === 'MC_14_AWARDS' ? 'NOT_APPLICABLE' : 'PENDING', 'linked_evidence_id' => null];
             $status = (string) ($entry['status'] ?? 'PENDING');
@@ -237,7 +265,7 @@ class OcopReadinessService
             ];
         }
 
-        $totalChecklist = count(self::CHECKLIST_DEFINITIONS);
+        $totalChecklist = count($checklistDefinitions);
         $checklistPercent = $totalChecklist > 0 ? round(($completedChecklist / $totalChecklist) * 100, 1) : 0.0;
         $overallPercentage = round(($criteriaPercent * 0.4) + ($evidencePercent * 0.4) + ($checklistPercent * 0.2), 1);
 
@@ -320,7 +348,11 @@ class OcopReadinessService
                 'message' => "Có {$rejectedCount} minh chứng bị từ chối và {$missingFileCount} minh chứng thiếu tệp vật lý.",
             ];
         }
-        $requiredScoreForTarget = $targetStar >= 5 ? 90.0 : ($targetStar >= 4 ? 70.0 : 50.0);
+        $requiredScoreForTarget = match (true) {
+            $targetStar >= 5 => (float) ($thresholds['5'] ?? 90.0),
+            $targetStar >= 4 => (float) ($thresholds['4'] ?? 70.0),
+            default => (float) ($thresholds['3'] ?? 50.0),
+        };
         if ($totalScore < $requiredScoreForTarget || !empty($mandatoryFailures)) {
             $alerts[] = [
                 'code' => 'STAR_TARGET_NOT_MET',
@@ -343,8 +375,9 @@ class OcopReadinessService
         if ($totalIndicators <= 0 || $assessedIndicators < $totalIndicators) {
             $blockers[] = "Chưa tự đánh giá đủ 100% chỉ tiêu ({$assessedIndicators}/{$totalIndicators}).";
         }
-        if ($totalScore < 50.0) {
-            $blockers[] = "Tổng điểm tự đánh giá ({$totalScore}đ) phải đạt tối thiểu 50.0đ.";
+        $threeStarFloor = (float) ($thresholds['3'] ?? 50.0);
+        if ($totalScore < $threeStarFloor) {
+            $blockers[] = "Tổng điểm tự đánh giá ({$totalScore}đ) phải đạt tối thiểu {$threeStarFloor}đ (ngưỡng 3 sao).";
         }
         foreach ($mandatoryFailures as $mf) {
             $blockers[] = $mf;
@@ -397,5 +430,22 @@ class OcopReadinessService
             'submission_blockers' => $blockers,
             'is_ready_for_submission' => empty($blockers),
         ];
+    }
+
+    /**
+     * Ngưỡng phân sao cấu hình theo phiên bản tiêu chí; fallback mặc định QĐ 148/QĐ 1489.
+     */
+    private function resolveStarThresholds(mixed $configured): array
+    {
+        $thresholds = ['1' => 1.0, '2' => 30.0, '3' => 50.0, '4' => 70.0, '5' => 90.0];
+        if (is_array($configured)) {
+            foreach (['2', '3', '4', '5'] as $level) {
+                if (isset($configured[$level]) && is_numeric($configured[$level])) {
+                    $thresholds[$level] = (float) $configured[$level];
+                }
+            }
+        }
+
+        return $thresholds;
     }
 }

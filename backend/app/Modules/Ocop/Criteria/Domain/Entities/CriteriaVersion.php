@@ -33,14 +33,43 @@ class CriteriaVersion
         return $this->status === 'PUBLISHED' || $this->status === 'ACTIVE';
     }
 
+    public function isArchived(): bool
+    {
+        return $this->status === 'ARCHIVED' || $this->status === 'RETIRED';
+    }
+
     public function assertEditable(): void
     {
         if (!$this->isDraft()) {
             throw new DomainException(
-                'Phiên bản bộ tiêu chí đã ở trạng thái PUBLISHED và không thể chỉnh sửa',
+                "Phiên bản bộ tiêu chí đang ở trạng thái {$this->status} và không thể chỉnh sửa",
                 'CRITERIA_VERSION_IMMUTABLE',
                 null,
                 400
+            );
+        }
+    }
+
+    public function assertArchivable(): void
+    {
+        if (!$this->isPublished()) {
+            throw new DomainException(
+                'Chỉ phiên bản ở trạng thái PUBLISHED mới có thể lưu trữ (ARCHIVED)',
+                'CRITERIA_VERSION_NOT_ARCHIVABLE',
+                null,
+                400
+            );
+        }
+    }
+
+    public function assertDeletable(): void
+    {
+        if (!$this->isDraft()) {
+            throw new DomainException(
+                'Chỉ có thể xóa phiên bản bộ tiêu chí ở trạng thái DRAFT',
+                'CRITERIA_VERSION_NOT_DELETABLE',
+                null,
+                409
             );
         }
     }
@@ -61,8 +90,14 @@ class CriteriaVersion
         $this->status = 'PUBLISHED';
     }
 
+    public function archive(): void
+    {
+        $this->assertArchivable();
+        $this->status = 'ARCHIVED';
+    }
+
     public function retire(): void
     {
-        $this->status = 'RETIRED';
+        $this->status = 'ARCHIVED';
     }
 }

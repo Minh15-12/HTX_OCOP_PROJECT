@@ -17,11 +17,13 @@ class IndicatorModel extends Model
         'id',
         'criterion_id',
         'code',
+        'metric_key',
         'name',
         'description',
         'max_score',
         'mandatory',
         'evidence_requirement',
+        'required_evidence_tags',
         'display_order',
     ];
 
@@ -29,6 +31,7 @@ class IndicatorModel extends Model
         'max_score' => 'float',
         'mandatory' => 'boolean',
         'evidence_requirement' => 'array',
+        'required_evidence_tags' => 'array',
         'display_order' => 'integer',
     ];
 

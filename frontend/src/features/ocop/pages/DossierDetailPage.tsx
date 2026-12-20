@@ -167,6 +167,7 @@ export const DossierDetailPage: React.FC = () => {
         onClose={() => vm.setIsAddEvidenceModalOpen(false)}
         onSubmit={vm.handleAddEvidenceSubmit}
         isSubmitting={vm.isSubmittingEvidence}
+        indicatorOptions={vm.criteriaGroups.flatMap((g) => g.indicators).map((ind) => ({ code: ind.code, name: ind.name, criterionName: ind.criterionName }))}
       />
 
       <Qd148DocumentModal

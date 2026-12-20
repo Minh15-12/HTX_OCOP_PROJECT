@@ -63,4 +63,15 @@ class IndicatorController extends BaseController
             message: 'Cập nhật chỉ tiêu thành công'
         );
     }
+
+    public function destroy(string $id): JsonResponse
+    {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xóa chỉ tiêu OCOP', status: 403);
+        }
+
+        $this->treeService->deleteIndicator($id);
+
+        return $this->success(data: null, message: 'Xóa chỉ tiêu thành công');
+    }
 }

@@ -46,6 +46,7 @@ class OcopApplicationResource extends JsonResource
             'cooperative_id' => $this->cooperative_id,
             'product_id' => $this->product_id,
             'criteria_version_id' => $this->criteria_version_id,
+            'star_thresholds' => $this->whenLoaded('criteriaVersion', fn () => is_array($this->criteriaVersion?->star_thresholds) ? (object) $this->criteriaVersion->star_thresholds : null, null),
             'application_number' => $this->application_number,
             'application_type' => $this->application_type,
             'status' => $this->status,

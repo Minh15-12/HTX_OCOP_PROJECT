@@ -24,6 +24,8 @@ interface AddEvidenceModalProps {
   isSubmitting?: boolean;
   enableTargetSelector?: boolean;
   dossiers?: Array<{ id: string; dossier_code?: string; product_name?: string; status?: string }>;
+  /** Danh sách chỉ tiêu động theo phiên bản tiêu chí của hồ sơ; fallback dữ liệu tĩnh khi không truyền. */
+  indicatorOptions?: Array<{ code: string; name?: string; criterionName?: string }>;
 }
 
 export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
@@ -33,9 +35,12 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
   isSubmitting = false,
   enableTargetSelector = false,
   dossiers = [],
+  indicatorOptions,
 }) => {
+  const indicatorList =
+    indicatorOptions && indicatorOptions.length > 0 ? indicatorOptions : ALL_INDICATORS;
   const [activeTab, setActiveTab] = useState<'UPLOAD' | 'AUTO_EXTRACT'>('UPLOAD');
-  const [indicatorCode, setIndicatorCode] = useState(ALL_INDICATORS[0]?.code || 'TC-A.1.1');
+  const [indicatorCode, setIndicatorCode] = useState(indicatorList[0]?.code || 'TC-A.1.1');
   const [title, setTitle] = useState('');
   const [evidenceType, setEvidenceType] = useState<
     'CERTIFICATE' | 'LAB_REPORT' | 'PROCESS_PHOTO' | 'LEGAL_DOCUMENT'
@@ -185,13 +190,13 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
               <div>
                 <label className="block text-slate-700 font-bold mb-1">Chỉ tiêu OCOP liên quan *</label>
                 <select
-                  value={indicatorCode}
+                  value={indicatorList.some((i) => i.code === indicatorCode) ? indicatorCode : indicatorList[0]?.code || ''}
                   onChange={(e) => setIndicatorCode(e.target.value)}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20"
                 >
-                  {ALL_INDICATORS.map((ind) => (
+                  {indicatorList.map((ind) => (
                     <option key={ind.code} value={ind.code}>
-                      {ind.code} - {ind.criterionName}
+                      {ind.code} - {ind.name || ind.criterionName || ''}
                     </option>
                   ))}
                 </select>
@@ -353,6 +358,7 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
             onAttachEvidence={handleAutoExtractSubmit}
             onCancel={onClose}
             isSubmitting={isSubmitting}
+            indicatorOptions={indicatorOptions}
           />
         )}
       </div>

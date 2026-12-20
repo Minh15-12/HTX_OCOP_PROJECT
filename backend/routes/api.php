@@ -45,6 +45,8 @@ use Modules\Ocop\Criteria\Presentation\Http\Controllers\CriteriaGroupController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\CriteriaVersionController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\CriterionController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\IndicatorController;
+use Modules\Ocop\Criteria\Presentation\Http\Controllers\MandatoryConditionController;
+use Modules\Ocop\Criteria\Presentation\Http\Controllers\ScoringRuleController;
 use Modules\Ocop\Dossier\Presentation\Http\Controllers\OcopApplicationController;
 use Modules\Ocop\Dossier\Presentation\Http\Controllers\SelfAssessmentController;
 use Modules\Ocop\Evaluation\Presentation\Http\Controllers\ConsolidatedResultController;
@@ -401,13 +403,30 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::patch('/ocop/criteria-versions/{id}', [CriteriaVersionController::class, 'update'])->name('api.ocop.criteria-versions.update');
     Route::post('/ocop/criteria-versions/{id}/publish', [CriteriaVersionController::class, 'publish'])->name('api.ocop.criteria-versions.publish');
     Route::post('/ocop/criteria-versions/{id}/clone', [CriteriaVersionController::class, 'clone'])->name('api.ocop.criteria-versions.clone');
+    Route::post('/ocop/criteria-versions/{id}/archive', [CriteriaVersionController::class, 'archive'])->name('api.ocop.criteria-versions.archive');
+    Route::delete('/ocop/criteria-versions/{id}', [CriteriaVersionController::class, 'destroy'])->name('api.ocop.criteria-versions.destroy');
     Route::get('/ocop/criteria-versions/{versionId}/groups', [CriteriaGroupController::class, 'indexByVersion'])->name('api.ocop.criteria-versions.groups.index');
     Route::post('/ocop/criteria-versions/{versionId}/groups', [CriteriaGroupController::class, 'storeInVersion'])->name('api.ocop.criteria-versions.groups.store');
+    Route::patch('/ocop/criteria-groups/{id}', [CriteriaGroupController::class, 'update'])->name('api.ocop.criteria-groups.update');
+    Route::delete('/ocop/criteria-groups/{id}', [CriteriaGroupController::class, 'destroy'])->name('api.ocop.criteria-groups.destroy');
     Route::get('/ocop/criteria-groups/{groupId}/criteria', [CriterionController::class, 'indexByGroup'])->name('api.ocop.criteria-groups.criteria.index');
     Route::post('/ocop/criteria-groups/{groupId}/criteria', [CriterionController::class, 'storeInGroup'])->name('api.ocop.criteria-groups.criteria.store');
+    Route::patch('/ocop/criteria/{id}', [CriterionController::class, 'update'])->name('api.ocop.criteria.update');
+    Route::delete('/ocop/criteria/{id}', [CriterionController::class, 'destroy'])->name('api.ocop.criteria.destroy');
     Route::get('/ocop/criteria/{criterionId}/indicators', [IndicatorController::class, 'indexByCriterion'])->name('api.ocop.criteria.indicators.index');
     Route::post('/ocop/criteria/{criterionId}/indicators', [IndicatorController::class, 'storeInCriterion'])->name('api.ocop.criteria.indicators.store');
     Route::patch('/ocop/indicators/{id}', [IndicatorController::class, 'update'])->name('api.ocop.indicators.update');
+    Route::delete('/ocop/indicators/{id}', [IndicatorController::class, 'destroy'])->name('api.ocop.indicators.destroy');
+
+    // Quy tắc chấm điểm & điều kiện bắt buộc của phiên bản tiêu chí (Version Builder)
+    Route::get('/ocop/criteria-versions/{versionId}/scoring-rules', [ScoringRuleController::class, 'index'])->name('api.ocop.criteria-versions.scoring-rules.index');
+    Route::post('/ocop/criteria-versions/{versionId}/scoring-rules', [ScoringRuleController::class, 'store'])->name('api.ocop.criteria-versions.scoring-rules.store');
+    Route::patch('/ocop/scoring-rules/{id}', [ScoringRuleController::class, 'update'])->name('api.ocop.scoring-rules.update');
+    Route::delete('/ocop/scoring-rules/{id}', [ScoringRuleController::class, 'destroy'])->name('api.ocop.scoring-rules.destroy');
+    Route::get('/ocop/criteria-versions/{versionId}/mandatory-conditions', [MandatoryConditionController::class, 'index'])->name('api.ocop.criteria-versions.mandatory-conditions.index');
+    Route::post('/ocop/criteria-versions/{versionId}/mandatory-conditions', [MandatoryConditionController::class, 'store'])->name('api.ocop.criteria-versions.mandatory-conditions.store');
+    Route::patch('/ocop/mandatory-conditions/{id}', [MandatoryConditionController::class, 'update'])->name('api.ocop.mandatory-conditions.update');
+    Route::delete('/ocop/mandatory-conditions/{id}', [MandatoryConditionController::class, 'destroy'])->name('api.ocop.mandatory-conditions.destroy');
 
     // OCOP Application & Self-Assessment APIs (Section 30 of 12_API_SPECIFICATION.md)
     Route::get('/ocop/applications', [OcopApplicationController::class, 'index'])->name('api.ocop.applications.index');
@@ -448,6 +467,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/ocop/evaluation-sessions/{id}', [EvaluationSessionController::class, 'show'])->name('api.ocop.evaluation-sessions.show');
     Route::patch('/ocop/evaluation-sessions/{id}', [EvaluationSessionController::class, 'update'])->name('api.ocop.evaluation-sessions.update');
     Route::post('/ocop/evaluation-sessions/{id}/assignments', [EvaluationSessionController::class, 'assignEvaluators'])->name('api.ocop.evaluation-sessions.assignments.store');
+    Route::get('/ocop/evaluation-sessions/{id}/assignments', [EvaluationSessionController::class, 'listAssignments'])->name('api.ocop.evaluation-sessions.assignments.index');
     Route::get('/ocop/evaluation-sessions/{sessionId}/scores', [EvaluatorScoreController::class, 'index'])->name('api.ocop.evaluation-sessions.scores.index');
     Route::post('/ocop/evaluation-sessions/{sessionId}/scores', [EvaluatorScoreController::class, 'store'])->name('api.ocop.evaluation-sessions.scores.store');
     Route::post('/ocop/evaluation-scores/{id}/lock', [EvaluatorScoreController::class, 'lock'])->name('api.ocop.evaluation-scores.lock');

@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, Star, Award, AlertCircle } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { 
   DEFAULT_SUGGESTED_SCORES, 
@@ -110,6 +110,29 @@ export const CreateDossierWizardPage: React.FC = () => {
   const [scores, setScores] = useState<Record<string, number>>({});
   const [smartAppliedNotification, setSmartAppliedNotification] = useState<string | null>(null);
 
+  const { data: criteriaVersionsRes, isLoading: isLoadingCriteriaVersions } = useQuery({
+    queryKey: ['criteria-versions', 'published-only'],
+    queryFn: async () => {
+      const res: any = await apiClient.get('/ocop/criteria-versions', { params: { per_page: 50 } });
+      return res;
+    },
+  });
+
+  const publishedVersions = useMemo(() => {
+    const raw = criteriaVersionsRes?.data?.data || criteriaVersionsRes?.data || [];
+    const list = Array.isArray(raw) ? raw : [];
+    return list.filter((v: any) => v.status === 'PUBLISHED' || v.status === 'ACTIVE');
+  }, [criteriaVersionsRes]);
+
+  useEffect(() => {
+    if (!formData.criteriaVersionId && publishedVersions.length > 0) {
+      const preferred =
+        publishedVersions.find((v: any) => String(v.version_code || '').includes('1489')) ||
+        publishedVersions[0];
+      setFormData((prev) => ({ ...prev, criteriaVersionId: preferred.id }));
+    }
+  }, [publishedVersions, formData.criteriaVersionId]);
+
   // Evidence map for score calculator
   const evidenceCountMap: Record<string, number> = {};
   evidences.forEach((ev) => {
@@ -161,13 +184,17 @@ export const CreateDossierWizardPage: React.FC = () => {
         throw new Error('Vui lòng chọn một Sản phẩm OCOP có sẵn hoặc tạo mới sản phẩm ở Bước 2 trước khi lập hồ sơ.');
       }
 
-      // 2. Xác định Criteria Version ID
-      const verRes: any = await apiClient.get('/ocop/criteria-versions');
-      const verList = Array.isArray(verRes.data?.data) ? verRes.data.data : Array.isArray(verRes.data) ? verRes.data : [];
-      const activeVersion = verList.find((v: any) => v.status === 'PUBLISHED' || v.status === 'ACTIVE') || verList[0];
-      const targetCriteriaVersionId = activeVersion?.id;
+      // 2. Xác định Criteria Version ID (chỉ chấp nhận phiên bản PUBLISHED/ACTIVE, tuyệt đối không lấy DRAFT/ARCHIVED)
+      const selectedValidVersion = publishedVersions.find((v: any) => v.id === formData.criteriaVersionId);
+      let targetCriteriaVersionId = selectedValidVersion?.id || publishedVersions[0]?.id;
       if (!targetCriteriaVersionId) {
-        throw new Error('Không tìm thấy bộ tiêu chí đánh giá OCOP nào đang hoạt động.');
+        const verRes: any = await apiClient.get('/ocop/criteria-versions', { params: { per_page: 50 } });
+        const verList = Array.isArray(verRes.data?.data) ? verRes.data.data : Array.isArray(verRes.data) ? verRes.data : [];
+        const activeVersion = verList.find((v: any) => v.status === 'PUBLISHED' || v.status === 'ACTIVE');
+        targetCriteriaVersionId = activeVersion?.id;
+      }
+      if (!targetCriteriaVersionId) {
+        throw new Error('Không có phiên bản bộ tiêu chí OCOP nào ở trạng thái phát hành (PUBLISHED). Vui lòng phát hành bộ tiêu chí trước khi lập hồ sơ.');
       }
 
       const targetStarNum = Number((formData as any).targetStar) || (calculation.starRating >= 3 ? calculation.starRating : 4);
@@ -359,6 +386,8 @@ export const CreateDossierWizardPage: React.FC = () => {
           <WizardGeneralStep
             formData={formData}
             setFormData={setFormData}
+            publishedVersions={publishedVersions}
+            isLoadingVersions={isLoadingCriteriaVersions}
             onNext={() => setCurrentStep(2)}
           />
         )}

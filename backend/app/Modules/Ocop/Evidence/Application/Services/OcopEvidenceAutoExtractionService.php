@@ -276,9 +276,10 @@ class OcopEvidenceAutoExtractionService
             : [];
 
         $snapshot = [
-            'schema_version' => '2.0',
+            'schema_version' => '2.1',
             'extraction_type' => $type,
             'indicator_code' => $indicatorCode,
+            'semantic_tag' => $config['semantic_tag'] ?? null,
             'title' => $config['title'],
             'scope' => $scope,
             'extracted_at' => $extractedAt->toIso8601String(),
@@ -328,6 +329,7 @@ class OcopEvidenceAutoExtractionService
                 'application_id' => $application->id,
                 'title' => $config['title'],
                 'evidence_type' => $config['evidence_type'],
+                'semantic_tag' => $config['semantic_tag'] ?? null,
                 'source_type' => 'AUTO_EXTRACTED',
                 'status' => 'ACTIVE',
                 'uploaded_by' => $requestedBy,
@@ -365,13 +367,27 @@ class OcopEvidenceAutoExtractionService
 
         $evidenceModel->update(['current_version_id' => $versionModel->id]);
 
-        $indicator = IndicatorModel::where('code', $indicatorCode)
-            ->when($application->criteria_version_id, function ($q) use ($application) {
-                $q->whereHas('criterion.group', function ($sub) use ($application) {
-                    $sub->where('criteria_version_id', $application->criteria_version_id);
-                });
-            })
-            ->first();
+        // Ưu tiên tra chỉ tiêu theo mã trong đúng phiên bản tiêu chí; nếu mã không khớp (bộ tiêu chí tùy biến)
+        // thì khớp theo semantic_tag trên required_evidence_tags / evidence_requirement.type của chỉ tiêu.
+        $indicatorQuery = IndicatorModel::query();
+        if ($application->criteria_version_id) {
+            $indicatorQuery->whereHas('criterion.group', function ($sub) use ($application) {
+                $sub->where('criteria_version_id', $application->criteria_version_id);
+            });
+        }
+        $indicator = (clone $indicatorQuery)->where('code', $indicatorCode)->first();
+
+        if (!$indicator && !empty($config['semantic_tag'])) {
+            $tag = $config['semantic_tag'];
+            $indicator = (clone $indicatorQuery)->get()->first(function ($ind) use ($tag) {
+                $tags = is_array($ind->required_evidence_tags) ? $ind->required_evidence_tags : [];
+                $req = is_array($ind->evidence_requirement) ? $ind->evidence_requirement : [];
+                $reqType = $req['type'] ?? null;
+
+                return in_array($tag, $tags, true) || $reqType === $tag;
+            });
+        }
+
         if ($indicator) {
             EvidenceLinkModel::firstOrCreate(
                 [
@@ -567,6 +583,7 @@ class OcopEvidenceAutoExtractionService
             'title' => $title,
             'evidence_type' => 'LEGAL_DOCUMENT',
             'target_indicator_code' => 'TC-A.1.1',
+            'semantic_tag' => 'FARM_PLOT_OR_LAND_USE',
             'file_prefix' => 'farm_plots_puc_evidence',
             'relevance' => 'HIGH',
             'note' => $note,
@@ -685,6 +702,7 @@ class OcopEvidenceAutoExtractionService
             'title' => $title,
             'evidence_type' => 'LEGAL_DOCUMENT',
             'target_indicator_code' => 'TC-A.2.1',
+            'semantic_tag' => 'MEMBER_LIST_OR_LABOR_CONTRACT',
             'file_prefix' => 'local_labor_evidence',
             'relevance' => 'HIGH',
             'note' => "Trích xuất tự động từ sổ xã viên HTX (ACTIVE): {$localCount}/{$total} lao động địa phương ({$localRatio}%)",
@@ -845,6 +863,7 @@ class OcopEvidenceAutoExtractionService
             'title' => $title,
             'evidence_type' => 'LEGAL_DOCUMENT',
             'target_indicator_code' => 'TC-A.3.1',
+            'semantic_tag' => 'SUPPLY_CONTRACT',
             'file_prefix' => 'member_chain_evidence',
             'relevance' => 'HIGH',
             'note' => "Trích xuất tự động danh bạ {$memberCount} hộ nông dân liên kết chuỗi giá trị và {$summary['harvest_slips_count']} phiếu thu hoạch tại {$unitName} ({$unitCode})",
@@ -1029,6 +1048,7 @@ class OcopEvidenceAutoExtractionService
             'title' => $title,
             'evidence_type' => 'LAB_REPORT',
             'target_indicator_code' => 'TC-C.2.2',
+            'semantic_tag' => 'PHI_LOG',
             'file_prefix' => 'phi_journal_evidence',
             'relevance' => 'HIGH',
             'note' => $complianceConclusion,
@@ -1127,6 +1147,7 @@ class OcopEvidenceAutoExtractionService
             'title' => $title,
             'evidence_type' => 'LEGAL_DOCUMENT',
             'target_indicator_code' => 'TC-A.2.1',
+            'semantic_tag' => 'CAPITAL_EQUITY',
             'file_prefix' => 'capital_equity_evidence',
             'relevance' => 'HIGH',
             'note' => "Trích xuất tự động từ sổ vốn góp HTX: Tổng vốn thực góp {$formattedPaid}, {$totalMembers} thành viên ({$complianceLabel})",
@@ -1212,6 +1233,7 @@ class OcopEvidenceAutoExtractionService
             'title' => "Minh chứng MC_10: Báo cáo Tài chính & Sổ kế toán TT 71/2024/TT-BTC ({$fiscalYear})",
             'evidence_type' => 'MC_10_ACCOUNTING',
             'target_indicator_code' => 'TC-A.3.1',
+            'semantic_tag' => 'ACCOUNTING_LEDGER',
             'file_prefix' => 'mc10_accounting_tt71',
             'relevance' => 'HIGH',
             'note' => 'Trích xuất tự động Báo cáo tài chính B01/B02/B03-HTX theo TT 71/2024/TT-BTC (Tổng tài sản: '
@@ -1278,6 +1300,7 @@ class OcopEvidenceAutoExtractionService
             'title' => 'Minh chứng MC_06: Mã số Mã vạch GS1 & Tem QR Truy xuất Nguồn gốc (TCVN 12850:2019)',
             'evidence_type' => 'MC_06_BARCODE_QR',
             'target_indicator_code' => 'TC-B.1.2',
+            'semantic_tag' => 'PACKAGING_AND_QR_LABEL',
             'file_prefix' => 'mc06_barcode_qr_trace',
             'relevance' => 'HIGH',
             'note' => 'Trích xuất tự động hồ sơ mã số mã vạch GS1 & '
