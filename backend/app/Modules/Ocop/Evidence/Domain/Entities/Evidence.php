@@ -3,15 +3,11 @@
 namespace Modules\Ocop\Evidence\Domain\Entities;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use Modules\Ocop\Evidence\Domain\Support\EvidenceChecklistSchemaRegistry;
 
 class Evidence
 {
-    public const ALLOWED_TYPES = [
-        'CERTIFICATE',
-        'LAB_REPORT',
-        'PROCESS_PHOTO',
-        'LEGAL_DOCUMENT',
-    ];
+    public const ALLOWED_TYPES = EvidenceChecklistSchemaRegistry::ALLOWED_EVIDENCE_TYPES;
 
     public function __construct(
         public readonly string $id,

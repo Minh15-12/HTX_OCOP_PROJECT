@@ -220,6 +220,7 @@ class CriteriaVersionService
                 'effective_to' => $effectiveTo,
                 'source_reference' => $sourceReference ?? $source->source_reference,
                 'star_thresholds' => $source->star_thresholds,
+                'evidence_checklist_schema' => $source->evidence_checklist_schema,
                 'status' => 'DRAFT',
             ]);
 

@@ -16,6 +16,9 @@ class ReplaceEvidenceVersionRequest extends FormRequest
         return [
             'file' => ['required', 'file', 'extensions:pdf,jpeg,jpg,png,docx', 'max:51200'],
             'replacement_reason' => ['required', 'string', 'max:1000'],
+            'valid_from' => ['nullable', 'date'],
+            'valid_to' => ['nullable', 'date', 'after_or_equal:valid_from'],
+            'legal_reference' => ['nullable', 'string', 'max:150'],
         ];
     }
 }

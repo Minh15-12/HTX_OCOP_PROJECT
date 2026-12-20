@@ -202,10 +202,22 @@ class OcopReadinessService
         // 3. Evaluate 14 Checklist Items (MC_01..MC_14) từ trạng thái tường minh + tự khớp minh chứng hợp lệ
         $rawChecklist = is_array($app->checklist_state) ? $app->checklist_state : self::defaultChecklistState();
 
-        // Cho phép bộ tiêu chí phiên bản mới tùy biến danh mục minh chứng (source_reference.checklist_definitions)
+        // Cho phép bộ tiêu chí phiên bản mới tùy biến danh mục minh chứng (evidence_checklist_schema hoặc source_reference.checklist_definitions)
         $checklistDefinitions = self::CHECKLIST_DEFINITIONS;
+        $customSchema = $app->criteriaVersion?->evidence_checklist_schema;
         $sourceReference = is_array($app->criteriaVersion?->source_reference) ? $app->criteriaVersion->source_reference : [];
-        if (!empty($sourceReference['checklist_definitions']) && is_array($sourceReference['checklist_definitions'])) {
+        if (is_array($customSchema) && count($customSchema) > 0) {
+            $checklistDefinitions = array_values(array_map(fn ($item, $idx) => [
+                'code' => (string) ($item['code'] ?? 'MC_CUSTOM_'.($idx + 1)),
+                'stt' => (int) ($item['stt'] ?? ($idx + 1)),
+                'label' => (string) ($item['label'] ?? 'Đầu mục minh chứng '.($idx + 1)),
+                'group' => strtoupper((string) ($item['mandatory_level'] ?? 'REQUIRED')) === 'REQUIRED' ? 'A' : 'B',
+                'keywords' => array_merge(
+                    (array) ($item['keywords'] ?? []),
+                    (array) ($item['required_semantic_tags'] ?? [])
+                ),
+            ], $customSchema, array_keys($customSchema)));
+        } elseif (!empty($sourceReference['checklist_definitions']) && is_array($sourceReference['checklist_definitions'])) {
             $checklistDefinitions = array_values($sourceReference['checklist_definitions']);
         }
 

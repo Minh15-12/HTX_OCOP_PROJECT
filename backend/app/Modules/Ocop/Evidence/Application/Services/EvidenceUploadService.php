@@ -105,6 +105,8 @@ class EvidenceUploadService
             'title' => $domainEvidence->title,
             'evidence_type' => $domainEvidence->evidenceType,
             'semantic_tag' => $dto->semanticTag ?: $this->deriveSemanticTag($dto->evidenceType, $dto->title),
+            'legal_reference' => $dto->legalReference,
+            'metadata' => $dto->metadata,
             'source_type' => $domainEvidence->sourceType,
             'status' => $domainEvidence->status,
             'valid_from' => $domainEvidence->validFrom,
@@ -146,7 +148,7 @@ class EvidenceUploadService
             cooperativeId: $cooperativeId
         );
 
-        return $evidenceModel->load(['currentVersion', 'versions', 'indicators', 'application']);
+        return $evidenceModel->load(['currentVersion', 'versions.uploader', 'indicators', 'application.product', 'uploader']);
     }
 
     public function attachFromVault(string $applicationId, string $sourceEvidenceId, ?string $indicatorId = null, ?string $note = null): EvidenceModel
@@ -188,6 +190,8 @@ class EvidenceUploadService
             'title' => $source->title,
             'evidence_type' => $source->evidence_type,
             'semantic_tag' => $source->semantic_tag,
+            'legal_reference' => $source->legal_reference,
+            'metadata' => $source->metadata,
             'source_type' => 'VAULT_ATTACH',
             'status' => 'ACTIVE',
             'valid_from' => $source->valid_from,
@@ -221,6 +225,22 @@ class EvidenceUploadService
                     ['relevance' => 'HIGH', 'note' => $note, 'created_by' => $actorId ?: 'SYSTEM', 'created_at' => now()]
                 );
             }
+        } elseif (!empty($source->semantic_tag) && !empty($app->criteria_version_id)) {
+            // Policy-agnostic auto-mapping: match source semantic_tag to indicators in the target dossier's criteria version
+            $tagUpper = strtoupper((string) $source->semantic_tag);
+            $versionIndicators = IndicatorModel::whereHas('criterion.group', function ($q) use ($app) {
+                $q->where('criteria_version_id', $app->criteria_version_id);
+            })->get();
+
+            foreach ($versionIndicators as $ind) {
+                $reqTags = array_map('strtoupper', (array) ($ind->required_evidence_tags ?? []));
+                if (in_array($tagUpper, $reqTags, true)) {
+                    EvidenceLinkModel::firstOrCreate(
+                        ['evidence_id' => $attached->id, 'indicator_id' => $ind->id],
+                        ['relevance' => 'HIGH', 'note' => $note ?: 'Tự động ánh xạ theo semantic_tag từ Kho dùng chung', 'created_by' => $actorId ?: 'SYSTEM', 'created_at' => now()]
+                    );
+                }
+            }
         }
 
         $this->auditService->log(
@@ -231,7 +251,7 @@ class EvidenceUploadService
             cooperativeId: $app->cooperative_id
         );
 
-        return $attached->load(['currentVersion', 'versions', 'indicators', 'application']);
+        return $attached->load(['currentVersion', 'versions.uploader', 'indicators', 'application.product', 'uploader']);
     }
 
     public function deleteEvidence(string $evidenceId): void

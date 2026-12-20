@@ -21,12 +21,14 @@ class CriteriaVersionModel extends Model
         'effective_to',
         'source_reference',
         'star_thresholds',
+        'evidence_checklist_schema',
         'status',
     ];
 
     protected $casts = [
         'source_reference' => 'array',
         'star_thresholds' => 'array',
+        'evidence_checklist_schema' => 'array',
         'effective_from' => 'date',
         'effective_to' => 'date',
     ];

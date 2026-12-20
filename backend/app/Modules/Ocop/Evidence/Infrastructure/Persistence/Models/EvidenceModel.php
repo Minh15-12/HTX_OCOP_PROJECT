@@ -67,6 +67,8 @@ class EvidenceModel extends Model
         'title',
         'evidence_type',
         'semantic_tag',
+        'legal_reference',
+        'metadata',
         'source_type',
         'status',
         'current_version_id',
@@ -82,6 +84,7 @@ class EvidenceModel extends Model
         'verified_at' => 'datetime',
         'valid_from' => 'date',
         'valid_to' => 'date',
+        'metadata' => 'array',
     ];
 
     public function cooperative(): BelongsTo
@@ -97,6 +100,11 @@ class EvidenceModel extends Model
     public function sourceEvidence(): BelongsTo
     {
         return $this->belongsTo(self::class, 'source_evidence_id');
+    }
+
+    public function reusedCopies(): HasMany
+    {
+        return $this->hasMany(self::class, 'source_evidence_id');
     }
 
     public function uploader(): BelongsTo

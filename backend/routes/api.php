@@ -459,7 +459,9 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
 
     // OCOP Evidence Management APIs (Section 31 of 12_API_SPECIFICATION.md)
     Route::get('/ocop/evidences', [EvidenceController::class, 'index'])->name('api.ocop.evidences.index');
+    Route::get('/ocop/evidences/summary', [EvidenceController::class, 'summary'])->name('api.ocop.evidences.summary');
     Route::post('/ocop/evidences', [EvidenceController::class, 'store'])->name('api.ocop.evidences.store');
+    Route::put('/ocop/criteria-versions/{versionId}/evidence-checklist-schema', [EvidenceController::class, 'updateChecklistSchema'])->name('api.ocop.criteria-versions.evidence-schema.update');
     Route::get('/ocop/applications/{applicationId}/evidences', [EvidenceController::class, 'indexByApplication'])->name('api.ocop.applications.evidences.index');
     Route::post('/ocop/applications/{applicationId}/evidences', [EvidenceController::class, 'storeInApplication'])->name('api.ocop.applications.evidences.store');
     Route::post('/ocop/applications/{applicationId}/evidences/attach', [EvidenceController::class, 'attachFromVault'])->name('api.ocop.applications.evidences.attach');

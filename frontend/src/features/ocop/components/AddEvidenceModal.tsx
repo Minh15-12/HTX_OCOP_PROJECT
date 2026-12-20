@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Upload, Sparkles, AlertTriangle } from 'lucide-react';
 import { ALL_INDICATORS } from '../data/ocopQd148Data';
 import { AutoExtractInternalEvidenceTab } from './AutoExtractInternalEvidenceTab';
+import { EVIDENCE_TYPE_LABELS, UploadPrefillContext } from './evidences/evidenceTypes';
 
 interface AddEvidenceModalProps {
   isOpen: boolean;
@@ -9,7 +10,7 @@ interface AddEvidenceModalProps {
   onSubmit: (data: {
     indicatorCode: string;
     title: string;
-    evidenceType: 'CERTIFICATE' | 'LAB_REPORT' | 'PROCESS_PHOTO' | 'LEGAL_DOCUMENT';
+    evidenceType: any;
     file?: File;
     sourceType?: string;
     sourceRef?: string;
@@ -20,12 +21,17 @@ interface AddEvidenceModalProps {
     targetApplicationId?: string | null;
     validFrom?: string;
     validTo?: string;
+    semanticTag?: string;
+    legalReference?: string;
+    metadata?: Record<string, string>;
   }) => Promise<void> | void;
   isSubmitting?: boolean;
   enableTargetSelector?: boolean;
-  dossiers?: Array<{ id: string; dossier_code?: string; product_name?: string; status?: string }>;
+  dossiers?: Array<{ id: string; application_number?: string; dossier_code?: string; product_name?: string; status?: string }>;
   /** Danh sách chỉ tiêu động theo phiên bản tiêu chí của hồ sơ; fallback dữ liệu tĩnh khi không truyền. */
   indicatorOptions?: Array<{ code: string; name?: string; criterionName?: string }>;
+  prefill?: UploadPrefillContext | null;
+  allowedEvidenceTypes?: string[];
 }
 
 export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
@@ -36,22 +42,50 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
   enableTargetSelector = false,
   dossiers = [],
   indicatorOptions,
+  prefill = null,
+  allowedEvidenceTypes,
 }) => {
   const indicatorList =
     indicatorOptions && indicatorOptions.length > 0 ? indicatorOptions : ALL_INDICATORS;
+  const typeOptions =
+    allowedEvidenceTypes && allowedEvidenceTypes.length > 0
+      ? allowedEvidenceTypes
+      : ['CERTIFICATE', 'LAB_REPORT', 'PROCESS_PHOTO', 'LEGAL_DOCUMENT'];
+
   const [activeTab, setActiveTab] = useState<'UPLOAD' | 'AUTO_EXTRACT'>('UPLOAD');
   const [indicatorCode, setIndicatorCode] = useState(indicatorList[0]?.code || 'TC-A.1.1');
   const [title, setTitle] = useState('');
-  const [evidenceType, setEvidenceType] = useState<
-    'CERTIFICATE' | 'LAB_REPORT' | 'PROCESS_PHOTO' | 'LEGAL_DOCUMENT'
-  >('CERTIFICATE');
+  const [evidenceType, setEvidenceType] = useState<string>('CERTIFICATE');
   const [targetApplicationId, setTargetApplicationId] = useState<string>('');
   const [validFrom, setValidFrom] = useState<string>('');
   const [validTo, setValidTo] = useState<string>('');
+  const [semanticTag, setSemanticTag] = useState<string>('');
+  const [legalReference, setLegalReference] = useState<string>('');
+  const [extraMetadata, setExtraMetadata] = useState<Record<string, string>>({});
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setValidationError(null);
+    setSelectedFile(null);
+    setExtraMetadata({});
+    if (prefill) {
+      setActiveTab(prefill.initialTab || 'UPLOAD');
+      setTitle(prefill.title || '');
+      setEvidenceType(prefill.evidenceType || 'LEGAL_DOCUMENT');
+      setSemanticTag(prefill.semanticTag || '');
+      setLegalReference(prefill.legalReference || '');
+    } else {
+      setActiveTab('UPLOAD');
+      setTitle('');
+      setEvidenceType('CERTIFICATE');
+      setSemanticTag('');
+      setLegalReference('');
+    }
+  }, [isOpen, prefill]);
 
   if (!isOpen) return null;
 
@@ -70,6 +104,10 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
       setValidationError('Ngày hết hiệu lực phải sau hoặc bằng ngày cấp.');
       return;
     }
+    const cleanMeta: Record<string, string> = {};
+    Object.entries(extraMetadata).forEach(([k, v]) => {
+      if (v.trim()) cleanMeta[k] = v.trim();
+    });
     onSubmit({
       indicatorCode,
       title: title.trim(),
@@ -79,6 +117,9 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
       targetApplicationId: enableTargetSelector ? (targetApplicationId || null) : undefined,
       validFrom: validFrom || undefined,
       validTo: validTo || undefined,
+      semanticTag: semanticTag.trim() || undefined,
+      legalReference: legalReference.trim() || undefined,
+      metadata: Object.keys(cleanMeta).length > 0 ? cleanMeta : undefined,
     });
   };
 
@@ -206,13 +247,14 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
                 <label className="block text-slate-700 font-bold mb-1">Loại minh chứng *</label>
                 <select
                   value={evidenceType}
-                  onChange={(e) => setEvidenceType(e.target.value as any)}
+                  onChange={(e) => setEvidenceType(e.target.value)}
                   className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20"
                 >
-                  <option value="CERTIFICATE">Chứng nhận chất lượng (VietGAP, ISO...)</option>
-                  <option value="LAB_REPORT">Phiếu kiểm nghiệm Lab / Dư lượng PHI</option>
-                  <option value="PROCESS_PHOTO">Hình ảnh thực tế / Bao bì / Tem nhãn</option>
-                  <option value="LEGAL_DOCUMENT">Văn bản pháp lý / Hợp đồng chuỗi</option>
+                  {typeOptions.map((t) => (
+                    <option key={t} value={t}>
+                      {EVIDENCE_TYPE_LABELS[t] || t}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -227,10 +269,10 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
                 >
                   <option value="">Kho dùng chung HTX (Tài liệu chung, có thể tái sử dụng)</option>
                   {dossiers
-                    .filter((d) => !d.status || ['DRAFT', 'RETURNED'].includes(d.status))
+                    .filter((d) => !d.status || ['DRAFT', 'SELF_ASSESSING', 'SELF_EVALUATING', 'NEED_REVISION', 'RETURNED'].includes(d.status))
                     .map((d) => (
                       <option key={d.id} value={d.id}>
-                        Hồ sơ {d.dossier_code || d.id.slice(0, 8)} {d.product_name ? `— ${d.product_name}` : ''}
+                        Hồ sơ {d.application_number || d.dossier_code || d.id.slice(0, 8)} {d.product_name ? `— ${d.product_name}` : ''}
                       </option>
                     ))}
                 </select>
@@ -269,6 +311,58 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
                 />
               </div>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">
+                  Tag ngữ nghĩa (Semantic Tag)
+                </label>
+                <input
+                  type="text"
+                  value={semanticTag}
+                  onChange={(e) => setSemanticTag(e.target.value)}
+                  placeholder="VD: VIETGAP_CERTIFICATE, LAB_TEST_RESULT"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono text-[11px] text-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-700 font-bold mb-1">
+                  Văn bản pháp lý căn cứ
+                </label>
+                <input
+                  type="text"
+                  value={legalReference}
+                  onChange={(e) => setLegalReference(e.target.value)}
+                  placeholder="VD: QĐ 1489/QĐ-TTg, TT 71/2024/TT-BTC"
+                  className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800"
+                />
+              </div>
+            </div>
+
+            {prefill?.extraFieldsSchema && prefill.extraFieldsSchema.length > 0 && (
+              <div className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-2">
+                <div className="text-[11px] font-extrabold text-emerald-900">
+                  Thuộc tính bổ sung theo quy chuẩn đầu mục:
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {prefill.extraFieldsSchema.map((field) => (
+                    <div key={field.key}>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-0.5">
+                        {field.label} {field.required ? '*' : ''}
+                      </label>
+                      <input
+                        type={field.type === 'number' ? 'number' : 'text'}
+                        value={extraMetadata[field.key] || ''}
+                        onChange={(e) =>
+                          setExtraMetadata((prev) => ({ ...prev, [field.key]: e.target.value }))
+                        }
+                        className="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-xs"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-slate-700 font-bold mb-1">

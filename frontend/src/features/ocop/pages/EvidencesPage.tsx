@@ -1,221 +1,115 @@
-import React, { useState, useEffect } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { RefreshCw, Plus, Loader2, AlertCircle } from 'lucide-react';
+import React, { useState, useCallback } from 'react';
+import {
+  RefreshCw,
+  Plus,
+  AlertCircle,
+  ShieldCheck,
+  Building2,
+  ClipboardCheck,
+  FolderArchive,
+  Clock,
+  Printer,
+  Sparkles,
+  ShieldOff,
+} from 'lucide-react';
 import { apiClient } from '@/services/apiClient';
-import { EvidenceRecord } from '../components/evidences/evidenceTypes';
-import { EvidenceKpiCards } from '../components/evidences/EvidenceKpiCards';
-import { EvidencesTable } from '../components/evidences/EvidencesTable';
-import { EvidencePreviewDrawer } from '../components/evidences/EvidencePreviewDrawer';
-import { EvidenceFeatureCards } from '../components/evidences/EvidenceFeatureCards';
-import { AddEvidenceModal } from '../components/AddEvidenceModal';
-import { useToast } from '@/components/ui/ToastNotification';
 import { ocopServiceFull } from '@/services/ocopService';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
-import { ALL_INDICATORS } from '../data/ocopQd148Data';
+import { useToast } from '@/components/ui/ToastNotification';
+
+import { useEvidencesVaultData } from '../hooks/useEvidencesVaultData';
+import { EvidenceRecord, UploadPrefillContext } from '../components/evidences/evidenceTypes';
+import { EvidenceHealthRibbon } from '../components/evidences/EvidenceHealthRibbon';
+import { EvidenceVaultFilterBar } from '../components/evidences/EvidenceVaultFilterBar';
+import { EvidencesTable } from '../components/evidences/EvidencesTable';
+import { EvidenceChecklistMatrixTab } from '../components/evidences/EvidenceChecklistMatrixTab';
+import { EvidenceExpiryAndReuseTab } from '../components/evidences/EvidenceExpiryAndReuseTab';
+import { EvidencePreviewDrawer } from '../components/evidences/EvidencePreviewDrawer';
+import {
+  EditEvidenceMetadataModal,
+  ReplaceVersionModal,
+  RejectEvidenceModal,
+  AttachVaultToDossierModal,
+  LinkIndicatorModal,
+} from '../components/evidences/EvidenceActionModals';
+import { EvidenceSchemaConfigModal } from '../components/evidences/EvidenceSchemaConfigModal';
+import { EvidenceChecklistPrintModal } from '../components/evidences/EvidenceChecklistPrintModal';
+import { AddEvidenceModal } from '../components/AddEvidenceModal';
+
+type VaultTab = 'repository' | 'matrix' | 'lifecycle';
 
 export const EvidencesPage: React.FC = () => {
   const { showToast } = useToast();
   const { activeCooperative } = useTenantContextStore();
-  const [search, setSearch] = useState<string>('');
-  const [activeTabCategory, setActiveTabCategory] = useState<string>('ALL');
-  const [selectedFile, setSelectedFile] = useState<EvidenceRecord | null>(null);
-  const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
-  const [linkingTarget, setLinkingTarget] = useState<EvidenceRecord | null>(null);
-  const [linkingIndicatorCode, setLinkingIndicatorCode] = useState<string>('TC-A.1.1');
-  const [isLinking, setIsLinking] = useState<boolean>(false);
-  const [currentPage, setCurrentPage] = useState<number>(1);
-  const [pageSize, setPageSize] = useState<number>(5);
-  const [isUploading, setIsUploading] = useState<boolean>(false);
-  const [deleteTarget, setDeleteTarget] = useState<EvidenceRecord | null>(null);
-  const [isDeleting, setIsDeleting] = useState<boolean>(false);
 
   const {
-    data: apiEvidencesData = [],
+    allEvidences,
+    filteredEvidences,
+    summary,
+    dossiers,
+    filters,
+    hasActiveFilters,
+    selectedCriteriaVersionId,
+    setSelectedCriteriaVersionId,
+    matrixApplicationId,
+    setMatrixApplicationId,
     isLoading,
-    error: evidencesError,
-    refetch,
-  } = useQuery({
-    queryKey: ['ocop-evidences-list', activeCooperative?.id],
-    queryFn: async () => {
-      const res: any = await apiClient.get('/ocop/evidences');
-      return res.data?.data || res.data || [];
-    },
-  });
+    isFetching,
+    isLoadingSummary,
+    error,
+    canUpload,
+    canReplace,
+    canVerify,
+    canManageSchema,
+    updateFilter,
+    resetFilters,
+    refetchAll,
+    saveChecklistSchema,
+  } = useEvidencesVaultData();
 
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [search, activeTabCategory]);
+  const [activeTab, setActiveTab] = useState<VaultTab>('repository');
+  const [selectedFile, setSelectedFile] = useState<EvidenceRecord | null>(null);
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [uploadPrefill, setUploadPrefill] = useState<UploadPrefillContext | null>(null);
+  const [isUploading, setIsUploading] = useState(false);
 
-  // Map API evidences strictly without silent mock fallback
-  const displayEvidences: EvidenceRecord[] = Array.isArray(apiEvidencesData)
-    ? apiEvidencesData.map((e: any, index: number) => {
-        const currentVer = e.current_version;
-        const sizeBytes = currentVer?.file_size || 0;
-        const sizeStr =
-          sizeBytes > 1024 * 1024
-            ? (sizeBytes / (1024 * 1024)).toFixed(1) + ' MB'
-            : (sizeBytes / 1024).toFixed(0) + ' KB';
+  const [editTarget, setEditTarget] = useState<EvidenceRecord | null>(null);
+  const [replaceTarget, setReplaceTarget] = useState<EvidenceRecord | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<EvidenceRecord | null>(null);
+  const [attachTarget, setAttachTarget] = useState<EvidenceRecord | null>(null);
+  const [linkTarget, setLinkTarget] = useState<EvidenceRecord | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<EvidenceRecord | null>(null);
+  const [isActionBusy, setIsActionBusy] = useState(false);
 
-        let category = 'Pháp lý chủ thể';
-        if (
-          e.evidence_type === 'LAB_REPORT' ||
-          e.title?.includes('QUATEST') ||
-          e.title?.includes('Pasteur')
-        ) {
-          category = 'Chất lượng & ATTP';
-        } else if (
-          e.evidence_type === 'PROCESS_PHOTO' ||
-          e.title?.includes('Bao bì') ||
-          e.title?.includes('Mã vạch') ||
-          e.title?.includes('GS1')
-        ) {
-          category = 'Bao bì & Truy xuất';
-        } else if (
-          e.title?.includes('Hợp đồng') ||
-          e.title?.includes('bao tiêu') ||
-          e.title?.includes('Phân phối')
-        ) {
-          category = 'Thị trường tiêu thụ';
-        } else if (e.evidence_type === 'CERTIFICATE') {
-          category = 'Chứng nhận tiêu chuẩn';
+  const [isSchemaModalOpen, setIsSchemaModalOpen] = useState(false);
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+
+  const coopName =
+    activeCooperative?.legal_name || activeCooperative?.display_name || 'Hợp tác xã hiện tại';
+
+  const handleDownload = useCallback(
+    async (item: EvidenceRecord) => {
+      try {
+        showToast(`Đang tạo liên kết bảo mật tải tài liệu [${item.name}]...`, 'info');
+        const res: any = await apiClient.get(`/ocop/evidences/${item.id}/download`);
+        const url =
+          res.data?.data?.signed_url || res.data?.signed_url || res.data?.data?.url || res.data?.url;
+        if (url) {
+          window.open(url, '_blank', 'noopener,noreferrer');
+        } else {
+          showToast('Máy chủ không trả về liên kết tải hợp lệ.', 'error');
         }
-
-        const isVerified = e.status === 'VERIFIED';
-        const isRejected = e.status === 'REJECTED';
-
-        const genuineChecksum =
-          e.checksum ||
-          e.file_hash ||
-          currentVer?.checksum ||
-          '';
-
-        return {
-          stt: index + 1,
-          id: e.id,
-          name: e.title || currentVer?.file_name || `Minh_chứng_${index + 1}.pdf`,
-          category,
-          criterionCode: e.criterion_code || e.indicators?.[0]?.code || 'TC-A.1.1',
-          dossierCode: e.application?.code || e.application?.application_number || 'OCOP-DOSSIER',
-          size: sizeStr,
-          format: (currentVer?.mime_type === 'image/jpeg' ? 'JPG' : 'PDF') as
-            | 'PDF'
-            | 'JPG'
-            | 'PNG'
-            | 'DOCX',
-          checksum: genuineChecksum,
-          status: (isVerified ? 'VALID' : isRejected ? 'REJECTED' : 'PENDING') as
-            | 'VALID'
-            | 'PENDING'
-            | 'EXPIRING'
-            | 'REJECTED',
-          statusLabel: isVerified ? 'Đã thẩm định' : isRejected ? 'Bị từ chối' : 'Chờ duyệt',
-          uploadDate: currentVer?.uploaded_at
-            ? new Date(currentVer.uploaded_at).toLocaleString('vi-VN')
-            : (e.created_at ? new Date(e.created_at).toLocaleString('vi-VN') : ''),
-          uploader: e.uploaded_by_name || currentVer?.uploaded_by_name || 'Cán bộ HTX',
-          sourceType: e.source_type,
-          fileName: currentVer?.file_name || e.title,
-          extractedSnapshot: currentVer?.extracted_snapshot || null,
-          downloadUrl: `/api/v1/ocop/evidences/${e.id}/download`,
-          evidenceType: e.evidence_type,
-          isSharedVault: Boolean(e.is_shared_vault || !e.application_id),
-          applicationId: e.application_id ?? null,
-          applicationStatus: e.application?.status ?? null,
-          validFrom: e.valid_from ?? null,
-          validTo: e.valid_to ?? null,
-          expiryStatus: e.expiry_status ?? 'NO_EXPIRY',
-          rejectionReason: e.rejection_reason ?? null,
-          versionsCount: e.versions_count ?? (Array.isArray(e.versions) ? e.versions.length : 1),
-          versions: Array.isArray(e.versions) ? e.versions : undefined,
-          rawModel: e,
-        };
-      })
-    : [];
-
-  const activeRecord = selectedFile;
-
-  const filteredEvidences = displayEvidences.filter((e) => {
-    const matchesSearch =
-      e.name.toLowerCase().includes(search.toLowerCase()) ||
-      e.dossierCode.toLowerCase().includes(search.toLowerCase());
-    const matchesCategory =
-      activeTabCategory === 'ALL'
-        ? true
-        : activeTabCategory === 'VAULT'
-        ? Boolean(e.isSharedVault)
-        : activeTabCategory === 'EXPIRING'
-        ? e.expiryStatus === 'EXPIRING_SOON' || e.expiryStatus === 'EXPIRED'
-        : e.category.includes(activeTabCategory);
-    return matchesSearch && matchesCategory;
-  });
-
-  const totalCount = displayEvidences.length;
-  const validCount = displayEvidences.filter((e) => e.status === 'VALID').length;
-  const pendingCount = displayEvidences.filter((e) => e.status === 'PENDING').length;
-  const rejectedCount = displayEvidences.filter((e) => e.status === 'REJECTED').length;
-  const expiringCount = displayEvidences.filter((e) => e.expiryStatus === 'EXPIRING_SOON').length;
-  const expiredCount = displayEvidences.filter((e) => e.expiryStatus === 'EXPIRED').length;
-
-  if (isLoading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[400px] text-slate-500 gap-3">
-        <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-        <span className="text-sm font-semibold">Đang tải kho tài liệu minh chứng số...</span>
-      </div>
-    );
-  }
-
-  if (evidencesError) {
-    return (
-      <div className="p-6 bg-rose-50 border border-rose-200 rounded-2xl flex items-center justify-between gap-4 text-rose-800">
-        <div className="flex items-center gap-3 text-sm font-bold">
-          <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
-          <span>
-            Không thể tải danh sách minh chứng số OCOP từ máy chủ ({(evidencesError as any)?.message || 'Lỗi kết nối'}).
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={() => refetch()}
-          className="px-4 py-2 rounded-xl bg-white border border-rose-300 text-xs font-bold text-rose-700 hover:bg-rose-100 cursor-pointer shrink-0"
-        >
-          Thử lại
-        </button>
-      </div>
-    );
-  }
-
-  const handleDownload = async (item: EvidenceRecord) => {
-    try {
-      showToast(`Đang tạo liên kết bảo mật tải tài liệu [${item.name}]...`);
-      const res: any = await apiClient.get(`/ocop/evidences/${item.id}/download`);
-      const downloadUrl = res.data?.data?.signed_url || res.data?.signed_url || res.data?.data?.url || res.data?.url;
-      if (downloadUrl) {
-        window.open(downloadUrl, '_blank', 'noopener,noreferrer');
-      } else {
-        showToast('Máy chủ không trả về liên kết tải có chữ ký. Vui lòng thử lại.', 'error');
+      } catch (err: any) {
+        showToast(
+          `Không thể tải tài liệu: ${err?.response?.data?.message || err?.message || 'Lỗi kết nối'}`,
+          'error'
+        );
       }
-    } catch (err: any) {
-      const status = err?.response?.status;
-      const detail = err?.response?.data?.message || err?.message || 'lỗi không xác định';
-      showToast(`Không thể tải tài liệu${status ? ` (HTTP ${status})` : ''}: ${detail}`, 'error');
-    }
-  };
+    },
+    [showToast]
+  );
 
-  const handleUploadEvidence = async (data: {
-    indicatorCode: string;
-    title: string;
-    evidenceType: 'CERTIFICATE' | 'LAB_REPORT' | 'PROCESS_PHOTO' | 'LEGAL_DOCUMENT';
-    file?: File;
-    sourceType?: string;
-    sourceRef?: string;
-    productionUnitId?: string;
-    cropSeasonId?: string;
-    dateFrom?: string;
-    dateTo?: string;
-    validFrom?: string;
-    validTo?: string;
-  }) => {
+  const handleUploadOrExtract = async (data: any) => {
     try {
       setIsUploading(true);
       if (data.sourceType === 'FILE_UPLOAD' && data.file) {
@@ -225,43 +119,42 @@ export const EvidencesPage: React.FC = () => {
         formData.append('evidence_type', data.evidenceType);
         if (data.validFrom) formData.append('valid_from', data.validFrom);
         if (data.validTo) formData.append('valid_to', data.validTo);
+        if (data.semanticTag) formData.append('semantic_tag', data.semanticTag);
+        if (data.legalReference) formData.append('legal_reference', data.legalReference);
+        if (data.metadata) formData.append('metadata', JSON.stringify(data.metadata));
+        if (data.targetApplicationId) formData.append('application_id', data.targetApplicationId);
 
-        const res: any = await apiClient.post('/ocop/evidences', formData, {
+        const endpoint = data.targetApplicationId
+          ? `/ocop/applications/${data.targetApplicationId}/evidences`
+          : '/ocop/evidences';
+
+        const res: any = await apiClient.post(endpoint, formData, {
           headers: { 'Content-Type': 'multipart/form-data' },
         });
-
-        const newEvidenceId = res.data?.data?.id || res.data?.id;
-
-        if (newEvidenceId && data.indicatorCode) {
+        const newId = res.data?.data?.id || res.data?.id;
+        if (newId && data.indicatorCode) {
           try {
-            await apiClient.post(`/ocop/evidences/${newEvidenceId}/links`, {
+            await apiClient.post(`/ocop/evidences/${newId}/links`, {
               indicator_id: data.indicatorCode,
             });
-          } catch (linkErr) {
-            console.warn('Auto link indicator notice:', linkErr);
+          } catch {
+            // Optional indicator link fallback
           }
         }
-
-        showToast(`Tải lên minh chứng [${data.title}] thành công với mã băm SHA-256 an toàn!`);
+        showToast(`Đã tải lên minh chứng [${data.title}] với mã băm SHA-256 an toàn!`, 'success');
       } else {
-        // Auto extract from genuine HTX database into the latest editable draft dossier
-        const appRes: any = await apiClient.get('/ocop/applications');
-        const apps = appRes.data?.data || appRes.data || [];
-        const draftApp = apps.find(
+        const editableApp = dossiers.find(
           (a: any) =>
             !a.status ||
-            ['DRAFT', 'SELF_ASSESSING', 'SELF_EVALUATING', 'NEED_REVISION'].includes(a.status)
+            ['DRAFT', 'SELF_ASSESSING', 'SELF_EVALUATING', 'NEED_REVISION', 'RETURNED'].includes(
+              a.status
+            )
         );
-        const targetAppId = draftApp?.id;
-
+        const targetAppId = matrixApplicationId || editableApp?.id;
         if (!targetAppId) {
-          showToast(
-            'Không có hồ sơ OCOP ở trạng thái Bản nháp/Cần bổ sung để trích xuất. Vui lòng tạo hồ sơ mới trước.',
-            'error'
-          );
+          showToast('Cần có tối thiểu một Hồ sơ OCOP ở trạng thái Nháp/Đang tự đánh giá để trích xuất.', 'error');
           return;
         }
-
         await apiClient.post(`/ocop/applications/${targetAppId}/extract-evidence`, {
           extraction_type: data.sourceType || 'FARM_PLOT',
           production_unit_id: data.productionUnitId || null,
@@ -270,176 +163,505 @@ export const EvidencesPage: React.FC = () => {
           date_to: data.dateTo || null,
           target_indicator_code: data.indicatorCode || null,
         });
-
-        showToast(`Đã trích xuất thành công minh chứng số hóa [${data.title}] với mã băm SHA-256 tamper-evident!`);
+        showToast(`Trích xuất tự động minh chứng [${data.title}] thành công!`, 'success');
       }
-
       setIsAddModalOpen(false);
-      refetch();
+      setUploadPrefill(null);
+      refetchAll();
     } catch (err: any) {
-      const errorMsg = err?.message || err?.response?.data?.message || 'Lỗi khi tải lên minh chứng';
-      showToast(`Lỗi: ${errorMsg}`, 'error');
+      showToast(`Lỗi: ${err?.response?.data?.message || err?.message || 'Không thể lưu minh chứng'}`, 'error');
     } finally {
       setIsUploading(false);
     }
   };
 
-  const handleReplaceVersion = (item: EvidenceRecord) => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.pdf,.jpg,.jpeg,.png';
-    input.onchange = async (e: any) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        showToast(`Đang tải lên phiên bản mới cho [${item.name}]...`);
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('replacement_reason', 'Cập nhật tài liệu phiên bản mới');
-
-        await apiClient.post(`/ocop/evidences/${item.id}/versions`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-
-        showToast(`Cập nhật phiên bản mới cho [${item.name}] thành công!`);
-        refetch();
-      } catch (err: any) {
-        const errMsg = err?.message || err?.response?.data?.message || 'Lỗi cập nhật';
-        showToast(`Lỗi cập nhật phiên bản: ${errMsg}`, 'error');
-      }
-    };
-    input.click();
-  };
-
-  const handleVerifyEvidence = async (item: EvidenceRecord, status: 'VERIFIED' | 'REJECTED') => {
+  const handleSaveMetadata = async (payload: any) => {
     try {
-      await ocopServiceFull.verifyEvidence(item.id, {
-        status,
-        verification_note: status === 'VERIFIED' ? 'Đã thẩm định hợp lệ' : 'Từ chối minh chứng chưa đạt yêu cầu',
-      });
-      showToast(status === 'VERIFIED' ? `Đã duyệt minh chứng [${item.name}]` : `Đã từ chối minh chứng [${item.name}]`);
+      setIsActionBusy(true);
+      await apiClient.patch(`/ocop/evidences/${payload.id}`, payload);
+      showToast('Cập nhật thuộc tính minh chứng thành công!', 'success');
+      setEditTarget(null);
       setSelectedFile(null);
-      refetch();
+      refetchAll();
     } catch (err: any) {
-      showToast(`Lỗi thẩm định: ${err?.message || err?.response?.data?.message || 'Không thể cập nhật'}`, 'error');
+      showToast(`Lỗi cập nhật: ${err?.response?.data?.message || err?.message}`, 'error');
+    } finally {
+      setIsActionBusy(false);
     }
   };
 
-  const handleConfirmLinkIndicator = async () => {
-    if (!linkingTarget || !linkingIndicatorCode) return;
+  const handleConfirmReplaceVersion = async (payload: any) => {
     try {
-      setIsLinking(true);
-      await ocopServiceFull.linkEvidence(linkingTarget.id, linkingIndicatorCode);
-      showToast(`Đã liên kết minh chứng [${linkingTarget.name}] với chỉ tiêu ${linkingIndicatorCode}!`);
-      setLinkingTarget(null);
-      refetch();
+      setIsActionBusy(true);
+      const fd = new FormData();
+      fd.append('file', payload.file);
+      fd.append('replacement_reason', payload.replacement_reason);
+      if (payload.valid_from) fd.append('valid_from', payload.valid_from);
+      if (payload.valid_to) fd.append('valid_to', payload.valid_to);
+      if (payload.legal_reference) fd.append('legal_reference', payload.legal_reference);
+
+      await apiClient.post(`/ocop/evidences/${payload.id}/versions`, fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      showToast('Đã tải lên phiên bản mới và bảo toàn lịch sử phiên bản cũ!', 'success');
+      setReplaceTarget(null);
+      setSelectedFile(null);
+      refetchAll();
     } catch (err: any) {
-      showToast(`Lỗi liên kết chỉ tiêu: ${err?.message || err?.response?.data?.message || 'Không thể liên kết'}`, 'error');
+      showToast(`Lỗi thay phiên bản: ${err?.response?.data?.message || err?.message}`, 'error');
     } finally {
-      setIsLinking(false);
+      setIsActionBusy(false);
+    }
+  };
+
+  const handleVerifyOrOpenReject = async (item: EvidenceRecord, status: 'VERIFIED' | 'REJECTED') => {
+    if (status === 'REJECTED') {
+      setRejectTarget(item);
+      return;
+    }
+    try {
+      await ocopServiceFull.verifyEvidence(item.id, {
+        status: 'VERIFIED',
+        verification_note: 'Đã thẩm định đạt yêu cầu hồ sơ OCOP',
+      });
+      showToast(`Đã thẩm định Đạt cho minh chứng [${item.name}]!`, 'success');
+      setSelectedFile(null);
+      refetchAll();
+    } catch (err: any) {
+      showToast(`Lỗi thẩm định: ${err?.response?.data?.message || err?.message}`, 'error');
+    }
+  };
+
+  const handleConfirmReject = async (item: EvidenceRecord, reason: string) => {
+    try {
+      setIsActionBusy(true);
+      await ocopServiceFull.verifyEvidence(item.id, {
+        status: 'REJECTED',
+        reason,
+        verification_note: reason,
+      });
+      showToast(`Đã từ chối minh chứng [${item.name}].`, 'info');
+      setRejectTarget(null);
+      setSelectedFile(null);
+      refetchAll();
+    } catch (err: any) {
+      showToast(`Lỗi từ chối: ${err?.response?.data?.message || err?.message}`, 'error');
+    } finally {
+      setIsActionBusy(false);
+    }
+  };
+
+  const handleConfirmAttach = async (payload: {
+    evidenceId: string;
+    applicationId: string;
+    indicatorId?: string;
+  }) => {
+    try {
+      setIsActionBusy(true);
+      await apiClient.post(`/ocop/applications/${payload.applicationId}/evidences/attach`, {
+        evidence_id: payload.evidenceId,
+        indicator_id: payload.indicatorId || null,
+      });
+      showToast('Đính kèm minh chứng từ Kho dùng chung vào Hồ sơ OCOP thành công!', 'success');
+      setAttachTarget(null);
+      refetchAll();
+    } catch (err: any) {
+      showToast(`Lỗi đính kèm: ${err?.response?.data?.message || err?.message}`, 'error');
+    } finally {
+      setIsActionBusy(false);
+    }
+  };
+
+  const handleConfirmLinkIndicator = async (evidenceId: string, indicatorCode: string) => {
+    try {
+      setIsActionBusy(true);
+      await ocopServiceFull.linkEvidence(evidenceId, indicatorCode);
+      showToast(`Đã liên kết minh chứng với chỉ tiêu ${indicatorCode}!`, 'success');
+      setLinkTarget(null);
+      setSelectedFile(null);
+      refetchAll();
+    } catch (err: any) {
+      showToast(`Lỗi liên kết chỉ tiêu: ${err?.response?.data?.message || err?.message}`, 'error');
+    } finally {
+      setIsActionBusy(false);
+    }
+  };
+
+  const handleUnlinkIndicator = async (item: EvidenceRecord, indicatorId: string) => {
+    try {
+      await apiClient.delete(`/ocop/evidences/${item.id}/links/${indicatorId}`);
+      showToast('Đã gỡ liên kết chỉ tiêu thành công.', 'success');
+      setSelectedFile(null);
+      refetchAll();
+    } catch (err: any) {
+      showToast(`Lỗi gỡ liên kết: ${err?.response?.data?.message || err?.message}`, 'error');
     }
   };
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     try {
-      setIsDeleting(true);
+      setIsActionBusy(true);
       await ocopServiceFull.deleteEvidence(deleteTarget.id);
-      showToast(`Đã xóa minh chứng [${deleteTarget.name}] thành công!`);
+      showToast(`Đã xóa minh chứng [${deleteTarget.name}]!`, 'success');
       setDeleteTarget(null);
       setSelectedFile(null);
-      refetch();
+      refetchAll();
     } catch (err: any) {
-      showToast(`Lỗi khi xóa minh chứng: ${err?.message || err?.response?.data?.message || 'Không thể xóa'}`, 'error');
+      showToast(`Không thể xóa: ${err?.response?.data?.message || err?.message}`, 'error');
     } finally {
-      setIsDeleting(false);
+      setIsActionBusy(false);
     }
   };
 
-  return (
-    <div className="space-y-5 pb-20 animate-fade-in text-slate-800">
-      {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            Kho minh chứng số
-          </h1>
-          <p className="text-xs text-slate-500 mt-1 font-medium">
-            Quản lý và lưu trữ tập trung tất cả các tài liệu minh chứng phục vụ đánh giá, phân hạng
-            OCOP.
-          </p>
-        </div>
+  const handleSelectEvidenceById = (evidenceId: string) => {
+    const found = allEvidences.find((e) => e.id === evidenceId);
+    if (found) setSelectedFile(found);
+  };
 
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => refetch()}
-            className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-xs shadow-xs transition-all active:scale-98 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" /> Làm mới
-          </button>
-          <button
-            onClick={() => setIsAddModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs shadow-sm transition-all shrink-0 active:scale-98 cursor-pointer"
-          >
-            <Plus className="w-4 h-4 stroke-[3]" /> Tải lên tài liệu
-          </button>
+  const dynamicIndicators = summary?.available_indicators ?? [];
+  const modalIndicatorOptions = dynamicIndicators.map((ind) => ({
+    code: ind.code,
+    name: ind.name,
+    criterionName: ind.criterion_name,
+  }));
+
+  if (error?.response?.status === 403) {
+    return (
+      <div className="p-12 text-center space-y-3 bg-white rounded-2xl border border-slate-200 max-w-xl mx-auto mt-10">
+        <ShieldOff className="w-10 h-10 text-rose-600 mx-auto" />
+        <h2 className="text-base font-extrabold text-slate-900">Không có quyền truy cập Kho Minh chứng số (403)</h2>
+        <p className="text-xs text-slate-600">
+          Tài khoản của bạn chưa được cấp quyền <code className="font-mono">OCOP_EVIDENCE.READ</code>.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      data-testid="evidence-vault-hub"
+      className="p-6 lg:p-8 max-w-7xl mx-auto space-y-6 animate-in fade-in duration-300 font-sans"
+    >
+      {/* Header Banner */}
+      <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl p-6 lg:p-7 text-white shadow-lg border border-slate-700/60">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-bold">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                {summary?.criteria_version
+                  ? `Quy chuẩn: ${summary.criteria_version.version_code}`
+                  : 'QĐ 148 & QĐ 1489/QĐ-TTg'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-slate-200 border border-white/15 font-semibold">
+                <Building2 className="w-3.5 h-3.5 text-sky-300" />
+                {coopName}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 bg-white/10 rounded-2xl border border-white/10 shrink-0">
+                <FolderArchive className="w-7 h-7 text-emerald-400" />
+              </div>
+              <div>
+                <h1 className="text-2xl lg:text-3xl font-black tracking-tight">
+                  Trung tâm Quản trị Kho Minh chứng số OCOP
+                </h1>
+                <p className="text-slate-300 text-xs lg:text-sm max-w-3xl mt-1 leading-relaxed">
+                  Lưu trữ tập trung pháp lý HTX, đối chiếu động đầu mục minh chứng theo từng phiên bản Nghị định, kiểm soát hiệu lực gia hạn và bảo chứng toàn vẹn SHA-256.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={refetchAll}
+              disabled={isFetching}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin' : ''}`} />
+              Làm mới
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsPrintModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-xs font-bold shadow-sm transition cursor-pointer"
+            >
+              <Printer className="w-4 h-4 text-emerald-700" />
+              Bảng kê A4 / PDF / Excel
+            </button>
+            {canUpload && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUploadPrefill({ initialTab: 'AUTO_EXTRACT' });
+                    setIsAddModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  Trích xuất từ HTX
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUploadPrefill(null);
+                    setIsAddModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+                >
+                  <Plus className="w-4 h-4 stroke-[3]" />
+                  Tải lên tài liệu
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* 4 KPI Top Stat Cards */}
-      <EvidenceKpiCards
-        totalCount={totalCount}
-        validCount={validCount}
-        pendingCount={pendingCount}
-        rejectedCount={rejectedCount}
+      {/* Error State Banner */}
+      {error && (
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl flex items-center justify-between gap-4 text-rose-800 text-xs">
+          <div className="flex items-center gap-2.5 font-bold">
+            <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
+            <span>
+              Không thể tải danh sách Kho Minh chứng số ({error?.response?.data?.message || error?.message}).
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={refetchAll}
+            className="px-3.5 py-1.5 rounded-xl bg-rose-700 text-white font-bold cursor-pointer shrink-0"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
+
+      {/* Health Ribbon */}
+      <EvidenceHealthRibbon
+        summary={summary}
+        isLoading={isLoadingSummary}
+        onOpenChecklistMatrix={() => setActiveTab('matrix')}
+        onFilterPendingOrRejected={(st) => {
+          updateFilter('status', st);
+          setActiveTab('repository');
+        }}
+        onOpenExpiryTab={() => setActiveTab('lifecycle')}
+        onFilterSharedVault={() => {
+          updateFilter('scope', 'VAULT');
+          setActiveTab('repository');
+        }}
       />
 
-      {/* Full-Width Evidence Table & Feature Cards */}
-      <div className="space-y-6">
-        <EvidencesTable
-          evidences={filteredEvidences}
-          allEvidences={displayEvidences}
-          activeRecord={activeRecord}
-          onSelectRecord={(item) => setSelectedFile(item)}
-          search={search}
-          setSearch={setSearch}
-          activeTabCategory={activeTabCategory}
-          setActiveTabCategory={setActiveTabCategory}
-          currentPage={currentPage}
-          setCurrentPage={setCurrentPage}
-          pageSize={pageSize}
-          setPageSize={setPageSize}
-          onDownload={(item) => handleDownload(item)}
-          onPreview={(item) => setSelectedFile(item)}
-        />
+      {/* 3-Tab Workspace Container */}
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
+        <div className="px-4 pt-3 border-b border-slate-200 bg-slate-50/70 flex items-center gap-1 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setActiveTab('repository')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-extrabold border-b-2 transition cursor-pointer whitespace-nowrap ${
+              activeTab === 'repository'
+                ? 'border-emerald-600 text-emerald-800 bg-white rounded-t-xl'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <FolderArchive className="w-4 h-4" />
+            Kho Tài liệu Minh chứng
+            <span className="px-1.5 py-0.25 rounded-full bg-slate-100 text-slate-700 font-mono text-[10.5px]">
+              {allEvidences.length}
+            </span>
+          </button>
 
-        {/* Bottom 4 Feature Cards */}
-        <EvidenceFeatureCards
-          expiringCount={expiringCount}
-          expiredCount={expiredCount}
-          onFilterExpiring={() => {
-            setActiveTabCategory('EXPIRING');
-            setCurrentPage(1);
-          }}
-        />
+          <button
+            type="button"
+            onClick={() => setActiveTab('matrix')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-extrabold border-b-2 transition cursor-pointer whitespace-nowrap ${
+              activeTab === 'matrix'
+                ? 'border-emerald-600 text-emerald-800 bg-white rounded-t-xl'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <ClipboardCheck className="w-4 h-4" />
+            Ma trận Đầu mục Quy chuẩn ({summary?.stats.checklist_covered_items ?? 0}/
+            {summary?.stats.checklist_total_items ?? 14})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('lifecycle')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-extrabold border-b-2 transition cursor-pointer whitespace-nowrap ${
+              activeTab === 'lifecycle'
+                ? 'border-emerald-600 text-emerald-800 bg-white rounded-t-xl'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Clock className="w-4 h-4" />
+            Hiệu lực Gia hạn & Kho Dùng chung
+          </button>
+        </div>
+
+        {/* Tab 1 */}
+        {activeTab === 'repository' && (
+          <>
+            <EvidenceVaultFilterBar
+              filters={filters}
+              hasActiveFilters={hasActiveFilters}
+              dossiers={dossiers}
+              totalFiltered={filteredEvidences.length}
+              totalAll={allEvidences.length}
+              onUpdateFilter={updateFilter}
+              onReset={resetFilters}
+            />
+            {isLoading ? (
+              <div className="p-8 space-y-3 animate-pulse">
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <div key={i} className="h-12 bg-slate-100 rounded-xl" />
+                ))}
+              </div>
+            ) : (
+              <EvidencesTable
+                evidences={filteredEvidences}
+                activeRecord={selectedFile}
+                viewMode={filters.viewMode}
+                currentPage={filters.page}
+                pageSize={filters.pageSize}
+                hasActiveFilters={hasActiveFilters}
+                canUpload={canUpload}
+                onSelectRecord={setSelectedFile}
+                onPageChange={(p) => updateFilter('page', p)}
+                onPageSizeChange={(s) => updateFilter('pageSize', s)}
+                onDownload={handleDownload}
+                onAttachToDossier={setAttachTarget}
+                onResetFilters={resetFilters}
+              />
+            )}
+          </>
+        )}
+
+        {/* Tab 2 */}
+        {activeTab === 'matrix' && (
+          <EvidenceChecklistMatrixTab
+            summary={summary}
+            allEvidences={allEvidences}
+            dossiers={dossiers}
+            selectedCriteriaVersionId={selectedCriteriaVersionId}
+            onChangeCriteriaVersion={setSelectedCriteriaVersionId}
+            matrixApplicationId={matrixApplicationId}
+            onChangeMatrixApplication={setMatrixApplicationId}
+            canUpload={canUpload}
+            canManageSchema={canManageSchema}
+            onOpenUploadWithPrefill={(prefill) => {
+              setUploadPrefill(prefill);
+              setIsAddModalOpen(true);
+            }}
+            onSelectEvidenceById={handleSelectEvidenceById}
+            onOpenSchemaConfig={() => setIsSchemaModalOpen(true)}
+          />
+        )}
+
+        {/* Tab 3 */}
+        {activeTab === 'lifecycle' && (
+          <EvidenceExpiryAndReuseTab
+            allEvidences={allEvidences}
+            canUpload={canUpload}
+            canReplace={canReplace}
+            onSelectRecord={setSelectedFile}
+            onOpenReplaceVersion={setReplaceTarget}
+            onOpenAttachToDossier={setAttachTarget}
+          />
+        )}
       </div>
 
-      {/* Slide-over Evidence Preview Drawer */}
+      {/* Preview & Management Drawer */}
       <EvidencePreviewDrawer
         isOpen={Boolean(selectedFile)}
         onClose={() => setSelectedFile(null)}
-        activeRecord={activeRecord}
-        onDownload={(item) => handleDownload(item)}
-        onLinkIndicator={(item) => {
-          setLinkingIndicatorCode(item.criterionCode || 'TC-A.1.1');
-          setLinkingTarget(item);
-        }}
-        onReplaceVersion={(item) => handleReplaceVersion(item)}
-        onVerify={(item, status) => handleVerifyEvidence(item, status)}
-        onDelete={(item) => setDeleteTarget(item)}
+        activeRecord={selectedFile}
+        canEdit={canUpload}
+        canReplace={canReplace}
+        canVerify={canVerify}
+        onDownload={handleDownload}
+        onEditMetadata={setEditTarget}
+        onAttachToDossier={setAttachTarget}
+        onLinkIndicator={setLinkTarget}
+        onUnlinkIndicator={handleUnlinkIndicator}
+        onReplaceVersion={setReplaceTarget}
+        onVerify={handleVerifyOrOpenReject}
+        onDelete={setDeleteTarget}
       />
 
-      {/* Delete Evidence Confirmation Modal */}
+      {/* Action Modals */}
+      <EditEvidenceMetadataModal
+        target={editTarget}
+        allowedTypes={summary?.allowed_evidence_types ?? ['CERTIFICATE', 'LAB_REPORT', 'PROCESS_PHOTO', 'LEGAL_DOCUMENT']}
+        isSubmitting={isActionBusy}
+        onClose={() => setEditTarget(null)}
+        onSubmit={handleSaveMetadata}
+      />
+
+      <ReplaceVersionModal
+        target={replaceTarget}
+        isSubmitting={isActionBusy}
+        onClose={() => setReplaceTarget(null)}
+        onSubmit={handleConfirmReplaceVersion}
+      />
+
+      <RejectEvidenceModal
+        target={rejectTarget}
+        isSubmitting={isActionBusy}
+        onClose={() => setRejectTarget(null)}
+        onConfirm={handleConfirmReject}
+      />
+
+      <AttachVaultToDossierModal
+        target={attachTarget}
+        dossiers={dossiers}
+        indicators={dynamicIndicators}
+        isSubmitting={isActionBusy}
+        onClose={() => setAttachTarget(null)}
+        onConfirm={handleConfirmAttach}
+      />
+
+      <LinkIndicatorModal
+        target={linkTarget}
+        indicators={dynamicIndicators}
+        isSubmitting={isActionBusy}
+        onClose={() => setLinkTarget(null)}
+        onConfirm={handleConfirmLinkIndicator}
+      />
+
+      <EvidenceSchemaConfigModal
+        isOpen={isSchemaModalOpen}
+        onClose={() => setIsSchemaModalOpen(false)}
+        criteriaVersion={summary?.criteria_version ?? null}
+        initialItems={summary?.checklist_matrix ?? []}
+        isSaving={isActionBusy}
+        onSave={async (versionId, items) => {
+          try {
+            setIsActionBusy(true);
+            await saveChecklistSchema(versionId, items);
+            showToast('Đã lưu cấu trúc danh mục minh chứng mới theo phiên bản Nghị định!', 'success');
+          } catch (err: any) {
+            showToast(`Lỗi lưu cấu trúc: ${err?.response?.data?.message || err?.message}`, 'error');
+            throw err;
+          } finally {
+            setIsActionBusy(false);
+          }
+        }}
+      />
+
+      <EvidenceChecklistPrintModal
+        isOpen={isPrintModalOpen}
+        onClose={() => setIsPrintModalOpen(false)}
+        evidences={filteredEvidences}
+        summary={summary}
+      />
+
       {deleteTarget && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs text-xs">
           <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xl p-5 space-y-4">
@@ -451,7 +673,7 @@ export const EvidencesPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                disabled={isDeleting}
+                disabled={isActionBusy}
                 className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
               >
                 Hủy
@@ -459,68 +681,29 @@ export const EvidencesPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                disabled={isDeleting}
+                disabled={isActionBusy}
                 className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-50"
               >
-                {isDeleting ? 'Đang xóa...' : 'Xác nhận xóa'}
+                {isActionBusy ? 'Đang xóa...' : 'Xác nhận xóa'}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Link Evidence to Indicator Modal */}
-      {linkingTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs text-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 shadow-xl p-5 space-y-4">
-            <h3 className="text-sm font-black text-slate-900">
-              Liên kết Minh chứng với Chỉ tiêu OCOP
-            </h3>
-            <p className="text-slate-600">
-              Minh chứng: <strong className="text-slate-900">{linkingTarget.name}</strong>
-            </p>
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Chọn chỉ tiêu QĐ 148 (*)</label>
-              <select
-                value={linkingIndicatorCode}
-                onChange={(e) => setLinkingIndicatorCode(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs font-bold text-slate-800"
-              >
-                {ALL_INDICATORS.map((ind) => (
-                  <option key={ind.code} value={ind.code}>
-                    {ind.code} - {ind.criterionName}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setLinkingTarget(null)}
-                disabled={isLinking}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmLinkIndicator}
-                disabled={isLinking}
-                className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold cursor-pointer disabled:opacity-50"
-              >
-                {isLinking ? 'Đang liên kết...' : 'Xác nhận liên kết'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Add Evidence Modal with Dual-tab Manual & Auto Cross-Reference */}
       <AddEvidenceModal
         isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
-        onSubmit={handleUploadEvidence}
+        onClose={() => {
+          setIsAddModalOpen(false);
+          setUploadPrefill(null);
+        }}
+        onSubmit={handleUploadOrExtract}
         isSubmitting={isUploading}
+        enableTargetSelector
+        dossiers={dossiers}
+        indicatorOptions={modalIndicatorOptions}
+        prefill={uploadPrefill}
+        allowedEvidenceTypes={summary?.allowed_evidence_types}
       />
     </div>
   );
