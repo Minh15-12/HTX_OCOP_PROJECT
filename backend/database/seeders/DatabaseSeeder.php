@@ -29,6 +29,7 @@ class DatabaseSeeder extends Seeder
             HistoricalFullLifecycleSeeder::class,
             IcsTriageAndTankMixDemoSeeder::class,
             FinanceAccountingReconciliationSeeder::class,
+            OcopCompleteDemoEvidencesSeeder::class,
         ]);
     }
 }

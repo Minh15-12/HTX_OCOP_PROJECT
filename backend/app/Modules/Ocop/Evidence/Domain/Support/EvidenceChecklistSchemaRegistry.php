@@ -207,7 +207,7 @@ final class EvidenceChecklistSchemaRegistry
             'issuing_authority' => 'HTX lập theo Chế độ kế toán HTX',
             'max_validity_months' => 12,
             'recommended_evidence_type' => 'LEGAL_DOCUMENT',
-            'required_semantic_tags' => ['ACCOUNTING_REPORT', 'FINANCIAL_STATEMENT', 'MC_10_ACCOUNTING'],
+            'required_semantic_tags' => ['ACCOUNTING_REPORT', 'ACCOUNTING_LEDGER', 'FINANCIAL_STATEMENT', 'MC_10_ACCOUNTING'],
             'auto_extract_source' => 'ACCOUNTING_REPORT',
             'keywords' => ['kế toán', '71/2024', 'báo cáo tài chính', 'sổ quỹ', 'thặng dư', 'mc_10'],
             'extra_fields_schema' => [

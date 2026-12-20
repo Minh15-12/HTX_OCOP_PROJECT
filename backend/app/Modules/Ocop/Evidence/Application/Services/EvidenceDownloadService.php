@@ -89,13 +89,20 @@ class EvidenceDownloadService
 
         $safeFileName = preg_replace('/[\r\n\x00-\x1F"]+/', '_', basename((string) $version->file_name)) ?: basename($ref);
 
+        $isSafePreviewable = $version->mime_type === 'application/pdf'
+            || str_starts_with((string) $version->mime_type, 'image/');
+        $cspHeader = $isSafePreviewable
+            ? "default-src 'none'; object-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self'"
+            : "default-src 'none'; sandbox";
+
         return Storage::disk($disk)->response(
             $ref,
             $safeFileName,
             [
                 'Content-Type' => $version->mime_type,
+                'Content-Disposition' => 'inline; filename="'.$safeFileName.'"',
                 'X-Content-Type-Options' => 'nosniff',
-                'Content-Security-Policy' => "default-src 'none'; sandbox",
+                'Content-Security-Policy' => $cspHeader,
                 'Cache-Control' => 'private, no-cache, no-store, must-revalidate',
                 'Pragma' => 'no-cache',
             ]

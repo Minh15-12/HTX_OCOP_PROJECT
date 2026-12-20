@@ -311,10 +311,11 @@ class OcopEvidenceAutoExtractionService
         $disk = config('filesystems.evidence_disk', 'local');
         Storage::disk($disk)->put($storagePath, $pdfContent);
 
+        $safeTitle = mb_substr((string) $config['title'], 0, 250);
         $prefix = $config['file_prefix'];
         $evidenceModel = EvidenceModel::where('application_id', $application->id)
-            ->where(function ($q) use ($config, $prefix) {
-                $q->where('title', $config['title'])
+            ->where(function ($q) use ($safeTitle, $prefix) {
+                $q->where('title', $safeTitle)
                     ->orWhereHas('versions', function ($v) use ($prefix) {
                         $v->where('file_name', 'LIKE', "{$prefix}%");
                     });
@@ -327,7 +328,7 @@ class OcopEvidenceAutoExtractionService
                 'id' => $evidenceId,
                 'cooperative_id' => $application->cooperative_id,
                 'application_id' => $application->id,
-                'title' => $config['title'],
+                'title' => $safeTitle,
                 'evidence_type' => $config['evidence_type'],
                 'semantic_tag' => $config['semantic_tag'] ?? null,
                 'source_type' => 'AUTO_EXTRACTED',
@@ -337,7 +338,7 @@ class OcopEvidenceAutoExtractionService
         } else {
             $evidenceModel->update([
                 'cooperative_id' => $evidenceModel->cooperative_id ?? $application->cooperative_id,
-                'title' => $config['title'],
+                'title' => $safeTitle,
                 'status' => 'ACTIVE',
                 'rejection_reason' => null,
             ]);
@@ -839,6 +840,9 @@ class OcopEvidenceAutoExtractionService
         if ($units->count() === 1 && $firstUnit) {
             $unitName = $firstUnit->name;
             $unitCode = $firstUnit->unit_code;
+        } elseif ($units->count() > 2) {
+            $unitName = "{$units->count()} vùng sản xuất tập trung";
+            $unitCode = $units->first()->unit_code.'..'.$units->last()->unit_code;
         } elseif ($units->count() > 1) {
             $unitName = $units->pluck('name')->implode(', ');
             $unitCode = $units->pluck('unit_code')->implode('+');

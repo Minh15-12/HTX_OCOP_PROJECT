@@ -33,6 +33,11 @@ export interface LiveEvidenceInput {
   format?: string;
   dossierCode?: string;
   uploader?: string;
+  legalReference?: string;
+  semanticTag?: string;
+  validFrom?: string;
+  validTo?: string;
+  metadata?: Record<string, unknown>;
 }
 
 export function useLiveEvidenceData(evidence: LiveEvidenceInput) {
@@ -385,17 +390,22 @@ export function useLiveEvidenceData(evidence: LiveEvidenceInput) {
     allowDraftAutoPreview &&
     !isProductStory &&
     /tự công bố|công bố chất lượng|tccs/i.test(evidence.title || '');
+  const isAccountingSnapshot = snapType === 'MC_10_ACCOUNTING';
+  const isBarcodeQrSnapshot = snapType === 'MC_06_BARCODE_QR';
+
   const isAccounting =
+    !isAccountingSnapshot &&
     allowDraftAutoPreview &&
     !isProductStory &&
     /kế toán|báo cáo tài chính|sổ quỹ/i.test(evidence.title || '');
 
   const isImage = Boolean(
-    evidence.format === 'JPG' ||
-      evidence.format === 'PNG' ||
-      evidence.mimeType?.startsWith('image/') ||
-      evidence.previewUrl?.includes('unsplash') ||
-      evidence.previewUrl?.match(/\.(jpeg|jpg|gif|png)$/i)
+    evidence.previewUrl &&
+      (evidence.format === 'JPG' ||
+        evidence.format === 'PNG' ||
+        evidence.mimeType?.startsWith('image/') ||
+        evidence.previewUrl?.includes('unsplash') ||
+        evidence.previewUrl?.match(/\.(jpeg|jpg|gif|png)$/i))
   );
 
   return {
@@ -437,6 +447,8 @@ export function useLiveEvidenceData(evidence: LiveEvidenceInput) {
       isCoopReg,
       isSelfDecl,
       isAccounting,
+      isAccountingSnapshot,
+      isBarcodeQrSnapshot,
       isImage,
     },
   };

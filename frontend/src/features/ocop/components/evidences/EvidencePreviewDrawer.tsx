@@ -189,6 +189,11 @@ export const EvidencePreviewDrawer: React.FC<EvidencePreviewDrawerProps> = ({
                 rawModel: activeRecord.rawModel,
                 dossierCode: activeRecord.dossierCode,
                 uploader: activeRecord.uploader,
+                legalReference: activeRecord.legalReference || undefined,
+                semanticTag: activeRecord.semanticTag || undefined,
+                validFrom: activeRecord.validFrom || undefined,
+                validTo: activeRecord.validTo || undefined,
+                metadata: activeRecord.metadata || undefined,
               }}
             />
           )}

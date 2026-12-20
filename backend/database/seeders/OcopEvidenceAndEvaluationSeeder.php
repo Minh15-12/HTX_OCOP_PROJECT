@@ -2,11 +2,10 @@
 
 namespace Database\Seeders;
 
-use Dompdf\Dompdf;
+use Database\Seeders\Support\OcopDemoEvidencePdfBuilder;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Ocop\Evaluation\Application\Services\EvaluationConsolidationService;
 
@@ -264,18 +263,49 @@ class OcopEvidenceAndEvaluationSeeder extends Seeder
                 'updated_at' => $now,
             ]);
 
-            $html = '<html lang="vi"><head><meta charset="UTF-8"><style>body{font-family:"DejaVu Sans",sans-serif;padding:30px;line-height:1.6;}h2{color:#1b5e20;}</style></head><body>'
-                .'<h2>MINH CHỨNG HỒ SƠ OCOP — '.htmlspecialchars($ev['title']).'</h2>'
-                .'<p><strong>Chỉ tiêu:</strong> '.htmlspecialchars($ev['indicator_code']).'</p>'
-                .'<p><strong>Loại tài liệu:</strong> '.htmlspecialchars($ev['evidence_type']).'</p>'
-                .'<p><strong>Chủ thể:</strong> Hợp tác xã Nông nghiệp Công nghệ cao Tân Tiến</p>'
-                .'<p>Tài liệu được số hóa và lưu trữ hợp lệ trong Kho Minh chứng HTX-OCOP.</p></body></html>';
-            $dompdf = new Dompdf(['isRemoteEnabled' => false, 'defaultFont' => 'DejaVu Sans']);
-            $dompdf->loadHtml($html, 'UTF-8');
-            $dompdf->setPaper('A4', 'portrait');
-            $dompdf->render();
-            $pdfBytes = $dompdf->output();
-            Storage::disk('local')->put($ev['file_reference'], $pdfBytes);
+            $docTypeMap = [
+                'TC-A.3.1' => 'MC_11_MARKET_PROMOTION',
+                'TC-A.4.1' => 'MC_08_ENVIRONMENT',
+                'TC-B.1.1' => 'MC_11_MARKET_PROMOTION',
+                'TC-B.2.1' => 'MC_12_PRODUCT_STORY',
+                'TC-C.1.1' => 'MC_05_QUATEST',
+                'TC-C.2.1' => 'MC_09_QUALITY_SYSTEM',
+                'TC-C.2.2' => 'MC_05_PASTEUR',
+                'TC-C.3.1' => 'MC_07_IP_PROTECTION',
+            ];
+            $pdfBytes = OcopDemoEvidencePdfBuilder::renderPdf(
+                $docTypeMap[$ev['indicator_code']] ?? 'GENERIC',
+                [
+                    'title' => $ev['title'],
+                    'document_number' => $ev['indicator_code'].'-2026',
+                    'legal_basis' => 'QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg',
+                    'coop_name' => 'Hợp tác xã Nông nghiệp Tân Tiến',
+                    'tax_code' => '5801458921',
+                    'address' => 'Số 12 Hòn Bồ, Phường 12, Thành phố Đà Lạt, Tỉnh Lâm Đồng',
+                    'representative_name' => 'Mai Văn Tân',
+                    'product_name' => 'Ớt chuông Sweet Palermo Đỏ Đà Lạt',
+                    'sample_code' => 'M26-04921-PAL-RED',
+                    'brix_actual' => '9,4',
+                    'vitamin_c' => '142,0',
+                    'beta_carotene' => '1.620',
+                    'partner_primary' => 'Saigon Co.op',
+                    'partner_secondary' => 'WinCommerce (WinMart)',
+                    'monthly_commit' => '15 tấn/tháng',
+                    'floor_price' => '68.000 VNĐ/kg',
+                    'channels' => [
+                        ['channel' => 'Hệ thống Siêu thị', 'partner' => 'Co.opmart & WinMart', 'coverage' => 'Toàn quốc', 'volume' => '145 tấn/năm'],
+                    ],
+                    'story_title' => 'SWEET PALERMO TÂN TIẾN — GIỌT NGỌT TINH TÚY LANGBIANG',
+                    'story_subtitle' => 'Câu chuyện sản phẩm nông nghiệp công nghệ cao Đà Lạt',
+                    'chapter_1' => $ev['note'],
+                    'chapter_2' => 'Hợp tác xã Nông nghiệp Tân Tiến liên kết các xã viên canh tác nhà màng công nghệ cao tại Đà Lạt.',
+                    'chapter_3' => 'Kiểm soát chặt chẽ nhật ký canh tác điện tử TCVN 12850:2019 và thời gian cách ly PHI.',
+                    'chapter_4' => 'Nông nghiệp tuần hoàn gắn liền phát triển sinh kế bền vững cho người dân địa phương.',
+                    'english_summary' => 'Sweet Palermo grown by Tan Tien Agricultural Cooperative in Da Lat highlands under VietGAP standards.',
+                    'note' => $ev['note'],
+                ]
+            );
+            OcopDemoEvidencePdfBuilder::storePdfBytes($ev['file_reference'], $pdfBytes);
 
             // Insert version
             DB::table('evidence_versions')->insert([
