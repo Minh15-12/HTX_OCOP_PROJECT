@@ -114,6 +114,21 @@ Mỗi khi người dùng đặt câu hỏi, giao nhiệm vụ, phân tích lỗi
 
 ---
 
+### NGUYÊN TẮC E: BẮT BUỘC ĐỒNG BỘ CSDL THẬT, TƯƠNG THÍCH POSTGRESQL & KIỂM CHỨNG `system:db-doctor` (DATABASE SYNC & PARITY GUARDRAIL)
+1. **Không bao giờ để lệch Schema hoặc Seeder giữa mã nguồn và CSDL PostgreSQL chạy thật:**
+   - PHPUnit chạy trên SQLite `:memory:` nên test xanh **KHÔNG** bảo đảm PostgreSQL thật (`htx_ocop`) đã có cột mới hay quyền mới.
+   - Sau mọi thay đổi liên quan tới `database/migrations/` hoặc `database/seeders/` (đặc biệt `SystemReferenceSeeder`, `MemberSeeder`, `AgrochemicalCatalogSeeder`), **bắt buộc** chạy `php artisan system:db-doctor` (hoặc `php artisan system:db-doctor --fix` để chạy migration pending & đồng bộ seeder idempotent mà không xóa dữ liệu) trước khi bàn giao.
+2. **Bảo đảm tương thích song song SQLite (Test) & PostgreSQL 16 (Runtime):**
+   - Không viết câu SQL phụ thuộc riêng một engine mà không kiểm tra nhánh driver (`DB::connection()->getDriverName()`), đặc biệt với `jsonb`, `ilike`, `uuid`, `EXTRACT`, kiểu `boolean` và các biểu thức `whereRaw`.
+   - Trước khi viết truy vấn, model hoặc test fixture mới, **bắt buộc đọc trực tiếp file migration / `Schema::getColumnListing`** để dùng đúng tên cột và đủ các trường `NOT NULL` (tránh nhầm `warehouse_code`/`code`, `sku`/`material_code`, `plot_id`/`farm_plot_id`, `start_date`/`assigned_date`).
+3. **Chống bản ghi mồ côi & bảo toàn cấu trúc JSONB khi trả API:**
+   - Mọi tài khoản `HTX_MEMBER` mẫu hoặc mới tạo phải có liên kết `members.user_id` hợp lệ; mọi bản ghi nghiệp vụ trọng yếu không được để `cooperative_id = NULL`.
+   - Mọi cột `json`/`jsonb` lưu bản đồ khóa số (như `star_thresholds`: `{"2":35,"3":55,...}`) bắt buộc ép kiểu `(object)` trong API Resource để tránh Laravel `JsonResource` đánh lại chỉ số thành mảng `[35, 55, ...]`.
+4. **An toàn Fallback cho dữ liệu DB trỏ tới dịch vụ lưu trữ ngoài (MinIO/S3):**
+   - Mọi luồng đọc danh sách hoặc kiểm tra `file_reference` từ DB (như `OcopReadinessService`, `EvidenceDownloadService`) bắt buộc bọc `try/catch (\Throwable)` quanh `Storage::disk($remoteDisk)->exists(...)` và fallback an toàn sang disk `local` — cấm để MinIO offline làm sập HTTP 500 các API đọc dữ liệu.
+
+---
+
 # TRỤ CỘT IV: QUY TẮC KỸ THUẬT LẬP TRÌNH BẮT BUỘC CHO AI CODING AGENT
 
 Phạm vi: Backend Laravel, frontend React/TypeScript (nếu phù hợp với stack thực tế), PostgreSQL, API, kiểm thử, bảo mật và tích hợp hệ thống HTX/OCOP.
@@ -182,6 +197,9 @@ Phạm vi: Backend Laravel, frontend React/TypeScript (nếu phù hợp với st
 10. Không chạy lệnh xóa dữ liệu, reset database hoặc seed ghi đè dữ liệu thật nếu chưa được cho phép rõ ràng.
 11. Lưu thời gian theo quy ước thống nhất của hệ thống; xử lý múi giờ khi hiển thị và khi tính ngày nghiệp vụ.
 12. Sử dụng kiểu dữ liệu chính xác cho tiền tệ và số lượng. Không dùng số thực nhị phân để thực hiện phép tính tiền cần độ chính xác kế toán.
+13. Luôn chạy `php artisan system:db-doctor` sau khi thêm migration, sửa seeder hoặc kéo nhánh mới về để bảo đảm CSDL chạy thật không còn pending migration, không lệch `role_permissions` và không có `HTX_MEMBER` mồ côi `user_id`.
+14. Mọi truy vấn `json`/`jsonb`, `ilike`, `whereRaw` phải tương thích cả PostgreSQL 16 (runtime) và SQLite `:memory:` (test); luôn đối chiếu migration trước khi viết tên cột mới hoặc fixture.
+15. Mọi thao tác kiểm tra file đính kèm trên MinIO/S3 từ `file_reference` trong DB phải có `try/catch` fallback về disk `local`, không để dịch vụ lưu trữ ngoài offline gây HTTP 500.
 
 ## 6. Quy tắc bảo mật và phân quyền
 

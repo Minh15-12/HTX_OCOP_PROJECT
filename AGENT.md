@@ -263,6 +263,10 @@ php artisan migrate:fresh --seed    # Reset toàn bộ DB + seed data
 # Seed data
 php artisan db:seed
 
+# Kiểm tra sức khỏe & đồng bộ CSDL (pending migrations, lệch quyền, xã viên mồ côi, tenant, MinIO)
+php artisan system:db-doctor
+php artisan system:db-doctor --fix  # Tự chạy migration còn thiếu + đồng bộ SystemReferenceSeeder (không xóa dữ liệu)
+
 # Chạy tests
 php artisan test
 ./vendor/bin/phpunit
@@ -443,6 +447,7 @@ Dưới đây là các quy tắc nghiệp vụ quan trọng nhất được tổ
 - **Nguyên tắc A: Cô lập Tenant toàn diện — không chỉ kiểm tra ở Controller:** Kiểm soát `cooperative_id` xuyên suốt Data Access (Eloquent Scope, Repository), quan hệ lồng (`with`, `whereHas`), hàng đợi (Queue Jobs) và tác vụ xuất file (Export). Chống rò rỉ dữ liệu chéo HTX.
 - **Nguyên tắc B: Kiểm chứng toàn vẹn nghiệp vụ & dữ liệu — không coi test thành công là bằng chứng duy nhất:** Mã HTTP 200 hay test pass không đồng nghĩa với nghiệp vụ đã đúng. Bắt buộc kiểm tra trạng thái CSDL thực tế: số dư sổ quỹ, biến động tồn kho (chống trừ lặp), cấn trừ công nợ và chuỗi băm audit SHA-256.
 - **Nguyên tắc C: Thay đổi phẫu thuật, thu hẹp bán kính tác động — cấm refactor toàn bộ dự án khi chỉ cần sửa một chức năng:** Ưu tiên thay đổi nhỏ nhất có thể (Surgical Change), cô lập nguyên nhân gốc, dễ kiểm thử, dễ xem xét và an toàn khi hoàn tác (rollback). Tuyệt đối không viết lại các module backend đang vận hành ổn định.
+- **Nguyên tắc E: Đồng bộ CSDL thật, tương thích PostgreSQL & kiểm chứng `system:db-doctor` (`R-SYS-014`):** Không coi test xanh trên SQLite `:memory:` là đủ; sau mọi thay đổi migration/seeder bắt buộc chạy `php artisan system:db-doctor`, đảm bảo tương thích cú pháp PostgreSQL 16–SQLite, không để `HTX_MEMBER` mồ côi `user_id`, ép `(object)` cho JSON map khóa số và bọc fallback `local` cho kiểm tra file MinIO/S3.
 
 ### 1. Nguyên tắc ưu tiên và xử lý xung đột
 1. Không sửa mã nguồn trước khi đọc hướng dẫn Agent, kiến trúc, SRS, business rules, database design, API specification, sổ đăng ký quy tắc `docs/00_RULES_REGISTER.md` và các tệp liên quan trực tiếp đến chức năng cần thực hiện.

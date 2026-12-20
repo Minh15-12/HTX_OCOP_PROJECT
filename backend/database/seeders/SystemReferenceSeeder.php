@@ -157,7 +157,29 @@ class SystemReferenceSeeder extends Seeder
         }
 
         // 3. Mapping Role -> Permissions strictly per 15_AUTHORIZATION_MATRIX.md
-        $rolePermissionMap = [
+        $rolePermissionMap = self::canonicalRolePermissionMap();
+
+        foreach ($rolePermissionMap as $roleCode => $permCodes) {
+            if (isset($roleModels[$roleCode])) {
+                $permIds = [];
+                foreach ($permCodes as $pCode) {
+                    if (isset($permissionModels[$pCode])) {
+                        $permIds[] = $permissionModels[$pCode]->id;
+                    }
+                }
+                $roleModels[$roleCode]->permissions()->sync($permIds);
+            }
+        }
+    }
+
+    /**
+     * Nguồn chuẩn duy nhất ánh xạ Role -> Permissions (dùng chung cho Seeder và lệnh system:db-doctor).
+     *
+     * @return array<string, array<int, string>>
+     */
+    public static function canonicalRolePermissionMap(): array
+    {
+        return [
             // SYSTEM_ADMIN: Technical CRUD, no automatic business approvals (SoD Rule)
             'SYSTEM_ADMIN' => [
                 'USER.READ', 'USER.CREATE', 'USER.UPDATE', 'USER.LOCK', 'USER.DELETE',
@@ -355,17 +377,5 @@ class SystemReferenceSeeder extends Seeder
                 'REPORT.READ', 'REPORT.EXPORT',
             ],
         ];
-
-        foreach ($rolePermissionMap as $roleCode => $permCodes) {
-            if (isset($roleModels[$roleCode])) {
-                $permIds = [];
-                foreach ($permCodes as $pCode) {
-                    if (isset($permissionModels[$pCode])) {
-                        $permIds[] = $permissionModels[$pCode]->id;
-                    }
-                }
-                $roleModels[$roleCode]->permissions()->sync($permIds);
-            }
-        }
     }
 }
