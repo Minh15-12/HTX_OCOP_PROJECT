@@ -191,6 +191,68 @@ export const EVIDENCE_TYPE_LABELS: Record<string, string> = {
   OTHER: 'Tài liệu minh chứng khác',
 };
 
+export interface OcopDossierOption {
+  id: string;
+  code?: string;
+  productName?: string;
+  year?: number;
+  targetStar?: number;
+  evalLevel?: string;
+  status?: string;
+  statusLabel?: string;
+  // Backward-compatible snake_case aliases
+  application_number?: string;
+  dossier_code?: string;
+  product_name?: string;
+}
+
+const DOSSIER_STATUS_VI: Record<string, string> = {
+  DRAFT: 'Bản nháp',
+  SELF_ASSESSING: 'Đang tự đánh giá',
+  SELF_EVALUATING: 'Đang tự đánh giá',
+  READY_FOR_SUBMISSION: 'Sẵn sàng nộp',
+  SUBMITTED: 'Đã nộp hội đồng',
+  IN_EVALUATION: 'Đang thẩm định',
+  NEED_REVISION: 'Cần bổ sung',
+  RETURNED: 'Cần bổ sung',
+  APPROVED: 'Đã phê duyệt',
+  CERTIFIED: 'Đã công nhận',
+  REJECTED: 'Bị từ chối',
+};
+
+/**
+ * Tạo nhãn hiển thị dễ hiểu cho dropdown chọn Hồ sơ OCOP:
+ * Ưu tiên Tên sản phẩm + Năm/Hạng sao + Trạng thái tiếng Việt thay vì chuỗi UUID 8 ký tự.
+ */
+export const formatOcopDossierOptionLabel = (
+  d: OcopDossierOption,
+  options?: { includePrefix?: boolean }
+): string => {
+  const includePrefix = options?.includePrefix ?? true;
+  const productName = (d.productName || d.product_name || '').trim();
+  const rawCode = (d.application_number || d.dossier_code || d.code || '').trim();
+  const isUuidLikeCode = !rawCode || /^(OCOP-|HS-)?[0-9a-f]{6,10}$/i.test(rawCode);
+  const statusText = d.statusLabel || (d.status ? DOSSIER_STATUS_VI[d.status] || d.status : '');
+  const metaParts: string[] = [];
+
+  if (rawCode && !isUuidLikeCode) {
+    metaParts.push(rawCode);
+  }
+  if (d.targetStar) {
+    metaParts.push(`${d.targetStar} sao`);
+  }
+  if (d.year) {
+    metaParts.push(String(d.year));
+  }
+  if (statusText) {
+    metaParts.push(statusText);
+  }
+
+  const mainLabel = productName || rawCode || `Hồ sơ #${d.id.slice(0, 6)}`;
+  const prefix = includePrefix ? 'Hồ sơ: ' : '';
+  return metaParts.length > 0 ? `${prefix}${mainLabel} (${metaParts.join(' • ')})` : `${prefix}${mainLabel}`;
+};
+
 export const formatStorageBytes = (bytes: number): string => {
   if (!bytes || bytes <= 0) return '0 KB';
   if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;

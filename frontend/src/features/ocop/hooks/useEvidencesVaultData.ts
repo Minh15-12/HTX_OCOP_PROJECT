@@ -186,8 +186,24 @@ export function useEvidencesVaultData() {
     staleTime: 60_000,
   });
 
-  const allEvidences: EvidenceRecord[] = evidencesQuery.data ?? [];
   const dossiers = dossiersQuery.data ?? [];
+
+  const allEvidences: EvidenceRecord[] = useMemo(() => {
+    const raw = evidencesQuery.data ?? [];
+    if (dossiers.length === 0) return raw;
+    const dossierById = new Map(dossiers.map((d) => [d.id, d]));
+    return raw.map((ev) => {
+      if (!ev.applicationId) return ev;
+      const d = dossierById.get(ev.applicationId);
+      if (!d) return ev;
+      const isShortHexCode = !ev.dossierCode || /^HS-[0-9a-f]{6}$/i.test(ev.dossierCode);
+      return {
+        ...ev,
+        productName: ev.productName || d.productName || null,
+        dossierCode: isShortHexCode ? d.productName || d.code || ev.dossierCode : ev.dossierCode,
+      };
+    });
+  }, [evidencesQuery.data, dossiers]);
 
   const updateFilter = useCallback(
     <K extends keyof EvidenceFilterState>(key: K, value: EvidenceFilterState[K]) => {

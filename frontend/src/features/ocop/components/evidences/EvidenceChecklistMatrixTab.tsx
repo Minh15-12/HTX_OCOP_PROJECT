@@ -14,13 +14,15 @@ import {
   DynamicChecklistSlot,
   EvidenceRecord,
   EvidenceVaultSummaryData,
+  OcopDossierOption,
   UploadPrefillContext,
+  formatOcopDossierOptionLabel,
 } from './evidenceTypes';
 
 interface EvidenceChecklistMatrixTabProps {
   summary: EvidenceVaultSummaryData | null;
   allEvidences: EvidenceRecord[];
-  dossiers: Array<{ id: string; application_number?: string; dossier_code?: string; product_name?: string; status?: string }>;
+  dossiers: OcopDossierOption[];
   selectedCriteriaVersionId: string;
   onChangeCriteriaVersion: (versionId: string) => void;
   matrixApplicationId: string;
@@ -127,10 +129,9 @@ export const EvidenceChecklistMatrixTab: React.FC<EvidenceChecklistMatrixTabProp
             className="h-9 px-3 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800"
           >
             <option value="">Toàn bộ Kho HTX (Kho chung + Tất cả Hồ sơ)</option>
-            {dossiers.map((d: any) => (
+            {dossiers.map((d) => (
               <option key={d.id} value={d.id}>
-                Hồ sơ: {d.application_number || d.dossier_code || d.id.slice(0, 8)}
-                {d.product_name ? ` — ${d.product_name}` : ''}
+                {formatOcopDossierOptionLabel(d)}
               </option>
             ))}
           </select>

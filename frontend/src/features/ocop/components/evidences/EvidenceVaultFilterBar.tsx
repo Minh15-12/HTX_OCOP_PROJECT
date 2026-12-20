@@ -1,11 +1,12 @@
 import React from 'react';
 import { Search, RotateCcw, LayoutGrid, List, Filter } from 'lucide-react';
 import { EvidenceFilterState } from '../../hooks/useEvidencesVaultData';
+import { OcopDossierOption, formatOcopDossierOptionLabel } from './evidenceTypes';
 
 interface EvidenceVaultFilterBarProps {
   filters: EvidenceFilterState;
   hasActiveFilters: boolean;
-  dossiers: Array<{ id: string; application_number?: string; dossier_code?: string; product_name?: string; status?: string }>;
+  dossiers: OcopDossierOption[];
   totalFiltered: number;
   totalAll: number;
   onUpdateFilter: <K extends keyof EvidenceFilterState>(key: K, value: EvidenceFilterState[K]) => void;
@@ -85,10 +86,9 @@ export const EvidenceVaultFilterBar: React.FC<EvidenceVaultFilterBarProps> = ({
           >
             <option value="ALL">Tất cả phạm vi (Kho chung + Hồ sơ)</option>
             <option value="VAULT">Chỉ Kho Pháp lý Dùng chung HTX</option>
-            {dossiers.map((d: any) => (
+            {dossiers.map((d) => (
               <option key={d.id} value={d.id}>
-                Hồ sơ: {d.application_number || d.dossier_code || d.id.slice(0, 8)}
-                {d.product_name ? ` — ${d.product_name}` : ''}
+                {formatOcopDossierOptionLabel(d)}
               </option>
             ))}
           </select>

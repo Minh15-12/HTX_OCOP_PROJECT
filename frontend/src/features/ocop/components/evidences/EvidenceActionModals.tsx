@@ -4,6 +4,8 @@ import {
   DynamicIndicatorOption,
   EVIDENCE_TYPE_LABELS,
   EvidenceRecord,
+  OcopDossierOption,
+  formatOcopDossierOptionLabel,
 } from './evidenceTypes';
 
 /* 1. EDIT METADATA MODAL (PATCH /ocop/evidences/{id}) */
@@ -469,7 +471,7 @@ export const RejectEvidenceModal: React.FC<{
 /* 4. ATTACH SHARED VAULT EVIDENCE TO DOSSIER MODAL */
 export const AttachVaultToDossierModal: React.FC<{
   target: EvidenceRecord | null;
-  dossiers: Array<{ id: string; application_number?: string; dossier_code?: string; product_name?: string; status?: string }>;
+  dossiers: OcopDossierOption[];
   indicators: DynamicIndicatorOption[];
   isSubmitting: boolean;
   onClose: () => void;
@@ -529,8 +531,7 @@ export const AttachVaultToDossierModal: React.FC<{
               >
                 {editableDossiers.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.application_number || d.dossier_code || d.id.slice(0, 8)}
-                    {d.product_name ? ` — ${d.product_name}` : ''} ({d.status})
+                    {formatOcopDossierOptionLabel(d, { includePrefix: false })}
                   </option>
                 ))}
               </select>

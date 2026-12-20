@@ -2,7 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { X, Upload, Sparkles, AlertTriangle } from 'lucide-react';
 import { ALL_INDICATORS } from '../data/ocopQd148Data';
 import { AutoExtractInternalEvidenceTab } from './AutoExtractInternalEvidenceTab';
-import { EVIDENCE_TYPE_LABELS, UploadPrefillContext } from './evidences/evidenceTypes';
+import {
+  EVIDENCE_TYPE_LABELS,
+  OcopDossierOption,
+  UploadPrefillContext,
+  formatOcopDossierOptionLabel,
+} from './evidences/evidenceTypes';
 
 interface AddEvidenceModalProps {
   isOpen: boolean;
@@ -27,7 +32,7 @@ interface AddEvidenceModalProps {
   }) => Promise<void> | void;
   isSubmitting?: boolean;
   enableTargetSelector?: boolean;
-  dossiers?: Array<{ id: string; application_number?: string; dossier_code?: string; product_name?: string; status?: string }>;
+  dossiers?: OcopDossierOption[];
   /** Danh sách chỉ tiêu động theo phiên bản tiêu chí của hồ sơ; fallback dữ liệu tĩnh khi không truyền. */
   indicatorOptions?: Array<{ code: string; name?: string; criterionName?: string }>;
   prefill?: UploadPrefillContext | null;
@@ -272,7 +277,7 @@ export const AddEvidenceModal: React.FC<AddEvidenceModalProps> = ({
                     .filter((d) => !d.status || ['DRAFT', 'SELF_ASSESSING', 'SELF_EVALUATING', 'NEED_REVISION', 'RETURNED'].includes(d.status))
                     .map((d) => (
                       <option key={d.id} value={d.id}>
-                        Hồ sơ {d.application_number || d.dossier_code || d.id.slice(0, 8)} {d.product_name ? `— ${d.product_name}` : ''}
+                        {formatOcopDossierOptionLabel(d)}
                       </option>
                     ))}
                 </select>
