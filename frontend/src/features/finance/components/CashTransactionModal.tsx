@@ -310,17 +310,25 @@ export const CashTransactionModal: React.FC<CashTransactionModalProps> = ({
               <span>Dự kiến định khoản khi Ghi sổ (TT 71/2024/TT-BTC)</span>
             </div>
             <div className="grid grid-cols-2 gap-2 text-[11px]">
-              {previewLines.map((line, i) => (
-                <div key={i} className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
-                  <span className="font-bold text-[10px] uppercase text-slate-400">
-                    {line.debit_amount > 0 ? 'Ghi Nợ' : 'Ghi Có'}
-                  </span>
-                  <div className="font-mono font-black text-slate-900">TK {line.account_code}</div>
-                  <div className="text-[10.5px] text-slate-500 break-words whitespace-normal">
-                    {line.account_name}
+              {previewLines.map((line, i) => {
+                const isDebitSide =
+                  line.debit_amount > 0 || (line.debit_amount === 0 && line.credit_amount === 0 && i === 0);
+                return (
+                  <div key={i} className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5">
+                    <span
+                      className={`font-bold text-[10px] uppercase ${
+                        isDebitSide ? 'text-emerald-700' : 'text-blue-700'
+                      }`}
+                    >
+                      {isDebitSide ? 'Ghi Nợ' : 'Ghi Có'}
+                    </span>
+                    <div className="font-mono font-black text-slate-900">TK {line.account_code}</div>
+                    <div className="text-[10.5px] text-slate-500 break-words whitespace-normal">
+                      {line.account_name}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 

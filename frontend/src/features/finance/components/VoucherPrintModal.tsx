@@ -103,7 +103,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
           }
         }
       `}</style>
-      <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl border border-slate-200 text-slate-800 print:shadow-none print:border-none">
+      <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl border border-slate-200 text-slate-800 max-h-[92vh] overflow-y-auto print:max-h-none print:overflow-visible print:shadow-none print:border-none">
         {/* Action Bar (Top) */}
         <div className="flex flex-wrap items-center justify-between border-b pb-3 border-slate-200 gap-2 print:hidden">
           <div className="flex items-center gap-2">
