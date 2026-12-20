@@ -73,11 +73,11 @@ export const LiveEvidenceToolbar: React.FC<LiveEvidenceToolbarProps> = ({
             )}
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-extrabold text-xs text-emerald-400 tracking-wide font-mono uppercase bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-800">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-extrabold text-xs text-emerald-400 tracking-wide font-mono uppercase bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-800 shrink-0">
                 {criterionCode}
               </span>
-              <span className="text-[11px] text-slate-300 font-semibold truncate max-w-xs sm:max-w-md">
+              <span className="text-[11px] text-slate-200 font-semibold break-words whitespace-normal leading-snug">
                 {title}
               </span>
             </div>

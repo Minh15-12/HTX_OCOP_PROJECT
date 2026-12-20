@@ -20,6 +20,7 @@ interface PhysicalFilePreviewPaneProps {
 }
 
 const METADATA_LABEL_MAP: Record<string, string> = {
+  application_number: 'Mã hồ sơ OCOP',
   document_number: 'Số hiệu văn bản',
   cert_number: 'Số văn bằng / chứng nhận',
   tccs_number: 'Số TCCS',

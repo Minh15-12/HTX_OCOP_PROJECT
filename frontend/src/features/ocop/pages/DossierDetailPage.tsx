@@ -84,7 +84,11 @@ export const DossierDetailPage: React.FC = () => {
           { key: 'evidences', label: `2. Kho Minh chứng Số hóa (${vm.allEvidences.length})` },
           {
             key: 'checklist',
-            label: `3. Checklist 14 mục Biểu 02 (${(dossier as any)?.progress?.checklist_completed ?? 0}/14)`,
+            label: `3. Checklist 14 mục Biểu 02 (${
+              (dossier as any)?.readiness?.checklist?.completed ??
+              (dossier as any)?.progress?.checklist_completed ??
+              0
+            }/${(dossier as any)?.readiness?.checklist?.total ?? 14})`,
           },
           { key: 'package_workflow', label: '4. Bộ Hồ sơ QĐ 148 & Xuất PDF/DOCX/ZIP' },
         ].map((tab) => (
