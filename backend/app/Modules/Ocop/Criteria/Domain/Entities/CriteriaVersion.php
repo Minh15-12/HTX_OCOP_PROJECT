@@ -63,6 +63,6 @@ class CriteriaVersion
 
     public function retire(): void
     {
-        $this->status = 'RETIRED';
+        $this->status = 'ARCHIVED';
     }
 }

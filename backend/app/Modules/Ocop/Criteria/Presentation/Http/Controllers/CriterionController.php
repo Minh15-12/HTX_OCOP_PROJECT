@@ -6,8 +6,10 @@ use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Gate;
 use Modules\Ocop\Criteria\Application\DTOs\CreateCriterionDTO;
+use Modules\Ocop\Criteria\Application\DTOs\UpdateCriterionDTO;
 use Modules\Ocop\Criteria\Application\Services\CriteriaTreeService;
 use Modules\Ocop\Criteria\Presentation\Http\Requests\CreateCriterionRequest;
+use Modules\Ocop\Criteria\Presentation\Http\Requests\UpdateCriterionRequest;
 use Modules\Ocop\Criteria\Presentation\Http\Resources\CriterionResource;
 
 class CriterionController extends BaseController
@@ -44,6 +46,34 @@ class CriterionController extends BaseController
             data: new CriterionResource($criterion),
             message: 'Tạo tiêu chí thành công',
             status: 201
+        );
+    }
+
+    public function updateInGroup(string $groupId, string $criterionId, UpdateCriterionRequest $request): JsonResponse
+    {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền cập nhật tiêu chí OCOP', status: 403);
+        }
+
+        $dto = UpdateCriterionDTO::fromArray($request->validated());
+        $criterion = $this->treeService->updateCriterion($groupId, $criterionId, $dto);
+
+        return $this->success(
+            data: new CriterionResource($criterion),
+            message: 'Cập nhật tiêu chí thành công'
+        );
+    }
+
+    public function destroyInGroup(string $groupId, string $criterionId): JsonResponse
+    {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xóa tiêu chí OCOP', status: 403);
+        }
+
+        $this->treeService->deleteCriterion($groupId, $criterionId);
+
+        return $this->success(
+            message: 'Xóa tiêu chí thành công'
         );
     }
 }

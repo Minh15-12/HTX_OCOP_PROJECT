@@ -391,6 +391,13 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/ocop/criteria/{criterionId}/indicators', [IndicatorController::class, 'indexByCriterion'])->name('api.ocop.criteria.indicators.index');
     Route::post('/ocop/criteria/{criterionId}/indicators', [IndicatorController::class, 'storeInCriterion'])->name('api.ocop.criteria.indicators.store');
     Route::patch('/ocop/indicators/{id}', [IndicatorController::class, 'update'])->name('api.ocop.indicators.update');
+    Route::post('/ocop/criteria-versions/{id}/archive', [CriteriaVersionController::class, 'archive'])->name('api.ocop.criteria-versions.archive');
+    Route::delete('/ocop/criteria-versions/{id}', [CriteriaVersionController::class, 'destroy'])->name('api.ocop.criteria-versions.destroy');
+    Route::patch('/ocop/criteria-versions/{versionId}/groups/{groupId}', [CriteriaGroupController::class, 'updateInVersion'])->name('api.ocop.criteria-versions.groups.update');
+    Route::delete('/ocop/criteria-versions/{versionId}/groups/{groupId}', [CriteriaGroupController::class, 'destroyInVersion'])->name('api.ocop.criteria-versions.groups.destroy');
+    Route::patch('/ocop/criteria-groups/{groupId}/criteria/{criterionId}', [CriterionController::class, 'updateInGroup'])->name('api.ocop.criteria-groups.criteria.update');
+    Route::delete('/ocop/criteria-groups/{groupId}/criteria/{criterionId}', [CriterionController::class, 'destroyInGroup'])->name('api.ocop.criteria-groups.criteria.destroy');
+    Route::delete('/ocop/indicators/{id}', [IndicatorController::class, 'destroy'])->name('api.ocop.indicators.destroy');
 
     // OCOP Application & Self-Assessment APIs (Section 30 of 12_API_SPECIFICATION.md)
     Route::get('/ocop/applications', [OcopApplicationController::class, 'index'])->name('api.ocop.applications.index');

@@ -17,6 +17,15 @@ class CriteriaVersionResource extends JsonResource
             'effective_to' => $this->effective_to?->format('Y-m-d'),
             'source_reference' => $this->source_reference,
             'status' => $this->status,
+            'total_score' => (float) $this->whenLoaded('groups', function () {
+                return $this->groups->sum(function ($group) {
+                    return $group->criteria->sum(function ($criterion) {
+                        return $criterion->indicators->sum(function ($indicator) {
+                            return (float) $indicator->max_score;
+                        });
+                    });
+                });
+            }, 0.0),
             'groups' => CriteriaGroupResource::collection($this->whenLoaded('groups')),
             'scoring_rules' => $this->whenLoaded('scoringRules'),
             'mandatory_conditions' => $this->whenLoaded('mandatoryConditions'),

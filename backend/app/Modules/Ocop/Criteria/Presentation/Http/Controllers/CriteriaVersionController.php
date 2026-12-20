@@ -135,4 +135,31 @@ class CriteriaVersionController extends BaseController
             status: 201
         );
     }
+
+    public function archive(string $id): JsonResponse
+    {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền lưu trữ phiên bản bộ tiêu chí OCOP', status: 403);
+        }
+
+        $version = $this->versionService->archiveVersion($id);
+
+        return $this->success(
+            data: new CriteriaVersionResource($version),
+            message: 'Lưu trữ phiên bản bộ tiêu chí thành công'
+        );
+    }
+
+    public function destroy(string $id): JsonResponse
+    {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xóa phiên bản bộ tiêu chí OCOP', status: 403);
+        }
+
+        $this->versionService->deleteVersion($id);
+
+        return $this->success(
+            message: 'Xóa bản nháp phiên bản bộ tiêu chí thành công'
+        );
+    }
 }

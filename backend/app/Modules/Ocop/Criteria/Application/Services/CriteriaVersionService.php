@@ -16,6 +16,7 @@ use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriterionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\MandatoryConditionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\ScoringRuleModel;
+use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 
 class CriteriaVersionService
 {
@@ -191,6 +192,75 @@ class CriteriaVersionService
         );
 
         return $version->fresh(['groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']);
+    }
+
+    public function archiveVersion(string $id): CriteriaVersionModel
+    {
+        $version = $this->getVersionById($id);
+
+        if ($version->status !== 'PUBLISHED') {
+            throw new DomainException(
+                'Chỉ có thể lưu trữ phiên bản ở trạng thái PUBLISHED',
+                'CRITERIA_VERSION_CANNOT_ARCHIVE',
+                null,
+                400
+            );
+        }
+
+        $before = $version->toArray();
+        $version->update(['status' => 'ARCHIVED']);
+
+        $this->auditService->log(
+            action: 'CRITERIA_VERSION_ARCHIVED',
+            entityType: 'CriteriaVersion',
+            entityId: $version->id,
+            before: $before,
+            after: $version->toArray()
+        );
+
+        return $version->fresh(['groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']);
+    }
+
+    public function deleteVersion(string $id): void
+    {
+        $version = $this->getVersionById($id);
+
+        $domainEntity = new CriteriaVersion(
+            id: $version->id,
+            versionCode: $version->version_code,
+            name: $version->name,
+            status: $version->status
+        );
+        $domainEntity->assertEditable();
+
+        $hasApplication = OcopApplicationModel::where('criteria_version_id', $version->id)->exists();
+        if ($hasApplication) {
+            throw new DomainException(
+                'Không thể xóa phiên bản này vì đã có hồ sơ OCOP tham chiếu',
+                'CRITERIA_VERSION_HAS_APPLICATIONS',
+                null,
+                409
+            );
+        }
+
+        DB::transaction(function () use ($version) {
+            foreach ($version->groups as $group) {
+                foreach ($group->criteria as $criterion) {
+                    IndicatorModel::where('criterion_id', $criterion->id)->delete();
+                }
+                CriterionModel::where('criteria_group_id', $group->id)->delete();
+            }
+            CriteriaGroupModel::where('criteria_version_id', $version->id)->delete();
+            $version->delete();
+        });
+
+        $this->auditService->log(
+            action: 'CRITERIA_VERSION_DELETED',
+            entityType: 'CriteriaVersion',
+            entityId: $version->id,
+            before: ['id' => $version->id, 'version_code' => $version->version_code, 'status' => $version->status],
+            after: null
+        );
     }
 
     public function cloneVersion(
