@@ -201,7 +201,7 @@ class HistoricalFullLifecycleSeeder extends Seeder
                                 'debit_amount' => $l['debit_amount'],
                                 'credit_amount' => $l['credit_amount'],
                                 'member_id' => $tx['member_id'] ?? null,
-                                'partner_scope' => ($tx['counterparty_scope'] ?? 'EXTERNAL_NON_MEMBER') === 'INTERNAL_MEMBER' ? 'INTERNAL' : 'EXTERNAL',
+                                'partner_scope' => $l['partner_scope'] ?? ($tx['counterparty_scope'] ?? 'EXTERNAL_NON_MEMBER'),
                                 'created_at' => $tx['transaction_date'].' 10:00:00',
                                 'updated_at' => $tx['transaction_date'].' 10:00:00',
                             ]);
@@ -1534,6 +1534,7 @@ class HistoricalFullLifecycleSeeder extends Seeder
                     'amount' => $distributable,
                     'transaction_date' => $sp['payout_date'],
                     'category' => 'PHAN_PHOI_THANG_DU',
+                    'counterparty_scope' => 'INTERNAL_MEMBER',
                     'payer_payee' => "Chi trả thặng dư xã viên niên độ {$sp['year']}",
                     'description' => "Thực thi chi trả phân phối thặng dư & cổ tức niên độ {$sp['year']} theo Nghị quyết {$sp['res_no']}",
                     'source_type' => 'SURPLUS_DISTRIBUTION',

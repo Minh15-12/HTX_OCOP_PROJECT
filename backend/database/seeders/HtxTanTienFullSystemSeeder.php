@@ -536,9 +536,10 @@ class HtxTanTienFullSystemSeeder extends Seeder
         ];
 
         $debtIdMap = [];
-        foreach ($debts as $d) {
+        foreach ($debts as $idx => $d) {
             $dId = (string) Str::uuid();
             $debtIdMap[$d[0]] = $dId;
+            $createdDate = $d[0] === 'CN-VT-2025-004' ? '2025-06-15 09:00:00' : sprintf('2025-11-%02d 09:00:00', 5 + $idx);
             DB::table('receivable_payables')->insert([
                 'id' => $dId,
                 'cooperative_id' => $coopId,
@@ -547,14 +548,15 @@ class HtxTanTienFullSystemSeeder extends Seeder
                 'counterparty_id' => $memberIdMap[$d[1]],
                 'counterparty_name' => $d[2],
                 'member_id' => $memberIdMap[$d[1]],
+                'crop_season_id' => $d[0] === 'CN-VT-2025-004' ? null : $seasonCurrentId,
                 'debt_type' => 'RECEIVABLE',
                 'original_amount' => $d[3],
                 'outstanding_amount' => $d[4],
                 'due_date' => $d[5],
                 'description' => $d[6],
                 'status' => $d[7],
-                'created_at' => $now,
-                'updated_at' => $now,
+                'created_at' => $createdDate,
+                'updated_at' => $createdDate,
             ]);
         }
 

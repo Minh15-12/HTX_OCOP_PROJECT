@@ -156,7 +156,7 @@ class JournalPostingService
 
         if ($isIncome) {
             $creditAccount = match (true) {
-                in_array($category, ['CAPITAL_CONTRIBUTION', 'GOP_VON', 'THU_GOP_VON'], true) => '411',
+                in_array($category, ['CAPITAL_CONTRIBUTION', 'GOP_VON', 'GOP_VON_DIEU_LE', 'THU_GOP_VON'], true) => '411',
                 in_array($category, ['THANH_TOAN_CONG_NO', 'THU_NO'], true) => ($scope === 'INTERNAL_MEMBER' ? '136' : '131'),
                 default => '511',
             };
@@ -168,9 +168,9 @@ class JournalPostingService
         } else {
             $debitAccount = match (true) {
                 in_array($category, ['TRA_NO_NCC', 'THANH_TOAN_CONG_NO', 'TRA_NO'], true) => ($scope === 'INTERNAL_MEMBER' ? '336' : '331'),
-                in_array($category, ['MUA_VAT_TU', 'CHI_MUA_VAT_TU', 'VAT_TU', 'MATERIAL_PURCHASE'], true) => '152',
+                in_array($category, ['MUA_VAT_TU', 'CHI_MUA_VAT_TU', 'NHAP_VAT_TU', 'VAT_TU', 'MATERIAL_PURCHASE'], true) => '152',
                 in_array($category, ['QUYET_TOAN_MUA_VU'], true) => '336',
-                in_array($category, ['PROFIT_DISTRIBUTION', 'CHIA_THANG_DU'], true) => '421',
+                in_array($category, ['PROFIT_DISTRIBUTION', 'CHIA_THANG_DU', 'PHAN_PHOI_THANG_DU'], true) => '421',
                 default => '642',
             };
 

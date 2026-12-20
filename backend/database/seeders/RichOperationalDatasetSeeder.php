@@ -759,86 +759,120 @@ class RichOperationalDatasetSeeder extends Seeder
         }
 
         // 8. ADDITIONAL CASH TRANSACTIONS & RECEIVABLES AGING (Sổ Quỹ & Công Nợ Đa Dải Tuổi)
+        $tv001Member = DB::table('members')->where('cooperative_id', $coopId)->where('member_code', 'TV001')->first();
+        $activeSeason = DB::table('crop_seasons')
+            ->join('production_units', 'production_units.id', '=', 'crop_seasons.production_unit_id')
+            ->where('production_units.cooperative_id', $coopId)
+            ->where('crop_seasons.status', 'ACTIVE')
+            ->select('crop_seasons.id')
+            ->first();
+
         $extraCash = [
-            ['PT-2026-10-01', 'RECEIPT', 145000000, 'BANK_TRANSFER', 'Thu tiền bán nông sản Sweet Palermo OCOP theo hợp đồng WinCommerce Lô 007', '2026-10-26'],
-            ['PT-2026-10-02', 'RECEIPT', 42000000, 'CASH', 'Thu tiền mặt xuất bán lẻ dâu tây Hana và xà lách thủy canh tại cửa hàng OCOP', '2026-10-27'],
-            ['PT-2026-10-03', 'RECEIPT', 7500000, 'BANK_TRANSFER', 'Thu nợ vật tư trả chậm từ xã viên Nguyễn Văn A (CN-VT-2025-001)', '2026-10-28'],
-            ['PC-2026-10-01', 'PAYMENT', 35000000, 'BANK_TRANSFER', 'Thanh toán tiền mua bao bì thùng carton đục lỗ và khay định hình OCOP', '2026-10-27'],
-            ['PC-2026-10-02', 'PAYMENT', 12500000, 'BANK_TRANSFER', 'Chi phí phân tích mẫu kiểm nghiệm dư lượng BVTV tại Trung tâm Quatest 3', '2026-10-28'],
-            ['PC-2026-10-03', 'PAYMENT', 45000000, 'CASH', 'Chi tạm ứng tiền công thu hoạch đợt 2 cho tổ dịch vụ nông nghiệp HTX', '2026-10-29'],
+            ['PT-2026-10-01', 'INCOME', 145000000, 'BANK_TRANSFER', 'BANK_112', 'BAN_NONG_SAN', 'EXTERNAL_NON_MEMBER', 'Tập đoàn WinCommerce', null, 'Thu tiền bán nông sản Sweet Palermo OCOP theo hợp đồng WinCommerce Lô 007', '2026-10-26'],
+            ['PT-2026-10-02', 'INCOME', 42000000, 'CASH', 'CASH_111', 'BAN_NONG_SAN', 'EXTERNAL_NON_MEMBER', 'Cửa hàng Nông sản OCOP Đà Lạt', null, 'Thu tiền mặt xuất bán lẻ dâu tây Hana và xà lách thủy canh tại cửa hàng OCOP', '2026-10-27'],
+            ['PT-2026-10-03', 'INCOME', 7500000, 'BANK_TRANSFER', 'BANK_112', 'THANH_TOAN_CONG_NO', 'INTERNAL_MEMBER', 'Nguyễn Văn A (TV001)', $tv001Member?->id, 'Thu nợ vật tư trả chậm từ xã viên Nguyễn Văn A (CN-VT-2025-001)', '2026-10-28'],
+            ['PC-2026-10-01', 'EXPENSE', 35000000, 'BANK_TRANSFER', 'BANK_112', 'MUA_VAT_TU', 'EXTERNAL_NON_MEMBER', 'Công ty TNHH Bao Bì Nông Sản Lâm Đồng', null, 'Thanh toán tiền mua bao bì thùng carton đục lỗ và khay định hình OCOP', '2026-10-27'],
+            ['PC-2026-10-02', 'EXPENSE', 12500000, 'BANK_TRANSFER', 'BANK_112', 'CHI_PHI_VAN_HANH', 'EXTERNAL_NON_MEMBER', 'Trung tâm Kỹ thuật Tiêu chuẩn Đo lường Chất lượng 3 (Quatest 3)', null, 'Chi phí phân tích mẫu kiểm nghiệm dư lượng BVTV tại Trung tâm Quatest 3', '2026-10-28'],
+            ['PC-2026-10-03', 'EXPENSE', 45000000, 'CASH', 'CASH_111', 'CHI_PHI_VAN_HANH', 'INTERNAL_MEMBER', 'Tổ dịch vụ thu hoạch & sơ chế HTX Tân Tiến', null, 'Chi tạm ứng tiền công thu hoạch đợt 2 cho tổ dịch vụ nông nghiệp HTX', '2026-10-29'],
         ];
 
+        $journalService = app(\Modules\Finance\Application\Services\JournalPostingService::class);
         foreach ($extraCash as $ec) {
-            $exists = DB::table('cash_transactions')->where('voucher_number', $ec[0])->exists();
-            if (!$exists) {
+            $existingTx = DB::table('cash_transactions')->where('cooperative_id', $coopId)->where('voucher_number', $ec[0])->first();
+            $txId = $existingTx?->id ?: (string) Str::uuid();
+            if (!$existingTx) {
                 DB::table('cash_transactions')->insert([
-                    'id' => (string) Str::uuid(),
+                    'id' => $txId,
                     'cooperative_id' => $coopId,
                     'voucher_number' => $ec[0],
                     'transaction_number' => 'TX-'.substr(md5($ec[0]), 0, 8),
                     'transaction_type' => $ec[1],
                     'amount' => $ec[2],
-                    'transaction_date' => $ec[5],
-                    'description' => $ec[4],
-                    'category' => ($ec[1] === 'RECEIPT') ? 'NONG_SAN' : 'VAT_TU',
-                    'payer_payee' => json_encode(['payment_method' => $ec[3]]),
+                    'transaction_date' => $ec[10],
+                    'description' => $ec[9],
+                    'category' => $ec[5],
+                    'fund_channel' => $ec[4],
+                    'counterparty_scope' => $ec[6],
+                    'payer_payee' => $ec[7],
+                    'member_id' => $ec[8],
+                    'evidence_reference' => json_encode(['payment_method' => $ec[3]]),
                     'status' => 'POSTED',
-                    'created_at' => $now,
-                    'updated_at' => $now,
+                    'created_at' => $ec[10].' 09:00:00',
+                    'updated_at' => $ec[10].' 10:00:00',
                 ]);
+            }
+            $cashModel = \Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel::withoutTenantScope()->find($txId);
+            if ($cashModel) {
+                $journalService->postCashTransaction($cashModel);
             }
         }
 
         // Additional Debts covering ALL aging buckets (0-30, 31-60, 61-90, >90, SETTLED)
+        $memberCodeMap = DB::table('members')
+            ->where('cooperative_id', $coopId)
+            ->pluck('id', 'member_code')
+            ->all();
+
         $extraDebts = [
             [
                 'code' => 'CN-VT-2026-NEW-01',
+                'member_code' => 'TV012',
                 'name' => 'Nguyễn Thị Lan (Xã viên TV012)',
                 'amount' => 8200000,
                 'out_amount' => 8200000,
-                'due_date' => '2026-11-25', // 0-30 ngày
+                'due_date' => '2026-11-25',
+                'created_at' => '2026-09-15 09:00:00',
                 'desc' => 'Nợ vật tư phân bón lá vi lượng Haifa và chế phẩm sinh học Trichoderma vụ mới',
                 'status' => 'OPEN',
             ],
             [
                 'code' => 'CN-VT-2026-NEW-02',
+                'member_code' => 'TV013',
                 'name' => 'Trương Văn Hòa (Xã viên TV013)',
                 'amount' => 14000000,
                 'out_amount' => 14000000,
-                'due_date' => '2026-12-10', // 31-60 ngày
+                'due_date' => '2026-12-10',
+                'created_at' => '2026-10-05 09:00:00',
                 'desc' => 'Nợ phân hữu cơ trùn quế Bio-Grow và hạt giống ớt chuông Palermo vàng',
                 'status' => 'OPEN',
             ],
             [
                 'code' => 'CN-VT-2026-MID-01',
+                'member_code' => 'TV015',
                 'name' => 'Phan Đình Giáp (Xã viên TV015)',
                 'amount' => 16500000,
                 'out_amount' => 16500000,
-                'due_date' => '2026-08-30', // 61-90 ngày quá hạn
+                'due_date' => '2026-10-05',
+                'created_at' => '2026-06-20 09:00:00',
                 'desc' => 'Nợ tiền cây giống dâu tây Hana và hệ thống tưới nhỏ giọt bù áp (Quá hạn cần đôn đốc)',
                 'status' => 'OPEN',
             ],
             [
                 'code' => 'CN-VT-2025-OLD-01',
+                'member_code' => 'TV021',
                 'name' => 'Đoàn Minh Trí (Xã viên TV021)',
                 'amount' => 22000000,
                 'out_amount' => 22000000,
-                'due_date' => '2026-05-31', // >90 ngày quá hạn
+                'due_date' => '2026-05-31',
+                'created_at' => '2025-11-20 09:00:00',
                 'desc' => 'Khoản nợ phân bón và bao bì từ vụ trước, đã thông báo kỳ hạn thu nợ qua ĐHĐCĐ',
                 'status' => 'OPEN',
             ],
             [
                 'code' => 'CN-VT-2025-SETTLED-01',
+                'member_code' => 'TV001',
                 'name' => 'Nguyễn Văn A (Xã viên TV001)',
                 'amount' => 7500000,
                 'out_amount' => 0,
                 'due_date' => '2026-10-25',
+                'created_at' => '2025-11-10 09:00:00',
                 'desc' => 'Đã cấn trừ và tất toán hoàn tất sau đợt thu hoạch ớt chuông Lô 007',
                 'status' => 'SETTLED',
             ],
         ];
 
         foreach ($extraDebts as $ed) {
+            $mId = $memberCodeMap[$ed['member_code']] ?? null;
             $exists = DB::table('receivable_payables')->where('debt_code', $ed['code'])->exists();
             if (!$exists) {
                 DB::table('receivable_payables')->insert([
@@ -846,17 +880,18 @@ class RichOperationalDatasetSeeder extends Seeder
                     'cooperative_id' => $coopId,
                     'debt_code' => $ed['code'],
                     'counterparty_type' => 'MEMBER',
-                    'counterparty_id' => null,
+                    'counterparty_id' => $mId,
                     'counterparty_name' => $ed['name'],
-                    'member_id' => null,
+                    'member_id' => $mId,
+                    'crop_season_id' => $activeSeason?->id,
                     'debt_type' => 'RECEIVABLE',
                     'original_amount' => $ed['amount'],
                     'outstanding_amount' => $ed['out_amount'],
                     'due_date' => $ed['due_date'],
                     'description' => $ed['desc'],
                     'status' => $ed['status'],
-                    'created_at' => $now,
-                    'updated_at' => $now,
+                    'created_at' => $ed['created_at'],
+                    'updated_at' => $ed['created_at'],
                 ]);
             }
         }
