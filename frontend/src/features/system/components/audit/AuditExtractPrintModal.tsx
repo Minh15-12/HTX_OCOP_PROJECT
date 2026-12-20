@@ -286,17 +286,17 @@ export const AuditExtractPrintModal: React.FC<AuditExtractPrintModalProps> = ({
                 </div>
               </div>
 
-              {/* Table (R-SYS-012 & R-SYS-013 compliant: break-words, whitespace-normal, no truncate, repeat thead) */}
-              <table className="w-full border-collapse border border-slate-300 text-[11px]">
+              {/* Table (R-SYS-012 & R-SYS-013 compliant: table-fixed 100% width, break-words, no right-edge clipping, repeat thead) */}
+              <table className="w-full table-fixed border-collapse border border-slate-300 text-[10.5px]">
                 <thead style={{ display: 'table-header-group' }}>
                   <tr className="bg-slate-100 font-bold text-slate-800">
-                    <th className="border border-slate-300 p-2 w-8 text-center">STT</th>
-                    <th className="border border-slate-300 p-2 min-w-[100px]">Thời gian</th>
-                    <th className="border border-slate-300 p-2 min-w-[75px]">Mức độ</th>
-                    <th className="border border-slate-300 p-2 min-w-[120px]">Người thực hiện</th>
-                    <th className="border border-slate-300 p-2 min-w-[160px]">Hành động & Mã sự kiện</th>
-                    <th className="border border-slate-300 p-2 min-w-[130px]">Đối tượng tác động</th>
-                    <th className="border border-slate-300 p-2 min-w-[160px]">Mã băm SHA-256</th>
+                    <th className="border border-slate-300 p-1.5 w-[5%] text-center">STT</th>
+                    <th className="border border-slate-300 p-1.5 w-[13%]">Thời gian</th>
+                    <th className="border border-slate-300 p-1.5 w-[9%]">Mức độ</th>
+                    <th className="border border-slate-300 p-1.5 w-[15%]">Người thực hiện</th>
+                    <th className="border border-slate-300 p-1.5 w-[21%]">Hành động & Mã sự kiện</th>
+                    <th className="border border-slate-300 p-1.5 w-[17%]">Đối tượng tác động</th>
+                    <th className="border border-slate-300 p-1.5 w-[20%]">Mã băm SHA-256</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -305,39 +305,43 @@ export const AuditExtractPrintModal: React.FC<AuditExtractPrintModalProps> = ({
                       key={log.id}
                       style={{ breakInside: 'avoid', pageBreakInside: 'avoid' }}
                     >
-                      <td className="border border-slate-300 p-2 text-center align-top">{idx + 1}</td>
-                      <td className="border border-slate-300 p-2 align-top font-mono whitespace-normal break-words">
-                        {formatDateTime(log.rawCreatedAt || log.createdAt)}
-                        {log.ipAddress ? ` (IP: ${log.ipAddress})` : ''}
+                      <td className="border border-slate-300 p-1.5 text-center align-top">{idx + 1}</td>
+                      <td className="border border-slate-300 p-1.5 align-top font-mono whitespace-normal break-words">
+                        <div>{formatDateTime(log.rawCreatedAt || log.createdAt)}</div>
+                        {log.ipAddress && (
+                          <div className="text-[9.5px] text-slate-600 break-all">
+                            IP: {log.ipAddress}
+                          </div>
+                        )}
                       </td>
-                      <td className="border border-slate-300 p-2 align-top font-bold whitespace-normal break-words">
+                      <td className="border border-slate-300 p-1.5 align-top font-bold whitespace-normal break-words">
                         {SEVERITY_META[log.severity]?.shortLabel || log.severity}
                       </td>
-                      <td className="border border-slate-300 p-2 align-top whitespace-normal break-words">
+                      <td className="border border-slate-300 p-1.5 align-top whitespace-normal break-words">
                         <div className="font-semibold">{log.userName}</div>
                         {log.actorUsername && (
-                          <div className="font-mono text-[10px] text-slate-600">
+                          <div className="font-mono text-[9.5px] text-slate-600 break-all">
                             @{log.actorUsername}
                           </div>
                         )}
                       </td>
-                      <td className="border border-slate-300 p-2 align-top whitespace-normal break-words">
+                      <td className="border border-slate-300 p-1.5 align-top whitespace-normal break-words">
                         <div className="font-semibold">
                           {getActionLabel(log.action, log.entityType)}
                         </div>
-                        <div className="font-mono text-[10px] text-slate-600 break-all">
+                        <div className="font-mono text-[9.5px] text-slate-600 break-all">
                           {log.action}
                         </div>
                       </td>
-                      <td className="border border-slate-300 p-2 align-top whitespace-normal break-words">
+                      <td className="border border-slate-300 p-1.5 align-top whitespace-normal break-words">
                         <div>{getEntityTypeLabel(log.entityType)}</div>
                         {log.entityId && (
-                          <div className="font-mono text-[10px] text-slate-600 break-all">
+                          <div className="font-mono text-[9.5px] text-slate-600 break-all">
                             {log.entityId}
                           </div>
                         )}
                       </td>
-                      <td className="border border-slate-300 p-2 align-top font-mono text-[9.5px] whitespace-normal break-all">
+                      <td className="border border-slate-300 p-1.5 align-top font-mono text-[9px] leading-tight whitespace-normal break-all">
                         {log.hashSha256 || 'Thiếu mã băm'}
                       </td>
                     </tr>
