@@ -371,7 +371,13 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     // TT 71/2024 Accounting Periods & Double-Entry General Journal APIs
     Route::get('/accounting-periods', [AccountingController::class, 'listPeriods'])->name('api.accounting-periods.index');
     Route::post('/accounting-periods', [AccountingController::class, 'storePeriod'])->name('api.accounting-periods.store');
+    Route::post('/accounting-periods/year-end-close', [AccountingController::class, 'yearEndClose'])->middleware('idempotency')->name('api.accounting-periods.year-end-close');
+    Route::get('/accounting-periods/{id}/pre-close-check', [AccountingController::class, 'preCloseCheck'])->name('api.accounting-periods.pre-close-check');
+    Route::get('/accounting-periods/{id}/balances', [AccountingController::class, 'periodBalances'])->name('api.accounting-periods.balances');
     Route::post('/accounting-periods/{id}/close', [AccountingController::class, 'closePeriod'])->middleware('idempotency')->name('api.accounting-periods.close');
+    Route::post('/accounting-periods/{id}/reopen', [AccountingController::class, 'reopenPeriod'])->middleware('idempotency')->name('api.accounting-periods.reopen');
+    Route::post('/accounting-periods/{id}/archive', [AccountingController::class, 'archivePeriod'])->middleware('idempotency')->name('api.accounting-periods.archive');
+    Route::get('/accounting-periods/{id}/archive/download', [AccountingController::class, 'downloadArchive'])->name('api.accounting-periods.archive.download');
     Route::get('/journal-entries', [AccountingController::class, 'listJournalEntries'])->name('api.journal-entries.index');
 
     // Receivable / Payable APIs (Section 26 of 12_API_SPECIFICATION.md)

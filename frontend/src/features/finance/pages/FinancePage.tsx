@@ -30,6 +30,7 @@ export const FinancePage: React.FC = () => {
     canManageFinance,
     canApproveFinance,
     canClosePeriod,
+    canReopenPeriod,
     cashFilters,
     setCashFilters,
     debtFilters,
@@ -56,6 +57,9 @@ export const FinancePage: React.FC = () => {
     settleSeasonMutation,
     openPeriodMutation,
     closePeriodMutation,
+    reopenPeriodMutation,
+    yearEndCloseMutation,
+    archivePeriodMutation,
     jumpToPeriodInCashbook,
   } = useFinanceData();
 
@@ -344,10 +348,19 @@ export const FinancePage: React.FC = () => {
             isLoading={periodsQuery.isLoading}
             error={periodsQuery.error}
             canClosePeriod={canClosePeriod}
-            isSubmitting={openPeriodMutation.isPending || closePeriodMutation.isPending}
+            canReopenPeriod={canReopenPeriod}
+            isSubmitting={
+              openPeriodMutation.isPending ||
+              closePeriodMutation.isPending ||
+              reopenPeriodMutation.isPending ||
+              yearEndCloseMutation.isPending
+            }
             onRetry={() => periodsQuery.refetch()}
             onOpenPeriod={(payload) => openPeriodMutation.mutate(payload)}
-            onClosePeriod={(id) => closePeriodMutation.mutate(id)}
+            onClosePeriod={(id) => closePeriodMutation.mutateAsync(id)}
+            onReopenPeriod={(id, reason) => reopenPeriodMutation.mutateAsync({ id, reason })}
+            onYearEndClose={(year) => yearEndCloseMutation.mutateAsync(year)}
+            onArchivePeriod={(id) => archivePeriodMutation.mutateAsync(id)}
             onViewCashbookPeriod={jumpToPeriodInCashbook}
           />
         )}

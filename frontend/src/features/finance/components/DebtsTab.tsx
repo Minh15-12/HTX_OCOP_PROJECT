@@ -269,6 +269,7 @@ export const DebtsTab: React.FC<DebtsTabProps> = ({
                     year: e.target.value ? Number(e.target.value) : '',
                     date_from: '',
                     date_to: '',
+                    as_of_date: '',
                   })
                 }
                 className="bg-white border border-slate-300 rounded-lg px-2 py-0.5 text-[11px] font-bold text-slate-700 cursor-pointer"
@@ -284,7 +285,12 @@ export const DebtsTab: React.FC<DebtsTabProps> = ({
                 type="date"
                 value={debtFilters?.date_from || ''}
                 onChange={(e) =>
-                  onDebtFiltersChange({ ...debtFilters, year: '', date_from: e.target.value })
+                  onDebtFiltersChange({
+                    ...debtFilters,
+                    year: '',
+                    as_of_date: '',
+                    date_from: e.target.value,
+                  })
                 }
                 className="px-2 py-0.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-700 outline-none"
               />
@@ -293,10 +299,64 @@ export const DebtsTab: React.FC<DebtsTabProps> = ({
                 type="date"
                 value={debtFilters?.date_to || ''}
                 onChange={(e) =>
-                  onDebtFiltersChange({ ...debtFilters, year: '', date_to: e.target.value })
+                  onDebtFiltersChange({
+                    ...debtFilters,
+                    year: '',
+                    as_of_date: '',
+                    date_to: e.target.value,
+                  })
                 }
                 className="px-2 py-0.5 bg-white border border-slate-300 rounded-lg text-xs text-slate-700 outline-none"
               />
+
+              <span className="h-4 w-px bg-slate-200 mx-1 hidden sm:inline-block" />
+
+              <span className="text-[11px] font-bold uppercase text-blue-700">Chốt tại ngày (As-of):</span>
+              <input
+                type="date"
+                value={debtFilters?.as_of_date || ''}
+                onChange={(e) =>
+                  onDebtFiltersChange({
+                    ...debtFilters,
+                    year: '',
+                    date_from: '',
+                    date_to: '',
+                    as_of_date: e.target.value,
+                  })
+                }
+                className="px-2 py-0.5 bg-blue-50/60 border border-blue-300 rounded-lg text-xs font-bold text-blue-900 outline-none"
+              />
+              {(['2025-12-31', '2024-12-31'] as const).map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() =>
+                    onDebtFiltersChange({
+                      ...debtFilters,
+                      year: '',
+                      date_from: '',
+                      date_to: '',
+                      as_of_date: preset,
+                    })
+                  }
+                  className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold cursor-pointer border ${
+                    debtFilters?.as_of_date === preset
+                      ? 'bg-blue-700 text-white border-blue-700'
+                      : 'bg-white text-blue-800 border-blue-200 hover:bg-blue-50'
+                  }`}
+                >
+                  {preset.split('-').reverse().join('/')}
+                </button>
+              ))}
+              {debtFilters?.as_of_date && (
+                <button
+                  type="button"
+                  onClick={() => onDebtFiltersChange({ ...debtFilters, as_of_date: '' })}
+                  className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                >
+                  Về hiện tại
+                </button>
+              )}
             </div>
           )}
         </div>

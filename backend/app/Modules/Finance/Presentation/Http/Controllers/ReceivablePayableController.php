@@ -27,7 +27,7 @@ class ReceivablePayableController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem danh sách công nợ', status: 403);
         }
 
-        $filters = $request->only(['debt_type', 'status', 'search', 'crop_season_id', 'member_id', 'date_from', 'date_to', 'year']);
+        $filters = $request->only(['debt_type', 'status', 'search', 'crop_season_id', 'member_id', 'date_from', 'date_to', 'year', 'as_of_date']);
         $perPage = (int) $request->input('per_page', 15);
         $sort = (string) $request->input('sort', '-created_at');
 
@@ -176,7 +176,7 @@ class ReceivablePayableController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem tổng hợp công nợ', status: 403);
         }
 
-        $filters = $request->only(['date_from', 'date_to', 'year', 'crop_season_id', 'member_id', 'debt_type']);
+        $filters = $request->only(['date_from', 'date_to', 'year', 'crop_season_id', 'member_id', 'debt_type', 'as_of_date']);
         $summary = $this->debtService->getDebtSummary($filters);
 
         return ApiResponse::success(

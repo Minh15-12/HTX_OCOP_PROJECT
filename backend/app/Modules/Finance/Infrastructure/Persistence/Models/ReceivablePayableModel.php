@@ -29,12 +29,14 @@ class ReceivablePayableModel extends Model
         'crop_season_id',
         'original_amount',
         'outstanding_amount',
+        'incurred_date',
         'due_date',
         'status',
         'description',
     ];
 
     protected $casts = [
+        'incurred_date' => 'date:Y-m-d',
         'due_date' => 'date:Y-m-d',
         'original_amount' => 'decimal:2',
         'outstanding_amount' => 'decimal:2',

@@ -54,6 +54,13 @@ class ReceivablePayableService
             $query->where('member_id', $filters['member_id']);
         }
 
+        $dateExpr = $this->incurredDateSqlExpression();
+
+        if (!empty($filters['as_of_date'])) {
+            $asOfDate = substr((string) $filters['as_of_date'], 0, 10);
+            $query->whereRaw("{$dateExpr} <= ?", [$asOfDate]);
+        }
+
         if (!empty($filters['year']) && empty($filters['date_from']) && empty($filters['date_to'])) {
             $year = (int) $filters['year'];
             if ($year >= 2000 && $year <= 2100) {
@@ -63,11 +70,11 @@ class ReceivablePayableService
         }
 
         if (!empty($filters['date_from'])) {
-            $query->where('created_at', '>=', $filters['date_from'].' 00:00:00');
+            $query->whereRaw("{$dateExpr} >= ?", [substr((string) $filters['date_from'], 0, 10)]);
         }
 
         if (!empty($filters['date_to'])) {
-            $query->where('created_at', '<=', $filters['date_to'].' 23:59:59');
+            $query->whereRaw("{$dateExpr} <= ?", [substr((string) $filters['date_to'], 0, 10)]);
         }
 
         if (!empty($filters['search'])) {
@@ -89,7 +96,26 @@ class ReceivablePayableService
             $query->orderBy('created_at', 'desc');
         }
 
-        return $query->paginate(min(max($perPage, 1), 100));
+        $paginator = $query->paginate(min(max($perPage, 1), 100));
+
+        if (!empty($filters['as_of_date'])) {
+            $asOfDate = substr((string) $filters['as_of_date'], 0, 10);
+            $paginator->getCollection()->transform(function (ReceivablePayableModel $debt) use ($asOfDate) {
+                $historicalOutstanding = $this->computeOutstandingAsOf($debt, $asOfDate);
+                $debt->setAttribute('outstanding_amount', $historicalOutstanding);
+                if ($historicalOutstanding <= 0.0) {
+                    $debt->setAttribute('status', 'SETTLED');
+                } elseif ($historicalOutstanding < (float) $debt->original_amount) {
+                    $debt->setAttribute('status', 'PARTIALLY_SETTLED');
+                } else {
+                    $debt->setAttribute('status', 'OPEN');
+                }
+
+                return $debt;
+            });
+        }
+
+        return $paginator;
     }
 
     public function getDebtById(string $id): ReceivablePayableModel
@@ -160,6 +186,7 @@ class ReceivablePayableService
             'counterparty_name' => $domainEntity->counterpartyName,
             'original_amount' => $domainEntity->originalAmount,
             'outstanding_amount' => $domainEntity->outstandingAmount,
+            'incurred_date' => now()->toDateString(),
             'due_date' => $domainEntity->dueDate,
             'status' => $domainEntity->status,
             'description' => $domainEntity->description,
@@ -554,7 +581,7 @@ class ReceivablePayableService
 
     public function getDebtSummary(array $filters = []): array
     {
-        $query = ReceivablePayableModel::query();
+        $query = ReceivablePayableModel::with('settlements');
 
         if ($this->tenantContext->hasTenant()) {
             $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
@@ -569,30 +596,44 @@ class ReceivablePayableService
         if (!empty($filters['debt_type'])) {
             $query->where('debt_type', $filters['debt_type']);
         }
-        if (!empty($filters['year']) && empty($filters['date_from']) && empty($filters['date_to'])) {
-            $year = (int) $filters['year'];
-            if ($year >= 2000 && $year <= 2100) {
-                $filters['date_from'] = sprintf('%04d-01-01', $year);
-                $filters['date_to'] = sprintf('%04d-12-31', $year);
+
+        $dateExpr = $this->incurredDateSqlExpression();
+        $asOfDate = !empty($filters['as_of_date']) ? substr((string) $filters['as_of_date'], 0, 10) : null;
+
+        if ($asOfDate) {
+            $query->whereRaw("{$dateExpr} <= ?", [$asOfDate]);
+        } else {
+            if (!empty($filters['year']) && empty($filters['date_from']) && empty($filters['date_to'])) {
+                $year = (int) $filters['year'];
+                if ($year >= 2000 && $year <= 2100) {
+                    $filters['date_from'] = sprintf('%04d-01-01', $year);
+                    $filters['date_to'] = sprintf('%04d-12-31', $year);
+                }
+            }
+            if (!empty($filters['date_from'])) {
+                $query->whereRaw("{$dateExpr} >= ?", [substr((string) $filters['date_from'], 0, 10)]);
+            }
+            if (!empty($filters['date_to'])) {
+                $query->whereRaw("{$dateExpr} <= ?", [substr((string) $filters['date_to'], 0, 10)]);
             }
         }
-        if (!empty($filters['date_from'])) {
-            $query->where('created_at', '>=', $filters['date_from'].' 00:00:00');
-        }
-        if (!empty($filters['date_to'])) {
-            $query->where('created_at', '<=', $filters['date_to'].' 23:59:59');
+
+        if ($asOfDate) {
+            // Tại mốc lịch sử as_of_date, cả những khoản đã tất toán SAU ngày đó vẫn còn dư nợ tại ngày as_of_date
+            $allDebts = $query->whereNotIn('status', ['CANCELLED', 'WRITTEN_OFF'])->get();
+        } else {
+            $allDebts = $query->whereNotIn('status', ['PAID', 'SETTLED', 'CANCELLED', 'WRITTEN_OFF'])
+                ->where('outstanding_amount', '>', 0)
+                ->get();
         }
 
-        $allDebts = $query->whereNotIn('status', ['PAID', 'SETTLED', 'CANCELLED', 'WRITTEN_OFF'])
-            ->where('outstanding_amount', '>', 0)
-            ->get();
-
-        $today = now()->startOfDay();
+        $refDate = $asOfDate ? Carbon::parse($asOfDate)->startOfDay() : now()->startOfDay();
 
         $totalReceivable = 0.0;
         $overdueReceivable = 0.0;
         $totalPayable = 0.0;
         $overduePayable = 0.0;
+        $openCount = 0;
 
         $aging = [
             'current' => 0.0,       // not overdue
@@ -603,9 +644,17 @@ class ReceivablePayableService
         ];
 
         foreach ($allDebts as $debt) {
-            $amount = (float) $debt->outstanding_amount;
+            $amount = $asOfDate
+                ? $this->computeOutstandingAsOf($debt, $asOfDate)
+                : (float) $debt->outstanding_amount;
+
+            if ($amount <= 0.0) {
+                continue;
+            }
+            $openCount++;
+
             $dueDate = $debt->due_date ? Carbon::parse($debt->due_date)->startOfDay() : null;
-            $isOverdue = $dueDate && $dueDate->lt($today);
+            $isOverdue = $dueDate && $dueDate->lt($refDate);
 
             if ($debt->debt_type === 'RECEIVABLE') {
                 $totalReceivable += $amount;
@@ -619,10 +668,10 @@ class ReceivablePayableService
                 }
             }
 
-            if (!$dueDate || $dueDate->gte($today)) {
+            if (!$dueDate || $dueDate->gte($refDate)) {
                 $aging['current'] += $amount;
             } else {
-                $daysOverdue = abs((int) $today->diffInDays($dueDate));
+                $daysOverdue = abs((int) $refDate->diffInDays($dueDate));
                 if ($daysOverdue <= 30) {
                     $aging['overdue_1_30'] += $amount;
                 } elseif ($daysOverdue <= 60) {
@@ -636,12 +685,13 @@ class ReceivablePayableService
         }
 
         return [
+            'as_of_date' => $asOfDate,
             'total_receivable' => round($totalReceivable, 2),
             'overdue_receivable' => round($overdueReceivable, 2),
             'total_payable' => round($totalPayable, 2),
             'overdue_payable' => round($overduePayable, 2),
             'net_debt_position' => round($totalReceivable - $totalPayable, 2),
-            'total_open_debts_count' => $allDebts->count(),
+            'total_open_debts_count' => $openCount,
             'aging_breakdown' => [
                 'current' => round($aging['current'], 2),
                 'overdue_1_30' => round($aging['overdue_1_30'], 2),
@@ -650,5 +700,29 @@ class ReceivablePayableService
                 'overdue_90_plus' => round($aging['overdue_90_plus'], 2),
             ],
         ];
+    }
+
+    private function incurredDateSqlExpression(): string
+    {
+        return DB::connection()->getDriverName() === 'pgsql'
+            ? 'COALESCE(incurred_date, CAST(created_at AS DATE))'
+            : 'COALESCE(incurred_date, DATE(created_at))';
+    }
+
+    private function computeOutstandingAsOf(ReceivablePayableModel $debt, string $asOfDate): float
+    {
+        $settledUpTo = (float) $debt->settlements
+            ->filter(function ($s) use ($asOfDate) {
+                $status = strtoupper((string) ($s->status ?? 'POSTED'));
+                if (in_array($status, ['REVERSED', 'CANCELLED'], true)) {
+                    return false;
+                }
+                $sDate = $s->settlement_date ? substr((string) $s->settlement_date, 0, 10) : '';
+
+                return $sDate !== '' && $sDate <= $asOfDate;
+            })
+            ->sum('amount');
+
+        return round(max(0.0, (float) $debt->original_amount - $settledUpTo), 2);
     }
 }

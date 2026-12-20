@@ -60,6 +60,7 @@ export const useFinanceData = () => {
     hasRole(['HTX_OWNER', 'HTX_DIRECTOR', 'ACCOUNTANT', 'SYSTEM_ADMIN']) ||
     permissions.includes('FINANCE.UPDATE') ||
     permissions.includes('FINANCE.TRANSACTION.APPROVE');
+  const canReopenPeriod = hasRole(['HTX_OWNER', 'SYSTEM_ADMIN']);
 
   // Filter states per tab
   const [cashFilters, setCashFilters] = useState<CashTransactionsQuery>({
@@ -82,6 +83,7 @@ export const useFinanceData = () => {
     year: '',
     date_from: '',
     date_to: '',
+    as_of_date: '',
   });
 
   const [settlementFilters, setSettlementFilters] = useState<HarvestSettlementsQuery>({
@@ -268,10 +270,55 @@ export const useFinanceData = () => {
     mutationFn: (id: string) => financeApi.closeAccountingPeriod(id),
     onSuccess: (period) => {
       invalidateFinance();
-      showToast(`Đã khóa sổ kỳ kế toán [${period.period_code}]`, 'success');
+      queryClient.invalidateQueries({ queryKey: ['financialStatements'] });
+      showToast(`Đã khóa sổ và niêm phong SHA-256 kỳ kế toán [${period.period_code}]`, 'success');
     },
     onError: (err: any) => {
       showToast(err?.response?.data?.message || err?.message || 'Không thể khóa kỳ kế toán', 'error');
+    },
+  });
+
+  const reopenPeriodMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      financeApi.reopenAccountingPeriod(id, reason),
+    onSuccess: (period) => {
+      invalidateFinance();
+      queryClient.invalidateQueries({ queryKey: ['financialStatements'] });
+      showToast(`Đã mở khóa khẩn cấp kỳ kế toán [${period.period_code}] và ghi Audit Log`, 'success');
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể mở khóa kỳ kế toán', 'error');
+    },
+  });
+
+  const yearEndCloseMutation = useMutation({
+    mutationFn: (year: number) => financeApi.executeYearEndClose(year),
+    onSuccess: (res) => {
+      invalidateFinance();
+      queryClient.invalidateQueries({ queryKey: ['financialStatements'] });
+      showToast(
+        res.already_closed
+          ? `Năm tài chính ${res.financial_year} đã có bút toán kết chuyển [${res.entry_number}]`
+          : `Đã kết chuyển cuối năm ${res.financial_year} (${res.entry_number}) — Thặng dư: ${Number(res.net_surplus_transferred || 0).toLocaleString('vi-VN')} ₫`,
+        'success'
+      );
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể thực hiện kết chuyển cuối năm', 'error');
+    },
+  });
+
+  const archivePeriodMutation = useMutation({
+    mutationFn: (id: string) => financeApi.archiveAccountingPeriod(id),
+    onSuccess: (res) => {
+      invalidateFinance();
+      showToast(
+        `Đã đóng gói lưu trữ kỳ [${res.period_code}] lên kho ${res.archive_disk.toUpperCase()} (SHA-256: ${res.archive_hash.slice(0, 10)}...)`,
+        'success'
+      );
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể đóng gói lưu trữ sổ sách', 'error');
     },
   });
 
@@ -298,6 +345,7 @@ export const useFinanceData = () => {
     canManageFinance,
     canApproveFinance,
     canClosePeriod,
+    canReopenPeriod,
     cashFilters,
     setCashFilters,
     debtFilters,
@@ -324,6 +372,9 @@ export const useFinanceData = () => {
     settleSeasonMutation,
     openPeriodMutation,
     closePeriodMutation,
+    reopenPeriodMutation,
+    yearEndCloseMutation,
+    archivePeriodMutation,
     jumpToPeriodInCashbook,
     invalidateFinance,
   };

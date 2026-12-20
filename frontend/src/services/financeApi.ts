@@ -84,6 +84,7 @@ export interface ReceivablePayablesQuery {
   date_from?: string;
   date_to?: string;
   year?: number | '';
+  as_of_date?: string;
   search?: string;
   per_page?: number;
 }
@@ -167,6 +168,93 @@ export interface AccountingPeriodRecord {
   status: 'OPEN' | 'CLOSED';
   closed_by?: string | null;
   closed_at?: string | null;
+  snapshot_hash?: string | null;
+  balances_count?: number;
+  closing_journal_entry_id?: string | null;
+  reopened_by?: string | null;
+  reopened_at?: string | null;
+  reopen_reason?: string | null;
+  archive_disk?: string | null;
+  archive_path?: string | null;
+  archive_hash?: string | null;
+  archived_at?: string | null;
+}
+
+export interface PreCloseCheckItem {
+  key: string;
+  label: string;
+  passed: boolean;
+  message: string;
+  details?: any;
+}
+
+export interface PreCloseChecklistResult {
+  period_id: string;
+  period_code: string;
+  start_date: string;
+  end_date: string;
+  status: 'OPEN' | 'CLOSED';
+  can_close: boolean;
+  checks: PreCloseCheckItem[];
+  summary_preview: {
+    total_debit: number;
+    total_credit: number;
+    cash_111_closing: number;
+    bank_112_closing: number;
+    unposted_vouchers_count: number;
+  };
+}
+
+export interface PeriodBalanceRow {
+  account_code: string;
+  account_name: string;
+  opening_debit: number;
+  opening_credit: number;
+  period_debit: number;
+  period_credit: number;
+  closing_debit: number;
+  closing_credit: number;
+}
+
+export interface PeriodBalancesResult {
+  period_id: string;
+  period_code: string;
+  start_date: string;
+  end_date: string;
+  status: 'OPEN' | 'CLOSED';
+  is_sealed: boolean;
+  snapshot_hash?: string | null;
+  hash_verified?: boolean | null;
+  totals: {
+    opening_debit: number;
+    opening_credit: number;
+    period_debit: number;
+    period_credit: number;
+    closing_debit: number;
+    closing_credit: number;
+  };
+  balances: PeriodBalanceRow[];
+}
+
+export interface YearEndCloseResult {
+  financial_year: number;
+  already_closed: boolean;
+  entry_id: string;
+  entry_number: string;
+  posting_date: string;
+  lines_count: number;
+  net_surplus_transferred: number;
+}
+
+export interface PeriodArchiveResult {
+  period_id: string;
+  period_code: string;
+  archive_disk: string;
+  archive_path: string;
+  archive_hash: string;
+  archived_at: string;
+  size_bytes: number;
+  files_included: string[];
 }
 
 export interface JournalEntryLine {
@@ -558,6 +646,65 @@ export const financeApi = {
       { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
     );
     return res.data?.data || res.data || res;
+  },
+
+  async getPreCloseCheck(id: string): Promise<PreCloseChecklistResult> {
+    const res = await apiClient.get<any>(`/accounting-periods/${id}/pre-close-check`);
+    return res.data?.data || res.data || res;
+  },
+
+  async getPeriodBalances(id: string): Promise<PeriodBalancesResult> {
+    const res = await apiClient.get<any>(`/accounting-periods/${id}/balances`);
+    return res.data?.data || res.data || res;
+  },
+
+  async reopenAccountingPeriod(
+    id: string,
+    reason: string,
+    idempotencyKey?: string
+  ): Promise<AccountingPeriodRecord> {
+    const res = await apiClient.post<any>(
+      `/accounting-periods/${id}/reopen`,
+      { reason },
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
+    return res.data?.data || res.data || res;
+  },
+
+  async executeYearEndClose(year: number, idempotencyKey?: string): Promise<YearEndCloseResult> {
+    const res = await apiClient.post<any>(
+      '/accounting-periods/year-end-close',
+      { year },
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
+    return res.data?.data || res.data || res;
+  },
+
+  async archiveAccountingPeriod(id: string, idempotencyKey?: string): Promise<PeriodArchiveResult> {
+    const res = await apiClient.post<any>(
+      `/accounting-periods/${id}/archive`,
+      {},
+      { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
+    );
+    return res.data?.data || res.data || res;
+  },
+
+  async downloadPeriodArchive(id: string, periodCode: string): Promise<void> {
+    const res = await apiClient.get(`/accounting-periods/${id}/archive/download`, {
+      responseType: 'blob',
+    });
+    const contentType = typeof res.headers?.['content-type'] === 'string'
+      ? res.headers['content-type']
+      : 'application/zip';
+    const blob = new Blob([res.data], { type: contentType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `ho_so_ke_toan_${periodCode}.zip`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
   },
 
   async getJournalEntries(params?: JournalQueryParams): Promise<{

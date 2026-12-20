@@ -344,6 +344,40 @@ class FinanceAccountingReconciliationSeeder extends Seeder
                 }
             }
 
+            // Bảo đảm khoản công nợ đã tất toán CN-VT-2025-SETTLED-01 có dòng lịch sử debt_settlements tương ứng
+            // để chức năng tái dựng công nợ theo mốc ngày (As-of-Date) khớp tuyệt đối với sổ cái TK 136.
+            $settledDebt = DB::table('receivable_payables')
+                ->where('cooperative_id', $coopId)
+                ->where('debt_code', 'CN-VT-2025-SETTLED-01')
+                ->first();
+            if ($settledDebt) {
+                $hasSettlement = DB::table('debt_settlements')
+                    ->where('cooperative_id', $coopId)
+                    ->where('debt_id', $settledDebt->id)
+                    ->exists();
+                if (!$hasSettlement) {
+                    $pt03Id = DB::table('cash_transactions')
+                        ->where('cooperative_id', $coopId)
+                        ->where('voucher_number', 'PT-2026-10-03')
+                        ->value('id');
+                    DB::table('debt_settlements')->insert([
+                        'id' => (string) Str::uuid(),
+                        'cooperative_id' => $coopId,
+                        'debt_id' => $settledDebt->id,
+                        'settlement_type' => 'CASH_PAYMENT',
+                        'status' => 'POSTED',
+                        'settlement_date' => '2026-10-28',
+                        'amount' => (float) $settledDebt->original_amount,
+                        'payment_method' => 'BANK_TRANSFER',
+                        'cash_transaction_id' => $pt03Id,
+                        'reference_number' => 'PT-2026-10-03',
+                        'note' => 'Tất toán công nợ vật tư xã viên TV001 qua chuyển khoản (khớp PT-2026-10-03)',
+                        'created_by' => $accountantId,
+                        'created_at' => '2026-10-28 14:00:00',
+                    ]);
+                }
+            }
+
             // -----------------------------------------------------------------
             // 4. Bổ sung 3 đợt thu hoạch UNSETTLED cho các kịch bản biên Quyết toán
             // -----------------------------------------------------------------
@@ -452,6 +486,9 @@ class FinanceAccountingReconciliationSeeder extends Seeder
             //    - Có bút toán kết chuyển cuối năm 2023 & 2024 qua TK 911 -> 421 & trích quỹ 414
             // -----------------------------------------------------------------
             $this->rebuildBalancedLedgerForTanTien($coopId, $accountantId, $membersByCode);
+
+            // Backfill incurred_date = DATE(created_at) & niêm phong số dư các kỳ CLOSED
+            $this->syncIncurredDatesAndSealClosedPeriods($coopId);
         });
     }
 
@@ -1133,6 +1170,46 @@ class FinanceAccountingReconciliationSeeder extends Seeder
                     entryNumber: 'JE-'.$md['debt_code']
                 );
             }
+
+            $this->syncIncurredDatesAndSealClosedPeriods($mlId);
         });
+    }
+
+    private function syncIncurredDatesAndSealClosedPeriods(string $coopId): void
+    {
+        if (\Illuminate\Support\Facades\Schema::hasColumn('receivable_payables', 'incurred_date')) {
+            $driver = DB::connection()->getDriverName();
+            if ($driver === 'pgsql') {
+                DB::statement('UPDATE receivable_payables SET incurred_date = CAST(created_at AS DATE) WHERE cooperative_id = ? AND created_at IS NOT NULL', [$coopId]);
+            } else {
+                DB::statement('UPDATE receivable_payables SET incurred_date = DATE(created_at) WHERE cooperative_id = ? AND created_at IS NOT NULL', [$coopId]);
+            }
+        }
+
+        if (!\Illuminate\Support\Facades\Schema::hasTable('accounting_period_balances')) {
+            return;
+        }
+
+        /** @var \Modules\Finance\Application\Services\AccountingPeriodService $periodService */
+        $periodService = app(\Modules\Finance\Application\Services\AccountingPeriodService::class);
+        $closedPeriods = \Modules\Finance\Infrastructure\Persistence\Models\AccountingPeriodModel::withoutTenantScope()
+            ->where('cooperative_id', $coopId)
+            ->where('status', 'CLOSED')
+            ->orderBy('start_date')
+            ->get();
+
+        foreach ($closedPeriods as $period) {
+            $hash = $periodService->sealPeriodBalances($period);
+            $closingEntryId = DB::table('journal_entries')
+                ->where('cooperative_id', $coopId)
+                ->where('source_type', 'YEAR_END_CLOSING')
+                ->whereDate('posting_date', $period->end_date->format('Y-m-d'))
+                ->value('id');
+
+            $period->update([
+                'snapshot_hash' => $hash,
+                'closing_journal_entry_id' => $closingEntryId ?: $period->closing_journal_entry_id,
+            ]);
+        }
     }
 }
