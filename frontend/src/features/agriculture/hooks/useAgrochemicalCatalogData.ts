@@ -26,8 +26,8 @@ export function useAgrochemicalCatalogData() {
   const { showToast } = useToast();
   const { hasRole } = useAuthStore();
 
-  // Đồng bộ RBAC với Backend AgrochemicalCatalogController::isGlobalCatalogAdmin()
-  const isGlobalCatalogAdmin = hasRole(['SYSTEM_ADMIN', 'ADMIN', 'CRITERIA_ADMIN']);
+  // Đồng bộ RBAC với Backend AgrochemicalCatalogController::isGlobalCatalogAdmin() (Single-Cooperative Scope)
+  const isGlobalCatalogAdmin = hasRole(['SYSTEM_ADMIN', 'ADMIN', 'CRITERIA_ADMIN', 'HTX_OWNER']);
   const canManageCoop = hasRole([
     'SYSTEM_ADMIN',
     'ADMIN',

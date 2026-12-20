@@ -346,6 +346,9 @@ class AgrochemicalCatalogVersioningTest extends TestCase
         $htxOwner = $this->seedRolesAndUsers($coop, 'HTX_OWNER', [
             'AGRICULTURE.READ', 'AGRICULTURE.UPDATE',
         ]);
+        $officer = $this->seedRolesAndUsers($coop, 'AGRICULTURE_OFFICER', [
+            'AGRICULTURE.READ', 'AGRICULTURE.UPDATE',
+        ]);
 
         // P0-1: previewImport accepts FERTILIZER & ADJUVANT and returns normalized FE keys
         $previewRes = $this->actingAs($criteriaAdmin, 'sanctum')
@@ -406,13 +409,18 @@ class AgrochemicalCatalogVersioningTest extends TestCase
 
         $draftId = (string) $createRes->json('data.id');
 
-        // Non-global admin (HTX_OWNER) cannot edit/delete/inspect unpublished version
-        $this->actingAs($htxOwner, 'sanctum')
+        // Lower-privilege role (AGRICULTURE_OFFICER) cannot edit/delete/inspect unpublished version (403)
+        $this->actingAs($officer, 'sanctum')
             ->patchJson("/api/v1/agrochemical-catalog/versions/{$draftId}", ['status' => 'DRAFT'])
             ->assertStatus(403);
-        $this->actingAs($htxOwner, 'sanctum')
+        $this->actingAs($officer, 'sanctum')
             ->getJson("/api/v1/agrochemical-catalog/ingredients?version_id={$draftId}")
             ->assertStatus(403);
+
+        // Single-Cooperative Scope: HTX_OWNER CAN inspect unpublished version
+        $this->actingAs($htxOwner, 'sanctum')
+            ->getJson("/api/v1/agrochemical-catalog/ingredients?version_id={$draftId}&national_only=1")
+            ->assertStatus(200);
 
         // Cannot delete SCHEDULED before returning to DRAFT
         $this->actingAs($criteriaAdmin, 'sanctum')
@@ -552,21 +560,22 @@ class AgrochemicalCatalogVersioningTest extends TestCase
 
         $admin = $this->seedRolesAndUsers($coop, 'SYSTEM_ADMIN', ['AGRICULTURE.READ', 'AGRICULTURE.UPDATE']);
         $htxOwner = $this->seedRolesAndUsers($coop, 'HTX_OWNER', ['AGRICULTURE.READ', 'AGRICULTURE.UPDATE']);
+        $officer = $this->seedRolesAndUsers($coop, 'AGRICULTURE_OFFICER', ['AGRICULTURE.READ', 'AGRICULTURE.UPDATE']);
 
         $publishedVer = PesticideCatalogVersionModel::where('status', 'PUBLISHED')->firstOrFail();
 
         $pdfContent = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF";
         $fakePdf = UploadedFile::fake()->createWithContent('TT75_2025_BNNMT.pdf', $pdfContent);
 
-        // Non-global admin cannot upload circular PDF (403)
-        $this->actingAs($htxOwner, 'sanctum')
+        // Lower-privilege role (AGRICULTURE_OFFICER) cannot upload circular PDF (403)
+        $this->actingAs($officer, 'sanctum')
             ->post("/api/v1/agrochemical-catalog/versions/{$publishedVer->id}/document", [
                 'document' => $fakePdf,
             ])
             ->assertStatus(403);
 
-        // Global admin uploads valid PDF -> stores SHA-256 + audit event
-        $uploadRes = $this->actingAs($admin, 'sanctum')
+        // Single-Cooperative Scope: HTX_OWNER CAN upload circular PDF -> stores SHA-256 + audit event
+        $uploadRes = $this->actingAs($htxOwner, 'sanctum')
             ->post("/api/v1/agrochemical-catalog/versions/{$publishedVer->id}/document", [
                 'document' => UploadedFile::fake()->createWithContent('TT75_2025_BNNMT.pdf', $pdfContent),
             ]);

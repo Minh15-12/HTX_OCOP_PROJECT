@@ -82,8 +82,8 @@ export const CatalogVersionsTab: React.FC<CatalogVersionsTabProps> = ({
           <div className="w-full sm:w-auto flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-[11.5px]">
             <Info className="w-4 h-4 text-amber-700 shrink-0" />
             <span>
-              <strong>Chế độ chỉ xem:</strong> Phiên bản Thông tư Quốc gia do <code>SYSTEM_ADMIN</code> /{' '}
-              <code>CRITERIA_ADMIN</code> ban hành. Để bổ sung thuốc thương mại riêng cho HTX, hãy thao tác tại tab Hoạt chất.
+              <strong>Chế độ chỉ xem:</strong> Phiên bản Thông tư do <code>Chủ tịch HTX</code> /{' '}
+              <code>SYSTEM_ADMIN</code> / <code>CRITERIA_ADMIN</code> ban hành. Để bổ sung thuốc thương mại riêng cho HTX, hãy thao tác tại tab Hoạt chất.
             </span>
             <button
               type="button"
