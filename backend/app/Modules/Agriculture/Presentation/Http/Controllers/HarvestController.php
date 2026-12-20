@@ -220,6 +220,42 @@ class HarvestController extends BaseController
         );
     }
 
+    public function settleSeasonBatch(Request $request, HarvestSettlementService $settlementService): JsonResponse
+    {
+        if (!Gate::allows('FINANCE.CREATE') && !Gate::allows('FINANCE.UPDATE') && !Gate::allows('FINANCE.TRANSACTION.APPROVE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền tài chính để thực hiện quyết toán hàng loạt mùa vụ', status: 403);
+        }
+
+        $validated = $request->validate([
+            'season_id' => ['required', 'uuid', 'exists:crop_seasons,id'],
+            'member_ids' => ['required', 'array', 'min:1', 'max:50'],
+            'member_ids.*' => ['required', 'uuid', 'exists:members,id'],
+            'grade_a_price' => ['nullable', 'numeric', 'min:0'],
+            'grade_b_price' => ['nullable', 'numeric', 'min:0'],
+            'service_fee_rate' => ['nullable', 'numeric', 'between:0,1'],
+            'fund_channel' => ['nullable', 'string', 'in:CASH_111,BANK_112,PAYABLE_336'],
+        ]);
+
+        $result = $settlementService->settleSeasonBatch(
+            seasonId: $validated['season_id'],
+            memberIds: $validated['member_ids'],
+            gradeAPrice: isset($validated['grade_a_price']) ? (float) $validated['grade_a_price'] : 35000,
+            gradeBPrice: isset($validated['grade_b_price']) ? (float) $validated['grade_b_price'] : 25000,
+            serviceFeeRate: isset($validated['service_fee_rate']) ? (float) $validated['service_fee_rate'] : 0.025,
+            fundChannel: $validated['fund_channel'] ?? 'CASH_111'
+        );
+
+        $okCount = $result['totals']['succeeded_count'];
+        $failCount = $result['totals']['failed_count'];
+
+        return ApiResponse::success(
+            data: $result,
+            message: $failCount > 0
+                ? "Quyết toán hàng loạt hoàn tất: {$okCount} xã viên thành công, {$failCount} xã viên chưa thể chốt."
+                : "Quyết toán hàng loạt thành công cho {$okCount} xã viên!"
+        );
+    }
+
     public function listSettlements(Request $request, HarvestSettlementService $settlementService): JsonResponse
     {
         if (!Gate::allows('AGRICULTURE.READ') && !Gate::allows('FINANCE.READ')) {

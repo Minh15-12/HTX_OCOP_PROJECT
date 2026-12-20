@@ -5,6 +5,7 @@ import { numberToVietnameseWords } from '@/utils/formatters';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
 import { exportSheetsToExcel } from '@/utils/exportUtils';
+import { resolveTransactionDoubleEntry } from '../../../utils/accountingEntryHelper';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -34,8 +35,9 @@ export const CashTransactionTabVoucher: React.FC<CashTransactionTabVoucherProps>
   const coopAddress = activeCooperative?.address || '';
   const voucherFormCode = isIncome ? '01-TT' : '02-TT';
   const isCash111 = transaction.fundChannel !== 'BANK_112';
-  const debitAcc = isIncome ? (isCash111 ? '111' : '112') : '331 / 642';
-  const creditAcc = isIncome ? '131 / 511' : isCash111 ? '111' : '112';
+  const doubleEntry = resolveTransactionDoubleEntry(transaction);
+  const debitAcc = doubleEntry.debitSummary.replace(/TK /g, '');
+  const creditAcc = doubleEntry.creditSummary.replace(/TK /g, '');
 
   const handleExportPdf = async () => {
     if (!voucherRef.current) return;

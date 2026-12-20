@@ -28,6 +28,8 @@ class CashTransactionResource extends JsonResource
             'reversal_of_id' => $this->reversal_of_id,
             'payment_method' => $this->evidence_reference['payment_method'] ?? (($this->fund_channel ?? 'CASH_111') === 'BANK_112' ? 'BANK_TRANSFER' : 'CASH'),
             'evidence_reference' => $this->evidence_reference,
+            'running_balance' => $this->getAttribute('running_balance') !== null ? (float) $this->getAttribute('running_balance') : null,
+            'journal_entry' => $this->getAttribute('journal_entry_summary'),
             'created_by' => $this->created_by,
             'creator_name' => $this->creator?->full_name,
             'approved_by' => $this->approved_by,

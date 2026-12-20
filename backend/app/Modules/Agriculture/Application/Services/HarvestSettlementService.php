@@ -532,4 +532,87 @@ class HarvestSettlementService
 
         return $results->sortByDesc('settlement_date')->values()->toArray();
     }
+
+    /**
+     * Quyết toán hàng loạt nhiều xã viên trong cùng một mùa vụ.
+     * Mỗi xã viên chạy trong transaction riêng của settleSeasonHarvests để cô lập lỗi (VD: không đủ quỹ hoặc đã quyết toán).
+     *
+     * @param  array<int, string>  $memberIds
+     */
+    public function settleSeasonBatch(
+        string $seasonId,
+        array $memberIds,
+        float $gradeAPrice = 35000,
+        float $gradeBPrice = 25000,
+        float $serviceFeeRate = 0.025,
+        string $fundChannel = 'CASH_111'
+    ): array {
+        $uniqueMemberIds = array_values(array_unique(array_filter($memberIds)));
+        $membersMap = MemberModel::withoutTenantScope()
+            ->whereIn('id', $uniqueMemberIds)
+            ->get(['id', 'member_code', 'identity_information'])
+            ->keyBy('id');
+
+        $succeeded = [];
+        $failed = [];
+        $totals = [
+            'requested_count' => count($uniqueMemberIds),
+            'succeeded_count' => 0,
+            'failed_count' => 0,
+            'total_grade_a_kg' => 0.0,
+            'total_grade_b_kg' => 0.0,
+            'gross_produce_value' => 0.0,
+            'service_fee' => 0.0,
+            'total_debt_offset' => 0.0,
+            'net_payout' => 0.0,
+        ];
+
+        foreach ($uniqueMemberIds as $mId) {
+            $member = $membersMap->get($mId);
+            $memberName = $member?->identity_information['full_name'] ?? $member?->member_code ?? $mId;
+            $memberCode = $member?->member_code ?? '';
+
+            try {
+                $res = $this->settleSeasonHarvests(
+                    seasonId: $seasonId,
+                    memberId: $mId,
+                    gradeAPrice: $gradeAPrice,
+                    gradeBPrice: $gradeBPrice,
+                    serviceFeeRate: $serviceFeeRate,
+                    fundChannel: $fundChannel
+                );
+
+                $succeeded[] = array_merge($res, [
+                    'member_id' => $mId,
+                    'member_code' => $memberCode,
+                    'member_name' => $memberName,
+                ]);
+
+                $totals['succeeded_count']++;
+                $totals['total_grade_a_kg'] = round($totals['total_grade_a_kg'] + (float) ($res['total_grade_a_kg'] ?? 0), 2);
+                $totals['total_grade_b_kg'] = round($totals['total_grade_b_kg'] + (float) ($res['total_grade_b_kg'] ?? 0), 2);
+                $totals['gross_produce_value'] = round($totals['gross_produce_value'] + (float) ($res['gross_produce_value'] ?? 0), 2);
+                $totals['service_fee'] = round($totals['service_fee'] + (float) ($res['service_fee'] ?? 0), 2);
+                $totals['total_debt_offset'] = round($totals['total_debt_offset'] + (float) ($res['total_debt_offset'] ?? 0), 2);
+                $totals['net_payout'] = round($totals['net_payout'] + (float) ($res['net_payout'] ?? 0), 2);
+            } catch (\Throwable $e) {
+                $failed[] = [
+                    'member_id' => $mId,
+                    'member_code' => $memberCode,
+                    'member_name' => $memberName,
+                    'error_code' => $e instanceof DomainException ? $e->getErrorCode() : 'SETTLEMENT_ERROR',
+                    'message' => $e->getMessage(),
+                ];
+                $totals['failed_count']++;
+            }
+        }
+
+        return [
+            'season_id' => $seasonId,
+            'fund_channel' => $fundChannel,
+            'totals' => $totals,
+            'succeeded' => $succeeded,
+            'failed' => $failed,
+        ];
+    }
 }

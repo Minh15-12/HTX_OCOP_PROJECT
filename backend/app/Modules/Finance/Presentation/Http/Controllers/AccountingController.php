@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Finance\Application\Services\AccountingArchiveService;
+use Modules\Finance\Application\Services\AccountingBookService;
 use Modules\Finance\Application\Services\AccountingPeriodService;
 use Modules\Finance\Infrastructure\Persistence\Models\AccountingPeriodModel;
 use Modules\Finance\Infrastructure\Persistence\Models\JournalEntryModel;
@@ -20,6 +21,7 @@ class AccountingController extends BaseController
     public function __construct(
         private readonly AccountingPeriodService $periodService,
         private readonly AccountingArchiveService $archiveService,
+        private readonly AccountingBookService $bookService,
         private readonly TenantContext $tenantContext
     ) {}
 
@@ -247,6 +249,70 @@ class AccountingController extends BaseController
                 'total' => $paginator->total(),
                 'last_page' => $paginator->lastPage(),
             ]
+        );
+    }
+
+    public function cashBookLedger(Request $request): JsonResponse
+    {
+        if (!Gate::allows('FINANCE.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem Sổ quỹ tiền mặt / Sổ tiền gửi ngân hàng', status: 403);
+        }
+
+        $filters = $request->only([
+            'fund_channel',
+            'date_from',
+            'date_to',
+            'year',
+            'quarter',
+            'month',
+            'accounting_period_id',
+        ]);
+
+        $book = $this->bookService->getCashBookLedger($filters, $request->input('cooperative_id'));
+
+        return ApiResponse::success(
+            data: $book,
+            message: 'Lấy Sổ quỹ / Sổ tiền gửi ngân hàng chuẩn TT 71/2024 thành công'
+        );
+    }
+
+    public function accountLedger(Request $request): JsonResponse
+    {
+        if (!Gate::allows('FINANCE.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem Sổ chi tiết tài khoản', status: 403);
+        }
+
+        $filters = $request->only([
+            'account_code',
+            'member_id',
+            'date_from',
+            'date_to',
+            'year',
+            'quarter',
+            'month',
+            'accounting_period_id',
+        ]);
+
+        $ledger = $this->bookService->getAccountLedger($filters, $request->input('cooperative_id'));
+
+        return ApiResponse::success(
+            data: $ledger,
+            message: 'Lấy Sổ chi tiết tài khoản chuẩn TT 71/2024 thành công'
+        );
+    }
+
+    public function seasonFinancialSummary(Request $request): JsonResponse
+    {
+        if (!Gate::allows('FINANCE.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem Báo cáo Tài chính Mùa vụ', status: 403);
+        }
+
+        $filters = $request->only(['crop_season_id']);
+        $summary = $this->bookService->getSeasonFinancialSummary($filters, $request->input('cooperative_id'));
+
+        return ApiResponse::success(
+            data: $summary,
+            message: 'Lấy Báo cáo Tài chính Mùa vụ thành công'
         );
     }
 

@@ -5,6 +5,7 @@ import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
 import { exportSheetsToExcel } from '@/utils/exportUtils';
 import { getVietnamDateString, numberToVietnameseWords } from '@/utils/formatters';
+import { resolveTransactionDoubleEntry } from '../utils/accountingEntryHelper';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -34,29 +35,10 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
   const day = dateParts[2] || '...';
   const isIncome = voucher.transactionType === 'INCOME';
 
-  // Hạch toán kế toán HTX theo TT 71/2024/TT-BTC
-  const catLower = (voucher.category || '').toLowerCase();
-  const debitAccount = isIncome
-    ? voucher.paymentMethod === 'BANK_TRANSFER'
-      ? 'TK 1121'
-      : 'TK 1111'
-    : catLower.includes('vật tư')
-    ? 'TK 152'
-    : catLower.includes('thu mua') || catLower.includes('nông sản')
-    ? 'TK 156 / 331'
-    : catLower.includes('vốn')
-    ? 'TK 411'
-    : 'TK 642';
-
-  const creditAccount = isIncome
-    ? catLower.includes('vốn')
-      ? 'TK 411'
-      : catLower.includes('bán') || catLower.includes('doanh thu')
-      ? 'TK 511 / 512'
-      : 'TK 131 / 138'
-    : voucher.paymentMethod === 'BANK_TRANSFER'
-    ? 'TK 1121'
-    : 'TK 1111';
+  // Định khoản thật đã ghi Sổ cái (TT 71/2024/TT-BTC), fallback dự kiến cho phiếu Nháp/Đã duyệt
+  const doubleEntry = resolveTransactionDoubleEntry(voucher);
+  const debitAccount = doubleEntry.debitSummary;
+  const creditAccount = doubleEntry.creditSummary;
 
   const handleExportPdf = async () => {
     if (!printRef.current) return;
@@ -207,6 +189,11 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
               <div className="mt-1 text-left font-mono text-[10.5px] text-slate-700 border border-slate-300 rounded px-2 py-0.5 inline-block bg-white shadow-2xs">
                 <div>Nợ: <strong>{debitAccount}</strong></div>
                 <div>Có: <strong>{creditAccount}</strong></div>
+                {doubleEntry.entryNumber && (
+                  <div className="text-[9.5px] text-emerald-700 border-t border-slate-200 mt-0.5 pt-0.5">
+                    Bút toán: {doubleEntry.entryNumber}
+                  </div>
+                )}
               </div>
             </div>
           </div>

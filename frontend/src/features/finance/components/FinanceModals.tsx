@@ -5,6 +5,8 @@ import {
   HarvestSettlementRecord,
   SettleSeasonPayload,
   SettleSeasonResult,
+  BatchSettleSeasonPayload,
+  BatchSettleSeasonResult,
 } from '@/services/financeApi';
 import { Member } from '@/types/memberTypes';
 import { CropSeason } from '@/services/cropSeasonApi';
@@ -21,6 +23,7 @@ interface FinanceModalsProps {
   members: Member[];
   seasons: CropSeason[];
   debts: ReceivablePayable[];
+  cashBreakdown?: { cash_111: number; bank_112: number; total: number } | null;
   isCashModalOpen: boolean;
   onCloseCashModal: () => void;
   onCreateCash: (formData: any) => Promise<any>;
@@ -43,6 +46,8 @@ interface FinanceModalsProps {
   onCloseSeasonSettlement: () => void;
   onSettleSeason: (payload: SettleSeasonPayload) => Promise<SettleSeasonResult>;
   isSettlingSeason: boolean;
+  onSettleSeasonBatch?: (payload: BatchSettleSeasonPayload) => Promise<BatchSettleSeasonResult>;
+  isSettlingSeasonBatch?: boolean;
   selectedSettlementVoucher: HarvestSettlementRecord | null;
   onCloseSettlementVoucher: () => void;
   onSelectSettlementVoucher: (s: HarvestSettlementRecord) => void;
@@ -57,6 +62,7 @@ export const FinanceModals: React.FC<FinanceModalsProps> = ({
   members,
   seasons,
   debts,
+  cashBreakdown,
   isCashModalOpen,
   onCloseCashModal,
   onCreateCash,
@@ -73,6 +79,8 @@ export const FinanceModals: React.FC<FinanceModalsProps> = ({
   onCloseSeasonSettlement,
   onSettleSeason,
   isSettlingSeason,
+  onSettleSeasonBatch,
+  isSettlingSeasonBatch,
   selectedSettlementVoucher,
   onCloseSettlementVoucher,
   onSelectSettlementVoucher,
@@ -87,6 +95,7 @@ export const FinanceModals: React.FC<FinanceModalsProps> = ({
       <CashTransactionModal
         isOpen={isCashModalOpen}
         members={members}
+        cashBreakdown={cashBreakdown}
         onClose={onCloseCashModal}
         onSubmit={async (formData) => {
           await onCreateCash(formData);
@@ -121,7 +130,10 @@ export const FinanceModals: React.FC<FinanceModalsProps> = ({
         seasons={seasons}
         members={members}
         debts={debts}
+        cashBreakdown={cashBreakdown}
         onClose={onCloseSeasonSettlement}
+        onSubmitBatch={onSettleSeasonBatch}
+        isSubmittingBatch={isSettlingSeasonBatch}
         onSubmit={async (payload) => {
           const result = await onSettleSeason(payload);
           onCloseSeasonSettlement();

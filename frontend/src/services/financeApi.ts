@@ -1,6 +1,23 @@
 import { apiClient, createIdempotencyKey } from './apiClient';
 import { getVietnamDateString } from '@/utils/formatters';
 
+export interface CashTransactionJournalLine {
+  account_code: string;
+  account_name: string;
+  debit_amount: number;
+  credit_amount: number;
+  partner_scope?: string | null;
+}
+
+export interface CashTransactionJournalEntry {
+  id: string;
+  entry_number: string;
+  posting_date: string;
+  source_type: string;
+  status: string;
+  lines: CashTransactionJournalLine[];
+}
+
 export interface CashTransaction {
   id: string;
   voucherNumber: string;
@@ -17,6 +34,8 @@ export interface CashTransaction {
   reversalOfId?: string | null;
   cooperativeId?: string;
   cooperativeName?: string;
+  runningBalance?: number | null;
+  journalEntry?: CashTransactionJournalEntry | null;
 }
 
 export interface PeriodSummary {
@@ -287,6 +306,189 @@ export interface JournalQueryParams {
   search?: string;
 }
 
+export interface BatchSettleSeasonPayload {
+  season_id: string;
+  member_ids: string[];
+  grade_a_price?: number;
+  grade_b_price?: number;
+  service_fee_rate?: number;
+  fund_channel?: 'CASH_111' | 'BANK_112' | 'PAYABLE_336';
+}
+
+export interface BatchSettleSeasonResult {
+  season_id: string;
+  fund_channel: string;
+  totals: {
+    requested_count: number;
+    succeeded_count: number;
+    failed_count: number;
+    total_grade_a_kg: number;
+    total_grade_b_kg: number;
+    gross_produce_value: number;
+    service_fee: number;
+    total_debt_offset: number;
+    net_payout: number;
+  };
+  succeeded: Array<SettleSeasonResult & { member_id: string; member_code: string; member_name: string }>;
+  failed: Array<{ member_id: string; member_code: string; member_name: string; error_code: string; message: string }>;
+}
+
+export interface CashBookLedgerEntry {
+  id: string;
+  transaction_date: string;
+  voucher_number: string;
+  receipt_voucher: string | null;
+  payment_voucher: string | null;
+  payer_payee: string;
+  category: string;
+  description: string;
+  status: string;
+  is_reversal: boolean;
+  contra_accounts: string[];
+  journal_entry_number: string | null;
+  receipt_amount: number;
+  payment_amount: number;
+  running_balance: number;
+}
+
+export interface CashBookLedgerResult {
+  book_code: 'S05-HTX' | 'S07-HTX';
+  book_name: string;
+  fund_channel: 'CASH_111' | 'BANK_112';
+  account_code: string;
+  date_from: string | null;
+  date_to: string | null;
+  period_code: string | null;
+  opening_balance: number;
+  total_receipt: number;
+  total_payment: number;
+  closing_balance: number;
+  gl_closing_balance: number;
+  reconciliation_diff: number;
+  is_reconciled: boolean;
+  entries_count: number;
+  entries: CashBookLedgerEntry[];
+}
+
+export interface AccountLedgerOption {
+  account_code: string;
+  account_name: string;
+  account_type: string;
+  normal_balance: string;
+  track_member: boolean;
+}
+
+export interface AccountLedgerEntry {
+  line_id: string;
+  entry_number: string;
+  posting_date: string;
+  source_type: string;
+  description: string;
+  account_code: string;
+  contra_accounts: string[];
+  member_id: string | null;
+  member_name: string | null;
+  partner_scope: string | null;
+  debit_amount: number;
+  credit_amount: number;
+  running_debit: number;
+  running_credit: number;
+}
+
+export interface AccountLedgerResult {
+  account: {
+    account_code: string;
+    account_name: string;
+    account_type: string;
+    normal_balance: string;
+  };
+  date_from: string | null;
+  date_to: string | null;
+  member_id: string | null;
+  opening_debit: number;
+  opening_credit: number;
+  period_debit: number;
+  period_credit: number;
+  closing_debit: number;
+  closing_credit: number;
+  entries_count: number;
+  entries: AccountLedgerEntry[];
+  accounts: AccountLedgerOption[];
+}
+
+export interface SeasonFinancialMemberRow {
+  member_id: string;
+  member_code: string;
+  member_name: string;
+  settled_harvests: number;
+  unsettled_harvests: number;
+  grade_a_kg: number;
+  grade_b_kg: number;
+  unsettled_grade_a_kg: number;
+  unsettled_grade_b_kg: number;
+  held_excess_kg: number;
+  gross_settled_value: number;
+  service_fee: number;
+  debt_offset: number;
+  net_payout: number;
+  receivable_outstanding: number;
+}
+
+export interface SeasonFinancialRow {
+  season_id: string;
+  season_name: string;
+  crop: string;
+  status: string;
+  start_date: string | null;
+  expected_end_date: string | null;
+  production_unit_name: string | null;
+  total_harvests: number;
+  settled_harvests: number;
+  unsettled_harvests: number;
+  total_grade_a_kg: number;
+  total_grade_b_kg: number;
+  total_reject_kg: number;
+  over_quota_held_kg: number;
+  gross_produce_value: number;
+  service_fee: number;
+  debt_offset: number;
+  net_payout_cash: number;
+  net_payout_bank: number;
+  net_payout_payable_336: number;
+  total_net_payout: number;
+  receivable_original: number;
+  receivable_outstanding: number;
+  debt_recovery_rate_pct: number;
+  payable_outstanding: number;
+  members: SeasonFinancialMemberRow[];
+}
+
+export interface SeasonFinancialSummaryResult {
+  selected_season_id: string | null;
+  totals: {
+    total_seasons: number;
+    total_harvests: number;
+    settled_harvests: number;
+    unsettled_harvests: number;
+    total_grade_a_kg: number;
+    total_grade_b_kg: number;
+    total_reject_kg: number;
+    over_quota_held_kg: number;
+    gross_produce_value: number;
+    service_fee: number;
+    debt_offset: number;
+    net_payout_cash: number;
+    net_payout_bank: number;
+    net_payout_payable_336: number;
+    total_net_payout: number;
+    receivable_original: number;
+    receivable_outstanding: number;
+    debt_recovery_rate_pct: number;
+    payable_outstanding: number;
+  };
+  seasons: SeasonFinancialRow[];
+}
+
 export const mapApiCashTransactionToFrontend = (item: any): CashTransaction => {
   const rawType = String(item.transaction_type || item.type || '').toUpperCase();
   const normalizedType: 'INCOME' | 'EXPENSE' =
@@ -332,6 +534,11 @@ export const mapApiCashTransactionToFrontend = (item: any): CashTransaction => {
     reversalOfId: item.reversal_of_id || null,
     cooperativeId: item.cooperative_id,
     cooperativeName: item.cooperative_name,
+    runningBalance:
+      item.running_balance !== undefined && item.running_balance !== null
+        ? Number(item.running_balance)
+        : null,
+    journalEntry: item.journal_entry || null,
   };
 };
 
@@ -366,6 +573,7 @@ export const financeApi = {
     person_name?: string;
     payment_method?: 'CASH' | 'BANK_TRANSFER';
     fund_channel?: 'CASH_111' | 'BANK_112';
+    counterparty_scope?: 'INTERNAL_MEMBER' | 'EXTERNAL_NON_MEMBER';
     member_id?: string;
   }): Promise<CashTransaction> {
     const backendPayload = {
@@ -378,6 +586,7 @@ export const financeApi = {
       payment_method: payload.payment_method || 'CASH',
       fund_channel:
         payload.fund_channel || (payload.payment_method === 'BANK_TRANSFER' ? 'BANK_112' : 'CASH_111'),
+      counterparty_scope: payload.counterparty_scope,
       member_id: payload.member_id || undefined,
     };
     const res = await apiClient.post<any>('/cash-transactions', backendPayload);
@@ -731,5 +940,51 @@ export const financeApi = {
         last_page: Number(meta.last_page || 1),
       },
     };
+  },
+
+  async settleSeasonBatch(
+    payload: BatchSettleSeasonPayload,
+    idempotencyKey?: string
+  ): Promise<BatchSettleSeasonResult> {
+    const res = await apiClient.post<any>('/harvests/settle-season-batch', payload, {
+      headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() },
+    });
+    return res.data?.data || res.data || res;
+  },
+
+  async getCashBookLedger(params?: {
+    fund_channel?: 'CASH_111' | 'BANK_112';
+    date_from?: string;
+    date_to?: string;
+    year?: number | '';
+    accounting_period_id?: string;
+  }): Promise<CashBookLedgerResult> {
+    const res = await apiClient.get<any>('/accounting-books/cash-book', {
+      params: compactParams(params),
+    });
+    return res.data?.data || res.data || res;
+  },
+
+  async getAccountLedger(params?: {
+    account_code?: string;
+    member_id?: string;
+    date_from?: string;
+    date_to?: string;
+    year?: number | '';
+    accounting_period_id?: string;
+  }): Promise<AccountLedgerResult> {
+    const res = await apiClient.get<any>('/accounting-books/account-ledger', {
+      params: compactParams(params),
+    });
+    return res.data?.data || res.data || res;
+  },
+
+  async getSeasonFinancialSummary(params?: {
+    crop_season_id?: string;
+  }): Promise<SeasonFinancialSummaryResult> {
+    const res = await apiClient.get<any>('/accounting-books/season-financial', {
+      params: compactParams(params),
+    });
+    return res.data?.data || res.data || res;
   },
 };

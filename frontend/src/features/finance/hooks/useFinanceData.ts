@@ -10,15 +10,16 @@ import {
   HarvestSettlementsQuery,
   JournalQueryParams,
   SettleSeasonPayload,
+  BatchSettleSeasonPayload,
 } from '@/services/financeApi';
 import { getMembersFromApi } from '@/services/memberService';
 import { fetchCropSeasons } from '@/services/cropSeasonApi';
 import { useAuthStore } from '@/stores/authStore';
 import { useToast } from '@/components/ui/ToastNotification';
 
-export type FinanceTab = 'cashbook' | 'debts' | 'settlements' | 'journal' | 'periods';
+export type FinanceTab = 'cashbook' | 'debts' | 'settlements' | 'journal' | 'books' | 'periods';
 
-const VALID_TABS: FinanceTab[] = ['cashbook', 'debts', 'settlements', 'journal', 'periods'];
+const VALID_TABS: FinanceTab[] = ['cashbook', 'debts', 'settlements', 'journal', 'books', 'periods'];
 
 export const useFinanceData = () => {
   const { showToast } = useToast();
@@ -167,6 +168,7 @@ export const useFinanceData = () => {
     queryClient.invalidateQueries({ queryKey: ['members'] });
     queryClient.invalidateQueries({ queryKey: ['journalEntries'] });
     queryClient.invalidateQueries({ queryKey: ['accountingPeriods'] });
+    queryClient.invalidateQueries({ queryKey: ['accountingBooks'] });
   };
 
   // Mutations
@@ -251,6 +253,24 @@ export const useFinanceData = () => {
     },
     onError: (err: any) => {
       showToast(err?.response?.data?.message || err?.message || 'Lỗi quyết toán mùa vụ', 'error');
+    },
+  });
+
+  const settleSeasonBatchMutation = useMutation({
+    mutationFn: (payload: BatchSettleSeasonPayload) => financeApi.settleSeasonBatch(payload),
+    onSuccess: (res) => {
+      invalidateFinance();
+      const ok = res.totals.succeeded_count;
+      const fail = res.totals.failed_count;
+      showToast(
+        fail > 0
+          ? `Quyết toán hàng loạt: ${ok} thành công, ${fail} chưa thể chốt (Thực chi: ${Number(res.totals.net_payout || 0).toLocaleString('vi-VN')} ₫)`
+          : `Quyết toán hàng loạt thành công ${ok} xã viên! Tổng thực chi: ${Number(res.totals.net_payout || 0).toLocaleString('vi-VN')} ₫`,
+        fail > 0 ? 'info' : 'success'
+      );
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Lỗi quyết toán hàng loạt mùa vụ', 'error');
     },
   });
 
@@ -370,6 +390,7 @@ export const useFinanceData = () => {
     createDebtMutation,
     settleDebtMutation,
     settleSeasonMutation,
+    settleSeasonBatchMutation,
     openPeriodMutation,
     closePeriodMutation,
     reopenPeriodMutation,

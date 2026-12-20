@@ -274,6 +274,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::post('/harvests', [HarvestController::class, 'store'])->name('api.harvests.store');
     Route::get('/harvests/harvest-window', [HarvestController::class, 'harvestWindow'])->name('api.harvests.harvest-window');
     Route::post('/harvests/settle-season', [HarvestController::class, 'settleSeason'])->middleware('idempotency')->name('api.harvests.settle-season');
+    Route::post('/harvests/settle-season-batch', [HarvestController::class, 'settleSeasonBatch'])->middleware('idempotency')->name('api.harvests.settle-season-batch');
     Route::get('/harvests/settlements', [HarvestController::class, 'listSettlements'])->name('api.harvests.settlements.index');
     Route::get('/harvests/{id}', [HarvestController::class, 'show'])->name('api.harvests.show');
     Route::patch('/harvests/{id}', [HarvestController::class, 'update'])->name('api.harvests.update');
@@ -379,6 +380,11 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::post('/accounting-periods/{id}/archive', [AccountingController::class, 'archivePeriod'])->middleware('idempotency')->name('api.accounting-periods.archive');
     Route::get('/accounting-periods/{id}/archive/download', [AccountingController::class, 'downloadArchive'])->name('api.accounting-periods.archive.download');
     Route::get('/journal-entries', [AccountingController::class, 'listJournalEntries'])->name('api.journal-entries.index');
+
+    // TT 71/2024 Accounting Books (S05/S07 Cash & Bank Book, Account Ledger) & Season Financial Report
+    Route::get('/accounting-books/cash-book', [AccountingController::class, 'cashBookLedger'])->name('api.accounting-books.cash-book');
+    Route::get('/accounting-books/account-ledger', [AccountingController::class, 'accountLedger'])->name('api.accounting-books.account-ledger');
+    Route::get('/accounting-books/season-financial', [AccountingController::class, 'seasonFinancialSummary'])->name('api.accounting-books.season-financial');
 
     // Receivable / Payable APIs (Section 26 of 12_API_SPECIFICATION.md)
     Route::get('/receivable-payables/summary', [ReceivablePayableController::class, 'summary'])->name('api.receivable-payables.summary');

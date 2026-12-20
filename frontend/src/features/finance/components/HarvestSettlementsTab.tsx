@@ -119,7 +119,7 @@ export const HarvestSettlementsTab: React.FC<HarvestSettlementsTabProps> = ({
           <div>
             <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
               <Sprout className="w-4 h-4 text-emerald-600" />
-              Nhật ký Quyết toán Sản lượng &amp; Cấn trừ Công nợ (Điều 74 Luật HTX 2023)
+              Nhật ký Quyết toán Sản lượng &amp; Cấn trừ Công nợ (Quy chế HTX • TT 71/2024/TT-BTC)
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               Tra cứu lịch sử quyết toán theo mùa vụ, năm cũ, xã viên và in lại phiếu quyết toán kèm VietQR.
