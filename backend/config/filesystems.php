@@ -67,6 +67,11 @@ return [
             'bucket' => env('MINIO_BUCKET', env('AWS_BUCKET', 'htx-ocop-evidence')),
             'endpoint' => env('MINIO_ENDPOINT', env('AWS_ENDPOINT', 'http://127.0.0.1:9000')),
             'use_path_style_endpoint' => env('MINIO_USE_PATH_STYLE_ENDPOINT', env('AWS_USE_PATH_STYLE_ENDPOINT', true)),
+            'http' => [
+                'proxy' => '',
+                'connect_timeout' => 5,
+                'timeout' => 15,
+            ],
             'throw' => false,
             'report' => false,
         ],
