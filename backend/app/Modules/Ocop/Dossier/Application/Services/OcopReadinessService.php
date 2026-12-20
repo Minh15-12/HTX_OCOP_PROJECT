@@ -36,6 +36,31 @@ class OcopReadinessService
         ['code' => 'MC_14_AWARDS', 'stt' => 14, 'label' => 'Giải thưởng, bình chọn uy tín (nếu có)', 'group' => 'B', 'keywords' => ['giải thưởng', 'bằng khen', 'mc_14']],
     ];
 
+    private function evidenceFileExists(string $evidenceDisk, ?string $ref): bool
+    {
+        if (empty($ref)) {
+            return false;
+        }
+
+        try {
+            if (Storage::disk($evidenceDisk)->exists($ref)) {
+                return true;
+            }
+        } catch (\Throwable) {
+            // Remote object storage (MinIO/S3) unreachable — fall back to local storage check
+        }
+
+        if ($evidenceDisk !== 'local') {
+            try {
+                return Storage::disk('local')->exists($ref);
+            } catch (\Throwable) {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
     public static function defaultChecklistState(): array
     {
         $state = [];
@@ -143,10 +168,7 @@ class OcopReadinessService
             }
             $ver = $ev->currentVersion;
             $ref = $ver?->file_reference;
-            $fileExists = !empty($ref) && (
-                Storage::disk($evidenceDisk)->exists($ref)
-                || ($evidenceDisk !== 'local' && Storage::disk('local')->exists($ref))
-            );
+            $fileExists = $this->evidenceFileExists($evidenceDisk, $ref);
             if (!$fileExists) {
                 $missingFileCount++;
             }
@@ -201,10 +223,7 @@ class OcopReadinessService
                     return true;
                 }
                 $ref = $ev->currentVersion?->file_reference;
-                $fileExists = !empty($ref) && (
-                    Storage::disk($evidenceDisk)->exists($ref)
-                    || ($evidenceDisk !== 'local' && Storage::disk('local')->exists($ref))
-                );
+                $fileExists = $this->evidenceFileExists($evidenceDisk, $ref);
 
                 return !$fileExists;
             })

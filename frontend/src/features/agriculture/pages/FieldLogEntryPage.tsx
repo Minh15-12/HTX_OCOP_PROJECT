@@ -101,7 +101,7 @@ export const FieldLogEntryPage: React.FC = () => {
 
   const isFarmer = useMemo(() => {
     const hasAdminRole = userRoles.some((r) =>
-      ['SYSTEM_ADMIN', 'HTX_OWNER', 'AGRICULTURE_OFFICER', 'HTX_STAFF', 'STOREKEEPER', 'ACCOUNTANT'].includes(r)
+      ['SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'AGRICULTURE_OFFICER', 'HTX_STAFF', 'STOREKEEPER', 'ACCOUNTANT'].includes(r)
     );
     if (hasAdminRole) return false;
     return userRoles.includes('HTX_MEMBER') || userRoles.includes('MEMBER') || !!user?.member_id;

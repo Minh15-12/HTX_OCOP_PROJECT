@@ -181,10 +181,10 @@ class SystemReferenceSeeder extends Seeder
                 'FINANCE.READ', 'FINANCE.CREATE', 'FINANCE.UPDATE', 'FINANCE.POST', 'FINANCE.TRANSACTION.CREATE', 'FINANCE.TRANSACTION.APPROVE',
                 'OCOP_APPLICATION.READ', 'OCOP_APPLICATION.CREATE', 'OCOP_APPLICATION.UPDATE', 'OCOP_APPLICATION.SUBMIT',
                 'OCOP_EVIDENCE.READ', 'OCOP_EVIDENCE.UPLOAD', 'OCOP_EVIDENCE.REPLACE', 'OCOP_EVIDENCE.DOWNLOAD',
-                'OCOP_CRITERIA.READ', 'REPORT.READ', 'REPORT.EXPORT', 'AUDIT.READ',
+                'OCOP_CRITERIA.READ', 'OCOP_CRITERIA.MANAGE', 'REPORT.READ', 'REPORT.EXPORT', 'AUDIT.READ',
             ],
 
-            // HTX_DIRECTOR: Executive director managing daily operations and dossier submission
+            // HTX_DIRECTOR: Executive director managing daily operations (SoD: legal OCOP submission belongs strictly to HTX_OWNER)
             'HTX_DIRECTOR' => [
                 'COOPERATIVE.READ', 'COOPERATIVE.UPDATE', 'COOP.READ', 'COOP.UPDATE',
                 'MEMBER.READ', 'MEMBER.CREATE', 'MEMBER.UPDATE', 'MEMBER.APPROVE',
@@ -196,7 +196,7 @@ class SystemReferenceSeeder extends Seeder
                 'INVENTORY.READ', 'INVENTORY.CREATE', 'INVENTORY.UPDATE', 'INVENTORY.DELETE',
                 'STOCK.READ', 'STOCK.CREATE', 'STOCK.UPDATE', 'STOCK.APPROVE',
                 'FINANCE.READ', 'FINANCE.CREATE', 'FINANCE.UPDATE', 'FINANCE.POST', 'FINANCE.TRANSACTION.CREATE', 'FINANCE.TRANSACTION.APPROVE',
-                'OCOP_APPLICATION.READ', 'OCOP_APPLICATION.CREATE', 'OCOP_APPLICATION.UPDATE', 'OCOP_APPLICATION.SUBMIT',
+                'OCOP_APPLICATION.READ', 'OCOP_APPLICATION.CREATE', 'OCOP_APPLICATION.UPDATE',
                 'OCOP_EVIDENCE.READ', 'OCOP_EVIDENCE.UPLOAD', 'OCOP_EVIDENCE.REPLACE', 'OCOP_EVIDENCE.DOWNLOAD',
                 'OCOP_CRITERIA.READ', 'REPORT.READ', 'REPORT.EXPORT',
             ],
@@ -212,11 +212,12 @@ class SystemReferenceSeeder extends Seeder
                 'REPORT.READ', 'REPORT.EXPORT', 'AUDIT.READ',
             ],
 
-            // ACCOUNTANT: Financial accounting & capital ledger (No self-approval for expenses - SoD)
+            // ACCOUNTANT: Financial accounting & capital ledger + read-only agriculture/harvest for season settlement (No self-approval - SoD)
             'ACCOUNTANT' => [
                 'COOPERATIVE.READ', 'COOP.READ',
                 'MEMBER.READ',
                 'CAPITAL.READ', 'CAPITAL.MANAGE', 'CAPITAL.CREATE',
+                'AGRICULTURE.READ', 'HARVEST.READ',
                 'FINANCE.READ', 'FINANCE.CREATE', 'FINANCE.UPDATE', 'FINANCE.POST', 'FINANCE.TRANSACTION.CREATE', 'FINANCE.TRANSACTION.UPDATE',
                 'INVENTORY.READ', 'STOCK.READ',
                 'REPORT.READ', 'REPORT.EXPORT',
@@ -241,7 +242,8 @@ class SystemReferenceSeeder extends Seeder
                 'HARVEST.READ', 'HARVEST.CREATE', 'HARVEST.UPDATE',
                 'PRODUCT.READ',
                 'INVENTORY.READ', 'STOCK.READ',
-                'REPORT.READ',
+                'OCOP_CRITERIA.READ',
+                'REPORT.READ', 'REPORT.EXPORT',
             ],
 
             // HTX_STAFF: General support staff
@@ -252,7 +254,7 @@ class SystemReferenceSeeder extends Seeder
                 'FARMING_LOG.READ', 'FARMING_LOG.CREATE',
                 'HARVEST.READ', 'PRODUCT.READ',
                 'INVENTORY.READ', 'INVENTORY.RECEIPT.CREATE', 'INVENTORY.ISSUE.CREATE',
-                'OCOP_APPLICATION.READ', 'OCOP_EVIDENCE.READ',
+                'OCOP_CRITERIA.READ', 'OCOP_APPLICATION.READ', 'OCOP_EVIDENCE.READ',
                 'REPORT.READ',
             ],
 
@@ -263,9 +265,10 @@ class SystemReferenceSeeder extends Seeder
                 'PRODUCT.READ', 'OCOP_CRITERIA.READ',
             ],
 
-            // OCOP_PREPARER: Digitizing application & uploading evidence (SoD: legal submission belongs to HTX_OWNER/HTX_DIRECTOR)
+            // OCOP_PREPARER: Digitizing application & uploading evidence (SoD: legal submission belongs to HTX_OWNER)
             'OCOP_PREPARER' => [
                 'COOPERATIVE.READ', 'COOP.READ',
+                'MEMBER.READ',
                 'PRODUCT.READ',
                 'AGRICULTURE.READ', 'FARMING_LOG.READ', 'HARVEST.READ',
                 'OCOP_CRITERIA.READ',
@@ -290,6 +293,7 @@ class SystemReferenceSeeder extends Seeder
 
             // EVALUATOR: Independent scoring & locking score sheets
             'EVALUATOR' => [
+                'COOPERATIVE.READ', 'COOP.READ', 'PRODUCT.READ',
                 'OCOP_CRITERIA.READ',
                 'OCOP_APPLICATION.READ',
                 'OCOP_EVIDENCE.READ', 'OCOP_EVIDENCE.DOWNLOAD',
@@ -298,6 +302,7 @@ class SystemReferenceSeeder extends Seeder
 
             // COUNCIL_CHAIR: Chairing OCOP evaluation council & approving final decision
             'COUNCIL_CHAIR' => [
+                'COOPERATIVE.READ', 'COOP.READ', 'PRODUCT.READ',
                 'OCOP_CRITERIA.READ',
                 'OCOP_APPLICATION.READ',
                 'OCOP_EVIDENCE.READ', 'OCOP_EVIDENCE.DOWNLOAD',

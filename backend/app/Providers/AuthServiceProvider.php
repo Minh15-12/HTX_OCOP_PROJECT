@@ -99,6 +99,7 @@ class AuthServiceProvider extends ServiceProvider
                             'OCOP_EVIDENCE.REPLACE',
                             'OCOP_EVIDENCE.DOWNLOAD',
                             'OCOP_CRITERIA.READ',
+                            'OCOP_CRITERIA.MANAGE',
                             'REPORT.READ',
                             'REPORT.EXPORT',
                             'AUDIT.READ',
@@ -152,6 +153,8 @@ class AuthServiceProvider extends ServiceProvider
                             'FINANCE.POST',
                             'CAPITAL.READ',
                             'CAPITAL.CREATE',
+                            'AGRICULTURE.READ',
+                            'HARVEST.READ',
                             'REPORT.READ',
                             'REPORT.EXPORT',
                         ];

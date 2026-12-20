@@ -17,7 +17,8 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
-  const { user, logout } = useAuthStore();
+  const { user, logout, hasPermission } = useAuthStore();
+  const canReadAgriculture = hasPermission('AGRICULTURE.READ');
   const navigate = useNavigate();
   const { selectedSeasonId, setSelectedSeasonId } = useCropSeasonContextStore();
   const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
@@ -39,6 +40,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
   const { data: headerSeasons = [] } = useQuery<CropSeason[]>({
     queryKey: ['cropSeasons'],
     queryFn: () => fetchCropSeasons().catch(() => []),
+    enabled: canReadAgriculture,
     staleTime: 60000,
   });
 
@@ -55,11 +57,22 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
       const roleMap: Record<string, string> = {
         'SYSTEM_ADMIN': 'Quản trị hệ thống',
         'HTX_OWNER': 'Chủ tịch HTX',
+        'HTX_DIRECTOR': 'Giám đốc HTX',
+        'HTX_SUPERVISOR': 'Ban Kiểm soát HTX',
         'HTX_STAFF': 'Nhân viên HTX',
         'HTX_MEMBER': 'Xã viên HTX',
         'AGRICULTURE_OFFICER': 'Cán bộ kỹ thuật',
         'STOREKEEPER': 'Thủ kho HTX',
         'ACCOUNTANT': 'Kế toán HTX',
+        'OCOP_PREPARER': 'Chuyên viên hồ sơ OCOP',
+        'EVALUATOR': 'Giám khảo OCOP',
+        'COUNCIL_CHAIR': 'Chủ tịch HĐ OCOP',
+        'COUNCIL_MEMBER': 'Thành viên HĐ OCOP',
+        'COUNCIL_SECRETARY': 'Thư ký HĐ OCOP',
+        'AUTHORITY': 'Cơ quan thẩm quyền',
+        'CRITERIA_ADMIN': 'Quản trị tiêu chí OCOP',
+        'AUDITOR': 'Kiểm toán viên',
+        'REPORT_VIEWER': 'Người xem báo cáo',
       };
       return roleMap[r] || r;
     }

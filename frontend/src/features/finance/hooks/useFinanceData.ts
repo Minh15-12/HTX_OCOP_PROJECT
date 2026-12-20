@@ -24,7 +24,7 @@ export const useFinanceData = () => {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, hasRole } = useAuthStore();
+  const { user, hasRole, hasPermission } = useAuthStore();
 
   const urlTab = searchParams.get('tab') as FinanceTab | null;
   const initialTab: FinanceTab = urlTab && VALID_TABS.includes(urlTab) ? urlTab : 'cashbook';
@@ -50,14 +50,14 @@ export const useFinanceData = () => {
   // RBAC permissions aligned with backend Gate rules
   const permissions = user?.permissions || [];
   const canManageFinance =
-    hasRole(['HTX_OWNER', 'ACCOUNTANT', 'HTX_ACCOUNTANT', 'SYSTEM_ADMIN']) ||
+    hasRole(['HTX_OWNER', 'HTX_DIRECTOR', 'ACCOUNTANT', 'SYSTEM_ADMIN']) ||
     permissions.includes('FINANCE.CREATE') ||
     permissions.includes('FINANCE.UPDATE');
   const canApproveFinance =
-    hasRole(['HTX_OWNER', 'BOARD_OF_CONTROL', 'SYSTEM_ADMIN']) ||
+    (!hasRole(['SYSTEM_ADMIN']) && hasRole(['HTX_OWNER', 'HTX_DIRECTOR'])) ||
     permissions.includes('FINANCE.TRANSACTION.APPROVE');
   const canClosePeriod =
-    hasRole(['HTX_OWNER', 'ACCOUNTANT', 'HTX_ACCOUNTANT', 'SYSTEM_ADMIN']) ||
+    hasRole(['HTX_OWNER', 'HTX_DIRECTOR', 'ACCOUNTANT', 'SYSTEM_ADMIN']) ||
     permissions.includes('FINANCE.UPDATE') ||
     permissions.includes('FINANCE.TRANSACTION.APPROVE');
 
@@ -138,11 +138,13 @@ export const useFinanceData = () => {
   const membersQuery = useQuery({
     queryKey: ['members'],
     queryFn: () => getMembersFromApi(),
+    enabled: hasPermission('MEMBER.READ'),
   });
 
   const seasonsQuery = useQuery({
     queryKey: ['cropSeasons'],
     queryFn: () => fetchCropSeasons(),
+    enabled: hasPermission('AGRICULTURE.READ'),
   });
 
   const kpisQuery = useQuery({

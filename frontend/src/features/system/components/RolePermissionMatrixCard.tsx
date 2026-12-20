@@ -8,6 +8,7 @@ interface Props {
   permissionGroups: PermissionGroup[];
   onSavePermissions: (roleId: string, permissions: string[]) => void;
   isSaving: boolean;
+  canManage?: boolean;
 }
 
 export const RolePermissionMatrixCard: React.FC<Props> = ({
@@ -15,6 +16,7 @@ export const RolePermissionMatrixCard: React.FC<Props> = ({
   permissionGroups,
   onSavePermissions,
   isSaving,
+  canManage = true,
 }) => {
   const [selectedPerms, setSelectedPerms] = useState<Set<string>>(new Set());
 
@@ -39,6 +41,7 @@ export const RolePermissionMatrixCard: React.FC<Props> = ({
   }
 
   const togglePermission = (code: string) => {
+    if (!canManage) return;
     const next = new Set(selectedPerms);
     if (next.has(code)) {
       next.delete(code);
@@ -116,9 +119,15 @@ export const RolePermissionMatrixCard: React.FC<Props> = ({
           </div>
         </div>
 
-        <Button variant="primary" size="sm" leftIcon={<Save className="w-4 h-4" />} onClick={handleSave} isLoading={isSaving}>
-          Lưu phân quyền
-        </Button>
+        {canManage ? (
+          <Button variant="primary" size="sm" leftIcon={<Save className="w-4 h-4" />} onClick={handleSave} isLoading={isSaving}>
+            Lưu phân quyền
+          </Button>
+        ) : (
+          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+            Chế độ chỉ xem (chỉ SYSTEM_ADMIN sửa)
+          </span>
+        )}
       </div>
 
       <div className="overflow-x-auto flex-1 p-4">

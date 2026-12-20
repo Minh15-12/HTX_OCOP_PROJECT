@@ -54,6 +54,20 @@ export function useAuthStore() {
     return roles.some((role) => userRoleCodes.includes(role.toUpperCase()));
   }, [user]);
 
+  const hasPermission = useCallback((permissions: string | string[]): boolean => {
+    if (!user) {
+      return false;
+    }
+    if (hasRole(['SYSTEM_ADMIN'])) {
+      return true;
+    }
+    const granted = Array.isArray(user.permissions)
+      ? user.permissions.map((p) => String(p).toUpperCase())
+      : [];
+    const required = Array.isArray(permissions) ? permissions : [permissions];
+    return required.some((perm) => granted.includes(perm.toUpperCase()));
+  }, [user, hasRole]);
+
   return {
     user,
     token,
@@ -62,5 +76,6 @@ export function useAuthStore() {
     updateUser,
     logout,
     hasRole,
+    hasPermission,
   };
 }

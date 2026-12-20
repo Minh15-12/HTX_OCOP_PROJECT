@@ -56,9 +56,17 @@ class EvidenceDownloadService
 
         $disk = config('filesystems.evidence_disk', 'local');
 
-        if (!Storage::disk($disk)->exists($ref)) {
+        $existsOnConfiguredDisk = false;
+        try {
+            $existsOnConfiguredDisk = Storage::disk($disk)->exists($ref);
+        } catch (\Throwable) {
+            // Remote object storage (MinIO/S3) unavailable — fall back to local disk
+            $existsOnConfiguredDisk = false;
+        }
+
+        if (!$existsOnConfiguredDisk) {
             // Check fallback on local disk if previously stored locally
-            if (Storage::disk('local')->exists($ref)) {
+            if ($disk !== 'local' && Storage::disk('local')->exists($ref)) {
                 $disk = 'local';
             } else {
                 throw new DomainException('File vật lý không tồn tại trên hệ thống lưu trữ', 'FILE_NOT_FOUND', null, 404);

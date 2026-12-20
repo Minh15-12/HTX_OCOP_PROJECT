@@ -13,6 +13,7 @@ import { fetchCropSeasons } from '@/services/cropSeasonApi';
 import { productApi } from '@/services/productApi';
 import { meetingApi } from '@/services/meetingApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { useAuthStore } from '@/stores/authStore';
 import { isOutOfScopeModulesEnabled } from '@/router/navigation';
 import { Member } from '@/types/memberTypes';
 import { DashboardStatCards } from '../components/DashboardStatCards';
@@ -42,8 +43,18 @@ async function fetchDashboardCollection<T>(loader: () => Promise<T[]>): Promise<
 export const DashboardPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { activeCooperative } = useTenantContextStore();
+  const { hasPermission } = useAuthStore();
   const coopKey = activeCooperative?.id || 'default';
   const meetingsEnabled = isOutOfScopeModulesEnabled();
+
+  // Truthful RBAC scope flags: only query & render domains this role is authorized to view
+  const canReadMembers = hasPermission('MEMBER.READ');
+  const canReadAgriculture = hasPermission('AGRICULTURE.READ');
+  const canReadInventory = hasPermission('INVENTORY.READ');
+  const canReadFinance = hasPermission('FINANCE.READ');
+  const canReadOcop = hasPermission(['OCOP_APPLICATION.READ', 'OCOP.APPLICATION.VIEW', 'OCOP.READ']);
+  const canReadProducts = hasPermission('PRODUCT.READ');
+  const isPartialScope = !(canReadMembers && canReadAgriculture && canReadInventory && canReadFinance && canReadOcop);
 
   // Navigation Tab State
   const [activeTab, setActiveTab] = useState<'OVERVIEW' | 'ACTION_HUB'>('OVERVIEW');
@@ -55,6 +66,7 @@ export const DashboardPage: React.FC = () => {
   } = useQuery<Member[]>({
     queryKey: ['members', coopKey],
     queryFn: () => fetchDashboardCollection(() => getMembersFromApi()),
+    enabled: canReadMembers,
     staleTime: 60000,
     retry: 1,
   });
@@ -73,6 +85,7 @@ export const DashboardPage: React.FC = () => {
   } = useQuery({
     queryKey: ['farmPlots', coopKey],
     queryFn: () => fetchDashboardCollection(() => fetchAllPlots()),
+    enabled: canReadAgriculture,
     staleTime: 60000,
     retry: 1,
   });
@@ -86,6 +99,7 @@ export const DashboardPage: React.FC = () => {
   } = useQuery({
     queryKey: ['materials', coopKey],
     queryFn: () => fetchDashboardCollection(() => inventoryApi.getMaterials()),
+    enabled: canReadInventory,
     staleTime: 60000,
     retry: 1,
   });
@@ -102,6 +116,7 @@ export const DashboardPage: React.FC = () => {
         const res: any = await apiClient.get('/stock-issues', { params: { status: 'SUBMITTED', per_page: 25 } });
         return Array.isArray(res?.data?.data) ? res.data.data : res?.data || [];
       }),
+    enabled: canReadInventory,
     staleTime: 30000,
     retry: 1,
   });
@@ -116,6 +131,7 @@ export const DashboardPage: React.FC = () => {
         const res: any = await apiClient.get('/stock-receipts', { params: { status: 'SUBMITTED', per_page: 25 } });
         return Array.isArray(res?.data?.data) ? res.data.data : res?.data || [];
       }),
+    enabled: canReadInventory,
     staleTime: 30000,
     retry: 1,
   });
@@ -130,6 +146,7 @@ export const DashboardPage: React.FC = () => {
         const res: any = await apiClient.get('/farming-logs', { params: { status: 'SUBMITTED', per_page: 25 } });
         return Array.isArray(res?.data?.data) ? res.data.data : res?.data || [];
       }),
+    enabled: canReadAgriculture,
     staleTime: 30000,
     retry: 1,
   });
@@ -145,6 +162,7 @@ export const DashboardPage: React.FC = () => {
         const res: any = await apiClient.get('/ocop/applications');
         return Array.isArray(res?.data) ? res.data : res?.data?.data || [];
       }),
+    enabled: canReadOcop,
     staleTime: 60000,
     retry: 1,
   });
@@ -168,6 +186,7 @@ export const DashboardPage: React.FC = () => {
   } = useQuery({
     queryKey: ['harvestsDashboard', coopKey],
     queryFn: () => fetchDashboardCollection(() => harvestApi.getHarvests()),
+    enabled: canReadAgriculture,
     staleTime: 60000,
     retry: 1,
   });
@@ -180,6 +199,7 @@ export const DashboardPage: React.FC = () => {
   } = useQuery({
     queryKey: ['cashTransactionsDashboard', coopKey],
     queryFn: () => fetchDashboardCollection(() => financeApi.getCashTransactions()),
+    enabled: canReadFinance,
     staleTime: 60000,
     retry: 1,
   });
@@ -190,6 +210,7 @@ export const DashboardPage: React.FC = () => {
   } = useQuery({
     queryKey: ['receivablesDashboard', coopKey],
     queryFn: () => fetchDashboardCollection(() => financeApi.getReceivablePayables()),
+    enabled: canReadFinance,
     staleTime: 60000,
     retry: 1,
   });
@@ -201,6 +222,7 @@ export const DashboardPage: React.FC = () => {
   } = useQuery({
     queryKey: ['cropSeasonsDashboard', coopKey],
     queryFn: () => fetchDashboardCollection(() => fetchCropSeasons()),
+    enabled: canReadAgriculture,
     staleTime: 60000,
     retry: 1,
   });
@@ -222,6 +244,7 @@ export const DashboardPage: React.FC = () => {
   } = useQuery({
     queryKey: ['productsDashboard', coopKey],
     queryFn: () => fetchDashboardCollection(() => productApi.getProducts()),
+    enabled: canReadProducts,
     staleTime: 60000,
     retry: 1,
   });
@@ -237,7 +260,7 @@ export const DashboardPage: React.FC = () => {
         const res = await meetingApi.getMeetings();
         return Array.isArray(res) ? res : (res as any)?.data || [];
       }),
-    enabled: meetingsEnabled,
+    enabled: meetingsEnabled && canReadMembers,
     staleTime: 60000,
     retry: 1,
   });
@@ -435,7 +458,13 @@ export const DashboardPage: React.FC = () => {
             onNavigateToActionHub={() => setActiveTab('ACTION_HUB')}
           />
 
-          {/* 4 Primary Stat Cards Grid */}
+          {isPartialScope && (
+            <div className="bg-sky-50 border border-sky-200 text-sky-900 px-4 py-2.5 rounded-xl text-[12px] font-medium">
+              Bàn làm việc đang hiển thị các phân hệ thuộc phạm vi phân quyền của vai trò bạn đang đăng nhập (các phân hệ ngoài phạm vi được ẩn thay vì hiển thị số liệu trống).
+            </div>
+          )}
+
+          {/* Primary Stat Cards Grid (Role-scoped) */}
           <DashboardStatCards
             activeMembersCount={activeMembersCount}
             totalMembersCount={totalMembersCount}
@@ -445,38 +474,54 @@ export const DashboardPage: React.FC = () => {
             lowStockCount={lowStockCount}
             totalReceivablesAmount={totalReceivablesAmount}
             pendingReceivablesCount={pendingReceivablesCount}
+            canReadMembers={canReadMembers}
+            canReadAgriculture={canReadAgriculture}
+            canReadInventory={canReadInventory}
+            canReadFinance={canReadFinance}
           />
 
           {/* Row 1: Farm Plots VietGAP PHI Status & OCOP Certification Breakdown */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <DashboardFarmPlotsStatus
-              plots={plots}
-              isLoading={plotsLoading}
-            />
+          {(canReadAgriculture || canReadOcop) && (
+            <div className={`grid grid-cols-1 ${canReadAgriculture && canReadOcop ? 'lg:grid-cols-2' : ''} gap-4`}>
+              {canReadAgriculture && (
+                <DashboardFarmPlotsStatus
+                  plots={plots}
+                  isLoading={plotsLoading}
+                />
+              )}
 
-            <DashboardOcopBreakdown
-              ocopApplications={ocopApplications}
-              ocopDraftCount={ocopDraftCount}
-              ocopEvaluatingCount={ocopEvaluatingCount}
-              ocopCertifiedCount={ocopCertifiedCount}
-              ocopTotal={ocopTotal}
-            />
-          </div>
+              {canReadOcop && (
+                <DashboardOcopBreakdown
+                  ocopApplications={ocopApplications}
+                  ocopDraftCount={ocopDraftCount}
+                  ocopEvaluatingCount={ocopEvaluatingCount}
+                  ocopCertifiedCount={ocopCertifiedCount}
+                  ocopTotal={ocopTotal}
+                />
+              )}
+            </div>
+          )}
 
           {/* Row 2: Season Harvest & Quality KCS & Financial Health Flow */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <DashboardSeasonHarvestProgress
-              harvests={harvests}
-              isLoading={harvestsLoading}
-              activeSeasonName={activeSeason?.name || activeSeason?.season_name}
-            />
+          {(canReadAgriculture || canReadFinance) && (
+            <div className={`grid grid-cols-1 ${canReadAgriculture && canReadFinance ? 'lg:grid-cols-2' : ''} gap-4`}>
+              {canReadAgriculture && (
+                <DashboardSeasonHarvestProgress
+                  harvests={harvests}
+                  isLoading={harvestsLoading}
+                  activeSeasonName={activeSeason?.name || activeSeason?.season_name}
+                />
+              )}
 
-            <DashboardFinancialHealth
-              transactions={cashTransactions}
-              receivables={receivables}
-              isLoading={transactionsLoading}
-            />
-          </div>
+              {canReadFinance && (
+                <DashboardFinancialHealth
+                  transactions={cashTransactions}
+                  receivables={receivables}
+                  isLoading={transactionsLoading}
+                />
+              )}
+            </div>
+          )}
         </div>
       )}
 

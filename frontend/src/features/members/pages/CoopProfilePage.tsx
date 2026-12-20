@@ -16,6 +16,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/services/apiClient';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { useAuthStore } from '@/stores/authStore';
 import { useToast } from '@/components/ui/ToastNotification';
 import { CoopProfileEditModal } from '../components/CoopProfileEditModal';
 import { Cooperative } from '@/types/tenant';
@@ -24,8 +25,12 @@ import { formatCurrency } from '@/utils/formatters';
 export const CoopProfilePage: React.FC = () => {
   const queryClient = useQueryClient();
   const { setCooperative } = useTenantContextStore();
+  const { hasPermission } = useAuthStore();
   const { showToast } = useToast();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+
+  const canReadCapital = hasPermission('CAPITAL.READ');
+  const canReadMembers = hasPermission('MEMBER.READ');
 
   // 1. Fetch real cooperative profile from backend
   const { 
@@ -41,23 +46,25 @@ export const CoopProfilePage: React.FC = () => {
     staleTime: 60000,
   });
 
-  // 2. Fetch real capital statistics
+  // 2. Fetch real capital statistics (only if permitted)
   const { data: capitalSummary } = useQuery({
     queryKey: ['capital-summary'],
     queryFn: async () => {
       const res: any = await apiClient.get('/capital-contributions/summary');
       return res.data || res;
     },
+    enabled: canReadCapital,
     staleTime: 60000,
   });
 
-  // 3. Fetch real members count
+  // 3. Fetch real members count (only if permitted)
   const { data: membersMeta } = useQuery({
     queryKey: ['members-count-summary'],
     queryFn: async () => {
       const res: any = await apiClient.get('/members', { params: { per_page: 1 } });
       return res.data;
     },
+    enabled: canReadMembers,
     staleTime: 60000,
   });
 

@@ -34,11 +34,11 @@ export const ProfitPage: React.FC = () => {
   const { user, hasRole } = useAuthStore();
   const permissions = user?.permissions || [];
   const canManageSurplus =
-    hasRole(['HTX_OWNER', 'ACCOUNTANT', 'HTX_ACCOUNTANT', 'SYSTEM_ADMIN']) ||
+    hasRole(['HTX_OWNER', 'HTX_DIRECTOR', 'ACCOUNTANT', 'SYSTEM_ADMIN']) ||
     permissions.includes('FINANCE.CREATE') ||
     permissions.includes('FINANCE.UPDATE');
   const canApproveSurplus =
-    hasRole(['HTX_OWNER', 'BOARD_OF_CONTROL', 'SYSTEM_ADMIN']) ||
+    (!hasRole(['SYSTEM_ADMIN']) && hasRole(['HTX_OWNER', 'HTX_DIRECTOR'])) ||
     permissions.includes('FINANCE.TRANSACTION.APPROVE');
 
   const [selectedPlanId, setSelectedPlanId] = useState<string>('');
