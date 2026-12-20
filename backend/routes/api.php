@@ -492,10 +492,12 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
 
     // Audit Query & Traceability APIs (Section 33 of 12_API_SPECIFICATION.md)
     Route::get('/audit-logs', [AuditLogController::class, 'index'])->name('api.audit-logs.index');
+    Route::get('/audit-logs/summary', [AuditLogController::class, 'summary'])->name('api.audit-logs.summary');
     Route::get('/audit-logs/verify/hash-chain', [AuditLogController::class, 'verifyHashChain'])->name('api.audit-logs.verify.hash-chain');
-    Route::get('/audit-logs/{id}', [AuditLogController::class, 'show'])->name('api.audit-logs.show');
+    Route::get('/audit-logs/trace/entity', [AuditLogController::class, 'traceEntity'])->name('api.audit-logs.trace.entity');
     Route::get('/audit-logs/trace/ocop/{applicationId}', [AuditLogController::class, 'traceOcop'])->name('api.audit-logs.trace.ocop');
     Route::get('/audit-logs/trace/member/{id}', [AuditLogController::class, 'traceMember'])->name('api.audit-logs.trace.member');
+    Route::get('/audit-logs/{id}', [AuditLogController::class, 'show'])->name('api.audit-logs.show');
 
     // Reports & Dashboard APIs (Section 34 of 12_API_SPECIFICATION.md)
     Route::get('/reports/dashboard', [ReportController::class, 'dashboard'])->name('api.reports.dashboard');

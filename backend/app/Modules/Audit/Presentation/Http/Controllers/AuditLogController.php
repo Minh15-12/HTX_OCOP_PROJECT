@@ -23,30 +23,27 @@ class AuditLogController extends BaseController
             return $this->error('FORBIDDEN', 'Bạn không có quyền xem nhật ký kiểm toán hệ thống', status: 403);
         }
 
+        $scopeResolution = $this->resolveCooperativeScope($request);
+        if ($scopeResolution instanceof JsonResponse) {
+            return $scopeResolution;
+        }
+
         $filters = $request->only([
             'entity_type',
             'entity_id',
             'actor_id',
             'user_id',
-            'cooperative_id',
             'action',
+            'module',
+            'severity',
+            'search',
+            'request_id',
             'date_from',
             'date_to',
         ]);
+        $filters['cooperative_id'] = $scopeResolution;
 
-        // Tenant scope filtering locked to TenantContext when active
-        $user = auth()->user();
-        if ($this->tenantContext->hasTenant()) {
-            $scopedCoopId = $this->tenantContext->getCooperativeId();
-            if (!empty($filters['cooperative_id']) && $filters['cooperative_id'] !== $scopedCoopId) {
-                return $this->error('UNAUTHORIZED_TENANT_ACCESS', 'Bạn không có quyền xem nhật ký kiểm toán của Hợp tác xã khác', status: 403);
-            }
-            $filters['cooperative_id'] = $scopedCoopId;
-        } elseif ($user && $user->cooperative_id && empty($filters['cooperative_id'])) {
-            $filters['cooperative_id'] = $user->cooperative_id;
-        }
-
-        $perPage = (int) $request->get('per_page', 15);
+        $perPage = max(1, min(100, (int) $request->get('per_page', 20)));
         $paginator = $this->auditQueryService->listAuditEvents($filters, $perPage);
 
         return $this->success(
@@ -63,13 +60,40 @@ class AuditLogController extends BaseController
         );
     }
 
-    public function show(string $id): JsonResponse
+    public function summary(Request $request): JsonResponse
+    {
+        if (!Gate::allows('AUDIT.READ')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem tổng hợp kiểm toán hệ thống', status: 403);
+        }
+
+        $scopeResolution = $this->resolveCooperativeScope($request);
+        if ($scopeResolution instanceof JsonResponse) {
+            return $scopeResolution;
+        }
+
+        $filters = $request->only(['date_from', 'date_to']);
+        $filters['cooperative_id'] = $scopeResolution;
+
+        $summary = $this->auditQueryService->getAuditSummary($filters);
+
+        return $this->success(
+            data: $summary,
+            message: 'Tải tổng hợp trạng thái kiểm toán hệ thống thành công'
+        );
+    }
+
+    public function show(Request $request, string $id): JsonResponse
     {
         if (!Gate::allows('AUDIT.READ')) {
             return $this->error('FORBIDDEN', 'Bạn không có quyền xem chi tiết nhật ký kiểm toán', status: 403);
         }
 
-        $event = $this->auditQueryService->getAuditEvent($id);
+        $scopeResolution = $this->resolveCooperativeScope($request);
+        if ($scopeResolution instanceof JsonResponse) {
+            return $scopeResolution;
+        }
+
+        $event = $this->auditQueryService->getAuditEvent($id, $scopeResolution);
 
         return $this->success(
             data: new AuditLogResource($event),
@@ -77,13 +101,18 @@ class AuditLogController extends BaseController
         );
     }
 
-    public function traceOcop(string $applicationId): JsonResponse
+    public function traceOcop(Request $request, string $applicationId): JsonResponse
     {
         if (!Gate::allows('AUDIT.READ')) {
             return $this->error('FORBIDDEN', 'Bạn không có quyền truy vết chuỗi lịch sử hồ sơ OCOP', status: 403);
         }
 
-        $traceData = $this->auditQueryService->traceOcopApplication($applicationId);
+        $scopeResolution = $this->resolveCooperativeScope($request);
+        if ($scopeResolution instanceof JsonResponse) {
+            return $scopeResolution;
+        }
+
+        $traceData = $this->auditQueryService->traceOcopApplication($applicationId, $scopeResolution);
 
         return $this->success(
             data: $traceData,
@@ -91,17 +120,50 @@ class AuditLogController extends BaseController
         );
     }
 
-    public function traceMember(string $memberId): JsonResponse
+    public function traceMember(Request $request, string $memberId): JsonResponse
     {
         if (!Gate::allows('AUDIT.READ')) {
             return $this->error('FORBIDDEN', 'Bạn không có quyền truy vết chuỗi lịch sử xã viên', status: 403);
         }
 
-        $traceData = $this->auditQueryService->traceMember($memberId);
+        $scopeResolution = $this->resolveCooperativeScope($request);
+        if ($scopeResolution instanceof JsonResponse) {
+            return $scopeResolution;
+        }
+
+        $traceData = $this->auditQueryService->traceMember($memberId, $scopeResolution);
 
         return $this->success(
             data: $traceData,
             message: 'Truy vết chuỗi lịch sử dữ liệu xã viên thành công'
+        );
+    }
+
+    public function traceEntity(Request $request): JsonResponse
+    {
+        if (!Gate::allows('AUDIT.READ')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền truy vết chuỗi lịch sử đối tượng', status: 403);
+        }
+
+        $validated = $request->validate([
+            'entity_type' => ['required', 'string', 'max:100'],
+            'entity_id' => ['required', 'string', 'max:255'],
+        ]);
+
+        $scopeResolution = $this->resolveCooperativeScope($request);
+        if ($scopeResolution instanceof JsonResponse) {
+            return $scopeResolution;
+        }
+
+        $traceData = $this->auditQueryService->traceEntity(
+            $validated['entity_type'],
+            $validated['entity_id'],
+            $scopeResolution
+        );
+
+        return $this->success(
+            data: $traceData,
+            message: 'Truy vết chuỗi lịch sử đối tượng thành công'
         );
     }
 
@@ -111,23 +173,44 @@ class AuditLogController extends BaseController
             return $this->error('FORBIDDEN', 'Bạn không có quyền kiểm tra tính toàn vẹn chuỗi kiểm toán', status: 403);
         }
 
-        $coopId = $request->query('cooperative_id');
-        $user = auth()->user();
-        if ($this->tenantContext->hasTenant()) {
-            $scopedCoopId = $this->tenantContext->getCooperativeId();
-            if (!empty($coopId) && $coopId !== $scopedCoopId) {
-                return $this->error('UNAUTHORIZED_TENANT_ACCESS', 'Bạn không có quyền kiểm tra chuỗi kiểm toán của Hợp tác xã khác', status: 403);
-            }
-            $coopId = $scopedCoopId;
-        } elseif ($user && $user->cooperative_id && empty($coopId)) {
-            $coopId = $user->cooperative_id;
+        $scopeResolution = $this->resolveCooperativeScope($request);
+        if ($scopeResolution instanceof JsonResponse) {
+            return $scopeResolution;
         }
 
-        $result = $this->auditQueryService->verifyHashChain($coopId);
+        $result = $this->auditQueryService->verifyHashChain($scopeResolution);
 
         return $this->success(
             data: $result,
             message: 'Kiểm tra tính toàn vẹn chuỗi khối kiểm toán SHA-256 thành công'
         );
+    }
+
+    /**
+     * Enforce strict tenant scope from authenticated TenantContext / User rather than trusting client cooperative_id.
+     */
+    private function resolveCooperativeScope(Request $request): string|JsonResponse|null
+    {
+        $requestedCoopId = $request->query('cooperative_id');
+        $user = auth()->user();
+
+        if ($this->tenantContext->hasTenant()) {
+            $scopedCoopId = $this->tenantContext->getCooperativeId();
+            if (!empty($requestedCoopId) && $requestedCoopId !== $scopedCoopId) {
+                return $this->error(
+                    'UNAUTHORIZED_TENANT_ACCESS',
+                    'Bạn không có quyền xem nhật ký kiểm toán của Hợp tác xã khác',
+                    status: 403
+                );
+            }
+
+            return $scopedCoopId;
+        }
+
+        if ($user && $user->cooperative_id && empty($requestedCoopId)) {
+            return $user->cooperative_id;
+        }
+
+        return is_string($requestedCoopId) && $requestedCoopId !== '' ? $requestedCoopId : null;
     }
 }

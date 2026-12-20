@@ -6,27 +6,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Modules\Audit\Domain\Events\AuditEventCreated;
+use Modules\Audit\Domain\Support\AuditMetadataClassifier;
 use Modules\Audit\Infrastructure\Persistence\Models\AuditEventModel;
 
 class AuditService
 {
-    private const CRITICAL_TRANSACTIONAL_ACTIONS = [
-        'STOCK_RECEIPT_APPROVED',
-        'STOCK_ISSUE_APPROVED',
-        'STOCK_COUNT_APPROVED',
-        'CASH_TRANSACTION_APPROVED',
-        'CASH_TRANSACTION_POSTED',
-        'CASH_TRANSACTION_REVERSED',
-        'ACCOUNTING_PERIOD_CLOSED',
-        'DEBT_SETTLEMENT_CREATED',
-        'SEASON_HARVEST_SETTLEMENT_COMPLETED',
-        'CAPITAL_CONTRIBUTION_CREATED',
-        'SURPLUS_DISTRIBUTION_EXECUTED',
-        'OCOP_APPLICATION_SUBMITTED',
-        'FINAL_DECISION_APPROVED',
-        'ROLE_PERMISSIONS_UPDATED',
-        'SYSTEM_BACKUP_RESTORED',
-    ];
+    private const CRITICAL_TRANSACTIONAL_ACTIONS = AuditMetadataClassifier::CRITICAL_TRANSACTIONAL_ACTIONS;
 
     public function log(
         string $action,

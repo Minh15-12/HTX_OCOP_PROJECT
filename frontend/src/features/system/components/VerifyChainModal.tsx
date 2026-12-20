@@ -22,18 +22,28 @@ interface VerifyChainModalProps {
   isOpen: boolean;
   onClose: () => void;
   logs: AuditLogItem[];
+  totalBlocks?: number;
+  initialResult?: HashChainVerificationResult | null;
 }
 
 export const VerifyChainModal: React.FC<VerifyChainModalProps> = ({
   isOpen,
   onClose,
   logs,
+  totalBlocks,
+  initialResult = null,
 }) => {
   const reportRef = useRef<HTMLDivElement>(null);
   const [isVerifying, setIsVerifying] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
-  const [verifiedResult, setVerifiedResult] = useState<HashChainVerificationResult | null>(null);
+  const [verifiedResult, setVerifiedResult] = useState<HashChainVerificationResult | null>(initialResult);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen && initialResult && !verifiedResult) {
+      setVerifiedResult(initialResult);
+    }
+  }, [isOpen, initialResult, verifiedResult]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -144,7 +154,7 @@ export const VerifyChainModal: React.FC<VerifyChainModalProps> = ({
               </div>
               <div className="space-y-1">
                 <h4 className="text-sm font-bold text-slate-900">
-                  Sẵn sàng quét {logs.length} bản ghi Audit Trail
+                  Sẵn sàng quét {(totalBlocks ?? logs.length).toLocaleString('vi-VN')} bản ghi Audit Trail
                 </h4>
                 <p className="text-xs text-slate-500 max-w-sm mx-auto">
                   Hệ thống sẽ đối soát từng khối thay đổi trạng thái, con trỏ chuỗi băm cha-con và chữ ký số SHA-256 để phát hiện mọi hành vi can thiệp trái phép.
