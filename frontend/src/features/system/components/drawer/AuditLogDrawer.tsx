@@ -7,6 +7,7 @@ import { AuditLogDrawerHeader } from './AuditLogDrawerHeader';
 import { AuditLogTabDiff } from './tabs/AuditLogTabDiff';
 import { AuditLogTabSecurity } from './tabs/AuditLogTabSecurity';
 import { AuditLogTabTimeline } from './tabs/AuditLogTabTimeline';
+import { Drawer } from '@/components/ui/Drawer';
 
 export type AuditLogDrawerTab = 'diff' | 'security' | 'timeline';
 
@@ -79,17 +80,12 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs transition-opacity duration-300"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Drawer slide-over */}
-      <div className="fixed inset-y-0 right-0 flex max-w-full pl-6 sm:pl-10">
-        <div className="w-screen max-w-2xl bg-white shadow-2xl flex flex-col border-l border-slate-200 animate-slide-left">
+    <Drawer
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel="Chi tiết nhật ký kiểm toán"
+      size="2xl"
+    >
           {/* Header */}
           <AuditLogDrawerHeader
             log={displayLog}
@@ -141,8 +137,6 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
               />
             )}
           </div>
-        </div>
-      </div>
-    </div>
+    </Drawer>
   );
 };

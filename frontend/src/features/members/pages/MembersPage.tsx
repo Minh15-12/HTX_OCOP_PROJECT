@@ -35,7 +35,12 @@ export const MembersPage: React.FC = () => {
   const {
     members,
     loadingMembers,
+    membersError,
+    membersErrorDetail,
+    refetchMembers,
     transactions,
+    transactionsError,
+    refetchTransactions,
     setTransactions,
     toast,
     triggerToast,
@@ -118,8 +123,49 @@ export const MembersPage: React.FC = () => {
     );
   }
 
+  if (membersError) {
+    const errMsg =
+      (membersErrorDetail as any)?.message ||
+      'Không thể tải danh sách xã viên từ máy chủ. Vui lòng thử lại.';
+    return (
+      <div
+        role="alert"
+        className="max-w-xl mx-auto my-12 p-6 bg-rose-50 border border-rose-200 rounded-2xl text-center space-y-3"
+      >
+        <AlertCircle className="w-8 h-8 text-rose-600 mx-auto" />
+        <h2 className="text-base font-extrabold text-rose-900">Không thể tải dữ liệu xã viên</h2>
+        <p className="text-xs text-rose-700">{errMsg}</p>
+        <button
+          type="button"
+          onClick={() => {
+            refetchMembers();
+            refetchTransactions();
+          }}
+          className="px-4 py-2 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-xs font-bold cursor-pointer"
+        >
+          Thử lại
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 pb-12">
+      {transactionsError && (
+        <div
+          role="alert"
+          className="bg-amber-50 border border-amber-200 text-amber-900 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between gap-2"
+        >
+          <span>Chưa thể tải lịch sử giao dịch góp vốn từ máy chủ.</span>
+          <button
+            type="button"
+            onClick={() => refetchTransactions()}
+            className="px-2.5 py-1 bg-white border border-amber-300 rounded-md text-amber-800 hover:bg-amber-100 cursor-pointer"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
       {/* Toast Notification Floating */}
       {toast && (
         <div

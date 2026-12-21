@@ -4,6 +4,7 @@ import { CashTransaction } from '@/services/financeApi';
 import { CashTransactionDrawerHeader } from './CashTransactionDrawerHeader';
 import { CashTransactionTabAccounting } from './tabs/CashTransactionTabAccounting';
 import { CashTransactionTabVoucher } from './tabs/CashTransactionTabVoucher';
+import { Drawer } from '@/components/ui/Drawer';
 
 export type CashTransactionDrawerTab = 'accounting' | 'voucher';
 
@@ -22,17 +23,6 @@ export const CashTransactionDrawer: React.FC<CashTransactionDrawerProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<CashTransactionDrawerTab>('accounting');
 
-  // Close on ESC
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
   // Reset tab when transaction changes
   useEffect(() => {
     if (transaction) {
@@ -48,17 +38,12 @@ export const CashTransactionDrawer: React.FC<CashTransactionDrawerProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-300"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Drawer slide-over */}
-      <div className="fixed inset-y-0 right-0 flex max-w-full pl-10">
-        <div className="w-screen max-w-xl bg-white shadow-2xl flex flex-col border-l border-slate-200 animate-slide-left">
+    <Drawer
+      isOpen={isOpen && Boolean(transaction)}
+      onClose={onClose}
+      ariaLabel="Chi tiết chứng từ thu chi"
+      size="xl"
+    >
           {/* Header */}
           <CashTransactionDrawerHeader
             transaction={transaction}
@@ -96,8 +81,6 @@ export const CashTransactionDrawer: React.FC<CashTransactionDrawerProps> = ({
             )}
             {activeTab === 'voucher' && <CashTransactionTabVoucher transaction={transaction} />}
           </div>
-        </div>
-      </div>
-    </div>
+    </Drawer>
   );
 };

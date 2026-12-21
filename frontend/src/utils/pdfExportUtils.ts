@@ -4,7 +4,6 @@
  * specially designed for users on laptops/desktops without physical printers connected.
  */
 
-import html2pdf from 'html2pdf.js';
 import { escapeHtml } from '@/utils/formatters';
 
 export interface ExportDocumentOptions {
@@ -312,6 +311,7 @@ export const exportPdfFromElement = async (
     },
   };
 
+  const { default: html2pdf } = await import('html2pdf.js');
   await html2pdf().from(element).set(opt).save();
 };
 

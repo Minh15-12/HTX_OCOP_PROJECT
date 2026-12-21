@@ -75,7 +75,13 @@ export function useFarmingLogsPageData() {
   const [activeTab, setActiveTab] = useState<LogbookTabKey>(
     paramTab && validTabs.includes(paramTab) ? paramTab : 'cover'
   );
+  const coopKey = activeCooperative?.id || 'default';
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
   const [selectedActivity, setSelectedActivity] = useState<string>('ALL');
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>(
     paramSeasonId || (globalSeasonId && globalSeasonId !== 'all' ? globalSeasonId : 'ALL')
@@ -185,11 +191,11 @@ export function useFarmingLogsPageData() {
     error: logsError,
     refetch: refetchLogs,
   } = useQuery<FarmingLog[]>({
-    queryKey: ['farming-logs', selectedSeasonId, search, selectedActivity],
+    queryKey: ['farming-logs', coopKey, selectedSeasonId, debouncedSearch, selectedActivity],
     queryFn: async () =>
       fetchFarmingLogs({
         crop_season_id: selectedSeasonId !== 'ALL' ? selectedSeasonId : undefined,
-        search: search.trim() || undefined,
+        search: debouncedSearch.trim() || undefined,
         activity_type: selectedActivity !== 'ALL' ? selectedActivity : undefined,
       }),
     enabled: seasons.length > 0 || selectedSeasonId !== 'ALL',

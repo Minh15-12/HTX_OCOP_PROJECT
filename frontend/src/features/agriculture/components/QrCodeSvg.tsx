@@ -41,9 +41,12 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({
   bgColor = '#ffffff',
 }) => {
   const { matrix, moduleCount } = useMemo(() => {
+    if (!value || !value.trim()) {
+      return { matrix: null, moduleCount: 0 };
+    }
     try {
       // Generate standard QR code structure with ECC level M
-      const qr = QRCode.create(value || 'https://htxtantien.vn', {
+      const qr = QRCode.create(value, {
         errorCorrectionLevel: 'M',
       });
       const count = qr.modules.size;
@@ -66,6 +69,19 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({
   }, [value]);
 
   // Include 2-module quiet zone around the symbol for high-contrast optical edge detection
+  if (!matrix || moduleCount === 0) {
+    return (
+      <div
+        style={{ width: size, height: size }}
+        className={`flex items-center justify-center rounded border border-dashed border-slate-300 bg-slate-50 text-[10px] font-medium text-slate-500 text-center p-1 ${className}`}
+        role="img"
+        aria-label="Chưa có dữ liệu mã QR"
+      >
+        Chưa có mã QR
+      </div>
+    );
+  }
+
   const margin = 2;
   const totalGrid = moduleCount + margin * 2;
   const cellSize = 100 / totalGrid;

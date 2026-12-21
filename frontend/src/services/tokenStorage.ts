@@ -19,21 +19,42 @@ const SESSION_CACHE_PREFIXES = [
   'htx_auth_refresh_lock',
 ];
 
+const getSafeSessionStorage = (): Storage | null =>
+  typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+
+const getAuthStorage = (remember: boolean): Storage =>
+  remember ? localStorage : (getSafeSessionStorage() ?? localStorage);
+
+const readFromEitherStorage = (key: string): string | null =>
+  localStorage.getItem(key) ?? getSafeSessionStorage()?.getItem(key) ?? null;
+
+const removeFromBothStorages = (key: string): void => {
+  localStorage.removeItem(key);
+  getSafeSessionStorage()?.removeItem(key);
+};
+
 export const tokenStorage = {
-  getToken(): string | null {
-    return localStorage.getItem(TOKEN_KEY);
+  isPersistentSession(): boolean {
+    return localStorage.getItem(TOKEN_KEY) !== null;
   },
 
-  setToken(token: string): void {
-    localStorage.setItem(TOKEN_KEY, token);
+  getToken(): string | null {
+    return readFromEitherStorage(TOKEN_KEY);
+  },
+
+  setToken(token: string, remember?: boolean): void {
+    const sess = getSafeSessionStorage();
+    const usePersistent = remember ?? (sess === null || sess.getItem(TOKEN_KEY) === null);
+    removeFromBothStorages(TOKEN_KEY);
+    getAuthStorage(usePersistent).setItem(TOKEN_KEY, token);
   },
 
   removeToken(): void {
-    localStorage.removeItem(TOKEN_KEY);
+    removeFromBothStorages(TOKEN_KEY);
   },
 
   getUser(): User | null {
-    const data = localStorage.getItem(USER_KEY);
+    const data = readFromEitherStorage(USER_KEY);
     if (!data) return null;
     try {
       return JSON.parse(data);
@@ -42,16 +63,20 @@ export const tokenStorage = {
     }
   },
 
-  setUser(user: User): void {
-    localStorage.setItem(USER_KEY, JSON.stringify(user));
+  setUser(user: User, remember?: boolean): void {
+    const sess = getSafeSessionStorage();
+    const usePersistent =
+      remember ?? (sess === null || (sess.getItem(TOKEN_KEY) === null && sess.getItem(USER_KEY) === null));
+    removeFromBothStorages(USER_KEY);
+    getAuthStorage(usePersistent).setItem(USER_KEY, JSON.stringify(user));
   },
 
   removeUser(): void {
-    localStorage.removeItem(USER_KEY);
+    removeFromBothStorages(USER_KEY);
   },
 
   getCooperative(): Cooperative | null {
-    const data = localStorage.getItem(COOP_KEY);
+    const data = readFromEitherStorage(COOP_KEY);
     if (!data) return null;
     try {
       return JSON.parse(data);
@@ -60,12 +85,16 @@ export const tokenStorage = {
     }
   },
 
-  setCooperative(cooperative: Cooperative): void {
-    localStorage.setItem(COOP_KEY, JSON.stringify(cooperative));
+  setCooperative(cooperative: Cooperative, remember?: boolean): void {
+    const sess = getSafeSessionStorage();
+    const usePersistent =
+      remember ?? (sess === null || (sess.getItem(TOKEN_KEY) === null && sess.getItem(COOP_KEY) === null));
+    removeFromBothStorages(COOP_KEY);
+    getAuthStorage(usePersistent).setItem(COOP_KEY, JSON.stringify(cooperative));
   },
 
   removeCooperative(): void {
-    localStorage.removeItem(COOP_KEY);
+    removeFromBothStorages(COOP_KEY);
   },
 
   getTenantSuffix(overrideCoopId?: string | null): string {
@@ -101,9 +130,9 @@ export const tokenStorage = {
   },
 
   clearAll(): void {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
-    localStorage.removeItem(COOP_KEY);
+    removeFromBothStorages(TOKEN_KEY);
+    removeFromBothStorages(USER_KEY);
+    removeFromBothStorages(COOP_KEY);
     this.clearTenantCaches();
   },
 };

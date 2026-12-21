@@ -15,6 +15,7 @@ import {
 import { getMembersFromApi } from '@/services/memberService';
 import { fetchCropSeasons } from '@/services/cropSeasonApi';
 import { useAuthStore } from '@/stores/authStore';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useToast } from '@/components/ui/ToastNotification';
 
 export type FinanceTab = 'cashbook' | 'debts' | 'settlements' | 'journal' | 'books' | 'periods';
@@ -26,6 +27,8 @@ export const useFinanceData = () => {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user, hasRole, hasPermission } = useAuthStore();
+  const { activeCooperative } = useTenantContextStore();
+  const coopKey = activeCooperative?.id || 'default';
 
   const urlTab = searchParams.get('tab') as FinanceTab | null;
   const initialTab: FinanceTab = urlTab && VALID_TABS.includes(urlTab) ? urlTab : 'cashbook';
@@ -108,50 +111,50 @@ export const useFinanceData = () => {
 
   // Queries (truthful errors, no silent mock fallback)
   const cashbookQuery = useQuery({
-    queryKey: ['cashTransactions', cashFilters],
+    queryKey: ['cashTransactions', coopKey, cashFilters],
     queryFn: () => financeApi.getCashTransactionsWithMeta(cashFilters),
   });
 
   const debtsQuery = useQuery({
-    queryKey: ['receivablePayables', debtFilters],
+    queryKey: ['receivablePayables', coopKey, debtFilters],
     queryFn: () => financeApi.getReceivablePayables(debtFilters),
   });
 
   const agingSummaryQuery = useQuery({
-    queryKey: ['debtAgingSummary', debtFilters],
+    queryKey: ['debtAgingSummary', coopKey, debtFilters],
     queryFn: () => financeApi.getDebtAgingSummary(debtFilters),
   });
 
   const settlementsQuery = useQuery({
-    queryKey: ['harvestSettlements', settlementFilters],
+    queryKey: ['harvestSettlements', coopKey, settlementFilters],
     queryFn: () => financeApi.getHarvestSettlements(settlementFilters),
   });
 
   const periodsQuery = useQuery({
-    queryKey: ['accountingPeriods'],
+    queryKey: ['accountingPeriods', coopKey],
     queryFn: () => financeApi.getAccountingPeriods(),
   });
 
   const journalQuery = useQuery({
-    queryKey: ['journalEntries', journalFilters],
+    queryKey: ['journalEntries', coopKey, journalFilters],
     queryFn: () => financeApi.getJournalEntries(journalFilters),
     enabled: activeTab === 'journal',
   });
 
   const membersQuery = useQuery({
-    queryKey: ['members'],
+    queryKey: ['members', coopKey],
     queryFn: () => getMembersFromApi(),
     enabled: hasPermission('MEMBER.READ'),
   });
 
   const seasonsQuery = useQuery({
-    queryKey: ['cropSeasons'],
+    queryKey: ['cropSeasons', coopKey],
     queryFn: () => fetchCropSeasons(),
     enabled: hasPermission('AGRICULTURE.READ'),
   });
 
   const kpisQuery = useQuery({
-    queryKey: ['financeKpis'],
+    queryKey: ['financeKpis', coopKey],
     queryFn: () => financeApi.getFinanceKpis(),
   });
 

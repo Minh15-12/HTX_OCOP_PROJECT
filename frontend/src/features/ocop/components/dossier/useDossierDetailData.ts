@@ -17,7 +17,13 @@ export function useDossierDetailData() {
   const queryClient = useQueryClient();
   const { id } = useParams();
 
-  const { data: apiDossier, isLoading: loadingDossier } = useQuery<OcopDossierItem>({
+  const {
+    data: apiDossier,
+    isLoading: loadingDossier,
+    isError: isErrorDossier,
+    error: dossierError,
+    refetch: refetchDossier,
+  } = useQuery<OcopDossierItem>({
     queryKey: ['ocop-dossier', id],
     queryFn: () => ocopServiceFull.getDossierDetail(id || ''),
     enabled: !!id,
@@ -136,6 +142,9 @@ export function useDossierDetailData() {
     },
     onError: (err: any) => {
       console.warn('Auto-save self assessment warning:', err);
+      const msg = err?.message || 'Không thể lưu điểm tự đánh giá. Vui lòng thử lại.';
+      setToastMessage(`Lỗi lưu điểm: ${msg}`);
+      setTimeout(() => setToastMessage(null), 4000);
     },
   });
 
@@ -427,6 +436,9 @@ export function useDossierDetailData() {
     queryClient,
     dossier,
     loadingDossier,
+    isErrorDossier,
+    dossierError,
+    refetchDossier,
     allEvidences,
     activeTab,
     setActiveTab,

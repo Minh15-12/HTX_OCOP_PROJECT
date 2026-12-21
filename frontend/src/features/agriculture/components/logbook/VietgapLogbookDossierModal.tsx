@@ -181,8 +181,8 @@ export const VietgapLogbookDossierModal: React.FC<VietgapLogbookDossierModalProp
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-2 sm:p-4 backdrop-blur-sm animate-fade-in text-slate-800">
-      <div className="relative w-full max-w-5xl max-h-[96vh] bg-slate-100 rounded-3xl shadow-2xl border border-slate-300 flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-2 sm:p-4 backdrop-blur-sm animate-fade-in text-slate-800 print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible">
+      <div className="relative w-full max-w-5xl max-h-[96vh] bg-slate-100 rounded-3xl shadow-2xl border border-slate-300 flex flex-col overflow-hidden print:max-h-none print:max-w-none print:w-full print:overflow-visible print:shadow-none print:border-none print:rounded-none print:bg-white">
         {/* Top Control Bar (Screen Only - Hidden in Print) */}
         <div className="print:hidden px-6 py-4 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2">

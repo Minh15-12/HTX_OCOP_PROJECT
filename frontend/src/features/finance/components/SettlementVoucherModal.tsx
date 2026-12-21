@@ -164,7 +164,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-fade-in text-[13px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-fade-in text-[13px] print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -182,7 +182,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
           }
         }
       `}</style>
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto print:shadow-none print:border-none">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto print:max-h-none print:max-w-none print:w-full print:overflow-visible print:shadow-none print:border-none print:rounded-none print:p-0">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between border-b pb-3 border-slate-200 gap-2 print:hidden">
           <div className="flex items-center gap-2 text-emerald-800">
@@ -248,7 +248,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
                 {activeCooperative?.legal_name || 'HỢP TÁC XÃ NÔNG NGHIỆP CÔNG NGHỆ CAO'}
               </div>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Mã số thuế: {activeCooperative?.tax_code || '5801452291'} • Hotline: {activeCooperative?.phone || activeCooperative?.phone_number || '0263 3822 555'}
+                Mã số thuế: {activeCooperative?.tax_code || '—'} • Hotline: {activeCooperative?.phone || activeCooperative?.phone_number || '—'}
               </p>
             </div>
             <div className="text-right font-mono text-xs">

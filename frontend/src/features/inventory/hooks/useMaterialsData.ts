@@ -111,43 +111,80 @@ export function useMaterialsData() {
     setTimeout(() => setToast(null), 4000);
   };
 
+  const coopKey = activeCooperative?.id || 'default';
+
   const {
     data: items = [],
     isLoading: loadingItems,
     isError: errorItems,
     refetch: refetchItems,
   } = useQuery({
-    queryKey: ['materials'],
+    queryKey: ['materials', coopKey],
     queryFn: () => inventoryApi.getMaterials(),
   });
 
   const { data: receipts = [], isLoading: loadingReceipts, isError: errorReceipts } = useQuery({
-    queryKey: ['stockReceipts'],
+    queryKey: ['stockReceipts', coopKey],
     queryFn: () => inventoryApi.getStockReceipts(),
   });
 
-  const { data: movements = [] } = useQuery({
-    queryKey: ['stockMovements'],
-    queryFn: () => inventoryApi.getStockMovements(),
-  });
-
   const { data: issues = [], isLoading: loadingIssues, isError: errorIssues } = useQuery({
-    queryKey: ['stockIssues'],
+    queryKey: ['stockIssues', coopKey],
     queryFn: () => inventoryApi.getStockIssues(),
   });
 
+  // Derive combined IN/OUT movements locally instead of firing duplicate GET /stock-receipts & /stock-issues
+  const movements = useMemo<StockReceipt[]>(() => {
+    const mappedIssues: StockReceipt[] = issues.map((issue) => {
+      const firstLine = issue.lines?.[0];
+      const totalQty = (issue.lines || []).reduce(
+        (sum: number, l: any) => sum + (Number(l?.quantity) || 0),
+        0
+      );
+      return {
+        id: issue.issueCode || issue.id,
+        rawId: issue.id,
+        status: issue.status,
+        type: 'OUT',
+        itemId: firstLine?.materialId || firstLine?.material_id || '',
+        itemName: firstLine?.materialName || firstLine?.material_name || issue.purpose || 'Vật tư xuất kho',
+        qty: totalQty || Number(firstLine?.quantity) || 0,
+        unit: firstLine?.unit || '',
+        unitPrice: Number(firstLine?.unitPrice ?? firstLine?.unit_price) || 0,
+        totalAmount: issue.totalAmount,
+        warehouseId: issue.warehouseId,
+        warehouseName: issue.warehouseName,
+        lines: issue.lines,
+        date: issue.issueDate || '',
+        note: issue.note || issue.purpose || '',
+        person: issue.memberName || issue.creatorName || 'Thủ kho',
+        createdBy: issue.createdBy,
+        approvedBy: issue.approvedBy,
+        approverName: issue.approverName,
+        seasonId: issue.cropSeasonId,
+        seasonName: issue.cropSeasonName,
+        memberName: issue.memberName,
+      };
+    });
+
+    return [
+      ...receipts.map((r) => ({ ...r, type: 'IN' as const })),
+      ...mappedIssues,
+    ].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  }, [receipts, issues]);
+
   const { data: batches = [], isLoading: loadingBatches } = useQuery({
-    queryKey: ['materialBatches'],
+    queryKey: ['materialBatches', coopKey],
     queryFn: () => inventoryApi.getMaterialBatches(),
   });
 
   const { data: counts = [], isLoading: loadingCounts } = useQuery({
-    queryKey: ['stockCounts'],
+    queryKey: ['stockCounts', coopKey],
     queryFn: () => inventoryApi.getStockCounts(),
   });
 
   const { data: pendingSummary } = useQuery({
-    queryKey: ['inventoryPendingSummary'],
+    queryKey: ['inventoryPendingSummary', coopKey],
     queryFn: () => inventoryApi.getPendingSummary(),
     staleTime: 20000,
   });

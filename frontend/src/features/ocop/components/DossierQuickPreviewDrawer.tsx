@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FileText, CheckCircle2, ChevronRight, FileCheck, X } from 'lucide-react';
+import { FileText, CheckCircle2, ChevronRight, FileCheck, X, Package } from 'lucide-react';
 import { OcopDossierItem } from '../../../services/ocopService';
 
 interface DossierQuickPreviewDrawerProps {
@@ -66,12 +66,16 @@ export const DossierQuickPreviewDrawer: React.FC<DossierQuickPreviewDrawerProps>
       {/* Header Product Card */}
       <div className="flex items-start justify-between border-b pb-4">
         <div className="flex items-center gap-3">
-          <div className="w-16 h-16 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
-            <img
-              src={dossier.productImage || 'https://images.unsplash.com/photo-1563565375-f3fdfdbefa83?auto=format&fit=crop&w=600&q=80'}
-              alt={dossier.productName}
-              className="w-full h-full object-cover"
-            />
+          <div className="w-16 h-16 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
+            {dossier.productImage ? (
+              <img
+                src={dossier.productImage}
+                alt={dossier.productName}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Package className="w-7 h-7 text-slate-400" aria-hidden="true" />
+            )}
           </div>
           <div>
             <h3 className="font-black text-slate-900 text-sm leading-tight">{dossier.productName}</h3>

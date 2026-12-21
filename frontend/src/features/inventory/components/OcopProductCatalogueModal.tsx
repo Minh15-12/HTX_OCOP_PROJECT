@@ -102,10 +102,10 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
-      <div className="relative w-full max-w-4xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-scale-in flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible">
+      <div className="relative w-full max-w-4xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden animate-scale-in flex flex-col max-h-[92vh] print:max-h-none print:max-w-none print:w-full print:overflow-visible print:shadow-none print:border-none print:rounded-none">
         {/* Header Modal */}
-        <div className="flex items-center justify-between px-6 py-4 bg-emerald-950 text-white shrink-0">
+        <div className="flex items-center justify-between px-6 py-4 bg-emerald-950 text-white shrink-0 print:hidden">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-emerald-500/20 flex items-center justify-center text-emerald-400">
               <Award className="w-5 h-5" />
@@ -120,6 +120,8 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Đóng"
             onClick={onClose}
             className="p-1.5 text-emerald-200/70 hover:text-white rounded-lg transition-colors cursor-pointer"
           >
@@ -128,7 +130,7 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
         </div>
 
         {/* Action Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3 bg-slate-50 border-b border-slate-200 text-xs shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3 bg-slate-50 border-b border-slate-200 text-xs shrink-0 print:hidden">
           <div className="flex items-center gap-2 text-slate-600 font-medium">
             <Building2 className="w-4 h-4 text-emerald-700" />
             <span>Chủ thể: <strong>{coopName}</strong> ({products.length} sản phẩm OCOP)</span>
@@ -169,7 +171,7 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
         </div>
 
         {/* Printable Preview Area */}
-        <div className="p-6 bg-slate-100 flex-1 overflow-y-auto flex justify-center">
+        <div className="p-6 bg-slate-100 flex-1 overflow-y-auto flex justify-center print:p-0 print:overflow-visible print:bg-white print:block">
           <div
             ref={printRef}
             id="ocop-catalogue-printable"
@@ -337,7 +339,7 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
         </div>
 
         {/* Footer Modal */}
-        <div className="px-6 py-3.5 bg-white border-t border-slate-200 flex items-center justify-between text-xs shrink-0">
+        <div className="px-6 py-3.5 bg-white border-t border-slate-200 flex items-center justify-between text-xs shrink-0 print:hidden">
           <div className="text-slate-500">
             Hỗ trợ in ấn trực tiếp hoặc tải file PDF gửi đối tác thương mại, siêu thị.
           </div>

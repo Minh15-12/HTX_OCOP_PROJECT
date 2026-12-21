@@ -30,22 +30,38 @@ import { CapitalVoucherModal } from '../components/CapitalVoucherModal';
 export const CapitalPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { activeCooperative } = useTenantContextStore();
+  const coopKey = activeCooperative?.id || 'default';
 
-  // TanStack React Query v5 Data Fetching
-  const { data: members = [], isLoading: loadingMembers } = useQuery<Member[]>({
-    queryKey: ['members'],
+  // TanStack React Query v5 Data Fetching (tenant-scoped)
+  const {
+    data: members = [],
+    isLoading: loadingMembers,
+    isError: membersError,
+    refetch: refetchMembers,
+  } = useQuery<Member[]>({
+    queryKey: ['members', coopKey],
     queryFn: () => getMembersFromApi(),
   });
 
-  const { data: transactions = [] } = useQuery<CapitalTransaction[]>({
-    queryKey: ['capital-contributions'],
+  const {
+    data: transactions = [],
+    isError: transactionsError,
+    refetch: refetchTransactions,
+  } = useQuery<CapitalTransaction[]>({
+    queryKey: ['capital-contributions', coopKey],
     queryFn: () => getCapitalContributionsApi(),
   });
 
-  const { data: summaryData = null } = useQuery<CapitalSummaryData | null>({
-    queryKey: ['capital-summary'],
+  const {
+    data: summaryData = null,
+    isError: summaryError,
+    refetch: refetchSummary,
+  } = useQuery<CapitalSummaryData | null>({
+    queryKey: ['capital-summary', coopKey],
     queryFn: () => getCapitalSummaryApi(),
   });
+
+  const hasCapitalError = membersError || transactionsError || summaryError;
 
   // Filter & Selected state
   const [searchParams] = useSearchParams();
@@ -197,6 +213,26 @@ export const CapitalPage: React.FC = () => {
 
   return (
     <div className="space-y-4 pb-12 animate-fade-in font-sans text-slate-700">
+      {hasCapitalError && (
+        <div
+          role="alert"
+          className="bg-rose-50 border border-rose-200 text-rose-800 px-4 py-3 rounded-xl text-xs font-semibold flex flex-wrap items-center justify-between gap-2"
+        >
+          <span>Chưa thể tải đầy đủ dữ liệu vốn góp từ máy chủ. Số liệu có thể chưa cập nhật.</span>
+          <button
+            type="button"
+            onClick={() => {
+              refetchMembers();
+              refetchTransactions();
+              refetchSummary();
+            }}
+            className="px-3 py-1 bg-white border border-rose-300 text-rose-700 hover:bg-rose-100 rounded-lg font-bold cursor-pointer"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
+
       {/* Toast Notification Floating */}
       {toast && (
         <div
@@ -229,7 +265,7 @@ export const CapitalPage: React.FC = () => {
         <div className="flex items-center gap-2">
           <div className="px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-700 flex items-center gap-2 shadow-xs">
             <Calendar className="w-4 h-4 text-emerald-600" />
-            <span>Niên độ 2025</span>
+            <span>Niên độ {new Date().getFullYear()}</span>
           </div>
 
           <button

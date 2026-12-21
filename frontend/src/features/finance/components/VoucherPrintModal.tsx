@@ -89,7 +89,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in print:p-0 print:bg-white">
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible">
       <style>{`
         @media print {
           body * { visibility: hidden; }
@@ -103,7 +103,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
           }
         }
       `}</style>
-      <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl border border-slate-200 text-slate-800 max-h-[92vh] overflow-y-auto print:max-h-none print:overflow-visible print:shadow-none print:border-none">
+      <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl border border-slate-200 text-slate-800 max-h-[92vh] overflow-y-auto print:max-h-none print:max-w-none print:overflow-visible print:shadow-none print:border-none print:rounded-none print:p-0">
         {/* Action Bar (Top) */}
         <div className="flex flex-wrap items-center justify-between border-b pb-3 border-slate-200 gap-2 print:hidden">
           <div className="flex items-center gap-2">

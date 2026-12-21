@@ -109,22 +109,13 @@ export const mapApiMemberToFrontend = (item: any): Member => {
 };
 
 export const getMembersFromApi = async (filters?: { search?: string; status?: string; member_type?: string; per_page?: number }): Promise<Member[]> => {
-  try {
-    const params = { per_page: 100, ...filters };
-    const res: any = await apiClient.get('/members', { params });
-    const rawList = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : null);
-    if (rawList !== null) {
-      const apiMembers = rawList.map(mapApiMemberToFrontend);
-      const deduplicated = deduplicateMembers(apiMembers);
-      saveMembersToStorage(deduplicated);
-      return deduplicated;
-    }
-  } catch (error) {
-    console.warn('Backend API connection warning, using local DB store:', error);
-  }
-
-  const stored = getStoredMembers();
-  return stored || [];
+  const params = { per_page: 100, ...filters };
+  const res: any = await apiClient.get('/members', { params });
+  const rawList = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
+  const apiMembers = rawList.map(mapApiMemberToFrontend);
+  const deduplicated = deduplicateMembers(apiMembers);
+  saveMembersToStorage(deduplicated);
+  return deduplicated;
 };
 
 export const createMemberApi = async (memberData: Partial<Member>): Promise<Member> => {

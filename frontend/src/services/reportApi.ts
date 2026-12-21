@@ -16,6 +16,8 @@ export interface DashboardMetrics {
   ocopStatusCounts: Record<string, number>;
   members?: {
     total_members: number;
+    active_members?: number;
+    pending_members?: number;
     total_capital_contribution: number;
   };
   finance?: {
@@ -23,19 +25,26 @@ export interface DashboardMetrics {
     total_expense: number;
     net_balance: number;
     total_receivables: number;
+    pending_receivables_count?: number;
     total_payables: number;
   };
   agriculture?: {
     total_plots: number;
     total_area_ha: number;
     active_crop_seasons: number;
+    active_season_name?: string | null;
+    pending_farming_logs_count?: number;
     total_harvests: number;
     total_harvest_kg: number;
   };
   inventory?: {
     total_inventory_value: number;
     total_materials: number;
+    low_stock_count?: number;
     total_warehouses: number;
+    pending_issues_count?: number;
+    pending_bom_issues_count?: number;
+    pending_receipts_count?: number;
   };
   products?: {
     total_products: number;

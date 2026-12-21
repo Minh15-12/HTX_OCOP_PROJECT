@@ -3,39 +3,57 @@ import { ArrowRight, Coins, TrendingUp, TrendingDown, Wallet, Building2, CreditC
 import { useNavigate } from 'react-router-dom';
 import { CashTransaction, ReceivablePayable } from '@/services/financeApi';
 
+interface DashboardFinancialHealthSummary {
+  totalIncome: number;
+  totalExpense: number;
+  netBalance: number;
+  totalReceivable: number;
+  totalPayable: number;
+}
+
 interface DashboardFinancialHealthProps {
   transactions?: CashTransaction[];
   receivables?: ReceivablePayable[];
+  summary?: DashboardFinancialHealthSummary;
   isLoading?: boolean;
 }
 
 export const DashboardFinancialHealth: React.FC<DashboardFinancialHealthProps> = ({
   transactions = [],
   receivables = [],
+  summary,
   isLoading = false,
 }) => {
   const navigate = useNavigate();
 
-  // Aggregate cash flow
-  const totalIncome = transactions
-    .filter((t) => t.transactionType === 'INCOME')
-    .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  // Aggregate cash flow (prefer server-aggregated summary when provided)
+  const totalIncome = summary
+    ? summary.totalIncome
+    : transactions
+        .filter((t) => t.transactionType === 'INCOME')
+        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-  const totalExpense = transactions
-    .filter((t) => t.transactionType === 'EXPENSE')
-    .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  const totalExpense = summary
+    ? summary.totalExpense
+    : transactions
+        .filter((t) => t.transactionType === 'EXPENSE')
+        .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
 
-  const netBalance = totalIncome - totalExpense;
+  const netBalance = summary ? summary.netBalance : totalIncome - totalExpense;
 
   // Receivables from supermarket / buyers
-  const totalReceivable = receivables
-    .filter((r) => r.debtType === 'RECEIVABLE')
-    .reduce((sum, r) => sum + (Number(r.remainingAmount) || 0), 0);
+  const totalReceivable = summary
+    ? summary.totalReceivable
+    : receivables
+        .filter((r) => r.debtType === 'RECEIVABLE')
+        .reduce((sum, r) => sum + (Number(r.remainingAmount) || 0), 0);
 
   // Payables to members / suppliers
-  const totalPayable = receivables
-    .filter((r) => r.debtType === 'PAYABLE')
-    .reduce((sum, r) => sum + (Number(r.remainingAmount) || 0), 0);
+  const totalPayable = summary
+    ? summary.totalPayable
+    : receivables
+        .filter((r) => r.debtType === 'PAYABLE')
+        .reduce((sum, r) => sum + (Number(r.remainingAmount) || 0), 0);
 
   const formatVND = (value: number) => {
     return new Intl.NumberFormat('vi-VN', {

@@ -28,16 +28,49 @@ export const DossierDetailPage: React.FC = () => {
     );
   }
 
-  if (!vm.dossier) {
+  if (vm.isErrorDossier || !vm.dossier) {
+    const err: any = vm.dossierError;
+    const status = err?.response?.status ?? err?.status;
+    const isNotFound = !vm.isErrorDossier || status === 404;
+    const isForbidden = status === 403;
+
     return (
-      <div className="p-8 text-center text-slate-500 max-w-xl mx-auto space-y-3">
-        <h3 className="text-base font-black text-slate-800">Không tìm thấy hồ sơ OCOP</h3>
-        <button
-          onClick={() => navigate('/ocop/dossiers')}
-          className="px-4 py-2 bg-emerald-700 text-white rounded-xl text-xs font-bold"
-        >
-          Quay lại danh sách hồ sơ
-        </button>
+      <div
+        role="alert"
+        className="my-12 p-8 text-center bg-white border border-slate-200 rounded-2xl shadow-subtle max-w-xl mx-auto space-y-3"
+      >
+        <h3 className="text-base font-black text-slate-900">
+          {isForbidden
+            ? 'Bạn không có quyền xem hồ sơ OCOP này'
+            : isNotFound
+            ? 'Không tìm thấy hồ sơ OCOP'
+            : 'Không thể tải thông tin hồ sơ OCOP'}
+        </h3>
+        <p className="text-xs text-slate-500">
+          {isForbidden
+            ? 'Hồ sơ có thể thuộc Hợp tác xã khác hoặc vượt ngoài phạm vi phân quyền của tài khoản hiện tại.'
+            : isNotFound
+            ? 'Hồ sơ có thể đã bị xóa hoặc mã đường dẫn không chính xác.'
+            : err?.message || 'Đã xảy ra lỗi kết nối máy chủ. Vui lòng thử lại.'}
+        </p>
+        <div className="flex items-center justify-center gap-2 pt-2">
+          {!isNotFound && !isForbidden && (
+            <button
+              type="button"
+              onClick={() => vm.refetchDossier()}
+              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer"
+            >
+              Thử lại
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => navigate('/ocop/dossiers')}
+            className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold cursor-pointer"
+          >
+            Quay lại danh sách hồ sơ
+          </button>
+        </div>
       </div>
     );
   }

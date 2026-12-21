@@ -12,6 +12,7 @@ import { apiClient } from '@/services/apiClient';
 import { fetchCropSeasons } from '@/services/cropSeasonApi';
 import { productApi } from '@/services/productApi';
 import { meetingApi } from '@/services/meetingApi';
+import { reportApi, DashboardMetrics } from '@/services/reportApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useAuthStore } from '@/stores/authStore';
 import { isOutOfScopeModulesEnabled } from '@/router/navigation';
@@ -54,30 +55,62 @@ export const DashboardPage: React.FC = () => {
   const canReadFinance = hasPermission('FINANCE.READ');
   const canReadOcop = hasPermission(['OCOP_APPLICATION.READ', 'OCOP.APPLICATION.VIEW', 'OCOP.READ']);
   const canReadProducts = hasPermission('PRODUCT.READ');
+  const canReadReport = hasPermission('REPORT.READ');
   const isPartialScope = !(canReadMembers && canReadAgriculture && canReadInventory && canReadFinance && canReadOcop);
 
   // Navigation Tab State
   const [activeTab, setActiveTab] = useState<'OVERVIEW' | 'ACTION_HUB'>('OVERVIEW');
 
-  // 1. Members Query
+  // Consolidated Dashboard Summary Query (replaces ~10 individual list requests on Tab 1 Overview)
   const {
-    data: members = EMPTY_MEMBERS,
-    isError: membersError,
-  } = useQuery<Member[]>({
-    queryKey: ['members', coopKey],
-    queryFn: () => fetchDashboardCollection(() => getMembersFromApi()),
-    enabled: canReadMembers,
+    data: dashboardSummary = null,
+    isLoading: summaryLoading,
+    isError: summaryError,
+  } = useQuery<DashboardMetrics | null>({
+    queryKey: ['dashboardSummary', coopKey],
+    queryFn: async () => {
+      try {
+        return await reportApi.getDashboardMetrics();
+      } catch (err: any) {
+        const status = err?.response?.status ?? err?.status;
+        if (status === 403 || status === 404) {
+          return null;
+        }
+        throw err;
+      }
+    },
+    enabled: canReadReport,
     staleTime: 60000,
     retry: 1,
   });
 
-  const activeMembersCount = members.filter((m) => m.status === 'ACTIVE').length;
-  const pendingMembersCount = members.filter(
-    (m) => m.status === 'DRAFT' || m.status === 'PROSPECTIVE'
-  ).length;
-  const totalMembersCount = members.length;
+  // Load heavy list queries on-demand for Action Hub, or as fallback when /reports/dashboard is unavailable
+  const loadDetailedLists = activeTab === 'ACTION_HUB' || !canReadReport || (!summaryLoading && !dashboardSummary);
 
-  // 2. Farm Plots Query
+  // 1. Members Query (deferred to Action Hub when /reports/dashboard is available)
+  const {
+    data: members = EMPTY_MEMBERS,
+    isLoading: membersLoading,
+    isError: membersError,
+  } = useQuery<Member[]>({
+    queryKey: ['members', coopKey],
+    queryFn: () => fetchDashboardCollection(() => getMembersFromApi()),
+    enabled: canReadMembers && loadDetailedLists,
+    staleTime: 60000,
+    retry: 1,
+  });
+
+  const activeMembersCount = dashboardSummary?.members?.active_members !== undefined
+    ? dashboardSummary.members.active_members
+    : members.filter((m) => m.status === 'ACTIVE').length;
+  const pendingMembersCount = dashboardSummary?.members?.pending_members !== undefined
+    ? dashboardSummary.members.pending_members
+    : members.filter((m) => m.status === 'DRAFT' || m.status === 'PROSPECTIVE' || m.status === 'PENDING').length;
+  const totalMembersCount = dashboardSummary?.members?.total_members !== undefined
+    ? dashboardSummary.members.total_members
+    : members.length;
+
+  // 2. Farm Plots Query (needed on Overview for per-plot PHI cards)
   const {
     data: plots = EMPTY_LIST,
     isLoading: plotsLoading,
@@ -90,21 +123,29 @@ export const DashboardPage: React.FC = () => {
     retry: 1,
   });
 
-  const totalPlotArea = plots.reduce((sum, p) => sum + (Number(p.area) || 0), 0);
+  const totalPlotArea = plots.length > 0
+    ? plots.reduce((sum, p) => sum + (Number(p.area) || 0), 0)
+    : Number(dashboardSummary?.agriculture?.total_area_ha ?? 0);
+  const totalPlotsCount = plots.length > 0
+    ? plots.length
+    : Number(dashboardSummary?.agriculture?.total_plots ?? 0);
 
-  // 3. Materials Query
+  // 3. Materials Query (deferred to Action Hub when /reports/dashboard is available)
   const {
     data: materials = EMPTY_LIST,
+    isLoading: materialsLoading,
     isError: materialsError,
   } = useQuery({
     queryKey: ['materials', coopKey],
     queryFn: () => fetchDashboardCollection(() => inventoryApi.getMaterials()),
-    enabled: canReadInventory,
+    enabled: canReadInventory && loadDetailedLists,
     staleTime: 60000,
     retry: 1,
   });
 
-  const lowStockCount = materials.filter((m) => m.stockQty < m.minSafetyStock).length;
+  const lowStockCount = dashboardSummary?.inventory?.low_stock_count !== undefined
+    ? dashboardSummary.inventory.low_stock_count
+    : materials.filter((m) => m.stockQty < m.minSafetyStock).length;
 
   const {
     data: pendingStockIssues = EMPTY_LIST,
@@ -116,7 +157,7 @@ export const DashboardPage: React.FC = () => {
         const res: any = await apiClient.get('/stock-issues', { params: { status: 'SUBMITTED', per_page: 25 } });
         return Array.isArray(res?.data?.data) ? res.data.data : res?.data || [];
       }),
-    enabled: canReadInventory,
+    enabled: canReadInventory && activeTab === 'ACTION_HUB',
     staleTime: 30000,
     retry: 1,
   });
@@ -131,7 +172,7 @@ export const DashboardPage: React.FC = () => {
         const res: any = await apiClient.get('/stock-receipts', { params: { status: 'SUBMITTED', per_page: 25 } });
         return Array.isArray(res?.data?.data) ? res.data.data : res?.data || [];
       }),
-    enabled: canReadInventory,
+    enabled: canReadInventory && activeTab === 'ACTION_HUB',
     staleTime: 30000,
     retry: 1,
   });
@@ -146,12 +187,12 @@ export const DashboardPage: React.FC = () => {
         const res: any = await apiClient.get('/farming-logs', { params: { status: 'SUBMITTED', per_page: 25 } });
         return Array.isArray(res?.data?.data) ? res.data.data : res?.data || [];
       }),
-    enabled: canReadAgriculture,
+    enabled: canReadAgriculture && activeTab === 'ACTION_HUB',
     staleTime: 30000,
     retry: 1,
   });
 
-  // 4. OCOP Applications Query
+  // 4. OCOP Applications Query (deferred to Action Hub when /reports/dashboard is available)
   const {
     data: ocopApplications = EMPTY_LIST,
     isError: ocopError,
@@ -162,23 +203,29 @@ export const DashboardPage: React.FC = () => {
         const res: any = await apiClient.get('/ocop/applications');
         return Array.isArray(res?.data) ? res.data : res?.data?.data || [];
       }),
-    enabled: canReadOcop,
+    enabled: canReadOcop && loadDetailedLists,
     staleTime: 60000,
     retry: 1,
   });
 
-  const ocopDraftCount = ocopApplications.filter((a: any) =>
-    ['DRAFT', 'READY_FOR_SUBMISSION'].includes(a.status)
-  ).length;
-  const ocopEvaluatingCount = ocopApplications.filter((a: any) =>
-    ['SUBMITTED', 'IN_REVIEW', 'EVALUATED'].includes(a.status)
-  ).length;
-  const ocopCertifiedCount = ocopApplications.filter((a: any) =>
-    ['APPROVED', 'CERTIFIED'].includes(a.status)
-  ).length;
-  const ocopTotal = ocopApplications.length;
+  const ocopStatusMap = dashboardSummary?.ocopApplications?.status_breakdown;
+  const sumStatuses = (statuses: string[]) =>
+    statuses.reduce((acc, s) => acc + Number(ocopStatusMap?.[s] ?? 0), 0);
 
-  // 5. Harvests Query (Harvest & KCS)
+  const ocopDraftCount = ocopStatusMap
+    ? sumStatuses(['DRAFT', 'READY_FOR_SUBMISSION'])
+    : ocopApplications.filter((a: any) => ['DRAFT', 'READY_FOR_SUBMISSION'].includes(a.status)).length;
+  const ocopEvaluatingCount = ocopStatusMap
+    ? sumStatuses(['SUBMITTED', 'IN_REVIEW', 'EVALUATED'])
+    : ocopApplications.filter((a: any) => ['SUBMITTED', 'IN_REVIEW', 'EVALUATED'].includes(a.status)).length;
+  const ocopCertifiedCount = ocopStatusMap
+    ? sumStatuses(['APPROVED', 'CERTIFIED'])
+    : ocopApplications.filter((a: any) => ['APPROVED', 'CERTIFIED'].includes(a.status)).length;
+  const ocopTotal = dashboardSummary?.ocopApplications?.total_applications !== undefined
+    ? dashboardSummary.ocopApplications.total_applications
+    : ocopApplications.length;
+
+  // 5. Harvests Query (needed on Overview for KCS Grade A/B/Brix breakdown)
   const {
     data: harvests = EMPTY_LIST,
     isLoading: harvestsLoading,
@@ -191,7 +238,7 @@ export const DashboardPage: React.FC = () => {
     retry: 1,
   });
 
-  // 6. Finance Cash Transactions & Receivables
+  // 6. Finance Cash Transactions & Receivables (deferred to Action Hub when /reports/dashboard is available)
   const {
     data: cashTransactions = EMPTY_LIST,
     isLoading: transactionsLoading,
@@ -199,57 +246,65 @@ export const DashboardPage: React.FC = () => {
   } = useQuery({
     queryKey: ['cashTransactionsDashboard', coopKey],
     queryFn: () => fetchDashboardCollection(() => financeApi.getCashTransactions()),
-    enabled: canReadFinance,
+    enabled: canReadFinance && loadDetailedLists,
     staleTime: 60000,
     retry: 1,
   });
 
   const {
     data: receivables = EMPTY_LIST,
+    isLoading: receivablesLoading,
     isError: receivablesError,
   } = useQuery({
     queryKey: ['receivablesDashboard', coopKey],
     queryFn: () => fetchDashboardCollection(() => financeApi.getReceivablePayables()),
-    enabled: canReadFinance,
+    enabled: canReadFinance && loadDetailedLists,
     staleTime: 60000,
     retry: 1,
   });
 
-  // 7. Dynamic Active Season
+  // 7. Dynamic Active Season (deferred when /reports/dashboard provides active_season_name)
   const {
     data: cropSeasons = EMPTY_LIST,
     isError: seasonsError,
   } = useQuery({
     queryKey: ['cropSeasonsDashboard', coopKey],
     queryFn: () => fetchDashboardCollection(() => fetchCropSeasons()),
-    enabled: canReadAgriculture,
+    enabled: canReadAgriculture && !dashboardSummary?.agriculture?.active_season_name && loadDetailedLists,
     staleTime: 60000,
     retry: 1,
   });
 
   const activeSeason = (cropSeasons as any[]).find((s) => s.status === 'ACTIVE') || (cropSeasons as any[])[0] || null;
+  const activeSeasonName =
+    dashboardSummary?.agriculture?.active_season_name ||
+    activeSeason?.name ||
+    activeSeason?.season_name ||
+    undefined;
 
-  const totalReceivablesAmount = receivables
-    .filter((r) => r.debtType === 'RECEIVABLE' && r.status !== 'SETTLED')
-    .reduce((sum, r) => sum + (Number(r.remainingAmount) || 0), 0);
+  const totalReceivablesAmount = dashboardSummary?.finance?.total_receivables !== undefined
+    ? dashboardSummary.finance.total_receivables
+    : receivables
+        .filter((r) => r.debtType === 'RECEIVABLE' && r.status !== 'SETTLED')
+        .reduce((sum, r) => sum + (Number(r.remainingAmount) || 0), 0);
 
-  const pendingReceivablesCount = receivables.filter(
-    (r) => r.debtType === 'RECEIVABLE' && r.status !== 'SETTLED'
-  ).length;
+  const pendingReceivablesCount = dashboardSummary?.finance?.pending_receivables_count !== undefined
+    ? dashboardSummary.finance.pending_receivables_count
+    : receivables.filter((r) => r.debtType === 'RECEIVABLE' && r.status !== 'SETTLED').length;
 
-  // 8. OCOP Products Query (Theo dõi chu kỳ 36 tháng QĐ 148 & 1489)
+  // 8. OCOP Products Query (deferred to Action Hub)
   const {
     data: products = EMPTY_LIST,
     isError: productsError,
   } = useQuery({
     queryKey: ['productsDashboard', coopKey],
     queryFn: () => fetchDashboardCollection(() => productApi.getProducts()),
-    enabled: canReadProducts,
+    enabled: canReadProducts && activeTab === 'ACTION_HUB',
     staleTime: 60000,
     retry: 1,
   });
 
-  // 9. Cooperative Meetings Query (Theo dõi lịch họp ĐHĐCĐ & HĐQT khi phân hệ được bật)
+  // 9. Cooperative Meetings Query (deferred to Action Hub when enabled)
   const {
     data: meetings = EMPTY_LIST,
     isError: meetingsError,
@@ -260,12 +315,13 @@ export const DashboardPage: React.FC = () => {
         const res = await meetingApi.getMeetings();
         return Array.isArray(res) ? res : (res as any)?.data || [];
       }),
-    enabled: meetingsEnabled && canReadMembers,
+    enabled: meetingsEnabled && canReadMembers && activeTab === 'ACTION_HUB',
     staleTime: 60000,
     retry: 1,
   });
 
   const hasDashboardError =
+    summaryError ||
     membersError ||
     plotsError ||
     materialsError ||
@@ -296,6 +352,7 @@ export const DashboardPage: React.FC = () => {
 
   const handleRescanTasks = useCallback(() => {
     const keys = [
+      'dashboardSummary',
       'members',
       'farmPlots',
       'materials',
@@ -313,8 +370,11 @@ export const DashboardPage: React.FC = () => {
     keys.forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
   }, [queryClient]);
 
-  // Dynamically derive actionable tasks from real data across core modules
+  // Dynamically derive actionable tasks from real data when Action Hub / detailed lists are loaded
   useEffect(() => {
+    if (activeTab !== 'ACTION_HUB' && canReadReport) {
+      return;
+    }
     const pendingMembers = members.filter(
       (m) => m.status === 'DRAFT' || m.status === 'PROSPECTIVE' || m.status === 'PENDING'
     );
@@ -337,7 +397,19 @@ export const DashboardPage: React.FC = () => {
       meetings,
     });
     syncLiveTasks(liveTasks);
-  }, [members, materials, ocopApplications, pendingStockIssues, pendingStockReceipts, pendingFarmingLogs, plots, products, receivables, harvests, meetings, syncLiveTasks]);
+  }, [activeTab, canReadReport, members, materials, ocopApplications, pendingStockIssues, pendingStockReceipts, pendingFarmingLogs, plots, products, receivables, harvests, meetings, syncLiveTasks]);
+
+  const summaryPendingCount = dashboardSummary
+    ? (canReadMembers ? Number(dashboardSummary.members?.pending_members ?? 0) : 0) +
+      (canReadInventory
+        ? Number(dashboardSummary.inventory?.low_stock_count ?? 0) +
+          Number(dashboardSummary.inventory?.pending_issues_count ?? 0) +
+          Number(dashboardSummary.inventory?.pending_receipts_count ?? 0)
+        : 0) +
+      (canReadAgriculture ? Number(dashboardSummary.agriculture?.pending_farming_logs_count ?? 0) : 0) +
+      (canReadOcop ? ocopDraftCount : 0)
+    : 0;
+  const effectivePendingCount = activeTab === 'ACTION_HUB' || !canReadReport ? pendingCount : summaryPendingCount;
 
   const [taskFilter, setTaskFilter] = useState<'PENDING' | 'CRITICAL' | 'COMPLETED' | 'ALL'>('PENDING');
   const [activeTask, setActiveTask] = useState<TaskItem | null>(null);
@@ -393,7 +465,7 @@ export const DashboardPage: React.FC = () => {
           <div className="flex items-center gap-2 self-start sm:self-auto">
             <span className="text-[12px] font-semibold text-slate-500">Mùa vụ hiện tại:</span>
             <span className="pill-badge pill-green text-[12px] px-3 py-1 font-bold">
-              {activeSeason?.name || activeSeason?.season_name || 'Chưa mở mùa vụ mới'}
+              {activeSeasonName || 'Chưa mở mùa vụ mới'}
             </span>
           </div>
         </div>
@@ -422,7 +494,7 @@ export const DashboardPage: React.FC = () => {
           >
             <CheckSquare className="w-4 h-4" />
             <span>Tab 2: Trung tâm Tác nghiệp & Nhắc việc</span>
-            {pendingCount > 0 ? (
+            {effectivePendingCount > 0 ? (
               <span
                 className={`text-[10.5px] font-extrabold px-2 py-0.5 rounded-full ${
                   activeTab === 'ACTION_HUB'
@@ -430,7 +502,7 @@ export const DashboardPage: React.FC = () => {
                     : 'bg-rose-100 text-rose-800'
                 }`}
               >
-                🔴 {pendingCount} việc
+                🔴 {effectivePendingCount} việc
               </span>
             ) : (
               <span
@@ -452,9 +524,9 @@ export const DashboardPage: React.FC = () => {
         <div className="space-y-4 animate-fade-in">
           {/* Mini Urgent Alert Strip (Only visible if pending tasks or critical tasks exist) */}
           <DashboardAlertStrip
-            criticalCount={criticalTasks.length}
-            pendingCount={pendingCount}
-            criticalTasks={criticalTasks}
+            criticalCount={!canReadReport ? criticalTasks.length : 0}
+            pendingCount={effectivePendingCount}
+            criticalTasks={!canReadReport ? criticalTasks : EMPTY_LIST}
             onNavigateToActionHub={() => setActiveTab('ACTION_HUB')}
           />
 
@@ -470,7 +542,7 @@ export const DashboardPage: React.FC = () => {
             totalMembersCount={totalMembersCount}
             pendingMembersCount={pendingMembersCount}
             totalPlotArea={totalPlotArea}
-            plotsCount={plots.length}
+            plotsCount={totalPlotsCount}
             lowStockCount={lowStockCount}
             totalReceivablesAmount={totalReceivablesAmount}
             pendingReceivablesCount={pendingReceivablesCount}
@@ -478,6 +550,11 @@ export const DashboardPage: React.FC = () => {
             canReadAgriculture={canReadAgriculture}
             canReadInventory={canReadInventory}
             canReadFinance={canReadFinance}
+            isLoading={
+              canReadReport
+                ? summaryLoading && !dashboardSummary
+                : membersLoading || plotsLoading || materialsLoading || receivablesLoading
+            }
           />
 
           {/* Row 1: Farm Plots VietGAP PHI Status & OCOP Certification Breakdown */}
@@ -509,7 +586,7 @@ export const DashboardPage: React.FC = () => {
                 <DashboardSeasonHarvestProgress
                   harvests={harvests}
                   isLoading={harvestsLoading}
-                  activeSeasonName={activeSeason?.name || activeSeason?.season_name}
+                  activeSeasonName={activeSeasonName}
                 />
               )}
 
@@ -517,7 +594,18 @@ export const DashboardPage: React.FC = () => {
                 <DashboardFinancialHealth
                   transactions={cashTransactions}
                   receivables={receivables}
-                  isLoading={transactionsLoading}
+                  summary={
+                    dashboardSummary?.finance
+                      ? {
+                          totalIncome: Number(dashboardSummary.finance.total_income ?? 0),
+                          totalExpense: Number(dashboardSummary.finance.total_expense ?? 0),
+                          netBalance: Number(dashboardSummary.finance.net_balance ?? 0),
+                          totalReceivable: Number(dashboardSummary.finance.total_receivables ?? 0),
+                          totalPayable: Number(dashboardSummary.finance.total_payables ?? 0),
+                        }
+                      : undefined
+                  }
+                  isLoading={canReadReport ? summaryLoading && !dashboardSummary : transactionsLoading}
                 />
               )}
             </div>

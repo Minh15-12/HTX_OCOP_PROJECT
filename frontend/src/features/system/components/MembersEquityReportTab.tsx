@@ -275,7 +275,19 @@ export const MembersEquityReportTab: React.FC<MembersEquityReportTabProps> = ({
                       {(m.contributed_capital || 0).toLocaleString('vi-VN')} ₫
                     </td>
                     <td className="py-2.5 px-3 text-center">
-                      <span className="pill-badge pill-green text-[10px]">Đang hoạt động</span>
+                      {(() => {
+                        const status = (m.status || '').toUpperCase();
+                        const badgeMap: Record<string, { label: string; cls: string }> = {
+                          ACTIVE: { label: 'Đang hoạt động', cls: 'pill-green' },
+                          PROSPECTIVE: { label: 'Chờ duyệt', cls: 'pill-amber' },
+                          SUSPENDED: { label: 'Tạm đình chỉ', cls: 'pill-amber' },
+                          LEAVING: { label: 'Đang rời HTX', cls: 'pill-slate' },
+                          TERMINATED: { label: 'Đã chấm dứt', cls: 'pill-rose' },
+                          REJECTED: { label: 'Từ chối', cls: 'pill-rose' },
+                        };
+                        const info = badgeMap[status] || { label: m.status || 'Chưa xác định', cls: 'pill-slate' };
+                        return <span className={`pill-badge ${info.cls} text-[10px]`}>{info.label}</span>;
+                      })()}
                     </td>
                   </tr>
                 ))

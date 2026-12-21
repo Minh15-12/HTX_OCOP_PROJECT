@@ -31,7 +31,7 @@ export const PublicTraceabilityPage: React.FC = () => {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 border-3 border-emerald-600 border-t-transparent rounded-full animate-spin" />
+          <div className="w-10 h-10 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin" role="status" aria-label="Đang tải" />
           <p className="text-sm font-semibold text-slate-600">Đang tải hồ sơ nguồn gốc nông sản OCOP...</p>
         </div>
       </div>

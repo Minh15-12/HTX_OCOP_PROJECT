@@ -17,6 +17,7 @@ export const LoginPage: React.FC = () => {
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -41,7 +42,7 @@ export const LoginPage: React.FC = () => {
 
       const loginData = res.data || res;
       if (loginData?.token && loginData?.user) {
-        setAuth(loginData.user, loginData.token);
+        setAuth(loginData.user, loginData.token, rememberMe);
         const resolvedCoop = loginData.cooperative || loginData.user?.cooperative;
         if (resolvedCoop) {
           setCooperative(resolvedCoop);
@@ -116,7 +117,12 @@ export const LoginPage: React.FC = () => {
 
         <div className="flex items-center justify-between text-xs text-slate-500 mt-1">
           <label className="flex items-center gap-1.5 cursor-pointer">
-            <input type="checkbox" className="rounded border-slate-300 text-cop-600 focus:ring-cop-500" defaultChecked />
+            <input
+              type="checkbox"
+              checked={rememberMe}
+              onChange={(e) => setRememberMe(e.target.checked)}
+              className="rounded border-slate-300 text-cop-600 focus:ring-cop-500"
+            />
             <span>Ghi nhớ phiên đăng nhập</span>
           </label>
           <Link

@@ -1,5 +1,4 @@
 import React, { useRef, useState, useEffect } from 'react';
-import html2pdf from 'html2pdf.js';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { CropSeason, CropSeasonBomItem } from '@/services/cropSeasonApi';
 import { exportSeasonBomToExcel } from '@/utils/excelExporter';
@@ -95,6 +94,7 @@ export const PrintSeasonPlanModal: React.FC<PrintSeasonPlanModalProps> = ({
         html2canvas: { scale: 2, useCORS: true, logging: false },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' as const },
       };
+      const { default: html2pdf } = await import('html2pdf.js');
       await html2pdf().set(opt).from(printAreaRef.current).save();
     } catch (err) {
       console.error('Lỗi xuất PDF kế hoạch mùa vụ:', err);
@@ -111,14 +111,14 @@ export const PrintSeasonPlanModal: React.FC<PrintSeasonPlanModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4 backdrop-blur-xs animate-fade-in text-slate-800"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-2 sm:p-4 backdrop-blur-xs animate-fade-in text-slate-800 print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex flex-col w-full max-w-4xl max-h-[92vh] bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200">
+      <div className="flex flex-col w-full max-w-4xl max-h-[92vh] bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200 print:max-h-none print:max-w-none print:w-full print:overflow-visible print:shadow-none print:border-none print:rounded-none">
         {/* Top Action Bar (Print Preview Toolbar) */}
-        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 bg-slate-900 text-white shrink-0 border-b border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 bg-slate-900 text-white shrink-0 border-b border-slate-800 print:hidden">
           <div className="flex items-center gap-2.5">
             <div className="p-2 bg-emerald-600/30 text-emerald-400 rounded-xl border border-emerald-500/30">
               <CalendarDays className="w-5 h-5" />
@@ -177,7 +177,7 @@ export const PrintSeasonPlanModal: React.FC<PrintSeasonPlanModalProps> = ({
         </div>
 
         {/* Scrollable Document Content Preview */}
-        <div className="overflow-y-auto flex-1 p-4 sm:p-8 bg-slate-100 custom-scrollbar">
+        <div className="overflow-y-auto flex-1 p-4 sm:p-8 bg-slate-100 custom-scrollbar print:overflow-visible print:p-0 print:bg-white">
           <div
             ref={printAreaRef}
             id="printable-season-plan"
