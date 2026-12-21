@@ -140,8 +140,8 @@ class OcopEvaluationTest extends TestCase
         $authAdmin = $this->createAuthUser(null, 'ADMIN');
         $ctx = $this->setupEvaluationContext($authAdmin['cooperative']->id);
 
-        $evaluator1 = $this->createAuthUser($authAdmin['cooperative'], 'EVALUATOR')['user'];
-        $evaluator2 = $this->createAuthUser($authAdmin['cooperative'], 'EVALUATOR')['user'];
+        $evaluator1 = $this->createAuthUser(null, 'EVALUATOR')['user'];
+        $evaluator2 = $this->createAuthUser(null, 'EVALUATOR')['user'];
 
         // 1. Create Evaluation Session
         $sessionResp = $this->withHeaders($authAdmin['headers'])

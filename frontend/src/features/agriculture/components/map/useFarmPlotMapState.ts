@@ -31,6 +31,7 @@ export function useFarmPlotMapState({
 }: UseFarmPlotMapStateProps) {
   const { activeCooperative } = useTenantContextStore();
   const cooperativeName = activeCooperative?.display_name || activeCooperative?.legal_name || 'HTX Nông nghiệp';
+  const safeCooperativeName = escapeHtml(cooperativeName);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
@@ -82,7 +83,7 @@ export function useFarmPlotMapState({
       });
 
       const tile = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
-        attribution: `&copy; Google Maps &bull; ${cooperativeName}`,
+        attribution: `&copy; Google Maps &bull; ${safeCooperativeName}`,
         maxZoom: 22,
         maxNativeZoom: 20,
       }).addTo(map);
@@ -106,13 +107,13 @@ export function useFarmPlotMapState({
     mapRef.current.removeLayer(tileLayerRef.current);
 
     let newTileUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-    let attribution = `&copy; OpenStreetMap contributors &bull; ${cooperativeName} GIS`;
+    let attribution = `&copy; OpenStreetMap contributors &bull; ${safeCooperativeName} GIS`;
     let maxNative = 19;
 
     switch (mapMode) {
       case 'GOOGLE_SATELLITE':
         newTileUrl = 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}';
-        attribution = `&copy; Google Maps HD Hybrid &bull; ${cooperativeName}`;
+        attribution = `&copy; Google Maps HD Hybrid &bull; ${safeCooperativeName}`;
         maxNative = 20;
         break;
       case 'SATELLITE_RGB':
@@ -122,7 +123,7 @@ export function useFarmPlotMapState({
         break;
       case 'SENTINEL_NDVI':
         newTileUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
-        attribution = `Chỉ số NDVI &bull; Copernicus Sentinel-2B &bull; ${cooperativeName}`;
+        attribution = `Chỉ số NDVI &bull; Copernicus Sentinel-2B &bull; ${safeCooperativeName}`;
         maxNative = 19;
         break;
       case 'GIS_VECTOR':
@@ -135,7 +136,7 @@ export function useFarmPlotMapState({
       maxZoom: 22,
       maxNativeZoom: maxNative,
     }).addTo(mapRef.current);
-  }, [mapMode, cooperativeName]);
+  }, [mapMode, safeCooperativeName]);
 
   useEffect(() => {
     if (!mapRef.current || !featureGroupRef.current) return;
@@ -183,8 +184,13 @@ export function useFarmPlotMapState({
       let fillOpacity = 0.45;
 
       if (mapMode === 'SENTINEL_NDVI') {
-        const ndviVal = (plot as any).current_ndvi || 0.72;
-        if (ndviVal >= 0.7) {
+        const rawNdvi = (plot as any).current_ndvi;
+        const ndviVal = typeof rawNdvi === 'number' ? rawNdvi : null;
+        if (ndviVal === null) {
+          strokeColor = '#64748b';
+          fillColor = '#cbd5e1';
+          fillOpacity = 0.35;
+        } else if (ndviVal >= 0.7) {
           strokeColor = '#047857';
           fillColor = '#10b981';
           fillOpacity = 0.65;
@@ -242,7 +248,7 @@ export function useFarmPlotMapState({
               : isFallow
                 ? 'bg-slate-700 text-white border-slate-500'
                 : 'bg-white/90 text-emerald-900 border-emerald-300'
-        }">${escapeHtml((plot.plot_code || '').replace('PLOT-TT-', ''))}</div>`,
+        }">${escapeHtml(plot.plot_code || '—')}</div>`,
         iconSize: [60, 20],
         iconAnchor: [30, 10],
       });

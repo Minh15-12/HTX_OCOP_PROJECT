@@ -121,19 +121,19 @@ class CrossRoleAccessSynchronizationTest extends TestCase
             ->assertStatus(403);
     }
 
-    public function test_htx_owner_can_manage_ocop_criteria_and_htx_director_lacks_legal_submit_permission(): void
+    public function test_htx_owner_cannot_manage_global_ocop_criteria_and_htx_director_lacks_legal_submit_permission(): void
     {
         $owner = UserModel::where('username', 'admin_htx')->firstOrFail();
         $director = UserModel::where('username', 'giamdoc01')->firstOrFail();
 
-        $this->assertTrue($owner->hasPermission('OCOP_CRITERIA.MANAGE'));
+        $this->assertFalse($owner->hasPermission('OCOP_CRITERIA.MANAGE'));
         $this->assertFalse($owner->hasPermission('ROLE.MANAGE'));
         $this->assertFalse($director->hasPermission('OCOP_APPLICATION.SUBMIT'));
 
         $this->actingAs($owner, 'sanctum')->postJson('/api/v1/ocop/criteria-versions', [
             'version_code' => 'OCOP-OWNER-TEST-2026',
             'name' => 'Bộ tiêu chí thử nghiệm Chủ tịch HTX',
-        ])->assertStatus(201);
+        ])->assertStatus(403);
     }
 
     public function test_htx_member_linked_to_member_profile_and_strictly_scoped_to_own_plots(): void

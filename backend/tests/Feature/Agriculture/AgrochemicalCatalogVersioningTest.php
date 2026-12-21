@@ -417,8 +417,13 @@ class AgrochemicalCatalogVersioningTest extends TestCase
             ->getJson("/api/v1/agrochemical-catalog/ingredients?version_id={$draftId}")
             ->assertStatus(403);
 
-        // Single-Cooperative Scope: HTX_OWNER CAN inspect unpublished version
+        // Multi-tenant isolation (H2): HTX_OWNER cannot inspect unpublished national draft circulars (403)
         $this->actingAs($htxOwner, 'sanctum')
+            ->getJson("/api/v1/agrochemical-catalog/ingredients?version_id={$draftId}&national_only=1")
+            ->assertStatus(403);
+
+        // Global CRITERIA_ADMIN CAN inspect unpublished draft circular
+        $this->actingAs($criteriaAdmin, 'sanctum')
             ->getJson("/api/v1/agrochemical-catalog/ingredients?version_id={$draftId}&national_only=1")
             ->assertStatus(200);
 
@@ -574,8 +579,15 @@ class AgrochemicalCatalogVersioningTest extends TestCase
             ])
             ->assertStatus(403);
 
-        // Single-Cooperative Scope: HTX_OWNER CAN upload circular PDF -> stores SHA-256 + audit event
-        $uploadRes = $this->actingAs($htxOwner, 'sanctum')
+        // Multi-tenant isolation (H2): tenant HTX_OWNER cannot overwrite national circular PDF (403)
+        $this->actingAs($htxOwner, 'sanctum')
+            ->post("/api/v1/agrochemical-catalog/versions/{$publishedVer->id}/document", [
+                'document' => UploadedFile::fake()->createWithContent('TT75_2025_BNNMT.pdf', $pdfContent),
+            ])
+            ->assertStatus(403);
+
+        // Global SYSTEM_ADMIN CAN upload national circular PDF -> stores SHA-256 + audit event
+        $uploadRes = $this->actingAs($admin, 'sanctum')
             ->post("/api/v1/agrochemical-catalog/versions/{$publishedVer->id}/document", [
                 'document' => UploadedFile::fake()->createWithContent('TT75_2025_BNNMT.pdf', $pdfContent),
             ]);

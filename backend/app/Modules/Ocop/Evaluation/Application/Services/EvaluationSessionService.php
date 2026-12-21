@@ -7,6 +7,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Ocop\Evaluation\Application\DTOs\AssignEvaluatorsDTO;
 use Modules\Ocop\Evaluation\Application\DTOs\CreateEvaluationSessionDTO;
@@ -73,9 +74,21 @@ class EvaluationSessionService
             );
         }
 
+        $applicationCoopId = $session->application?->cooperative_id;
+
         foreach ($dto->evaluators as $evaluatorData) {
             $evaluatorId = $evaluatorData['evaluator_id'];
             $role = $evaluatorData['role'] ?? 'MEMBER';
+
+            $evaluatorUser = UserModel::find($evaluatorId);
+            if ($evaluatorUser && $applicationCoopId && $evaluatorUser->cooperative_id === $applicationCoopId) {
+                throw new DomainException(
+                    "Vi phạm nguyên tắc Bất kiêm nhiệm / xung đột lợi ích OCOP: Giám khảo [{$evaluatorUser->username}] thuộc cùng Hợp tác xã chủ thể của hồ sơ.",
+                    'ERR_EVALUATOR_CONFLICT_OF_INTEREST',
+                    ['evaluator_id' => $evaluatorId],
+                    422
+                );
+            }
 
             // Check if already assigned
             $existing = EvaluatorAssignmentModel::where('evaluation_session_id', $sessionId)

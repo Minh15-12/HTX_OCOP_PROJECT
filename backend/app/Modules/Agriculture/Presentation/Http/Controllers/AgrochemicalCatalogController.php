@@ -501,12 +501,11 @@ class AgrochemicalCatalogController extends BaseController
             return false;
         }
 
-        // Phạm vi hiện tại: 1 HTX (Single-Cooperative Scope) — cho phép Chủ tịch HTX (HTX_OWNER)
-        // đồng quản trị phiên bản Thông tư nông dược cùng SYSTEM_ADMIN / CRITERIA_ADMIN.
+        // Chỉ các vai trò quản trị toàn nền tảng / cơ quan quản lý mới được sửa Thông tư nông dược quốc gia
+        // (ngăn HTX_OWNER của một HTX kích hoạt khóa vật tư chéo sang toàn bộ các HTX khác).
         return $user->hasRole('SYSTEM_ADMIN')
             || $user->hasRole('CRITERIA_ADMIN')
-            || $user->hasRole('HTX_OWNER')
-            || $user->hasRole('ADMIN');
+            || $user->hasRole('AUTHORITY');
     }
 
     private function canManageCooperativeCatalog(): bool

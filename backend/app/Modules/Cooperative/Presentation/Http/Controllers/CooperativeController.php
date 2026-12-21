@@ -58,8 +58,8 @@ class CooperativeController extends BaseController
         }
 
         $validated = $request->validate([
-            'legal_name' => 'sometimes|string|max:255',
-            'display_name' => 'nullable|string|max:255',
+            'legal_name' => ['sometimes', 'string', 'max:255', 'not_regex:/[<>]/'],
+            'display_name' => ['nullable', 'string', 'max:255', 'not_regex:/[<>]/'],
             'legal_information' => 'nullable|array',
             'contact_information' => 'nullable|array',
         ]);

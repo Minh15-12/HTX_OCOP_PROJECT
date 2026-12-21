@@ -8,6 +8,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
@@ -366,37 +367,72 @@ class OcopEvidenceVaultUpgradeTest extends TestCase
         $replaceResp->assertJsonPath('data.valid_to', $newValidTo);
         $replaceResp->assertJsonPath('data.legal_reference', 'TT 71/2024/TT-BTC');
 
-        // 4. Configure a custom decree checklist schema (e.g. 2 custom items for a new decree) without code changes
+        // 4. Multi-tenant isolation (H2): HTX_OWNER cannot mutate global criteria version schema (403)
         $versionId = $this->appA->criteria_version_id;
-        $schemaResp = $this->actingAs($this->ownerA)->putJson(
-            "/api/v1/ocop/criteria-versions/{$versionId}/evidence-checklist-schema",
-            [
-                'items' => [
-                    [
-                        'code' => 'MC_NEW_01_ACCOUNTING',
-                        'stt' => 1,
-                        'label' => 'Hồ sơ kế toán chuẩn mới (TT 71/2024)',
-                        'group' => 'LEGAL',
-                        'mandatory_level' => 'REQUIRED',
-                        'required_semantic_tags' => ['ACCOUNTING_REPORT'],
-                    ],
-                    [
-                        'code' => 'MC_NEW_02_CARBON',
-                        'stt' => 2,
-                        'label' => 'Chứng nhận Tín chỉ Carbon / ESG (Nghị định mới)',
-                        'group' => 'PROCESS',
-                        'mandatory_level' => 'REQUIRED',
-                        'required_semantic_tags' => ['CARBON_ESG_CERT'],
-                        'extra_fields_schema' => [
-                            ['key' => 'carbon_credit_id', 'label' => 'Mã tín chỉ Carbon', 'type' => 'text', 'required' => true],
-                        ],
+        $schemaPayload = [
+            'items' => [
+                [
+                    'code' => 'MC_NEW_01_ACCOUNTING',
+                    'stt' => 1,
+                    'label' => 'Hồ sơ kế toán chuẩn mới (TT 71/2024)',
+                    'group' => 'LEGAL',
+                    'mandatory_level' => 'REQUIRED',
+                    'required_semantic_tags' => ['ACCOUNTING_REPORT'],
+                ],
+                [
+                    'code' => 'MC_NEW_02_CARBON',
+                    'stt' => 2,
+                    'label' => 'Chứng nhận Tín chỉ Carbon / ESG (Nghị định mới)',
+                    'group' => 'PROCESS',
+                    'mandatory_level' => 'REQUIRED',
+                    'required_semantic_tags' => ['CARBON_ESG_CERT'],
+                    'extra_fields_schema' => [
+                        ['key' => 'carbon_credit_id', 'label' => 'Mã tín chỉ Carbon', 'type' => 'text', 'required' => true],
                     ],
                 ],
-            ]
+            ],
+        ];
+        $this->actingAs($this->ownerA)->putJson(
+            "/api/v1/ocop/criteria-versions/{$versionId}/evidence-checklist-schema",
+            $schemaPayload
+        )->assertStatus(403);
+
+        // Global CRITERIA_ADMIN configures a custom decree checklist schema without code changes
+        $readEvPerm = PermissionModel::firstOrCreate(
+            ['code' => 'OCOP_EVIDENCE.READ'],
+            ['id' => (string) Str::uuid(), 'name' => 'OCOP_EVIDENCE.READ', 'module' => 'OCOP']
+        );
+        $this->ownerA->roles()->first()?->permissions()->syncWithoutDetaching([$readEvPerm->id]);
+        $this->ownerA->unsetRelation('roles');
+
+        $criteriaAdminRole = RoleModel::firstOrCreate(
+            ['code' => 'CRITERIA_ADMIN'],
+            ['id' => (string) Str::uuid(), 'name' => 'Quản trị Bộ tiêu chí OCOP']
+        );
+        $managePerm = PermissionModel::firstOrCreate(
+            ['code' => 'OCOP_CRITERIA.MANAGE'],
+            ['id' => (string) Str::uuid(), 'name' => 'OCOP_CRITERIA.MANAGE', 'module' => 'OCOP']
+        );
+        $criteriaAdminRole->permissions()->syncWithoutDetaching([$managePerm->id]);
+        $criteriaAdmin = UserModel::create([
+            'id' => (string) Str::uuid(),
+            'username' => 'criteria_admin_vault_'.Str::random(4),
+            'email' => 'criteria_vault_'.Str::random(4).'@test.local',
+            'password' => bcrypt('password123'),
+            'full_name' => 'Quản trị Tiêu chí',
+            'cooperative_id' => null,
+            'status' => 'ACTIVE',
+        ]);
+        $criteriaAdmin->roles()->attach($criteriaAdminRole->id);
+
+        $schemaResp = $this->actingAs($criteriaAdmin, 'sanctum')->putJson(
+            "/api/v1/ocop/criteria-versions/{$versionId}/evidence-checklist-schema",
+            $schemaPayload
         );
         $schemaResp->assertStatus(200);
 
         // Summary immediately adapts to the 2-item decree schema & matches existing ACCOUNTING_REPORT evidence by semantic_tag
+        auth()->forgetGuards();
         $customSummary = $this->actingAs($this->ownerA)
             ->getJson("/api/v1/ocop/evidences/summary?criteria_version_id={$versionId}");
         $customSummary->assertStatus(200);

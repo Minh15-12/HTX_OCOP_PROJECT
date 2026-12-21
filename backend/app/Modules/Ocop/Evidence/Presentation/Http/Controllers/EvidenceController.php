@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
+use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Ocop\Dossier\Application\Services\OcopApplicationService;
 use Modules\Ocop\Evidence\Application\DTOs\UploadEvidenceDTO;
@@ -38,7 +39,8 @@ class EvidenceController extends BaseController
         private readonly OcopEvidenceAutoExtractionService $autoExtractionService,
         private readonly OcopApplicationService $applicationService,
         private readonly EvidenceVaultSummaryService $summaryService,
-        private readonly TenantContext $tenantContext
+        private readonly TenantContext $tenantContext,
+        private readonly AuditService $auditService
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -150,7 +152,7 @@ class EvidenceController extends BaseController
             !Gate::allows('OCOP_CRITERIA.MANAGE')
             && !Gate::allows('SYSTEM.SETTINGS.MANAGE')
         ) {
-            return $this->error('FORBIDDEN', 'Bạn không có quyền cấu hình danh mục minh chứng theo phiên bản tiêu chí', 403);
+            return $this->error('FORBIDDEN', 'Bạn không có quyền cấu hình danh mục minh chứng theo phiên bản tiêu chí', status: 403);
         }
 
         $validated = $request->validate([
@@ -272,8 +274,19 @@ class EvidenceController extends BaseController
             $evidence->application->toDomainEntity()->assertEditable();
         }
 
+        $before = $evidence->toArray();
         $evidence->update($validated);
         $evidence->refresh();
+
+        $this->auditService->log(
+            action: 'OCOP_EVIDENCE_METADATA_UPDATED',
+            entityType: 'Evidence',
+            entityId: $evidence->id,
+            before: $before,
+            after: $evidence->toArray(),
+            cooperativeId: $evidence->cooperative_id
+        );
+
         $evidence->load(['currentVersion', 'versions.uploader', 'indicators', 'application.product', 'uploader', 'verifiedUser', 'reusedCopies.application']);
 
         return $this->success(
