@@ -144,7 +144,7 @@ class MemberController extends BaseController
 
     public function approve(string $id): JsonResponse
     {
-        if (!Gate::allows('MEMBER.UPDATE')) {
+        if (!Gate::allows('MEMBER.APPROVE')) {
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền phê duyệt kết nạp xã viên', status: 403);
         }
 

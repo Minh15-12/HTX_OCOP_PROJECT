@@ -276,9 +276,13 @@ class SurplusDistributionController extends BaseController
 
         $doc = $this->surplusService->downloadResolutionDocument($id);
 
+        $safeFilename = str_replace(['"', "\r", "\n"], '', basename((string) $doc['filename']));
+
         return response($doc['content'], 200, [
             'Content-Type' => $doc['mime'],
-            'Content-Disposition' => 'inline; filename="'.addslashes($doc['filename']).'"',
+            'Content-Disposition' => 'inline; filename="'.$safeFilename.'"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "sandbox; default-src 'none'",
         ]);
     }
 

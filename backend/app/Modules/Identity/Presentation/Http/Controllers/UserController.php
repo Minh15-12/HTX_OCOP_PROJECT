@@ -57,7 +57,7 @@ class UserController extends BaseController
         $validated = $request->validate([
             'username' => 'required|string|max:100|unique:users,username',
             'email' => 'required|email|max:255|unique:users,email',
-            'password' => 'required|string|min:6',
+            'password' => 'required|string|min:8',
             'full_name' => 'required|string|max:255',
             'phone_number' => 'nullable|string|max:30',
             'role_code' => 'required|string|exists:roles,code',
@@ -86,6 +86,7 @@ class UserController extends BaseController
             'phone_number' => $validated['phone_number'] ?? null,
             'cooperative_id' => $cooperativeId,
             'status' => 'ACTIVE',
+            'must_change_password' => true,
         ]);
 
         $role = RoleModel::where('code', $validated['role_code'])->first();

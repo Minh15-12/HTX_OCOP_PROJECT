@@ -3,6 +3,8 @@
 namespace Modules\Finance\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use App\Shared\Infrastructure\Security\MalwareScanGuard;
+use App\Shared\Infrastructure\Security\UploadedFileSecurityValidator;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -884,9 +886,17 @@ class SurplusDistributionService
             throw new DomainException('Không thể đính kèm Nghị quyết cho phương án đã hủy', 'INVALID_PLAN_STATE', null, 422);
         }
 
-        $safeExt = strtolower($file->getClientOriginalExtension() ?: 'pdf');
+        $validator = app(UploadedFileSecurityValidator::class);
+        $meta = $validator->validateEvidenceFile($file, 10 * 1024 * 1024);
+        app(MalwareScanGuard::class)->assertUploadedFileClean(
+            $file,
+            $plan->cooperative_id,
+            'SURPLUS_RESOLUTION_UPLOAD'
+        );
+
+        $safeExt = $meta['extension'] ?: 'pdf';
         $storedRelative = "surplus_resolutions/{$plan->cooperative_id}/{$plan->id}_".Str::random(8).".{$safeExt}";
-        $originalName = $file->getClientOriginalName();
+        $originalName = $validator->sanitizeFilename($file->getClientOriginalName(), $safeExt);
 
         $storedDisk = 'local';
         $remoteDisk = (string) config('filesystems.evidence_disk', 's3');

@@ -86,7 +86,7 @@ class AccountingArchiveService
 
         if (class_exists(\ZipArchive::class)) {
             $tmpZip = tempnam(sys_get_temp_dir(), 'htx_arch_');
-            $zip = new \ZipArchive();
+            $zip = new \ZipArchive;
             if ($zip->open($tmpZip, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
                 throw new DomainException('Không thể khởi tạo gói lưu trữ ZIP sổ sách kế toán', 'ARCHIVE_CREATE_FAILED', null, 500);
             }
@@ -280,6 +280,11 @@ class AccountingArchiveService
 
     private function csvEscape(string $value): string
     {
+        // Neutralize CSV formula injection (Excel / LibreOffice Calc)
+        if ($value !== '' && in_array($value[0], ['=', '+', '-', '@', "\t", "\r"], true)) {
+            $value = "'".$value;
+        }
+
         return '"'.str_replace('"', '""', $value).'"';
     }
 }

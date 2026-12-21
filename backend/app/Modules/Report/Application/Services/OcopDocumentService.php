@@ -662,11 +662,16 @@ HTML;
             $totalSelfScore += $actualScore;
             $totalMaxScore += $row['max'];
 
+            $codeSafe = htmlspecialchars((string) $row['code'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $nameSafe = htmlspecialchars((string) $row['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $indSafe = htmlspecialchars((string) $row['ind'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $mandSafe = htmlspecialchars((string) $row['mand'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
             $tableRowsHtml .= "<tr>
                 <td style='text-align: center;'>{$idx}</td>
-                <td style='font-weight: bold;'>{$row['code']}</td>
-                <td><strong>{$row['name']}</strong><br><small style='color: #555;'>Mã CT: {$row['ind']}</small></td>
-                <td style='text-align: center; color: #1b5e20; font-weight: bold;'>{$row['mand']}</td>
+                <td style='font-weight: bold;'>{$codeSafe}</td>
+                <td><strong>{$nameSafe}</strong><br><small style='color: #555;'>Mã CT: {$indSafe}</small></td>
+                <td style='text-align: center; color: #1b5e20; font-weight: bold;'>{$mandSafe}</td>
                 <td style='text-align: center;'>{$row['max']}</td>
                 <td style='text-align: center; font-weight: bold; color: #b71c1c;'>{$actualScore}</td>
                 <td style='font-size: 11pt; word-break: break-word;'>{$actualExpl}</td>
@@ -676,14 +681,18 @@ HTML;
 
         $evidenceRowsHtml = '';
         foreach ($this->build14EvidenceAppendixRows($app) as $evRow) {
-            $fileSafe = htmlspecialchars((string) $evRow['file_name']);
-            $labelSafe = htmlspecialchars((string) $evRow['label']);
-            $hashSafe = htmlspecialchars((string) $evRow['hash_display']);
+            $shortCodeSafe = htmlspecialchars((string) $evRow['short_code'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $evCodeSafe = htmlspecialchars((string) $evRow['code'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $fileSafe = htmlspecialchars((string) $evRow['file_name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $labelSafe = htmlspecialchars((string) $evRow['label'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $statusLabelSafe = htmlspecialchars((string) $evRow['status_label'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $statusColorSafe = htmlspecialchars((string) $evRow['status_color'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $hashSafe = htmlspecialchars((string) $evRow['hash_display'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $evidenceRowsHtml .= "<tr>
-                <td><strong>{$evRow['short_code']}</strong><br><small style='color:#666;'>{$evRow['code']}</small></td>
+                <td><strong>{$shortCodeSafe}</strong><br><small style='color:#666;'>{$evCodeSafe}</small></td>
                 <td>{$labelSafe}</td>
                 <td style='word-break: break-word;'>{$fileSafe}</td>
-                <td style='color: {$evRow['status_color']}; font-weight: bold;'>{$evRow['status_label']}</td>
+                <td style='color: {$statusColorSafe}; font-weight: bold;'>{$statusLabelSafe}</td>
                 <td><code>{$hashSafe}</code></td>
             </tr>";
         }
