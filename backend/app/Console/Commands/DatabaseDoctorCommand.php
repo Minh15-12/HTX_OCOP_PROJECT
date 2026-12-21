@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use Database\Seeders\SystemReferenceSeeder;
+use Database\Seeders\UserSeeder;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -91,6 +92,60 @@ class DatabaseDoctorCommand extends Command
             }
         } else {
             $this->line('<fg=green>[OK]</> Bảng role_permissions khớp 100% với SystemReferenceSeeder.');
+        }
+
+        // 3b. Kiểm tra tài khoản ACTIVE bị thiếu vai trò trong bảng user_roles
+        if (Schema::hasTable('users') && Schema::hasTable('user_roles') && Schema::hasTable('roles')) {
+            $rolelessUsers = DB::table('users')
+                ->leftJoin('user_roles', 'user_roles.user_id', '=', 'users.id')
+                ->whereNull('user_roles.role_id')
+                ->where('users.status', 'ACTIVE')
+                ->select('users.id', 'users.username')
+                ->orderBy('users.username')
+                ->get();
+
+            if ($rolelessUsers->isNotEmpty()) {
+                $usernames = $rolelessUsers->pluck('username')->all();
+                $this->error('[FAIL] Phát hiện '.$rolelessUsers->count().' tài khoản ACTIVE chưa được gán vai trò (user_roles trống): '.implode(', ', $usernames));
+
+                if ($this->option('fix')) {
+                    $canonicalMap = UserSeeder::canonicalDefaultUserRoles();
+                    $restored = [];
+                    $unmapped = [];
+
+                    foreach ($rolelessUsers as $u) {
+                        $expectedRoleCode = $canonicalMap[$u->username] ?? null;
+                        if (!$expectedRoleCode) {
+                            $unmapped[] = $u->username;
+                            continue;
+                        }
+
+                        $roleId = DB::table('roles')->where('code', $expectedRoleCode)->value('id');
+                        if ($roleId) {
+                            DB::table('user_roles')->insertOrIgnore([
+                                'user_id' => $u->id,
+                                'role_id' => $roleId,
+                            ]);
+                            $restored[] = "{$u->username}->{$expectedRoleCode}";
+                        } else {
+                            $unmapped[] = "{$u->username} (thiếu role {$expectedRoleCode})";
+                        }
+                    }
+
+                    if (!empty($restored)) {
+                        $this->line('<fg=green>[FIXED]</> Đã khôi phục vai trò cho: '.implode(', ', $restored));
+                    }
+                    if (!empty($unmapped)) {
+                        $criticalErrors++;
+                        $this->error('[FAIL] Các tài khoản chưa có ánh xạ vai trò tự động: '.implode(', ', $unmapped));
+                    }
+                } else {
+                    $this->warn('       Gợi ý: chạy `php artisan system:db-doctor --fix` để khôi phục vai trò cho các tài khoản mặc định.');
+                    $criticalErrors++;
+                }
+            } else {
+                $this->line('<fg=green>[OK]</> Tất cả tài khoản ACTIVE đều đã được gán vai trò hợp lệ.');
+            }
         }
 
         // 4. Kiểm tra tài khoản HTX_MEMBER bị mồ côi (chưa gắn members.user_id)
