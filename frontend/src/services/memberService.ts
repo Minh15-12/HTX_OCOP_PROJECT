@@ -483,6 +483,28 @@ export interface SurplusReconciliationPreview {
   recommended_reserve_amount: number;
   recommended_distributable_surplus: number;
   current_cash_balance: number;
+  cash_balance_breakdown?: {
+    cash_111: number;
+    bank_112: number;
+    total: number;
+  };
+  ledger_reconciliation?: {
+    has_ledger_entries: boolean;
+    accounting_mode: string;
+    internal_revenue: number;
+    internal_expense: number;
+    internal_surplus: number;
+    external_revenue: number;
+    external_expense: number;
+    external_surplus: number;
+    corporate_tax_rate: number;
+    estimated_corporate_tax: number;
+    ledger_net_surplus_before_tax: number;
+    ledger_net_surplus_after_tax: number;
+    undistributed_surplus_421_balance: number;
+  };
+  member_open_receivables_total?: number;
+  member_open_receivables_count?: number;
   excluded_capital_total: number;
   excluded_surplus_payout_total: number;
   open_receivables_year: number;
@@ -505,7 +527,7 @@ export const fetchSurplusPreviewApi = async (financialYear: number): Promise<Sur
   return response?.data || response;
 };
 
-export const createSurplusPlanApi = async (payload: {
+export interface SurplusPlanPayload {
   financial_year: number;
   total_surplus: number;
   distributable_surplus: number;
@@ -515,13 +537,44 @@ export const createSurplusPlanApi = async (payload: {
   is_manual_override?: boolean;
   adjustment_reason?: string;
   reserve_fund_rate?: number;
-}) => {
+  development_fund_rate?: number;
+  welfare_fund_rate?: number;
+  internal_service_surplus?: number;
+  external_service_surplus?: number;
+  corporate_tax_amount?: number;
+  accounting_basis?: 'CASH_FLOW' | 'DOUBLE_ENTRY_LEDGER';
+  auto_deduct_overdue_debt?: boolean;
+  resolution_number?: string;
+  resolution_date?: string;
+}
+
+export const createSurplusPlanApi = async (payload: SurplusPlanPayload) => {
   const response: any = await apiClient.post('/surplus-distribution-plans', payload);
+  return response;
+};
+
+export const updateSurplusPlanApi = async (id: string, payload: SurplusPlanPayload) => {
+  const response: any = await apiClient.put(`/surplus-distribution-plans/${id}`, payload);
+  return response;
+};
+
+export const recalculateSurplusPlanApi = async (id: string) => {
+  const response: any = await apiClient.post(`/surplus-distribution-plans/${id}/recalculate`);
   return response;
 };
 
 export const submitSurplusPlanApi = async (id: string) => {
   const response: any = await apiClient.post(`/surplus-distribution-plans/${id}/submit`);
+  return response;
+};
+
+export const rejectSurplusPlanApi = async (id: string, reason: string) => {
+  const response: any = await apiClient.post(`/surplus-distribution-plans/${id}/reject`, { reason });
+  return response;
+};
+
+export const cancelSurplusPlanApi = async (id: string, reason: string) => {
+  const response: any = await apiClient.post(`/surplus-distribution-plans/${id}/cancel`, { reason });
   return response;
 };
 

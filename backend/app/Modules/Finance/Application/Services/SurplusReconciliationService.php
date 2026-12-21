@@ -127,7 +127,8 @@ class SurplusReconciliationService
             ->whereYear('created_at', $financialYear)
             ->sum('outstanding_amount');
 
-        $currentCashBalance = $this->cashTransactionService->calculateCashBalance($coopId);
+        $cashBreakdown = $this->cashTransactionService->calculateCashBalanceBreakdown($coopId);
+        $currentCashBalance = $cashBreakdown['total'];
 
         $minReserveRate = (float) config('htx.legal.min_surplus_reserve_rate', 5.0);
         $minServiceWeight = (float) config('htx.legal.min_surplus_service_usage_weight', 51.0);
@@ -156,6 +157,7 @@ class SurplusReconciliationService
             'recommended_reserve_amount' => $recommendedReserveAmount,
             'recommended_distributable_surplus' => $recommendedDistributableSurplus,
             'current_cash_balance' => round($currentCashBalance, 2),
+            'cash_balance_breakdown' => $cashBreakdown,
             'excluded_capital_total' => round($excludedCapitalTotal, 2),
             'excluded_surplus_payout_total' => round($excludedSurplusPayoutTotal, 2),
             'open_receivables_year' => round($openReceivablesYear, 2),

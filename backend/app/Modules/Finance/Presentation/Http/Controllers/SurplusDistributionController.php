@@ -86,28 +86,40 @@ class SurplusDistributionController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền lập phương án phân phối thặng dư mới', status: 403);
         }
 
-        $defaultServiceWeight = (float) config('htx.legal.min_surplus_service_usage_weight', 51.0);
-        $defaultCapitalWeight = round(100.0 - $defaultServiceWeight, 2);
-
-        $dto = new CreateSurplusDistributionPlanDTO(
-            financialYear: (int) $request->input('financial_year'),
-            totalSurplus: (float) $request->input('total_surplus'),
-            distributableSurplus: (float) $request->input('distributable_surplus'),
-            capitalWeight: $request->filled('capital_weight') ? (float) $request->input('capital_weight') : $defaultCapitalWeight,
-            serviceUsageWeight: $request->filled('service_usage_weight') ? (float) $request->input('service_usage_weight') : $defaultServiceWeight,
-            customPlanCode: $request->input('custom_plan_code'),
-            cooperativeId: $request->input('cooperative_id'),
-            isManualOverride: (bool) $request->boolean('is_manual_override', false),
-            adjustmentReason: $request->input('adjustment_reason'),
-            reserveFundRate: $request->has('reserve_fund_rate') ? (float) $request->input('reserve_fund_rate') : null
-        );
-
-        $plan = $this->surplusService->createPlan($dto);
+        $plan = $this->surplusService->createPlan($this->buildPlanDto($request));
 
         return ApiResponse::success(
             data: new SurplusDistributionPlanResource($plan),
             message: 'Khởi tạo phương án phân phối thặng dư thành công',
             status: 201
+        );
+    }
+
+    public function update(string $id, CreateSurplusDistributionPlanRequest $request): JsonResponse
+    {
+        if (!Gate::allows('FINANCE.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền cập nhật phương án phân phối thặng dư', status: 403);
+        }
+
+        $plan = $this->surplusService->updatePlan($id, $this->buildPlanDto($request));
+
+        return ApiResponse::success(
+            data: new SurplusDistributionPlanResource($plan),
+            message: 'Cập nhật và tính lại phương án phân phối thặng dư thành công'
+        );
+    }
+
+    public function recalculate(string $id): JsonResponse
+    {
+        if (!Gate::allows('FINANCE.UPDATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền tính lại phương án phân phối thặng dư', status: 403);
+        }
+
+        $plan = $this->surplusService->recalculatePlan($id);
+
+        return ApiResponse::success(
+            data: new SurplusDistributionPlanResource($plan),
+            message: 'Đã đồng bộ lại dữ liệu sổ sách và tính lại bảng phân bổ thặng dư'
         );
     }
 
@@ -139,6 +151,48 @@ class SurplusDistributionController extends BaseController
         );
     }
 
+    public function reject(string $id, Request $request): JsonResponse
+    {
+        if (!Gate::allows('FINANCE.TRANSACTION.APPROVE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền từ chối phương án phân phối thặng dư', status: 403);
+        }
+
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ], [
+            'reason.required' => 'Vui lòng nhập lý do từ chối phương án',
+            'reason.min' => 'Lý do từ chối phải có ít nhất 5 ký tự',
+        ]);
+
+        $plan = $this->surplusService->rejectPlan($id, $validated['reason']);
+
+        return ApiResponse::success(
+            data: new SurplusDistributionPlanResource($plan),
+            message: 'Đã từ chối phương án phân phối thặng dư và trả về cho Kế toán điều chỉnh'
+        );
+    }
+
+    public function cancel(string $id, Request $request): JsonResponse
+    {
+        if (!Gate::allows('FINANCE.UPDATE') && !Gate::allows('FINANCE.TRANSACTION.APPROVE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền hủy phương án phân phối thặng dư', status: 403);
+        }
+
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:5', 'max:500'],
+        ], [
+            'reason.required' => 'Vui lòng nhập lý do hủy phương án',
+            'reason.min' => 'Lý do hủy phải có ít nhất 5 ký tự',
+        ]);
+
+        $plan = $this->surplusService->cancelPlan($id, $validated['reason']);
+
+        return ApiResponse::success(
+            data: new SurplusDistributionPlanResource($plan),
+            message: 'Đã hủy phương án phân phối thặng dư. Bạn có thể lập phương án mới cho niên độ này.'
+        );
+    }
+
     public function execute(string $id, Request $request): JsonResponse
     {
         if (!Gate::allows('FINANCE.UPDATE') && !Gate::allows('FINANCE.TRANSACTION.APPROVE')) {
@@ -165,8 +219,36 @@ class SurplusDistributionController extends BaseController
         return ApiResponse::success(
             data: new SurplusDistributionPlanResource($plan),
             message: $options['reinvest_as_capital']
-                ? 'Thực thi phương án thành công: Đã chuyển thặng dư thành vốn góp tái đầu tư và nâng hạn mức tín dụng cho xã viên'
-                : 'Thực thi phương án thành công: Đã tạo phiếu chi trả thặng dư cho xã viên'
+                ? 'Thực thi phương án thành công: Đã chuyển thặng dư thành vốn góp tái đầu tư cho xã viên'
+                : 'Thực thi phương án thành công: Đã tạo phiếu chi trả thặng dư và ghi sổ kế toán'
+        );
+    }
+
+    private function buildPlanDto(CreateSurplusDistributionPlanRequest $request): CreateSurplusDistributionPlanDTO
+    {
+        $defaultServiceWeight = (float) config('htx.legal.min_surplus_service_usage_weight', 51.0);
+        $defaultCapitalWeight = round(100.0 - $defaultServiceWeight, 2);
+
+        return new CreateSurplusDistributionPlanDTO(
+            financialYear: (int) $request->input('financial_year'),
+            totalSurplus: (float) $request->input('total_surplus'),
+            distributableSurplus: (float) $request->input('distributable_surplus'),
+            capitalWeight: $request->filled('capital_weight') ? (float) $request->input('capital_weight') : $defaultCapitalWeight,
+            serviceUsageWeight: $request->filled('service_usage_weight') ? (float) $request->input('service_usage_weight') : $defaultServiceWeight,
+            customPlanCode: $request->input('custom_plan_code'),
+            cooperativeId: $request->input('cooperative_id'),
+            isManualOverride: (bool) $request->boolean('is_manual_override', false),
+            adjustmentReason: $request->input('adjustment_reason'),
+            reserveFundRate: $request->has('reserve_fund_rate') ? (float) $request->input('reserve_fund_rate') : null,
+            developmentFundRate: (float) $request->input('development_fund_rate', 0.0),
+            welfareFundRate: (float) $request->input('welfare_fund_rate', 0.0),
+            internalServiceSurplus: $request->has('internal_service_surplus') ? (float) $request->input('internal_service_surplus') : null,
+            externalServiceSurplus: $request->has('external_service_surplus') ? (float) $request->input('external_service_surplus') : null,
+            corporateTaxAmount: (float) $request->input('corporate_tax_amount', 0.0),
+            accountingBasis: (string) $request->input('accounting_basis', 'CASH_FLOW'),
+            autoDeductOverdueDebt: (bool) $request->boolean('auto_deduct_overdue_debt', false),
+            resolutionNumber: $request->input('resolution_number'),
+            resolutionDate: $request->input('resolution_date')
         );
     }
 }

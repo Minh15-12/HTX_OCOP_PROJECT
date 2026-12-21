@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   CheckCircle2,
@@ -11,15 +11,22 @@ import {
   Users,
   ChevronDown,
   ChevronUp,
+  Landmark,
 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { SurplusDistributionItem } from '@/types/memberTypes';
+import { fetchSurplusPreviewApi } from '@/services/memberService';
 import { SurplusAllocationListCard } from './SurplusAllocationListCard';
 import { useExecuteSurplusModal } from './useExecuteSurplusModal';
 
 interface ExecuteSurplusModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onConfirm: (options: { reinvest_as_capital?: boolean; reinvest_member_ids?: string[] }) => void;
+  onConfirm: (options: {
+    reinvest_as_capital?: boolean;
+    reinvest_member_ids?: string[];
+    fund_channel: 'CASH_111' | 'BANK_112';
+  }) => void;
   isPending: boolean;
   plan: {
     id: string;
@@ -27,6 +34,7 @@ interface ExecuteSurplusModalProps {
     financial_year?: number;
     total_surplus?: number;
     distributable_surplus?: number;
+    auto_deduct_overdue_debt?: boolean;
   };
   allocations: SurplusDistributionItem[];
 }
@@ -40,14 +48,46 @@ export const ExecuteSurplusModal: React.FC<ExecuteSurplusModalProps> = ({
   allocations,
 }) => {
   const vm = useExecuteSurplusModal(isOpen, allocations);
+  const [fundChannel, setFundChannel] = useState<'CASH_111' | 'BANK_112'>('CASH_111');
+
+  const { data: preview } = useQuery({
+    queryKey: ['surplusPreview', plan.financial_year || new Date().getFullYear()],
+    queryFn: () => fetchSurplusPreviewApi(plan.financial_year || new Date().getFullYear()),
+    enabled: isOpen,
+  });
+
+  const cash111Balance = preview?.cash_balance_breakdown?.cash_111 ?? 0;
+  const bank112Balance = preview?.cash_balance_breakdown?.bank_112 ?? 0;
+
+  // Auto-select the channel that has sufficient funds when opening modal
+  useEffect(() => {
+    if (isOpen && preview?.cash_balance_breakdown) {
+      if (cash111Balance < vm.cashAmount && bank112Balance >= vm.cashAmount) {
+        setFundChannel('BANK_112');
+      } else {
+        setFundChannel('CASH_111');
+      }
+    }
+  }, [isOpen, preview?.cash_balance_breakdown, cash111Balance, bank112Balance, vm.cashAmount]);
 
   if (!isOpen) return null;
 
+  const totalDebtDeduction = allocations.reduce((sum, a) => sum + Number(a.debt_deduction || 0), 0);
+  const netCashNeeded = Math.max(0, vm.cashAmount - allocations
+    .filter((a) => vm.mode === 'ALL_CASH' || (vm.mode === 'CUSTOM' && !vm.selectedReinvestIds.includes(a.member_id)))
+    .reduce((s, a) => s + Number(a.debt_deduction || 0), 0));
+  const selectedChannelBalance = fundChannel === 'BANK_112' ? bank112Balance : cash111Balance;
+  const insufficientChannelFunds = preview !== undefined && netCashNeeded > 0 && selectedChannelBalance < netCashNeeded;
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (vm.mode === 'ALL_CASH') onConfirm({ reinvest_as_capital: false });
-    else if (vm.mode === 'ALL_REINVEST') onConfirm({ reinvest_as_capital: true });
-    else onConfirm({ reinvest_member_ids: vm.selectedReinvestIds });
+    if (vm.mode === 'ALL_CASH') {
+      onConfirm({ reinvest_as_capital: false, fund_channel: fundChannel });
+    } else if (vm.mode === 'ALL_REINVEST') {
+      onConfirm({ reinvest_as_capital: true, fund_channel: fundChannel });
+    } else {
+      onConfirm({ reinvest_member_ids: vm.selectedReinvestIds, fund_channel: fundChannel });
+    }
   };
 
   const renderAllocationCard = (isCustomMode: boolean) => (
@@ -99,6 +139,7 @@ export const ExecuteSurplusModal: React.FC<ExecuteSurplusModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
             disabled={isPending}
             className="flex h-8 w-8 items-center justify-center rounded-xl bg-white text-slate-400 shadow-xs hover:text-slate-700 cursor-pointer transition disabled:opacity-50"
@@ -118,18 +159,18 @@ export const ExecuteSurplusModal: React.FC<ExecuteSurplusModalProps> = ({
               <strong className="text-slate-900">{plan.financial_year || 2025}</strong>
             </div>
             <div>
-              <span className="text-slate-400 font-medium">Tổng thặng dư phân chia:</span>{' '}
-              <strong className="text-emerald-700 font-black">{vm.totalAmount.toLocaleString('vi-VN')} ₫</strong>
+              <span className="text-slate-400 font-medium">Tổng thặng dư chia:</span>{' '}
+              <strong className="text-emerald-700 font-black">{Math.round(vm.totalAmount).toLocaleString('vi-VN')} ₫</strong>
             </div>
             <div>
-              <span className="text-slate-400 font-medium">Số xã viên hưởng lợi:</span>{' '}
+              <span className="text-slate-400 font-medium">Số xã viên:</span>{' '}
               <strong className="text-slate-900">{vm.totalMembers} thành viên</strong>
             </div>
           </div>
 
           <div className="space-y-2">
             <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
-              Chọn phương thức thực thi tài chính:
+              1. Chọn phương thức phân phối cho xã viên:
             </label>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               {[
@@ -142,13 +183,13 @@ export const ExecuteSurplusModal: React.FC<ExecuteSurplusModalProps> = ({
                 {
                   key: 'ALL_REINVEST' as const,
                   title: '100% Tái đầu tư vốn',
-                  desc: 'Tăng vốn điều lệ HTX, cấp Giấy chứng nhận và nới trần nợ vật tư thêm 50%.',
+                  desc: 'Tăng vốn điều lệ HTX, cấp Giấy chứng nhận và cộng thưởng hạn mức tín dụng.',
                   Icon: Building2,
                 },
                 {
                   key: 'CUSTOM' as const,
                   title: 'Linh hoạt theo xã viên',
-                  desc: 'Tùy chọn từng xã viên nhận tiền mặt hoặc tái đầu tư thành vốn điều lệ.',
+                  desc: 'Tùy chọn từng xã viên nhận tiền mặt/CK hoặc tái đầu tư thành vốn điều lệ.',
                   Icon: Sliders,
                 },
               ].map(({ key, title, desc, Icon }) => {
@@ -184,36 +225,120 @@ export const ExecuteSurplusModal: React.FC<ExecuteSurplusModalProps> = ({
             </div>
           </div>
 
+          {/* Fund Channel Selector (CASH_111 vs BANK_112) */}
+          {vm.mode !== 'ALL_REINVEST' && (
+            <div className="space-y-2">
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                2. Chọn nguồn quỹ chi trả (Thông tư 71/2024/TT-BTC):
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setFundChannel('CASH_111')}
+                  className={`p-3.5 rounded-2xl border text-left transition cursor-pointer flex items-center justify-between gap-3 ${
+                    fundChannel === 'CASH_111'
+                      ? 'border-amber-500 bg-amber-50/70 ring-2 ring-amber-500/20'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className={`p-2 rounded-xl ${fundChannel === 'CASH_111' ? 'bg-amber-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                      <Wallet className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-black text-slate-900">Quỹ tiền mặt (TK 111)</div>
+                      <div className="text-[11px] text-slate-500">
+                        Số dư hiện có: <strong className="font-mono text-slate-800">{Math.round(cash111Balance).toLocaleString('vi-VN')} ₫</strong>
+                      </div>
+                    </div>
+                  </div>
+                  {fundChannel === 'CASH_111' && (
+                    <span className="text-[10px] font-extrabold text-amber-800 bg-amber-200/70 px-2 py-0.5 rounded-full">Đang chọn</span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFundChannel('BANK_112')}
+                  className={`p-3.5 rounded-2xl border text-left transition cursor-pointer flex items-center justify-between gap-3 ${
+                    fundChannel === 'BANK_112'
+                      ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-500/20'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className={`p-2 rounded-xl ${fundChannel === 'BANK_112' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}>
+                      <Landmark className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-black text-slate-900">Tiền gửi ngân hàng (TK 112)</div>
+                      <div className="text-[11px] text-slate-500">
+                        Số dư hiện có: <strong className="font-mono text-slate-800">{Math.round(bank112Balance).toLocaleString('vi-VN')} ₫</strong>
+                      </div>
+                    </div>
+                  </div>
+                  {fundChannel === 'BANK_112' && (
+                    <span className="text-[10px] font-extrabold text-blue-800 bg-blue-200/70 px-2 py-0.5 rounded-full">Đang chọn</span>
+                  )}
+                </button>
+              </div>
+
+              {insufficientChannelFunds && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-start gap-2 text-[11.5px] text-rose-800">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>
+                    Số dư {fundChannel === 'BANK_112' ? 'TK 112 (Ngân hàng)' : 'TK 111 (Tiền mặt)'} hiện tại ({Math.round(selectedChannelBalance).toLocaleString('vi-VN')} ₫) <strong>không đủ</strong> để chi trả {Math.round(netCashNeeded).toLocaleString('vi-VN')} ₫. Hãy đổi sang kênh quỹ còn đủ tiền hoặc chuyển bớt xã viên sang <strong>Tái đầu tư vốn</strong>.
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="p-4 bg-gradient-to-r from-slate-900 to-slate-800 text-white rounded-2xl shadow-sm">
             <p className="text-[10.5px] font-bold uppercase tracking-wider text-emerald-400 mb-2">
               Dự toán tác động tài chính sau khi thực thi
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className={`grid grid-cols-1 ${totalDebtDeduction > 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
               <div className="flex items-center gap-3 p-3 bg-white/5 rounded-xl border border-white/10">
-                <div className="w-9 h-9 rounded-lg bg-amber-500/20 text-amber-300 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-lg bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0">
                   <Wallet className="w-4 h-4" />
                 </div>
                 <div>
-                  <p className="text-[11px] text-slate-300">Tổng tiền mặt chi trả quỹ:</p>
-                  <p className="text-base font-black text-white">{vm.cashAmount.toLocaleString('vi-VN')} ₫</p>
+                  <p className="text-[11px] text-slate-300">
+                    Chi từ {fundChannel === 'BANK_112' ? 'TK 112' : 'TK 111'}:
+                  </p>
+                  <p className="text-base font-black text-white">{Math.round(netCashNeeded).toLocaleString('vi-VN')} ₫</p>
                   <p className="text-[10.5px] text-slate-400 font-medium">
-                    Sinh {vm.cashCount} Phiếu Chi Sổ Quỹ (TK 111/112)
+                    Sinh {vm.cashCount} Phiếu Chi Sổ Quỹ
                   </p>
                 </div>
               </div>
 
               <div className="flex items-center gap-3 p-3 bg-white/5 rounded-xl border border-white/10">
-                <div className="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
                   <Building2 className="w-4 h-4" />
                 </div>
                 <div>
-                  <p className="text-[11px] text-slate-300">Tổng vốn tái đầu tư HTX:</p>
-                  <p className="text-base font-black text-emerald-300">{vm.reinvestAmount.toLocaleString('vi-VN')} ₫</p>
+                  <p className="text-[11px] text-slate-300">Tái đầu tư vốn (TK 411):</p>
+                  <p className="text-base font-black text-emerald-300">{Math.round(vm.reinvestAmount).toLocaleString('vi-VN')} ₫</p>
                   <p className="text-[10.5px] text-slate-400 font-medium">
-                    Sinh {vm.reinvestCount} Chứng nhận Vốn &amp; nới trần nợ
+                    Sinh {vm.reinvestCount} Chứng nhận Vốn
                   </p>
                 </div>
               </div>
+
+              {totalDebtDeduction > 0 && (
+                <div className="flex items-center gap-3 p-3 bg-white/5 rounded-xl border border-white/10">
+                  <div className="w-9 h-9 rounded-lg bg-blue-500/20 text-blue-300 flex items-center justify-center shrink-0">
+                    <Coins className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-slate-300">Cấn trừ nợ (TK 136):</p>
+                    <p className="text-base font-black text-blue-300">{Math.round(totalDebtDeduction).toLocaleString('vi-VN')} ₫</p>
+                    <p className="text-[10.5px] text-slate-400 font-medium">Tự động giảm dư nợ xã viên</p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -244,7 +369,7 @@ export const ExecuteSurplusModal: React.FC<ExecuteSurplusModalProps> = ({
             <div className="leading-relaxed">
               <strong>Căn cứ Điều 83-85 Luật Hợp tác xã 2023 &amp; Thông tư 71/2024/TT-BTC:</strong>
               <p className="mt-0.5 text-amber-800">
-                Thao tác thực thi này sẽ ghi nhận trực tiếp vào <strong>Sổ quỹ tiền mặt/ngân hàng (TK 111/112)</strong> hoặc <strong>Sổ theo dõi vốn góp xã viên (TK 411)</strong>, đồng thời khóa phương án sang trạng thái <strong>ĐÃ THỰC THI (EXECUTED)</strong>.
+                Thao tác thực thi sẽ hạch toán bút toán kép trên <strong>TK 421 / 414 / 111 / 112 / 411 / 136</strong> và khóa bất biến phương án sang trạng thái <strong>ĐÃ THỰC THI (EXECUTED)</strong>.
               </p>
             </div>
           </div>
@@ -260,7 +385,7 @@ export const ExecuteSurplusModal: React.FC<ExecuteSurplusModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isPending}
+              disabled={isPending || insufficientChannelFunds}
               className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-sm inline-flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
             >
               {isPending ? (

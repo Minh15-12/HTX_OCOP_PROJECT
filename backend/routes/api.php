@@ -403,8 +403,12 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/surplus-distribution-plans', [SurplusDistributionController::class, 'index'])->name('api.surplus.plans.index');
     Route::post('/surplus-distribution-plans', [SurplusDistributionController::class, 'store'])->name('api.surplus.plans.store');
     Route::get('/surplus-distribution-plans/{id}', [SurplusDistributionController::class, 'show'])->name('api.surplus.plans.show');
+    Route::put('/surplus-distribution-plans/{id}', [SurplusDistributionController::class, 'update'])->name('api.surplus.plans.update');
+    Route::post('/surplus-distribution-plans/{id}/recalculate', [SurplusDistributionController::class, 'recalculate'])->name('api.surplus.plans.recalculate');
     Route::post('/surplus-distribution-plans/{id}/submit', [SurplusDistributionController::class, 'submit'])->name('api.surplus.plans.submit');
     Route::post('/surplus-distribution-plans/{id}/approve', [SurplusDistributionController::class, 'approve'])->middleware('idempotency')->name('api.surplus.plans.approve');
+    Route::post('/surplus-distribution-plans/{id}/reject', [SurplusDistributionController::class, 'reject'])->name('api.surplus.plans.reject');
+    Route::post('/surplus-distribution-plans/{id}/cancel', [SurplusDistributionController::class, 'cancel'])->name('api.surplus.plans.cancel');
     Route::post('/surplus-distribution-plans/{id}/execute', [SurplusDistributionController::class, 'execute'])->middleware('idempotency')->name('api.surplus.plans.execute');
 
     // OCOP Criteria Engine APIs (Section 29 of 12_API_SPECIFICATION.md)

@@ -11,22 +11,13 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { fetchSurplusPreviewApi, SurplusCategoryBreakdown } from '@/services/memberService';
+import { fetchSurplusPreviewApi, SurplusCategoryBreakdown, SurplusPlanPayload } from '@/services/memberService';
 
 interface CreateSurplusPlanModalProps {
   isOpen: boolean;
+  editingPlan?: any | null;
   onClose: () => void;
-  onSubmit: (formData: {
-    financial_year: number;
-    total_surplus: number;
-    distributable_surplus: number;
-    capital_weight: number;
-    service_usage_weight: number;
-    custom_plan_code: string;
-    is_manual_override: boolean;
-    adjustment_reason?: string;
-    reserve_fund_rate: number;
-  }) => void;
+  onSubmit: (formData: SurplusPlanPayload) => void;
   isPending: boolean;
 }
 
@@ -34,6 +25,7 @@ const formatMoney = (n: number) => `${Math.round(n || 0).toLocaleString('vi-VN')
 
 export const CreateSurplusPlanModal: React.FC<CreateSurplusPlanModalProps> = ({
   isOpen,
+  editingPlan,
   onClose,
   onSubmit,
   isPending,
@@ -45,22 +37,32 @@ export const CreateSurplusPlanModal: React.FC<CreateSurplusPlanModalProps> = ({
   const [manualTotalSurplus, setManualTotalSurplus] = useState<number>(0);
   const [adjustmentReason, setAdjustmentReason] = useState<string>('');
   const [reserveFundRate, setReserveFundRate] = useState<number>(5);
-  const [serviceUsageWeight, setServiceUsageWeight] = useState<number>(51);
+  const [serviceUsageWeight, setServiceUsageWeight] = useState<number>(70);
   const [expandedGroup, setExpandedGroup] = useState<'income' | 'expense' | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
-      setFinancialYear(currentYear);
-      setCustomPlanCode(`PADP-${currentYear}-${Date.now().toString().slice(-3)}`);
-      setIsManualOverride(false);
-      setAdjustmentReason('');
-      setReserveFundRate(5);
-      setServiceUsageWeight(51);
+      if (editingPlan) {
+        setFinancialYear(Number(editingPlan.financial_year || currentYear));
+        setCustomPlanCode(editingPlan.plan_code || `PADP-${editingPlan.financial_year || currentYear}-01`);
+        setIsManualOverride(Boolean(editingPlan.is_manual_override));
+        setManualTotalSurplus(Number(editingPlan.total_surplus || 0));
+        setAdjustmentReason(editingPlan.adjustment_reason || '');
+        setReserveFundRate(Number(editingPlan.reserve_fund_rate ?? 5));
+        setServiceUsageWeight(Number(editingPlan.service_usage_weight ?? 70));
+      } else {
+        setFinancialYear(currentYear);
+        setCustomPlanCode(`PADP-${currentYear}-${Date.now().toString().slice(-3)}`);
+        setIsManualOverride(false);
+        setAdjustmentReason('');
+        setReserveFundRate(5);
+        setServiceUsageWeight(70);
+      }
       setExpandedGroup(null);
       setValidationError(null);
     }
-  }, [isOpen, currentYear]);
+  }, [isOpen, editingPlan, currentYear]);
 
   const { data: preview, isLoading: isLoadingPreview, isError: isPreviewError } = useQuery({
     queryKey: ['surplusPreview', financialYear],
@@ -181,7 +183,7 @@ export const CreateSurplusPlanModal: React.FC<CreateSurplusPlanModalProps> = ({
               Phân hệ Tài chính HTX • Đối chiếu Sổ cái tự động
             </p>
             <h3 className="mt-1 text-lg font-extrabold text-slate-900">
-              Khai báo & Đối chiếu Đợt Phân chia Thặng dư Mới
+              {editingPlan ? `Chỉnh sửa Phương án ${editingPlan.plan_code}` : 'Khai báo & Đối chiếu Đợt Phân chia Thặng dư Mới'}
             </h3>
           </div>
           <button
@@ -511,7 +513,7 @@ export const CreateSurplusPlanModal: React.FC<CreateSurplusPlanModalProps> = ({
                   disabled={isPending || effectiveTotalSurplus <= 0}
                   className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs disabled:opacity-50 cursor-pointer"
                 >
-                  {isPending ? 'Đang khởi tạo...' : 'Tạo đợt phân chia'}
+                  {isPending ? 'Đang lưu...' : editingPlan ? 'Lưu cập nhật & Tính lại' : 'Tạo đợt phân chia'}
                 </button>
               </div>
             </div>
