@@ -353,6 +353,8 @@ class StockIssueService
             foreach ($lockedIssue->lines as $line) {
                 $requestedTotalsByMaterial[$line->material_id] = ($requestedTotalsByMaterial[$line->material_id] ?? 0.0) + (float) $line->quantity;
             }
+            // Sort by material_id before acquiring row locks to prevent deadlocks across concurrent multi-line issues
+            ksort($requestedTotalsByMaterial);
 
             $postingDateCarbon = Carbon::parse($postingDate);
             $lockedMaterials = [];

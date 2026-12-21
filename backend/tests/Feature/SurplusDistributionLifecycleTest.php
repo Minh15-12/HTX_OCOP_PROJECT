@@ -410,8 +410,11 @@ class SurplusDistributionLifecycleTest extends TestCase
         $createRes->assertJsonPath('data.development_fund_amount', 5000000);
         $createRes->assertJsonPath('data.unallocated_common_fund_amount', 5000000);
 
-        // Attach General Assembly Resolution PDF
-        $fakePdf = UploadedFile::fake()->create('nghi_quyet_08.pdf', 120, 'application/pdf');
+        // Attach General Assembly Resolution PDF (valid non-empty PDF signature for M2 validator)
+        $fakePdf = UploadedFile::fake()->createWithContent(
+            'nghi_quyet_08.pdf',
+            "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
+        );
         $this->actingAs($accountant, 'sanctum')
             ->post("/api/v1/surplus-distribution-plans/{$planId}/resolution-document", [
                 'file' => $fakePdf,
@@ -425,10 +428,12 @@ class SurplusDistributionLifecycleTest extends TestCase
             ->get("/api/v1/surplus-distribution-plans/{$planId}/resolution-document")
             ->assertStatus(404);
 
-        // Authorized user CAN download resolution document
+        // Authorized user CAN download resolution document with nosniff + restrictive CSP headers
         $this->actingAs($accountant, 'sanctum')
             ->get("/api/v1/surplus-distribution-plans/{$planId}/resolution-document")
-            ->assertStatus(200);
+            ->assertStatus(200)
+            ->assertHeader('X-Content-Type-Options', 'nosniff')
+            ->assertHeader('Content-Security-Policy');
 
         // Submit -> Approve -> Execute
         $this->actingAs($accountant, 'sanctum')->postJson("/api/v1/surplus-distribution-plans/{$planId}/submit")->assertStatus(200);

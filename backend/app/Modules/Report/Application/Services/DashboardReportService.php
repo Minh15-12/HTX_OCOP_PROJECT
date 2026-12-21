@@ -68,10 +68,14 @@ class DashboardReportService
         $totalIncome = (float) (clone $activeCashQuery)->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
         $totalExpense = (float) (clone $activeCashQuery)->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
         $cashBalance = $totalIncome - $totalExpense;
-        $pendingReceivablesQuery = (clone $debtsQuery)->where('debt_type', 'RECEIVABLE')->where('status', '!=', 'SETTLED');
+        $pendingReceivablesQuery = (clone $debtsQuery)->where('debt_type', 'RECEIVABLE')->whereNotIn('status', ['SETTLED', 'CANCELLED', 'PAID']);
         $totalReceivables = (float) (clone $pendingReceivablesQuery)->sum('outstanding_amount');
         $pendingReceivablesCount = (clone $pendingReceivablesQuery)->count();
-        $totalPayables = (float) (clone $debtsQuery)->where('debt_type', 'PAYABLE')->where('status', '!=', 'SETTLED')->sum('outstanding_amount');
+        $totalPayables = (float) (clone $debtsQuery)->where('debt_type', 'PAYABLE')->whereNotIn('status', ['SETTLED', 'CANCELLED', 'PAID'])->sum('outstanding_amount');
+        $monthlyRevenue = (float) (clone $activeCashQuery)
+            ->whereIn('transaction_type', ['INCOME', 'RECEIPT'])
+            ->whereBetween('transaction_date', [now()->startOfMonth()->toDateString(), now()->endOfMonth()->toDateString()])
+            ->sum('amount');
 
         // Agriculture summary
         $plotsQuery = DB::table('farm_plots');
@@ -187,7 +191,7 @@ class DashboardReportService
             'total_active_seasons' => $activeSeasons,
             'total_ocop_products' => $totalProducts,
             'total_inventory_value' => $totalInventoryValue,
-            'total_monthly_revenue' => $totalIncome,
+            'total_monthly_revenue' => $monthlyRevenue,
             'total_cash_balance' => $cashBalance,
             'total_receivables' => $totalReceivables,
             'total_harvest_kg' => round($totalHarvestKg, 2),
@@ -266,37 +270,6 @@ class DashboardReportService
                 403
             );
         }
-
-        // Get total indicators count in criteria version
-        $totalIndicators = DB::table('indicators')
-            ->join('criteria', 'indicators.criterion_id', '=', 'criteria.id')
-            ->join('criteria_groups', 'criteria.criteria_group_id', '=', 'criteria_groups.id')
-            ->where('criteria_groups.criteria_version_id', $app->criteria_version_id)
-            ->count();
-
-        // Get self assessed count
-        $selfAssessedCount = DB::table('self_assessments')
-            ->where('application_id', $applicationId)
-            ->count();
-
-        // Get evidence linked indicators count (exclude REJECTED evidences)
-        $evidenceLinkedCount = DB::table('evidence_links')
-            ->join('evidences', 'evidence_links.evidence_id', '=', 'evidences.id')
-            ->where('evidences.application_id', $applicationId)
-            ->where('evidences.status', '!=', 'REJECTED')
-            ->distinct('evidence_links.indicator_id')
-            ->count('evidence_links.indicator_id');
-
-        $rejectedEvidencesCount = DB::table('evidences')
-            ->where('application_id', $applicationId)
-            ->where('status', 'REJECTED')
-            ->count();
-
-        $expiredEvidencesCount = DB::table('evidences')
-            ->where('application_id', $applicationId)
-            ->whereNotNull('valid_to')
-            ->where('valid_to', '<', now()->toDateString())
-            ->count();
 
         $appModel = OcopApplicationModel::find($applicationId);
         $readiness = app(OcopReadinessService::class)->evaluate($appModel);

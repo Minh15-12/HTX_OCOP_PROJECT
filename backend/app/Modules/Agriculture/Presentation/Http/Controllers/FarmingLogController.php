@@ -24,6 +24,7 @@ use Modules\Agriculture\Presentation\Http\Requests\VerifyFarmingLogRequest;
 use Modules\Agriculture\Presentation\Http\Requests\VoidFarmingLogRequest;
 use Modules\Agriculture\Presentation\Http\Resources\FarmingLogAmendmentResource;
 use Modules\Agriculture\Presentation\Http\Resources\FarmingLogResource;
+use Modules\Cooperative\Application\Services\TenantContext;
 
 class FarmingLogController extends BaseController
 {
@@ -330,11 +331,16 @@ class FarmingLogController extends BaseController
 
         $rawItems = $request->input('items', []);
 
+        $tenantContext = app(TenantContext::class);
+        $cooperativeId = $tenantContext->hasTenant()
+            ? $tenantContext->getCooperativeId()
+            : auth()->user()?->cooperative_id;
+
         $result = $this->compatibilityService->evaluate(
             items: is_array($rawItems) ? $rawItems : [],
             plotId: $request->input('plot_id'),
             activityDate: $request->input('activity_date'),
-            cooperativeId: auth()->user()?->cooperative_id,
+            cooperativeId: $cooperativeId,
             activityType: (string) $request->input('activity_type', 'SPRAYING')
         );
 

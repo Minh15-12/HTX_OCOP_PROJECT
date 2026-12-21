@@ -59,20 +59,27 @@ class FarmingLogService
             });
         }
 
-        $pendingCount = (clone $baseQuery)->where('status', 'SUBMITTED')->count();
-        $rejectedCount = (clone $baseQuery)->where('status', 'REJECTED')->count();
-        $greenPendingCount = (clone $baseQuery)->where('status', 'SUBMITTED')->where('ics_risk_tier', 'GREEN')->count();
-        $yellowPendingCount = (clone $baseQuery)->where('status', 'SUBMITTED')->where('ics_risk_tier', 'YELLOW')->count();
-        $redPendingCount = (clone $baseQuery)->where('status', 'SUBMITTED')->where('ics_risk_tier', 'RED')->count();
-        $criticalConflictCount = (clone $baseQuery)->where('status', 'SUBMITTED')->where('compatibility_status', 'CRITICAL_CONFLICT')->count();
-        $anomalyCount = (clone $baseQuery)
-            ->where('status', 'SUBMITTED')
-            ->where(function ($q) {
-                $q->where('is_backdated', true)
-                    ->orWhere('is_gps_verified', false)
-                    ->orWhere('ics_risk_tier', 'RED');
-            })
-            ->count();
+        $boolTrue = DB::connection()->getDriverName() === 'pgsql' ? 'true' : '1';
+        $boolFalse = DB::connection()->getDriverName() === 'pgsql' ? 'false' : '0';
+        $stats = (clone $baseQuery)
+            ->selectRaw("
+                SUM(CASE WHEN status = 'SUBMITTED' THEN 1 ELSE 0 END) as pending_count,
+                SUM(CASE WHEN status = 'REJECTED' THEN 1 ELSE 0 END) as rejected_count,
+                SUM(CASE WHEN status = 'SUBMITTED' AND ics_risk_tier = 'GREEN' THEN 1 ELSE 0 END) as green_pending_count,
+                SUM(CASE WHEN status = 'SUBMITTED' AND ics_risk_tier = 'YELLOW' THEN 1 ELSE 0 END) as yellow_pending_count,
+                SUM(CASE WHEN status = 'SUBMITTED' AND ics_risk_tier = 'RED' THEN 1 ELSE 0 END) as red_pending_count,
+                SUM(CASE WHEN status = 'SUBMITTED' AND compatibility_status = 'CRITICAL_CONFLICT' THEN 1 ELSE 0 END) as critical_conflict_count,
+                SUM(CASE WHEN status = 'SUBMITTED' AND (is_backdated = {$boolTrue} OR is_gps_verified = {$boolFalse} OR ics_risk_tier = 'RED') THEN 1 ELSE 0 END) as anomaly_count
+            ")
+            ->first();
+
+        $pendingCount = (int) ($stats->pending_count ?? 0);
+        $rejectedCount = (int) ($stats->rejected_count ?? 0);
+        $greenPendingCount = (int) ($stats->green_pending_count ?? 0);
+        $yellowPendingCount = (int) ($stats->yellow_pending_count ?? 0);
+        $redPendingCount = (int) ($stats->red_pending_count ?? 0);
+        $criticalConflictCount = (int) ($stats->critical_conflict_count ?? 0);
+        $anomalyCount = (int) ($stats->anomaly_count ?? 0);
 
         $latestPending = (clone $baseQuery)
             ->with('plot:id,plot_code')

@@ -472,6 +472,16 @@ class HarvestSettlementService
             ->get()
             ->groupBy(fn ($ds) => $ds->settlement_batch_id ?: $ds->id);
 
+        $offsetMemberIds = $offsetOnlySettlements
+            ->map(fn ($group) => $group->first()?->debt?->counterparty_type === 'MEMBER' ? $group->first()->debt->counterparty_id : null)
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+        $offsetMembersById = empty($offsetMemberIds)
+            ? collect()
+            : MemberModel::whereIn('id', $offsetMemberIds)->get()->keyBy('id');
+
         foreach ($offsetOnlySettlements as $groupKey => $group) {
             if ($batchIds && in_array($groupKey, $batchIds, true)) {
                 continue;
@@ -487,7 +497,7 @@ class HarvestSettlementService
             if (!empty($filters['member_id']) && $memberId !== $filters['member_id']) {
                 continue;
             }
-            $member = $memberId ? MemberModel::find($memberId) : null;
+            $member = $memberId ? $offsetMembersById->get($memberId) : null;
             $memberInfo = is_array($member?->identity_information) ? $member->identity_information : [];
 
             $results->push([

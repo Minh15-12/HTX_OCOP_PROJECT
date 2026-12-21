@@ -53,6 +53,7 @@ class Phase2AccountingAndOperationsTest extends TestCase
             'MEMBER.READ',
             'MEMBER.CREATE',
             'MEMBER.UPDATE',
+            'MEMBER.APPROVE',
             'MEMBER.DELETE',
             'CAPITAL.READ',
             'CAPITAL.CREATE',

@@ -475,98 +475,100 @@ class AuditQueryService
             $query->whereNull('cooperative_id');
         }
 
-        $events = $query->get();
-        $totalEvents = $events->count();
+        $totalEvents = 0;
         $brokenLinks = [];
         $verifiedCount = 0;
         $latestHash = null;
 
-        // Partition strictly by chain scope (cooperative UUID or __GLOBAL__) so unrelated tenants never cross-link
-        $partitions = $events->groupBy(fn ($ev) => $ev->cooperative_id ?: '__GLOBAL__');
+        // Track prev_hash & index per chain partition so unrelated tenants never cross-link while streaming rows via cursor()
+        $expectedPrevHashByPartition = [];
+        $indexByPartition = [];
 
-        foreach ($partitions as $chainEvents) {
-            $expectedPrevHash = null;
+        foreach ($query->cursor() as $event) {
+            $totalEvents++;
+            $partitionKey = $event->cooperative_id ?: '__GLOBAL__';
+            $index = $indexByPartition[$partitionKey] ?? 0;
+            $expectedPrevHash = $expectedPrevHashByPartition[$partitionKey] ?? null;
+            $hasAnomaly = false;
 
-            foreach ($chainEvents->values() as $index => $event) {
-                $hasAnomaly = false;
-
-                if ($index === 0 && !empty($event->prev_hash) && $event->prev_hash !== str_repeat('0', 64)) {
-                    $brokenLinks[] = [
-                        'event_id' => $event->id,
-                        'action' => $event->action,
-                        'entity_type' => $event->entity_type,
-                        'index' => $index,
-                        'anomaly_type' => 'GENESIS_LINK_MISMATCH',
-                        'description' => 'Bản ghi kiểm toán đầu tiên có prev_hash trỏ tới khối trước không tồn tại (dấu hiệu bị xóa phần đầu chuỗi)',
-                        'expected' => str_repeat('0', 64),
-                        'actual' => $event->prev_hash,
-                        'timestamp' => $event->created_at?->toIso8601String(),
-                    ];
-                    $hasAnomaly = true;
-                }
-
-                if ($expectedPrevHash !== null && $event->prev_hash !== $expectedPrevHash) {
-                    $brokenLinks[] = [
-                        'event_id' => $event->id,
-                        'action' => $event->action,
-                        'entity_type' => $event->entity_type,
-                        'index' => $index,
-                        'anomaly_type' => 'CHAIN_LINK_MISMATCH',
-                        'description' => 'prev_hash không khớp với current_hash của khối kiểm toán liền trước',
-                        'expected' => $expectedPrevHash,
-                        'actual' => $event->prev_hash,
-                        'timestamp' => $event->created_at?->toIso8601String(),
-                    ];
-                    $hasAnomaly = true;
-                }
-
-                if (empty($event->current_hash)) {
-                    $brokenLinks[] = [
-                        'event_id' => $event->id,
-                        'action' => $event->action,
-                        'entity_type' => $event->entity_type,
-                        'index' => $index,
-                        'anomaly_type' => 'MISSING_HASH',
-                        'description' => 'Bản ghi kiểm toán bị thiếu mã băm SHA-256 (current_hash rỗng)',
-                        'expected' => '64-hex SHA-256',
-                        'actual' => null,
-                        'timestamp' => $event->created_at?->toIso8601String(),
-                    ];
-                    $hasAnomaly = true;
-                } else {
-                    $recomputedHash = AuditService::computeEventHash([
-                        'action' => $event->action,
-                        'entity_type' => $event->entity_type,
-                        'entity_id' => $event->entity_id,
-                        'before' => $event->before_reference,
-                        'after' => $event->after_reference,
-                        'actor_id' => $event->actor_id,
-                        'cooperative_id' => $event->cooperative_id,
-                        'request_id' => $event->request_id,
-                    ], $event->prev_hash ?? '');
-                    if ($event->current_hash !== $recomputedHash) {
-                        $brokenLinks[] = [
-                            'event_id' => $event->id,
-                            'action' => $event->action,
-                            'entity_type' => $event->entity_type,
-                            'index' => $index,
-                            'anomaly_type' => 'PAYLOAD_TAMPERED',
-                            'description' => 'current_hash không khớp với nội dung bản ghi kiểm toán (dấu hiệu bị sửa đổi trực tiếp trong CSDL)',
-                            'expected' => $recomputedHash,
-                            'actual' => $event->current_hash,
-                            'timestamp' => $event->created_at?->toIso8601String(),
-                        ];
-                        $hasAnomaly = true;
-                    }
-                }
-
-                if (!$hasAnomaly) {
-                    $verifiedCount++;
-                }
-
-                $expectedPrevHash = $event->current_hash ?: $event->prev_hash;
-                $latestHash = $expectedPrevHash;
+            if ($index === 0 && !empty($event->prev_hash) && $event->prev_hash !== str_repeat('0', 64)) {
+                $brokenLinks[] = [
+                    'event_id' => $event->id,
+                    'action' => $event->action,
+                    'entity_type' => $event->entity_type,
+                    'index' => $index,
+                    'anomaly_type' => 'GENESIS_LINK_MISMATCH',
+                    'description' => 'Bản ghi kiểm toán đầu tiên có prev_hash trỏ tới khối trước không tồn tại (dấu hiệu bị xóa phần đầu chuỗi)',
+                    'expected' => str_repeat('0', 64),
+                    'actual' => $event->prev_hash,
+                    'timestamp' => $event->created_at?->toIso8601String(),
+                ];
+                $hasAnomaly = true;
             }
+
+            if ($expectedPrevHash !== null && $event->prev_hash !== $expectedPrevHash) {
+                $brokenLinks[] = [
+                    'event_id' => $event->id,
+                    'action' => $event->action,
+                    'entity_type' => $event->entity_type,
+                    'index' => $index,
+                    'anomaly_type' => 'CHAIN_LINK_MISMATCH',
+                    'description' => 'prev_hash không khớp với current_hash của khối kiểm toán liền trước',
+                    'expected' => $expectedPrevHash,
+                    'actual' => $event->prev_hash,
+                    'timestamp' => $event->created_at?->toIso8601String(),
+                ];
+                $hasAnomaly = true;
+            }
+
+            if (empty($event->current_hash)) {
+                $brokenLinks[] = [
+                    'event_id' => $event->id,
+                    'action' => $event->action,
+                    'entity_type' => $event->entity_type,
+                    'index' => $index,
+                    'anomaly_type' => 'MISSING_HASH',
+                    'description' => 'Bản ghi kiểm toán bị thiếu mã băm SHA-256 (current_hash rỗng)',
+                    'expected' => '64-hex SHA-256',
+                    'actual' => null,
+                    'timestamp' => $event->created_at?->toIso8601String(),
+                ];
+                $hasAnomaly = true;
+            } else {
+                $recomputedHash = AuditService::computeEventHash([
+                    'action' => $event->action,
+                    'entity_type' => $event->entity_type,
+                    'entity_id' => $event->entity_id,
+                    'before' => $event->before_reference,
+                    'after' => $event->after_reference,
+                    'actor_id' => $event->actor_id,
+                    'cooperative_id' => $event->cooperative_id,
+                    'request_id' => $event->request_id,
+                ], $event->prev_hash ?? '');
+                if ($event->current_hash !== $recomputedHash) {
+                    $brokenLinks[] = [
+                        'event_id' => $event->id,
+                        'action' => $event->action,
+                        'entity_type' => $event->entity_type,
+                        'index' => $index,
+                        'anomaly_type' => 'PAYLOAD_TAMPERED',
+                        'description' => 'current_hash không khớp với nội dung bản ghi kiểm toán (dấu hiệu bị sửa đổi trực tiếp trong CSDL)',
+                        'expected' => $recomputedHash,
+                        'actual' => $event->current_hash,
+                        'timestamp' => $event->created_at?->toIso8601String(),
+                    ];
+                    $hasAnomaly = true;
+                }
+            }
+
+            if (!$hasAnomaly) {
+                $verifiedCount++;
+            }
+
+            $latestPartitionHash = $event->current_hash ?: $event->prev_hash;
+            $expectedPrevHashByPartition[$partitionKey] = $latestPartitionHash;
+            $indexByPartition[$partitionKey] = $index + 1;
+            $latestHash = $latestPartitionHash;
         }
 
         $integrityScore = $totalEvents > 0
