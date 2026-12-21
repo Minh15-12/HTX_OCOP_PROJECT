@@ -3,6 +3,7 @@
 namespace Modules\Ocop\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use Modules\Ocop\Constants\StarThresholds;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
@@ -75,85 +76,82 @@ class OcopScoreSuggestionService
             }
         }
 
+        // Mã chỉ tiêu chuẩn (QĐ 148/1489) đã có quy tắc gợi ý trong code → hàm đánh giá tương ứng
+        $evaluators = [
+            'TC-A.1.1' => 'evaluateLocalRawMaterials',
+            'TC-A.2.1' => 'evaluateLocalLabor',
+            'TC-A.3.1' => 'evaluateSupplyChainLinkage',
+            'TC-A.4.1' => 'evaluateEnvironmentProtection',
+            'TC-B.1.1' => 'evaluateDistributionChannels',
+            'TC-B.1.2' => 'evaluatePackagingAndQr',
+            'TC-B.2.1' => 'evaluateProductStory',
+            'TC-C.1.1' => 'evaluateSensoryAndBrix',
+            'TC-C.2.1' => 'evaluateVietGapCertification',
+            'TC-C.2.2' => 'evaluatePhiQuarantine',
+            'TC-C.3.1' => 'evaluateTrademarkAndIp',
+        ];
+
+        // Điểm gợi ý thô của 11 mã chuẩn (quy tắc giữ nguyên), cũng dùng cho điều kiện bắt buộc
+        $raw = [];
+        foreach ($evaluators as $code => $method) {
+            $raw[$code] = $this->{$method}($indicators[$code] ?? null, $htxContext, $scoringRules);
+        }
+
         $suggestions = [];
         $totalScore = 0.0;
+        $maxPossibleScore = 0.0;
 
-        // 1. TC-A.1.1: Local Raw Material (10.0 pts)
-        $s1 = $this->evaluateLocalRawMaterials($indicators['TC-A.1.1'] ?? null, $htxContext, $scoringRules);
-        $suggestions['TC-A.1.1'] = $s1;
-        $totalScore += $s1['suggested_score'];
+        foreach ($indicators as $code => $indicator) {
+            $maxScore = (float) $indicator->max_score;
+            $maxPossibleScore += $maxScore;
 
-        // 2. TC-A.2.1: Local Labor (5.0 pts)
-        $s2 = $this->evaluateLocalLabor($indicators['TC-A.2.1'] ?? null, $htxContext, $scoringRules);
-        $suggestions['TC-A.2.1'] = $s2;
-        $totalScore += $s2['suggested_score'];
+            if (isset($raw[$code])) {
+                $suggestion = $raw[$code];
+                $suggestion['max_score'] = $maxScore;
+                $suggestion['suggested_score'] = min((float) $suggestion['suggested_score'], $maxScore);
+                $suggestion['has_auto_suggestion'] = true;
+                $totalScore += $suggestion['suggested_score'];
+            } else {
+                // Chỉ tiêu mã mới, chưa có quy tắc gợi ý: không bịa số, không trả 0
+                $suggestion = [
+                    'indicator_id' => $indicator->id,
+                    'indicator_code' => $code,
+                    'indicator_name' => $indicator->name,
+                    'max_score' => $maxScore,
+                    'suggested_score' => null,
+                    'has_auto_suggestion' => false,
+                    'reason' => 'Chưa có gợi ý tự động từ CSDL',
+                    'auto_evidence_type' => null,
+                    'source_data' => [],
+                    'scoring_steps' => $this->getScoringSteps($scoringRules, $code),
+                ];
+            }
 
-        // 3. TC-A.3.1: Supply Chain Linkage (10.0 pts)
-        $s3 = $this->evaluateSupplyChainLinkage($indicators['TC-A.3.1'] ?? null, $htxContext, $scoringRules);
-        $suggestions['TC-A.3.1'] = $s3;
-        $totalScore += $s3['suggested_score'];
-
-        // 4. TC-A.4.1: Environmental Protection (15.0 pts)
-        $s4 = $this->evaluateEnvironmentProtection($indicators['TC-A.4.1'] ?? null, $htxContext, $scoringRules);
-        $suggestions['TC-A.4.1'] = $s4;
-        $totalScore += $s4['suggested_score'];
-
-        // 5. TC-B.1.1: Distribution Channels (8.0 pts)
-        $s5 = $this->evaluateDistributionChannels($indicators['TC-B.1.1'] ?? null, $htxContext, $scoringRules);
-        $suggestions['TC-B.1.1'] = $s5;
-        $totalScore += $s5['suggested_score'];
-
-        // 6. TC-B.1.2: Packaging & QR Traceability (7.0 pts)
-        $s6 = $this->evaluatePackagingAndQr($indicators['TC-B.1.2'] ?? null, $htxContext, $scoringRules);
-        $suggestions['TC-B.1.2'] = $s6;
-        $totalScore += $s6['suggested_score'];
-
-        // 7. TC-B.2.1: Product Story (10.0 pts)
-        $s7 = $this->evaluateProductStory($indicators['TC-B.2.1'] ?? null, $htxContext, $scoringRules);
-        $suggestions['TC-B.2.1'] = $s7;
-        $totalScore += $s7['suggested_score'];
-
-        // 8. TC-C.1.1: Sensory, Brix & Nutrition (10.0 pts)
-        $s8 = $this->evaluateSensoryAndBrix($indicators['TC-C.1.1'] ?? null, $htxContext, $scoringRules);
-        $suggestions['TC-C.1.1'] = $s8;
-        $totalScore += $s8['suggested_score'];
-
-        // 9. TC-C.2.1: VietGAP Certification (10.0 pts)
-        $s9 = $this->evaluateVietGapCertification($indicators['TC-C.2.1'] ?? null, $htxContext, $scoringRules);
-        $suggestions['TC-C.2.1'] = $s9;
-        $totalScore += $s9['suggested_score'];
-
-        // 10. TC-C.2.2: Pesticide Residue & PHI Quarantine (5.0 pts)
-        $s10 = $this->evaluatePhiQuarantine($indicators['TC-C.2.2'] ?? null, $htxContext, $scoringRules);
-        $suggestions['TC-C.2.2'] = $s10;
-        $totalScore += $s10['suggested_score'];
-
-        // 11. TC-C.3.1: Intellectual Property & Trademark (10.0 pts)
-        $s11 = $this->evaluateTrademarkAndIp($indicators['TC-C.3.1'] ?? null, $htxContext, $scoringRules);
-        $suggestions['TC-C.3.1'] = $s11;
-        $totalScore += $s11['suggested_score'];
+            $suggestions[$code] = $suggestion;
+        }
 
         $totalScore = round($totalScore, 1);
+        $maxPossibleScore = round($maxPossibleScore, 1);
 
         // Star classification prediction & mandatory condition checks per QĐ 148 & QĐ 1489
-        $hasVietgap = $s9['suggested_score'] >= 10.0;
-        $hasEnvironment = $s4['suggested_score'] >= 6.0;
-        $hasLocalRawMaterial = $s1['suggested_score'] >= 5.0;
-        $hasPackagingQr = $s6['suggested_score'] >= 5.0;
-        $hasPhiSafety = $s10['suggested_score'] >= 5.0;
+        $hasVietgap = $raw['TC-C.2.1']['suggested_score'] >= StarThresholds::VIETGAP_MIN_SCORE;
+        $hasEnvironment = $raw['TC-A.4.1']['suggested_score'] >= StarThresholds::ENVIRONMENT_MIN_SCORE;
+        $hasLocalRawMaterial = $raw['TC-A.1.1']['suggested_score'] >= StarThresholds::LOCAL_RAW_MATERIAL_MIN_SCORE;
+        $hasPackagingQr = $raw['TC-B.1.2']['suggested_score'] >= StarThresholds::PACKAGING_QR_MIN_SCORE;
+        $hasPhiSafety = $raw['TC-C.2.2']['suggested_score'] >= StarThresholds::PHI_SAFETY_MIN_SCORE;
 
         $isCentralTier = ((int) ($application->target_star ?? 4) >= 5) || ($application->eval_level === 'CENTRAL');
 
-        if ($totalScore >= 90.0 && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr) {
+        if ($totalScore >= StarThresholds::FIVE_STAR_MIN && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr) {
             $predictedStar = $isCentralTier ? '5_STAR' : '4_STAR';
             $predictedStarLabel = $isCentralTier ? '5 Sao OCOP Quốc gia' : '4 Sao OCOP (Tiềm năng 5 Sao Quốc gia)';
-        } elseif ($totalScore >= 70.0 && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr) {
+        } elseif ($totalScore >= StarThresholds::FOUR_STAR_MIN && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr) {
             $predictedStar = '4_STAR';
             $predictedStarLabel = '4 Sao OCOP';
-        } elseif ($totalScore >= 50.0 && $hasEnvironment && $hasPhiSafety && $hasPackagingQr && $hasLocalRawMaterial) {
+        } elseif ($totalScore >= StarThresholds::THREE_STAR_MIN && $hasEnvironment && $hasPhiSafety && $hasPackagingQr && $hasLocalRawMaterial) {
             $predictedStar = '3_STAR';
             $predictedStarLabel = '3 Sao OCOP';
-        } elseif ($totalScore >= 30.0) {
+        } elseif ($totalScore >= StarThresholds::TWO_STAR_MIN) {
             $predictedStar = '2_STAR';
             $predictedStarLabel = '2 Sao OCOP (Chưa đạt 3 Sao cấp tỉnh)';
         } elseif ($totalScore > 0.0) {
@@ -171,7 +169,7 @@ class OcopScoreSuggestionService
             'product_name' => $product?->product_name ?? 'Chưa cập nhật sản phẩm',
             'cooperative_name' => $coop?->legal_name ?? 'Chưa cập nhật Hợp tác xã',
             'total_suggested_score' => $totalScore,
-            'max_possible_score' => 100.0,
+            'max_possible_score' => $maxPossibleScore,
             'predicted_star' => $predictedStar,
             'predicted_star_label' => $predictedStarLabel,
             'mandatory_conditions_evaluation' => [

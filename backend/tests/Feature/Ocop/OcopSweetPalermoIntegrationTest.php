@@ -19,6 +19,8 @@ use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
+use Modules\Ocop\Constants\StarThresholds;
 use Modules\Ocop\Dossier\Application\Services\OcopReadinessService;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceModel;
@@ -401,6 +403,106 @@ class OcopSweetPalermoIntegrationTest extends TestCase
         $this->assertTrue($mandatoryEval['all_conditions_satisfied']);
         $this->assertTrue($mandatoryEval['vietgap_valid_for_4_star']['satisfied']);
         $this->assertTrue($mandatoryEval['environmental_commitment_for_submit']['satisfied']);
+    }
+
+    public function test_score_suggestions_standard_version_keeps_results_and_computes_max_from_version(): void
+    {
+        $ctx = $this->setupTestEnvironment();
+
+        $response = $this->withHeaders($ctx['headers'])
+            ->getJson("/api/v1/ocop/applications/{$ctx['application']->id}/score-suggestions");
+
+        $response->assertStatus(200);
+
+        $data = $response->json('data');
+        $suggestions = $data['suggestions'];
+
+        // Bộ chuẩn 11 mã: tất cả đều có gợi ý tự động, điểm không âm và không vượt max_score
+        $this->assertCount(11, $suggestions);
+        foreach ($suggestions as $code => $sug) {
+            $this->assertTrue($sug['has_auto_suggestion'], "Mã chuẩn {$code} phải có gợi ý tự động");
+            $this->assertNotNull($sug['suggested_score']);
+            $this->assertGreaterThanOrEqual(0.0, $sug['suggested_score']);
+            $this->assertLessThanOrEqual($sug['max_score'], $sug['suggested_score']);
+        }
+
+        // max_possible_score lấy từ tổng max_score của phiên bản (bộ QĐ chuẩn = 100)
+        $expectedMax = (float) IndicatorModel::whereHas(
+            'criterion.group',
+            fn ($q) => $q->where('criteria_version_id', $ctx['version']->id)
+        )->sum('max_score');
+        $this->assertEquals($expectedMax, $data['max_possible_score']);
+        $this->assertEquals(100.0, $data['max_possible_score']);
+
+        // Tổng gợi ý = tổng điểm từng chỉ tiêu
+        $sum = round(array_sum(array_column($suggestions, 'suggested_score')), 1);
+        $this->assertEquals($sum, $data['total_suggested_score']);
+    }
+
+    public function test_score_suggestions_new_indicator_code_returns_null_without_breaking_others(): void
+    {
+        $ctx = $this->setupTestEnvironment();
+        $appId = $ctx['application']->id;
+
+        $before = $this->withHeaders($ctx['headers'])
+            ->getJson("/api/v1/ocop/applications/{$appId}/score-suggestions");
+        $before->assertStatus(200);
+
+        // Thêm chỉ tiêu mã mới (chưa có quy tắc gợi ý) vào phiên bản của hồ sơ
+        $criterion = $ctx['version']->groups()->first()->criteria()->first();
+        $newIndicator = IndicatorModel::create([
+            'id' => (string) Str::uuid(),
+            'criterion_id' => $criterion->id,
+            'code' => 'TC-X.9.9',
+            'name' => 'Chỉ tiêu thử nghiệm mã mới',
+            'description' => 'Chỉ tiêu mã mới chưa có quy tắc gợi ý',
+            'max_score' => 5.0,
+            'mandatory' => false,
+            'evidence_requirement' => [],
+            'display_order' => 99,
+        ]);
+
+        $after = $this->withHeaders($ctx['headers'])
+            ->getJson("/api/v1/ocop/applications/{$appId}/score-suggestions");
+        $after->assertStatus(200);
+
+        $suggestions = $after->json('data.suggestions');
+        $this->assertCount(12, $suggestions);
+
+        // Chỉ tiêu mới: không bịa số, không trả 0
+        $new = $suggestions['TC-X.9.9'];
+        $this->assertNull($new['suggested_score']);
+        $this->assertFalse($new['has_auto_suggestion']);
+        $this->assertEquals(5.0, $new['max_score']);
+        $this->assertEquals($newIndicator->id, $new['indicator_id']);
+
+        // max_possible_score theo phiên bản: 100 + 5
+        $this->assertEquals(105.0, $after->json('data.max_possible_score'));
+
+        // Các mã chuẩn và tổng điểm gợi ý, sao dự đoán không đổi
+        $this->assertEquals($before->json('data.total_suggested_score'), $after->json('data.total_suggested_score'));
+        $this->assertEquals($before->json('data.predicted_star'), $after->json('data.predicted_star'));
+        $this->assertEquals(
+            $before->json('data.mandatory_conditions_evaluation.all_conditions_satisfied'),
+            $after->json('data.mandatory_conditions_evaluation.all_conditions_satisfied')
+        );
+        foreach ($before->json('data.suggestions') as $code => $sug) {
+            $this->assertEquals($sug['suggested_score'], $suggestions[$code]['suggested_score'], "Điểm gợi ý {$code} bị đổi");
+            $this->assertTrue($suggestions[$code]['has_auto_suggestion']);
+        }
+    }
+
+    public function test_star_thresholds_constants_match_legal_values(): void
+    {
+        $this->assertSame(90.0, StarThresholds::FIVE_STAR_MIN);
+        $this->assertSame(70.0, StarThresholds::FOUR_STAR_MIN);
+        $this->assertSame(50.0, StarThresholds::THREE_STAR_MIN);
+        $this->assertSame(30.0, StarThresholds::TWO_STAR_MIN);
+        $this->assertSame(10.0, StarThresholds::VIETGAP_MIN_SCORE);
+        $this->assertSame(6.0, StarThresholds::ENVIRONMENT_MIN_SCORE);
+        $this->assertSame(5.0, StarThresholds::LOCAL_RAW_MATERIAL_MIN_SCORE);
+        $this->assertSame(5.0, StarThresholds::PACKAGING_QR_MIN_SCORE);
+        $this->assertSame(5.0, StarThresholds::PHI_SAFETY_MIN_SCORE);
     }
 
     public function test_form_01_form_02_form_03_generation_produces_valid_html_with_htx_data(): void
