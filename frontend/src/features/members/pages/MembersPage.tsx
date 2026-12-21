@@ -26,6 +26,7 @@ export const MembersPage: React.FC = () => {
   const { activeCooperative } = useTenantContextStore();
   const [activeTab, setActiveTab] = useState<'members' | 'land' | 'pending'>('members');
   const [showLandModal, setShowLandModal] = useState(false);
+  const [isExportingMembers, setIsExportingMembers] = useState(false);
 
   // New In-app A4 PDF Modals state (Zero HTML popups)
   const [profileModalMember, setProfileModalMember] = useState<Member | null>(null);
@@ -207,7 +208,11 @@ export const MembersPage: React.FC = () => {
             <Plus className="w-4 h-4" /> Thêm xã viên mới
           </button>
           <button
+            type="button"
+            disabled={isExportingMembers}
             onClick={async () => {
+              if (isExportingMembers) return;
+              setIsExportingMembers(true);
               try {
                 await downloadServerReportXlsx(
                   '/reports/export/members',
@@ -217,11 +222,18 @@ export const MembersPage: React.FC = () => {
               } catch {
                 exportMembersToExcel(members);
                 triggerToast('Đã xuất thành công file Excel Danh sách xã viên!');
+              } finally {
+                setIsExportingMembers(false);
               }
             }}
-            className="px-3.5 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold text-[12.8px] rounded-lg inline-flex items-center gap-1.5 bg-white shadow-xs cursor-pointer"
+            className="px-3.5 py-2 border border-slate-200 hover:bg-slate-50 disabled:opacity-60 disabled:cursor-not-allowed text-slate-700 font-bold text-[12.8px] rounded-lg inline-flex items-center gap-1.5 bg-white shadow-xs cursor-pointer"
           >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Xuất Excel
+            {isExportingMembers ? (
+              <Loader2 className="w-4 h-4 text-emerald-600 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+            )}{' '}
+            {isExportingMembers ? 'Đang xuất...' : 'Xuất Excel'}
           </button>
         </div>
       </div>

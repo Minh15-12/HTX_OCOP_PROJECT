@@ -1,4 +1,4 @@
-import { Member, CapitalTransaction, SurplusDistributionPlan, SurplusDistributionItem } from '@/types/memberTypes';
+import { Member, CapitalTransaction, SurplusDistributionPlan } from '@/types/memberTypes';
 import { apiClient } from './apiClient';
 import {
   getStoredMembers,
@@ -10,34 +10,6 @@ import {
   saveCapitalTransactionsToStorage,
 } from './dbStorage';
 import { numberToVietnameseWords, getVietnamDateString } from '@/utils/formatters';
-
-export const mockMembersList: Member[] = [];
-
-export const mockCapitalTransactions: CapitalTransaction[] = [];
-
-export const mockSurplusPlan: SurplusDistributionPlan = {
-  id: '',
-  fiscal_year: new Date().getFullYear(),
-  plan_name: '',
-  internal_service_surplus: 0,
-  external_service_surplus: 0,
-  total_net_profit: 0,
-  unallocated_common_fund_rate: 0,
-  unallocated_common_fund_amount: 0,
-  reserve_fund_rate: 0,
-  reserve_fund_amount: 0,
-  patronage_rebate_rate: 0,
-  member_share_rate: 0,
-  member_share_amount: 0,
-  welfare_fund_rate: 0,
-  welfare_fund_amount: 0,
-  planned_payout_date: '',
-  resolution_number: '',
-  notes: '',
-  status: 'DRAFT',
-};
-
-export const mockSurplusItems: SurplusDistributionItem[] = [];
 
 // Helper function to map API Response resource to Member frontend interface
 export const mapApiMemberToFrontend = (item: any): Member => {

@@ -216,9 +216,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen = false, onClose }) => 
       {/* Navigation Groups */}
       {visibleGroups.map((group, idx) => (
         <div key={idx} className="flex flex-col gap-1">
-          <h4 className="px-2 text-[10px] font-black tracking-wider text-emerald-300/70 uppercase">
+          <h2 className="px-2 text-[10px] font-black tracking-wider text-emerald-300/70 uppercase">
             {group.groupTitle}
-          </h4>
+          </h2>
           <nav className="flex flex-col gap-0.5 mt-0.5">
             {group.items.map((item) => {
               const Icon = item.icon;

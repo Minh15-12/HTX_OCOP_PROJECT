@@ -38,12 +38,12 @@ export const Breadcrumb: React.FC = () => {
   const pathnames = location.pathname.split('/').filter((x) => x);
 
   return (
-    <nav className="flex items-center text-xs text-slate-500 gap-1.5 py-2 px-1">
+    <nav aria-label="Đường dẫn điều hướng" className="flex items-center text-xs text-slate-500 gap-1.5 py-2 px-1">
       <Link
         to="/dashboard"
         className="flex items-center gap-1 hover:text-cop-600 transition-colors font-medium"
       >
-        <Home className="w-3.5 h-3.5" />
+        <Home className="w-3.5 h-3.5" aria-hidden="true" />
         <span>Trang chủ</span>
       </Link>
 
@@ -54,9 +54,9 @@ export const Breadcrumb: React.FC = () => {
 
         return (
           <React.Fragment key={to}>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
             {isLast ? (
-              <span className="font-semibold text-slate-800 capitalize">{displayName}</span>
+              <span aria-current="page" className="font-semibold text-slate-800 capitalize">{displayName}</span>
             ) : (
               <Link to={to} className="hover:text-cop-600 transition-colors font-medium capitalize">
                 {displayName}

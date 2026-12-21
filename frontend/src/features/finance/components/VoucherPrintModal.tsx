@@ -20,12 +20,13 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   useEffect(() => {
+    if (!voucher) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [voucher, onClose]);
 
   if (!voucher) return null;
 

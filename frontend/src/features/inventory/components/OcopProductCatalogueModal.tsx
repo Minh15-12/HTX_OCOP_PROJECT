@@ -253,8 +253,8 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
                     </div>
 
                     {/* Chi tiết thông số OCOP & QR GS1 */}
-                    <div className="grid grid-cols-12 gap-4 items-center">
-                      <div className="col-span-8 space-y-1.5 text-xs text-slate-700">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                      <div className="sm:col-span-8 space-y-1.5 text-xs text-slate-700">
                         {p.product_story && (
                           <div className="italic text-slate-600 bg-white p-2 rounded-lg border border-slate-200">
                             "{p.product_story}"
@@ -307,7 +307,7 @@ export const OcopProductCatalogueModal: React.FC<OcopProductCatalogueModalProps>
                       </div>
 
                       {/* Cột QR Code GS1 (4/12) */}
-                      <div className="col-span-4 flex flex-col items-center justify-center p-2.5 bg-white border border-slate-300 rounded-xl text-center">
+                      <div className="sm:col-span-4 flex flex-col items-center justify-center p-2.5 bg-white border border-slate-300 rounded-xl text-center">
                         <QrCodeSvg value={traceUrl} size={95} />
                         <div className="text-[9px] font-mono font-bold text-slate-600 mt-1 uppercase">
                           Quét mã GS1 Digital Link

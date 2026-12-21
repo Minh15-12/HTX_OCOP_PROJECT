@@ -52,7 +52,7 @@ export const CashTransactionDrawer: React.FC<CashTransactionDrawerProps> = ({
           />
 
           {/* Tab Navigation */}
-          <div className="flex border-b border-slate-200 bg-slate-50/70 px-4 pt-1">
+          <div className="flex overflow-x-auto whitespace-nowrap border-b border-slate-200 bg-slate-50/70 px-4 pt-1">
             {tabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;

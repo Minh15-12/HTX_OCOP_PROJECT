@@ -501,9 +501,11 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
                   <td className="border border-black p-1 font-bold">{r.name}</td>
                   <td className="border border-black p-1 text-slate-800">{r.req}</td>
                   <td className="border border-black p-1 text-[10pt]">
-                    <span className="font-bold text-slate-900">{r.file}</span>
+                    <span className="font-bold text-slate-900 break-words">{r.file}</span>
                     <br />
-                    <span className="text-[9pt] font-mono text-slate-600">[{r.hash}]</span>
+                    <span className="text-[8.5pt] font-mono text-slate-700 break-all whitespace-normal">
+                      [{r.fullHash || (r.isAttached ? 'Chưa băm SHA-256' : '-')}]
+                    </span>
                   </td>
                 </tr>
               ))}

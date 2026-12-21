@@ -525,7 +525,7 @@ export const ProductsPage: React.FC = () => {
                   <option value="ALL">Tất cả sao</option>
                   <option value={5}>5 sao (Quốc gia)</option>
                   <option value={4}>4 sao (Tỉnh)</option>
-                  <option value={3}>3 sao (Huyện)</option>
+                  <option value={3}>3 sao (Tỉnh)</option>
                   <option value={0}>Chưa cấp sao (0 sao)</option>
                 </select>
               </div>
