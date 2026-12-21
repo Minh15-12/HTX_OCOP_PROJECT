@@ -3,6 +3,34 @@
 
 ---
 
+## 0. TÓM TẮT NHANH (QUICK CONTEXT — STACK, LỆNH, QUY ƯỚC & RANH GIỚI)
+
+### Tech Stack
+- **Backend (`backend/`):** PHP 8.2+, Laravel 11, Laravel Sanctum 4 (Bearer Token), Modular Monolith 4 lớp (`Domain` / `Application` / `Infrastructure` / `Presentation`), 10 modules (`Identity`, `Cooperative`, `Agriculture`, `Product`, `Inventory`, `Finance`, `Ocop`, `Audit`, `Notification`, `Report`), PostgreSQL 16 (UUID PK), Redis 7, MinIO S3 (`league/flysystem-aws-s3-v3`), DomPDF 3.1, PhpWord 1.4, Scramble OpenAPI.
+- **Frontend (`frontend/`):** React 18, TypeScript 5.2, Vite 5.1, TailwindCSS 3.4, TanStack React Query 5, React Router 7, Axios, Leaflet, Recharts, Vitest 2, Playwright 1.63, ESLint 10.
+- **Hạ tầng:** Docker Compose (`docker-compose.yml`), API prefix `/api/v1`, Vite dev proxy `:3000 → :8000`.
+
+### Lệnh Thường Dùng
+- **Backend (`cd backend`):**
+  - Test: `php artisan test` (hoặc `./vendor/bin/phpunit` — chạy trên SQLite `:memory:`)
+  - Format / Lint: `./vendor/bin/pint --test` (hoặc `./vendor/bin/pint`)
+  - Kiểm tra & đồng bộ CSDL thật: `php artisan system:db-doctor` (`--fix` không xóa dữ liệu)
+  - Kiểm tra MinIO: `php artisan storage:minio-check`
+  - Dev server: `php artisan serve --host=127.0.0.1 --port=8000`
+- **Frontend (`cd frontend`):**
+  - Dev: `npm run dev`
+  - Type-check & Build: `npm run build` (`tsc && vite build`)
+  - Lint: `npm run lint` (`eslint src --max-warnings 0`)
+  - Unit test: `npm test` (`vitest run`)
+  - E2E test: `npm run test:e2e` (`playwright test`)
+
+### Quy Ước & Ranh Giới Cốt Lõi
+- **Kiến trúc Backend:** Controller chỉ validate (Form Request) → gọi Application Service → trả API Resource/DTO. Mọi truy vấn đa HTX phải cô lập `cooperative_id` từ Auth/Tenant context (không tin `cooperative_id` client gửi), tương thích song song PostgreSQL 16 & SQLite `:memory:`.
+- **Kiến trúc Frontend:** Tổ chức theo feature (`src/features/<domain>/`), tách `hooks/`, `components/`, dùng `apiClient` (`/api/v1`), `cn()`, `formatters.ts`. Cấm silent mocking tại runtime; đủ trạng thái Loading/Empty/Error; chứng từ in đủ 3 phương thức (In / PDF / Excel-CSV) & chống `truncate`.
+- **Ranh giới an toàn:** Không commit `.env`/secret; không thêm thư viện, đổi DB schema hay xóa cứng dữ liệu lịch sử khi chưa được phê duyệt; không tự hiển thị 3 module ngoài phạm vi (`/meetings`, `/ocop/evaluation`, `/ocop/decisions`); chỉ thay đổi phẫu thuật (surgical changes) và chỉ commit/push khi có lệnh hoặc đã hoàn tất kiểm chứng theo yêu cầu phiên làm việc.
+
+---
+
 ## 1. NGUYÊN TẮC TỐI THƯỢNG: ĐỌC TÀI LIỆU KIM CHỈ NAM TRƯỚC KHI TRẢ LỜI HOẶC VIẾT CODE
 Mỗi khi người dùng đặt câu hỏi, giao nhiệm vụ, phân tích lỗi hoặc yêu cầu viết code mới/sửa code:
 1. **BẮT BUỘC ĐỌC VÀ ĐỐI CHIẾU:**
