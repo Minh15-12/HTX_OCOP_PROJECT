@@ -1,9 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Award, ShieldCheck, Landmark, Layers, Copy, Edit3, Send, Loader2 } from 'lucide-react';
+import { Award, ShieldCheck, Landmark, Layers, Copy, Edit3, Send, Loader2, Trash2, Archive, Plus } from 'lucide-react';
 import { PageHeader } from '@/layouts/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useToast } from '@/components/ui/ToastNotification';
+import type { FormattedError } from '@/services/errorAdapter';
+import { ScoreProgress } from '../components/criteria/ScoreProgress';
+import { CriteriaNodeModal } from '../components/criteria/CriteriaNodeModal';
 import { apiClient } from '@/services/apiClient';
 import { useAuthStore } from '@/stores/authStore';
 import {
@@ -18,6 +23,21 @@ import {
   CriteriaVersionFormValues,
   CriteriaVersionManageModal,
 } from '../components/criteria/CriteriaVersionManageModal';
+import {
+  LEVEL_LABEL,
+  NodePayload,
+  NodeTarget,
+  archiveVersion,
+  deleteNode,
+  deleteVersion,
+  saveNode,
+  scoreState,
+  totalScoreOf,
+} from '../api/criteriaApi';
+
+type PendingAction =
+  | { kind: 'publish' | 'archive' | 'deleteVersion' }
+  | { kind: 'deleteNode'; target: NodeTarget };
 
 interface CouncilLevelApiItem {
   id: string;
@@ -29,7 +49,10 @@ interface CouncilLevelApiItem {
 export const CriteriaPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { hasRole } = useAuthStore();
-  const canManageCriteria = hasRole(['SYSTEM_ADMIN', 'HTX_OWNER', 'ADMIN']);
+  const canManageCriteria = hasRole(['CRITERIA_ADMIN']);
+  const { showToast } = useToast();
+  const [nodeTarget, setNodeTarget] = useState<NodeTarget | null>(null);
+  const [pending, setPending] = useState<PendingAction | null>(null);
 
   const [selectedCategory, setSelectedCategory] = useState<string>('FOOD');
   const [selectedSubSetId, setSelectedSubSetId] = useState<string>('sp-01');
@@ -131,7 +154,7 @@ export const CriteriaPage: React.FC = () => {
     },
   });
 
-  const { data: versionDetailData } = useQuery({
+  const { data: versionDetailData, isLoading: detailLoading, isError: detailError } = useQuery({
     queryKey: ['criteria-version-detail', effectiveVersionId],
     enabled: Boolean(effectiveVersionId),
     queryFn: async () => {
@@ -200,17 +223,19 @@ export const CriteriaPage: React.FC = () => {
   // Map live DB tree when viewing Fresh Agro (sp-01) and DB groups exist; fallback gracefully
   const dbGroupsTree: CriteriaGroupItem[] | null = useMemo(() => {
     const groups = versionDetailData?.groups;
-    if (!Array.isArray(groups) || groups.length === 0) return null;
+    if (!Array.isArray(groups)) return null;
 
     return groups.map((g: any) => ({
       id: String(g.id),
       code: String(g.code),
       name: String(g.name),
+      description: g.description,
       criteria: (g.criteria || []).map((c: any) => {
         const indicators = (c.indicators || []).map((ind: any) => ({
           id: String(ind.id),
           code: String(ind.code),
           name: String(ind.name),
+          description: ind.description,
           max_score: Number(ind.max_score ?? 0),
           is_mandatory: Boolean(ind.is_mandatory ?? ind.mandatory),
         }));
@@ -222,6 +247,8 @@ export const CriteriaPage: React.FC = () => {
           id: String(c.id),
           code: String(c.code),
           name: String(c.name),
+          description: c.description,
+          mandatory: Boolean(c.mandatory),
           max_score: computedCritMax,
           indicators,
         };
@@ -231,10 +258,103 @@ export const CriteriaPage: React.FC = () => {
 
   const currentCategoryKey =
     selectedCategory in CRITERIA_TREES_BY_CATEGORY ? selectedCategory : 'FOOD';
-  const activeTree: CriteriaGroupItem[] =
-    selectedSubSetId === 'sp-01' && dbGroupsTree
-      ? dbGroupsTree
-      : CRITERIA_TREES_BY_CATEGORY[currentCategoryKey];
+  const status = activeVersionMeta?.status;
+  const isDraft = status === 'DRAFT';
+  // Cây từ CSDL chỉ áp dụng cho sp-01. Bản nháp rỗng vẫn hiện cây rỗng để thêm nhóm.
+  const showDbTree =
+    selectedSubSetId === 'sp-01' && dbGroupsTree !== null && (isDraft || dbGroupsTree.length > 0);
+  const activeTree: CriteriaGroupItem[] = showDbTree
+    ? dbGroupsTree
+    : CRITERIA_TREES_BY_CATEGORY[currentCategoryKey];
+  const canEdit = canManageCriteria && isDraft;
+  const canEditTree = canEdit && showDbTree;
+  const totalScore = totalScoreOf(dbGroupsTree ?? []);
+  const publishable = dbGroupsTree !== null && scoreState(totalScore).valid;
+
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['criteria-versions'] }),
+      queryClient.invalidateQueries({ queryKey: ['criteria-version-detail'] }),
+    ]);
+
+  const handleTreeError = (err: FormattedError) => {
+    showToast(err.message, 'error');
+    if (err.code === 'CRITERIA_VERSION_IMMUTABLE') {
+      setNodeTarget(null);
+      refresh();
+    }
+  };
+
+  const nodeMutation = useMutation<unknown, FormattedError, NodePayload>({
+    mutationFn: (payload) => saveNode(nodeTarget as NodeTarget, payload),
+    onSuccess: async () => {
+      setNodeTarget(null);
+      showToast('Đã lưu thay đổi', 'success');
+      await refresh();
+    },
+    onError: handleTreeError,
+  });
+
+  const removeMutation = useMutation<unknown, FormattedError, PendingAction>({
+    mutationFn: (action) => {
+      if (action.kind === 'deleteNode') return deleteNode(action.target);
+      if (action.kind === 'archive') return archiveVersion(effectiveVersionId);
+      return deleteVersion(effectiveVersionId);
+    },
+    onSuccess: async (_data, action) => {
+      setPending(null);
+      if (action.kind === 'deleteVersion') {
+        queryClient.removeQueries({ queryKey: ['criteria-version-detail', effectiveVersionId] });
+        setSelectedVersionId('');
+        await queryClient.invalidateQueries({ queryKey: ['criteria-versions'] });
+      } else {
+        await refresh();
+      }
+      showToast(action.kind === 'archive' ? 'Đã lưu trữ phiên bản' : 'Đã xóa', 'success');
+    },
+    onError: (err) => {
+      setPending(null);
+      handleTreeError(err);
+    },
+  });
+
+  const openNode = (target: NodeTarget) => {
+    nodeMutation.reset();
+    setNodeTarget(target);
+  };
+
+  const deleteMessage = (target: NodeTarget) => {
+    const label = `${LEVEL_LABEL[target.level]} [${target.node?.code}] ${target.node?.name}`;
+    const groups = dbGroupsTree ?? [];
+    if (target.level === 'group') {
+      const criteria = groups.find((g) => g.id === target.node?.id)?.criteria ?? [];
+      const indicators = criteria.reduce((n, c) => n + c.indicators.length, 0);
+      return `Xóa ${label}? ${criteria.length} tiêu chí và ${indicators} chỉ tiêu bên trong cũng bị xóa.`;
+    }
+    if (target.level === 'criterion') {
+      const criterion = groups.flatMap((g) => g.criteria).find((c) => c.id === target.node?.id);
+      return `Xóa ${label}? ${criterion?.indicators.length ?? 0} chỉ tiêu bên trong cũng bị xóa.`;
+    }
+    return `Xóa ${label}?`;
+  };
+
+  const confirmMessage = () => {
+    if (!pending) return '';
+    if (pending.kind === 'deleteNode') return deleteMessage(pending.target);
+    const code = activeVersionMeta?.version_code;
+    if (pending.kind === 'publish') return `Phát hành phiên bản [${code}]? Sau khi phát hành sẽ không sửa được.`;
+    if (pending.kind === 'archive') return `Lưu trữ phiên bản [${code}]? Hồ sơ mới sẽ không dùng được phiên bản này.`;
+    return `Xóa bản nháp [${code}] cùng toàn bộ nội dung? Không thể hoàn tác.`;
+  };
+
+  const runPending = () => {
+    if (!pending) return;
+    if (pending.kind === 'publish') {
+      publishMutation.mutate(effectiveVersionId, { onSettled: () => setPending(null) });
+    } else {
+      removeMutation.mutate(pending);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -302,60 +422,47 @@ export const CriteriaPage: React.FC = () => {
               label={
                 activeVersionMeta?.status === 'DRAFT'
                   ? 'Bản nháp (Có thể chỉnh sửa)'
-                  : activeVersionMeta?.status === 'ARCHIVED'
+                  : activeVersionMeta?.status === 'ARCHIVED' || activeVersionMeta?.status === 'RETIRED'
                   ? 'Đã lưu trữ'
                   : 'Ban hành chính thức'
               }
             />
             {canManageCriteria && effectiveVersionId && (
               <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActionFeedback(null);
-                    setModalMode('CLONE');
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  Nhân bản (Clone)
+                <button type="button" onClick={() => { setActionFeedback(null); setModalMode('CLONE'); }} className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-emerald-50 border-emerald-200 text-emerald-800">
+                  <Copy className="w-3.5 h-3.5" /> Nhân bản (Clone)
                 </button>
-                {activeVersionMeta?.status === 'DRAFT' && (
+                {isDraft && (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActionFeedback(null);
-                        setModalMode('EDIT');
-                      }}
-                      className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" />
-                      Sửa bản nháp
-                    </button>
-                    <button
-                      type="button"
-                      disabled={publishMutation.isPending}
-                      onClick={() => {
-                        if (window.confirm(`Phát hành chính thức phiên bản [${activeVersionMeta.version_code}]? Sau khi phát hành sẽ khóa chỉnh sửa.`)) {
-                          publishMutation.mutate(effectiveVersionId);
-                        }
-                      }}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
-                    >
-                      {publishMutation.isPending ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Send className="w-3.5 h-3.5" />
-                      )}
-                      Phát hành
-                    </button>
+                    <button type="button" onClick={() => { setActionFeedback(null); setModalMode('EDIT'); }} className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-amber-50 border-amber-200 text-amber-900">
+                  <Edit3 className="w-3.5 h-3.5" /> Sửa bản nháp
+                </button>
+                    <button type="button" disabled={!publishable || publishMutation.isPending} title={publishable ? '' : 'Tổng điểm phải đúng 100.0đ'} onClick={() => setPending({ kind: 'publish' })} className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-emerald-700 border-emerald-700 text-white">
+                  <Send className="w-3.5 h-3.5" /> Phát hành
+                </button>
+                    <button type="button" onClick={() => setPending({ kind: 'deleteVersion' })} className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-rose-50 border-rose-200 text-rose-800">
+                  <Trash2 className="w-3.5 h-3.5" /> Xóa bản nháp
+                </button>
                   </>
+                )}
+                {status === 'PUBLISHED' && (
+                  <button type="button" onClick={() => setPending({ kind: 'archive' })} className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-slate-50 border-slate-200 text-slate-800">
+                  <Archive className="w-3.5 h-3.5" /> Lưu trữ
+                </button>
                 )}
               </>
             )}
           </div>
         </div>
+
+        {canEdit && dbGroupsTree && <ScoreProgress total={totalScore} />}
+        {canEdit && !publishable && dbGroupsTree && (
+          <p className="mb-4 text-xs text-slate-500">Nút Phát hành mở khi tổng điểm đúng 100.0đ.</p>
+        )}
+        {detailLoading && <p className="mb-4 text-xs text-slate-500">Đang tải cây tiêu chí...</p>}
+        {detailError && (
+          <p role="alert" className="mb-4 text-xs font-bold text-rose-700">Không tải được cây tiêu chí của phiên bản này. Cây bên dưới chỉ là cấu trúc tham chiếu.</p>
+        )}
 
         {actionFeedback && (
           <div
@@ -380,11 +487,43 @@ export const CriteriaPage: React.FC = () => {
 
         {/* Criteria Tree Hierarchy */}
         <div className="space-y-6">
+          {canEditTree && (
+            <button type="button" onClick={() => openNode({ level: 'group', parentId: effectiveVersionId })} className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 hover:underline cursor-pointer">
+              <Plus className="w-3.5 h-3.5" /> Thêm nhóm
+            </button>
+          )}
+          {canEditTree && activeTree.length === 0 && (
+            <p className="text-xs text-slate-500">Bản nháp chưa có nhóm tiêu chí nào.</p>
+          )}
           {activeTree.map((group) => (
-            <CriteriaGroupCard key={group.id} group={group} />
+            <CriteriaGroupCard
+              key={group.id}
+              group={group}
+              versionId={effectiveVersionId}
+              actions={canEditTree ? { onEdit: openNode, onDelete: (target) => setPending({ kind: 'deleteNode', target }) } : undefined}
+            />
           ))}
         </div>
       </Card>
+
+      {nodeTarget && (
+        <CriteriaNodeModal
+          target={nodeTarget}
+          isSubmitting={nodeMutation.isPending}
+          error={nodeMutation.error}
+          onClose={() => setNodeTarget(null)}
+          onSubmit={(payload) => nodeMutation.mutate(payload)}
+        />
+      )}
+
+      <ConfirmDialog
+        isOpen={pending !== null}
+        message={confirmMessage()}
+        variant={pending?.kind === 'publish' ? 'primary' : 'danger'}
+        isLoading={removeMutation.isPending || publishMutation.isPending}
+        onClose={() => setPending(null)}
+        onConfirm={runPending}
+      />
 
       <CriteriaVersionManageModal
         isOpen={modalMode !== null}
