@@ -12,7 +12,9 @@ class UpdateIndicatorDTO extends BaseDTO
         public readonly ?float $maxScore = null,
         public readonly ?bool $mandatory = null,
         public readonly ?array $evidenceRequirement = null,
-        public readonly ?int $displayOrder = null
+        public readonly ?int $displayOrder = null,
+        public readonly ?array $scoringOptions = null,
+        public readonly bool $hasScoringOptions = false
     ) {}
 
     public static function fromArray(array $data): self
@@ -23,7 +25,9 @@ class UpdateIndicatorDTO extends BaseDTO
             maxScore: isset($data['max_score']) ? (float) $data['max_score'] : null,
             mandatory: isset($data['mandatory']) ? (bool) $data['mandatory'] : null,
             evidenceRequirement: isset($data['evidence_requirement']) && is_array($data['evidence_requirement']) ? $data['evidence_requirement'] : null,
-            displayOrder: isset($data['display_order']) ? (int) $data['display_order'] : null
+            displayOrder: isset($data['display_order']) ? (int) $data['display_order'] : null,
+            scoringOptions: $data['scoring_options'] ?? null,
+            hasScoringOptions: array_key_exists('scoring_options', $data)
         );
     }
 }

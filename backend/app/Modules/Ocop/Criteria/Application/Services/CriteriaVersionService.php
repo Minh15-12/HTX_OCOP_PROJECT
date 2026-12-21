@@ -138,6 +138,10 @@ class CriteriaVersionService
             $updates['source_reference'] = $dto->sourceReference;
         }
 
+        if ($dto->productGroupCode !== null) {
+            $updates['product_group_code'] = $dto->productGroupCode;
+        }
+
         if (!empty($updates)) {
             $version->update($updates);
 
@@ -286,6 +290,7 @@ class CriteriaVersionService
                 'effective_to' => $effectiveTo,
                 'source_reference' => $sourceReference ?? $source->source_reference,
                 'status' => 'DRAFT',
+                'product_group_code' => $source->product_group_code,
             ]);
 
             foreach ($source->groups as $group) {
@@ -320,6 +325,7 @@ class CriteriaVersionService
                             'max_score' => $indicator->max_score,
                             'mandatory' => $indicator->mandatory,
                             'evidence_requirement' => $indicator->evidence_requirement,
+                            'scoring_options' => $indicator->scoring_options,
                             'display_order' => $indicator->display_order,
                         ]);
                     }

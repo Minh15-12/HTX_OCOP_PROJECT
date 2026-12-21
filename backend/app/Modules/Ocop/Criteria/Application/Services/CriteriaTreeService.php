@@ -199,6 +199,8 @@ class CriteriaTreeService
             displayOrder: $dto->displayOrder
         );
 
+        $this->assertScoringOptions($dto->scoringOptions, $dto->maxScore);
+
         $indicator = IndicatorModel::create([
             'id' => $indicatorEntity->id,
             'criterion_id' => $indicatorEntity->criterionId,
@@ -208,6 +210,7 @@ class CriteriaTreeService
             'max_score' => $indicatorEntity->maxScore,
             'mandatory' => $indicatorEntity->mandatory,
             'evidence_requirement' => $indicatorEntity->evidenceRequirement,
+            'scoring_options' => $dto->scoringOptions,
             'display_order' => $indicatorEntity->displayOrder,
         ]);
 
@@ -258,6 +261,13 @@ class CriteriaTreeService
         }
         if ($dto->displayOrder !== null) {
             $updates['display_order'] = $dto->displayOrder;
+        }
+
+        // Kiểm tra cả khi chỉ hạ điểm tối đa mà vẫn giữ mức điểm cũ
+        $options = $dto->hasScoringOptions ? $dto->scoringOptions : $indicator->scoring_options;
+        $this->assertScoringOptions($options, (float) ($dto->maxScore ?? $indicator->max_score));
+        if ($dto->hasScoringOptions) {
+            $updates['scoring_options'] = $dto->scoringOptions;
         }
 
         if (!empty($updates)) {
@@ -479,5 +489,14 @@ class CriteriaTreeService
             before: $before,
             after: null
         );
+    }
+
+    private function assertScoringOptions(?array $options, float $maxScore): void
+    {
+        foreach ($options ?? [] as $option) {
+            if ((float) $option['score'] > $maxScore) {
+                throw new DomainException('Mức điểm lựa chọn không được vượt điểm tối đa của chỉ tiêu', 'INVALID_SCORING_OPTION', null, 400);
+            }
+        }
     }
 }

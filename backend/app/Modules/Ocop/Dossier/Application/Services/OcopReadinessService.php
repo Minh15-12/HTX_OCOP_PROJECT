@@ -2,6 +2,7 @@
 
 namespace Modules\Ocop\Dossier\Application\Services;
 
+use Modules\Ocop\Constants\StarThresholds;
 use Illuminate\Support\Facades\Storage;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 
@@ -79,7 +80,7 @@ class OcopReadinessService
         $totalScore = round((float) $app->selfAssessments->sum('score'), 1);
         $criteriaPercent = $totalIndicators > 0 ? round(($assessedIndicators / $totalIndicators) * 100, 1) : 0.0;
 
-        $groupScores = ['GA' => 0.0, 'GB' => 0.0, 'GC' => 0.0];
+        $groupScores = [];
         if ($app->criteriaVersion && $app->criteriaVersion->groups) {
             foreach ($app->criteriaVersion->groups as $group) {
                 $gCode = strtoupper((string) $group->code);
@@ -89,18 +90,16 @@ class OcopReadinessService
                         $gScore += (float) ($assessmentsByInd->get($ind->id)?->score ?? 0);
                     }
                 }
-                if (isset($groupScores[$gCode])) {
-                    $groupScores[$gCode] = round($gScore, 1);
-                }
+                $groupScores[$gCode] = round($gScore, 1);
             }
         }
 
         $estimatedStar = 0;
-        if ($totalScore >= 90.0) {
+        if ($totalScore >= StarThresholds::FIVE_STAR_MIN) {
             $estimatedStar = 5;
-        } elseif ($totalScore >= 70.0) {
+        } elseif ($totalScore >= StarThresholds::FOUR_STAR_MIN) {
             $estimatedStar = 4;
-        } elseif ($totalScore >= 50.0) {
+        } elseif ($totalScore >= StarThresholds::THREE_STAR_MIN) {
             $estimatedStar = 3;
         }
         $targetStar = (int) ($app->target_star ?? ($estimatedStar >= 3 ? $estimatedStar : 4));
@@ -320,7 +319,7 @@ class OcopReadinessService
                 'message' => "Có {$rejectedCount} minh chứng bị từ chối và {$missingFileCount} minh chứng thiếu tệp vật lý.",
             ];
         }
-        $requiredScoreForTarget = $targetStar >= 5 ? 90.0 : ($targetStar >= 4 ? 70.0 : 50.0);
+        $requiredScoreForTarget = $targetStar >= 5 ? StarThresholds::FIVE_STAR_MIN : ($targetStar >= 4 ? StarThresholds::FOUR_STAR_MIN : StarThresholds::THREE_STAR_MIN);
         if ($totalScore < $requiredScoreForTarget || !empty($mandatoryFailures)) {
             $alerts[] = [
                 'code' => 'STAR_TARGET_NOT_MET',
@@ -343,7 +342,7 @@ class OcopReadinessService
         if ($totalIndicators <= 0 || $assessedIndicators < $totalIndicators) {
             $blockers[] = "Chưa tự đánh giá đủ 100% chỉ tiêu ({$assessedIndicators}/{$totalIndicators}).";
         }
-        if ($totalScore < 50.0) {
+        if ($totalScore < StarThresholds::THREE_STAR_MIN) {
             $blockers[] = "Tổng điểm tự đánh giá ({$totalScore}đ) phải đạt tối thiểu 50.0đ.";
         }
         foreach ($mandatoryFailures as $mf) {

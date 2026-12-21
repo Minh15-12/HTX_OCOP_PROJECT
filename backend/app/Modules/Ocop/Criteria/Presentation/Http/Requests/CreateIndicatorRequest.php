@@ -20,6 +20,11 @@ class CreateIndicatorRequest extends FormRequest
             'max_score' => ['required', 'numeric', 'min:0', 'max:100'],
             'mandatory' => ['nullable', 'boolean'],
             'evidence_requirement' => ['nullable', 'array'],
+            'scoring_options' => ['nullable', 'array'],
+            'scoring_options.*.score' => ['required', 'numeric', 'min:0'],
+            'scoring_options.*.label' => ['required', 'string', 'max:255'],
+            'scoring_options.*.description' => ['nullable', 'string'],
+            'scoring_options.*.farmer_note' => ['nullable', 'string'],
             'display_order' => ['nullable', 'integer', 'min:0'],
         ];
     }

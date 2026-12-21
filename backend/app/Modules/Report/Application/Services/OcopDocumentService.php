@@ -628,21 +628,28 @@ HTML;
         $targetStar = (int) ($app->target_star ?? 4);
         $dateStr = date('d/m/Y');
 
-        $assessments = ($app->selfAssessments ?? collect())->keyBy(fn ($a) => $a->indicator?->code ?? $a->indicator_id);
+        $assessments = ($app->selfAssessments ?? collect())->keyBy('indicator_id');
 
-        $criteriaRows = [
-            ['group' => 'PHẦN A', 'code' => 'TC-A.1', 'ind' => 'TC-A.1.1', 'name' => 'Nguồn nguyên liệu địa phương', 'max' => 10.0, 'mand' => 'Có (*)', 'key' => 'TC-A.1.1'],
-            ['group' => 'PHẦN A', 'code' => 'TC-A.2', 'ind' => 'TC-A.2.1', 'name' => 'Sử dụng lao động tại chỗ', 'max' => 5.0, 'mand' => 'Không', 'key' => 'TC-A.2.1'],
-            ['group' => 'PHẦN A', 'code' => 'TC-A.3', 'ind' => 'TC-A.3.1', 'name' => 'Tổ chức sản xuất & liên kết chuỗi', 'max' => 10.0, 'mand' => 'Không', 'key' => 'TC-A.3.1'],
-            ['group' => 'PHẦN A', 'code' => 'TC-A.4', 'ind' => 'TC-A.4.1', 'name' => 'Bảo vệ môi trường trong sản xuất', 'max' => 15.0, 'mand' => 'Có (*)', 'key' => 'TC-A.4.1'],
-            ['group' => 'PHẦN B', 'code' => 'TC-B.1.1', 'ind' => 'TC-B.1.1', 'name' => 'Hệ thống kênh phân phối thương mại', 'max' => 8.0, 'mand' => 'Không', 'key' => 'TC-B.1.1'],
-            ['group' => 'PHẦN B', 'code' => 'TC-B.1.2', 'ind' => 'TC-B.1.2', 'name' => 'Bao bì đóng gói & Tem nhãn truy xuất nguồn gốc', 'max' => 7.0, 'mand' => 'Có (*)', 'key' => 'TC-B.1.2'],
-            ['group' => 'PHẦN B', 'code' => 'TC-B.2', 'ind' => 'TC-B.2.1', 'name' => 'Câu chuyện về sản phẩm', 'max' => 10.0, 'mand' => 'Không', 'key' => 'TC-B.2.1'],
-            ['group' => 'PHẦN C', 'code' => 'TC-C.1', 'ind' => 'TC-C.1.1', 'name' => 'Chỉ tiêu cảm quan, dinh dưỡng & ATTP ISO 17025', 'max' => 10.0, 'mand' => 'Không', 'key' => 'TC-C.1.1'],
-            ['group' => 'PHẦN C', 'code' => 'TC-C.2.1', 'ind' => 'TC-C.2.1', 'name' => 'Tiêu chuẩn chất lượng VietGAP / GlobalGAP', 'max' => 10.0, 'mand' => 'Có (*)', 'key' => 'TC-C.2.1'],
-            ['group' => 'PHẦN C', 'code' => 'TC-C.2.2', 'ind' => 'TC-C.2.2', 'name' => 'Kiểm soát tồn dư thuốc BVTV & an toàn PHI', 'max' => 5.0, 'mand' => 'Có (*)', 'key' => 'TC-C.2.2'],
-            ['group' => 'PHẦN C', 'code' => 'TC-C.3', 'ind' => 'TC-C.3.1', 'name' => 'Sở hữu trí tuệ & Nhãn hiệu bảo hộ', 'max' => 10.0, 'mand' => 'Không', 'key' => 'TC-C.3.1'],
-        ];
+        // Bảng Phần III dựng từ cây tiêu chí của phiên bản gắn với hồ sơ
+        $criteriaRows = [];
+        $groupLetters = [];
+        foreach (($app->criteriaVersion?->groups ?? collect())->sortBy('display_order') as $group) {
+            $groupLetters[] = htmlspecialchars((string) preg_replace('/^G(?=.)/', '', (string) $group->code));
+            foreach ($group->criteria->sortBy('display_order') as $criterion) {
+                $single = $criterion->indicators->count() === 1;
+                foreach ($criterion->indicators->sortBy('display_order') as $indicator) {
+                    $criteriaRows[] = [
+                        'code' => htmlspecialchars((string) ($single ? $criterion->code : $indicator->code)),
+                        'ind' => htmlspecialchars((string) $indicator->code),
+                        'name' => htmlspecialchars((string) ($single ? $criterion->name : $indicator->name)),
+                        'max' => (float) $indicator->max_score,
+                        'mand' => $indicator->mandatory ? 'Có (*)' : 'Không',
+                        'key' => $indicator->id,
+                    ];
+                }
+            }
+        }
+        $partsLabel = implode(' + ', array_map(fn ($l, $i) => ($i === 0 ? 'PHẦN ' : '').$l, $groupLetters, array_keys($groupLetters)));
 
         $tableRowsHtml = '';
         $totalSelfScore = 0.0;
@@ -746,7 +753,7 @@ HTML;
     <div class="field-row"><span class="field-label">4. Doanh thu Sổ quỹ / Kế toán TT 71/2024:</span> <strong>{$ctx['revenue_display']}</strong>.</div>
 
     <!-- PHẦN III -->
-    <div class="part-header">Phần III: KẾT QUẢ TỰ ĐÁNH GIÁ THEO BỘ TIÊU CHÍ OCOP (100 ĐIỂM)</div>
+    <div class="part-header">Phần III: KẾT QUẢ TỰ ĐÁNH GIÁ THEO BỘ TIÊU CHÍ OCOP ({$totalMaxScore} ĐIỂM)</div>
     <p>Chủ thể tự chấm điểm theo Quyết định số 148/QĐ-TTg &amp; Quyết định số 1489/QĐ-TTg:</p>
 
     <table class="data-table">
@@ -764,7 +771,7 @@ HTML;
         <tbody>
             {$tableRowsHtml}
             <tr class="total-row">
-                <td colspan="4" style="text-align: right; text-transform: uppercase;">TỔNG CỘNG ĐIỂM TỰ ĐÁNH GIÁ (PHẦN A + B + C):</td>
+                <td colspan="4" style="text-align: right; text-transform: uppercase;">TỔNG CỘNG ĐIỂM TỰ ĐÁNH GIÁ ({$partsLabel}):</td>
                 <td style="text-align: center;">{$totalMaxScore}</td>
                 <td style="text-align: center; color: #b71c1c; font-size: 13pt;">{$totalSelfScore}</td>
                 <td style="color: #1b5e20;"><strong>ĐỦ ĐIỀU KIỆN ĐỀ NGHỊ CÔNG NHẬN {$targetStar} SAO OCOP</strong></td>

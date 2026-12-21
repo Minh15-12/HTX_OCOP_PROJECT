@@ -19,6 +19,11 @@ class UpdateIndicatorRequest extends FormRequest
             'max_score' => ['sometimes', 'numeric', 'min:0', 'max:100'],
             'mandatory' => ['sometimes', 'boolean'],
             'evidence_requirement' => ['nullable', 'array'],
+            'scoring_options' => ['nullable', 'array'],
+            'scoring_options.*.score' => ['required', 'numeric', 'min:0'],
+            'scoring_options.*.label' => ['required', 'string', 'max:255'],
+            'scoring_options.*.description' => ['nullable', 'string'],
+            'scoring_options.*.farmer_note' => ['nullable', 'string'],
             'display_order' => ['sometimes', 'integer', 'min:0'],
         ];
     }
