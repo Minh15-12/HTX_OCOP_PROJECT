@@ -4,6 +4,8 @@ import {
   buildCriteriaGroupsFromDossier,
   calculateDynamicOcopScores,
 } from '../../utils/dynamicCriteriaHelper';
+import { formatGroupTitle } from '../../utils/groupTheme';
+import { safePercent } from '../../utils/ocopScoring';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 
 interface BieuMau02PrintViewProps {
@@ -39,14 +41,15 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
     [criteriaGroups, scores]
   );
 
-  const partAScore = dynamicCalc.partAScore;
-  const partBScore = dynamicCalc.partBScore;
-  const partCScore = dynamicCalc.partCScore;
-  const partAMax = dynamicCalc.partAMax || 40;
-  const partBMax = dynamicCalc.partBMax || 25;
-  const partCMax = dynamicCalc.partCMax || 35;
+  const groupSummaries = dynamicCalc.groupSummaries;
   const totalScore = dynamicCalc.totalScore;
-  const totalMaxScore = Math.round((partAMax + partBMax + partCMax) * 10) / 10 || 100;
+  const totalMaxScore = dynamicCalc.totalMaxScore;
+
+  // Căn cứ tóm tắt của từng nhóm: lấy thuyết minh của chỉ tiêu đầu tiên trong nhóm có nội dung
+  const getGroupBasis = (group?: (typeof criteriaGroups)[number]) => {
+    const withText = group?.indicators.find((ind) => explanations[ind.code]?.trim());
+    return getExp(withText?.code ?? group?.indicators[0]?.code ?? '');
+  };
 
   // Verbatim 14 Evidence Requirements from Quyết định số 148/QĐ-TTg Phụ lục II Biểu số 02
   const standardEvidenceRequirements = [
@@ -413,38 +416,24 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td className="border border-black p-1.5 font-bold">Phần A: Sản phẩm và sức mạnh cộng đồng</td>
-              <td className="border border-black p-1.5 text-center">{partAMax.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center font-bold">{partAScore.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center">{((partAScore / partAMax) * 100).toFixed(1)}%</td>
-              <td className="border border-black p-1.5 text-[11pt]">
-                {getExp(criteriaGroups[0]?.indicators[0]?.code || 'TC-A.1.1', '100% nguyên liệu địa phương từ vùng trồng liên kết, hồ sơ pháp lý đầy đủ.')}
-              </td>
-            </tr>
-            <tr>
-              <td className="border border-black p-1.5 font-bold">Phần B: Khả năng tiếp thị</td>
-              <td className="border border-black p-1.5 text-center">{partBMax.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center font-bold">{partBScore.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center">{((partBScore / partBMax) * 100).toFixed(1)}%</td>
-              <td className="border border-black p-1.5 text-[11pt]">
-                {getExp(criteriaGroups[1]?.indicators[0]?.code || 'TC-B.1.2', 'Hệ thống phân phối siêu thị, tem nhãn mã vạch GS1 và QR truy xuất nguồn gốc.')}
-              </td>
-            </tr>
-            <tr>
-              <td className="border border-black p-1.5 font-bold">Phần C: Chất lượng sản phẩm</td>
-              <td className="border border-black p-1.5 text-center">{partCMax.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center font-bold">{partCScore.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center">{((partCScore / partCMax) * 100).toFixed(1)}%</td>
-              <td className="border border-black p-1.5 text-[11pt]">
-                {getExp(criteriaGroups[2]?.indicators[0]?.code || 'TC-C.2.1', 'Chứng nhận VietGAP, kiểm soát dư lượng BVTV định kỳ và bảo hộ nhãn hiệu.')}
-              </td>
-            </tr>
+            {groupSummaries.map((g, idx) => (
+              <tr key={g.code}>
+                <td className="border border-black p-1.5 font-bold break-words whitespace-normal">
+                  {formatGroupTitle(g)}
+                </td>
+                <td className="border border-black p-1.5 text-center">{g.max.toFixed(1)}</td>
+                <td className="border border-black p-1.5 text-center font-bold">{g.actual.toFixed(1)}</td>
+                <td className="border border-black p-1.5 text-center">{g.percent.toFixed(1)}%</td>
+                <td className="border border-black p-1.5 text-[11pt] break-words whitespace-normal">
+                  {getGroupBasis(criteriaGroups[idx])}
+                </td>
+              </tr>
+            ))}
             <tr className="bg-slate-50 font-bold">
               <td className="border border-black p-1.5 uppercase text-center">TỔNG ĐIỂM TỰ ĐÁNH GIÁ</td>
               <td className="border border-black p-1.5 text-center">{totalMaxScore.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center text-[13pt] font-black">{totalScore.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center">{((totalScore / totalMaxScore) * 100).toFixed(1)}%</td>
+              <td className="border border-black p-1.5 text-center">{safePercent(totalScore, totalMaxScore).toFixed(1)}%</td>
               <td className="border border-black p-1.5 text-center font-bold">ĐỀ NGHỊ PHÂN HẠNG {dossier.targetStar || 4} SAO OCOP</td>
             </tr>
           </tbody>

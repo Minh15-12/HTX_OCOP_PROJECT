@@ -2,8 +2,10 @@ import {
   CriteriaGroup,
   CriterionIndicator,
   OCOP_QD148_CRITERIA_DATA,
-  calculateOcopScores,
+  ScoreCalculationResult,
+  ScoringOption,
 } from '../data/ocopQd148Data';
+import { calculateScoresForGroups, DEFAULT_STAR_RULES, OcopStarRules } from './ocopScoring';
 
 const STATIC_INDICATOR_MAP: Record<string, CriterionIndicator> = {};
 OCOP_QD148_CRITERIA_DATA.forEach((group) => {
@@ -11,6 +13,29 @@ OCOP_QD148_CRITERIA_DATA.forEach((group) => {
     STATIC_INDICATOR_MAP[ind.code] = ind;
   });
 });
+
+/**
+ * Đọc `scoring_options` do API trả về cho một chỉ tiêu (mức điểm chi tiết do quản trị viên cấu hình).
+ * Trả về null nếu chỉ tiêu không có cấu hình hợp lệ để dùng mức điểm mặc định.
+ */
+function parseApiScoringOptions(raw: any, maxScore: number): ScoringOption[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+
+  const options: ScoringOption[] = [];
+  raw.forEach((item: any) => {
+    const score = Number(item?.score);
+    if (!Number.isFinite(score) || score < 0 || score > maxScore) return;
+    options.push({
+      score,
+      label: String(item?.label || `${score.toFixed(1)}đ`),
+      description: String(item?.description || ''),
+      farmerNote: String(item?.farmer_note ?? item?.farmerNote ?? ''),
+    });
+  });
+
+  if (options.length === 0) return null;
+  return options.sort((a, b) => b.score - a.score);
+}
 
 /**
  * Builds CriteriaGroup[] from the dossier's API `criteria_version` tree.
@@ -62,7 +87,7 @@ export function buildCriteriaGroupsFromDossier(criteriaVersionDetail: any): Crit
           code,
           criterionCode,
           criterionName,
-          groupCode: (groupCode as 'GA' | 'GB' | 'GC') || 'GA',
+          groupCode,
           groupName,
           name: String(ind.name || template?.name || code),
           maxScore,
@@ -74,13 +99,11 @@ export function buildCriteriaGroupsFromDossier(criteriaVersionDetail: any): Crit
             farmerAdvice: 'Chuẩn bị đầy đủ tài liệu minh chứng còn hiệu lực để đạt điểm tối đa.',
             exampleEvidence: String(ind.evidence_requirement || 'Hồ sơ/tài liệu chứng minh hợp lệ'),
           },
-          options: template && template.maxScore === maxScore ? template.options : defaultOptions,
-          smartSuggestion: template?.smartSuggestion || {
-            suggestedScore: maxScore,
-            reason: 'Đề xuất theo cấu hình chỉ tiêu phiên bản hiện hành',
-            dataSource: 'Cấu hình bộ tiêu chí',
-            evidenceTitle: String(ind.evidence_requirement || 'Tài liệu minh chứng hợp lệ'),
-          },
+          options:
+            parseApiScoringOptions(ind.scoring_options, maxScore) ??
+            (template && template.maxScore === maxScore ? template.options : defaultOptions),
+          // Không tự bịa gợi ý cho chỉ tiêu mã mới: gợi ý chỉ đến từ API (liveSuggestion)
+          smartSuggestion: template?.smartSuggestion,
         });
       });
     });
@@ -88,7 +111,7 @@ export function buildCriteriaGroupsFromDossier(criteriaVersionDetail: any): Crit
     const computedMax = indicators.reduce((sum, i) => sum + i.maxScore, 0);
 
     return {
-      code: (groupCode as 'GA' | 'GB' | 'GC') || 'GA',
+      code: groupCode,
       name: groupName.split(':')[0] || groupCode,
       fullName: groupName,
       maxScore: computedMax,
@@ -97,43 +120,15 @@ export function buildCriteriaGroupsFromDossier(criteriaVersionDetail: any): Crit
   });
 }
 
+/**
+ * Tính điểm theo các nhóm thực tế của phiên bản tiêu chí gắn với hồ sơ.
+ * Không giới hạn số nhóm, không phụ thuộc mã nhóm / mã chỉ tiêu cố định.
+ */
 export function calculateDynamicOcopScores(
   groups: CriteriaGroup[],
   scores: Record<string, number>,
-  evidenceCountMap: Record<string, number>
-) {
-  const base = calculateOcopScores(scores, evidenceCountMap);
-
-  const groupSummaries = groups.map((g) => {
-    const actual = g.indicators.reduce((sum, ind) => sum + Number(scores[ind.code] ?? 0), 0);
-    return {
-      code: g.code,
-      name: g.name,
-      fullName: g.fullName,
-      actual: Math.round(actual * 10) / 10,
-      max: Math.round(g.maxScore * 10) / 10,
-    };
-  });
-
-  const partAScore = groupSummaries[0]?.actual ?? base.partAScore;
-  const partBScore = groupSummaries[1]?.actual ?? base.partBScore;
-  const partCScore = groupSummaries[2]?.actual ?? base.partCScore;
-  const partAMax = groupSummaries[0]?.max ?? 40;
-  const partBMax = groupSummaries[1]?.max ?? 25;
-  const partCMax = groupSummaries[2]?.max ?? 35;
-
-  const totalScore =
-    Math.round(groupSummaries.reduce((sum, g) => sum + g.actual, 0) * 10) / 10;
-
-  return {
-    ...base,
-    partAScore,
-    partBScore,
-    partCScore,
-    partAMax,
-    partBMax,
-    partCMax,
-    groupSummaries,
-    totalScore,
-  };
+  evidenceCountMap: Record<string, number>,
+  rules: OcopStarRules = DEFAULT_STAR_RULES
+): ScoreCalculationResult {
+  return calculateScoresForGroups(groups, scores, evidenceCountMap, rules);
 }

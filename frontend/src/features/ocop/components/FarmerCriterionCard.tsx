@@ -68,10 +68,14 @@ export const FarmerCriterionCard: React.FC<FarmerCriterionCardProps> = ({
   const validLinkedEvidences = linkedEvidences.filter(isEvidenceValidForMandatory);
   const effectiveHasEvidence = hasEvidence !== undefined ? hasEvidence : validLinkedEvidences.length > 0;
   const badgeInfo = getCriterionBadgeStatus(indicator, selectedScore, effectiveHasEvidence);
+  // Gợi ý thực từ API ưu tiên; chỉ tiêu không có gợi ý nào thì để undefined (không bịa số)
   const effectiveSuggestion = liveSuggestion || indicator.smartSuggestion;
-  const isAppliedSuggestion = selectedScore === effectiveSuggestion.suggestedScore;
+  const isAppliedSuggestion =
+    effectiveSuggestion !== undefined && selectedScore === effectiveSuggestion.suggestedScore;
   const hasDiscrepancy =
-    selectedScore !== undefined && selectedScore > effectiveSuggestion.suggestedScore;
+    effectiveSuggestion !== undefined &&
+    selectedScore !== undefined &&
+    selectedScore > effectiveSuggestion.suggestedScore;
 
   return (
     <div
@@ -392,27 +396,33 @@ export const FarmerCriterionCard: React.FC<FarmerCriterionCardProps> = ({
       {/* Smart Suggestion Assistant Footer */}
       {!isReadOnly && (
         <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <SmartSuggestionButton
-              suggestedScore={effectiveSuggestion.suggestedScore}
-              reason={effectiveSuggestion.reason}
-              dataSource={effectiveSuggestion.dataSource}
-              isApplied={isAppliedSuggestion}
-              onApply={() => onSelectScore(effectiveSuggestion.suggestedScore)}
-              size="sm"
-            />
+          {effectiveSuggestion ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <SmartSuggestionButton
+                suggestedScore={effectiveSuggestion.suggestedScore}
+                reason={effectiveSuggestion.reason}
+                dataSource={effectiveSuggestion.dataSource}
+                isApplied={isAppliedSuggestion}
+                onApply={() => onSelectScore(effectiveSuggestion.suggestedScore)}
+                size="sm"
+              />
 
-            <span className="text-[11px] text-slate-400 italic">
-              {liveSuggestion ? 'Đồng bộ trực tiếp từ API dữ liệu HTX' : 'Gợi ý tham chiếu theo bộ tiêu chí'}
-            </span>
-          </div>
+              <span className="text-[11px] text-slate-400 italic">
+                {liveSuggestion ? 'Đồng bộ trực tiếp từ API dữ liệu HTX' : 'Gợi ý tham chiếu theo bộ tiêu chí'}
+              </span>
+            </div>
+          ) : (
+            <div className="p-2 bg-slate-50 border border-slate-200 rounded-xl text-[11px] text-slate-600 italic break-words whitespace-normal">
+              Chưa có gợi ý tự động từ CSDL cho chỉ tiêu này. Vui lòng tự chấm điểm theo minh chứng.
+            </div>
+          )}
 
           {hasDiscrepancy && (
             <div className="p-2 bg-amber-50 border border-amber-200 rounded-xl text-[11px] text-amber-900 flex items-center gap-1.5">
               <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
               <span>
                 Điểm tự chấm (<strong>{selectedScore?.toFixed(1)}đ</strong>) đang cao hơn mức dữ liệu CSDL gợi ý (
-                <strong>{effectiveSuggestion.suggestedScore.toFixed(1)}đ</strong>). Hãy đảm bảo có minh chứng bổ sung giải trình.
+                <strong>{effectiveSuggestion!.suggestedScore.toFixed(1)}đ</strong>). Hãy đảm bảo có minh chứng bổ sung giải trình.
               </span>
             </div>
           )}

@@ -146,7 +146,7 @@ export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
                   {group.name}: {group.fullName} (Tối đa {group.maxScore.toFixed(1)}đ)
                 </span>
                 <span className="text-xs font-mono font-bold text-emerald-800">
-                  Đạt: {group.code === 'GA' ? calculation.partAScore.toFixed(1) : group.code === 'GB' ? calculation.partBScore.toFixed(1) : calculation.partCScore.toFixed(1)}đ
+                  Đạt: {(calculation.groupSummaries.find((g) => g.code === group.code)?.actual ?? 0).toFixed(1)}đ
                 </span>
               </div>
 

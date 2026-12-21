@@ -19,7 +19,9 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip,
 import { RealtimeProgressBar } from './RealtimeProgressBar';
 import { FarmerCriterionCard } from './FarmerCriterionCard';
 import { LiveEvidenceDocumentViewer } from './evidences/LiveEvidenceDocumentViewer';
-import { CriteriaGroup, OCOP_QD148_CRITERIA_DATA } from '../data/ocopQd148Data';
+import { CriteriaGroup, OCOP_QD148_CRITERIA_DATA, ScoreCalculationResult } from '../data/ocopQd148Data';
+import { getGroupTheme, formatGroupTitle, formatPoints } from '../utils/groupTheme';
+import { safePercent } from '../utils/ocopScoring';
 import { EvidenceItem } from '@/services/ocopService';
 import {
   getEvidenceExpiryLabel,
@@ -30,7 +32,7 @@ import {
 } from '../utils/evidenceHelpers';
 
 interface DossierSelfEvalTabProps {
-  calculation: any;
+  calculation: ScoreCalculationResult;
   criteriaGroups?: CriteriaGroup[];
   criteriaScores: Record<string, number>;
   explanations?: Record<string, string>;
@@ -75,20 +77,25 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
   onSaveDraft,
   isReadOnly = false,
 }) => {
-  const [activeGroupCode, setActiveGroupCode] = useState<
-    'ALL' | 'URGENT' | 'DISCREPANCY' | 'MANDATORY' | 'GA' | 'GB' | 'GC'
-  >('ALL');
+  // 'ALL' | 'URGENT' | 'DISCREPANCY' | 'MANDATORY' hoặc mã của một nhóm tiêu chí bất kỳ
+  const [activeGroupCode, setActiveGroupCode] = useState<string>('ALL');
   const [splitPreviewEvidence, setSplitPreviewEvidence] = useState<EvidenceItem | null>(null);
 
-  const partAMax = calculation.partAMax ?? criteriaGroups[0]?.maxScore ?? 40;
-  const partBMax = calculation.partBMax ?? criteriaGroups[1]?.maxScore ?? 25;
-  const partCMax = calculation.partCMax ?? criteriaGroups[2]?.maxScore ?? 35;
+  const groupSummaries = calculation.groupSummaries;
+  const groupSummaryByCode = useMemo(() => {
+    const map: Record<string, (typeof groupSummaries)[number]> = {};
+    groupSummaries.forEach((g) => {
+      map[g.code] = g;
+    });
+    return map;
+  }, [groupSummaries]);
 
-  const pillarChartData = [
-    { name: 'Phần A (Sản phẩm)', actual: Number(calculation.partAScore.toFixed(1)), max: partAMax },
-    { name: 'Phần B (Tiếp thị)', actual: Number(calculation.partBScore.toFixed(1)), max: partBMax },
-    { name: 'Phần C (Chất lượng)', actual: Number(calculation.partCScore.toFixed(1)), max: partCMax },
-  ];
+  const pillarChartData = groupSummaries.map((g) => ({
+    name: g.name,
+    actual: Number(g.actual.toFixed(1)),
+    max: g.max,
+  }));
+  const chartYMax = Math.max(1, ...groupSummaries.map((g) => g.max));
 
   // Thống kê chỉ tiêu bắt buộc khống chế cứng (*) — chỉ tính đạt khi có điểm > 0 VÀ minh chứng hợp lệ (không bị REJECTED/hết hạn)
   const totalIndicatorsCount = criteriaGroups.reduce((sum, g) => sum + g.indicators.length, 0);
@@ -120,15 +127,16 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
           urgent.add(ind.code);
         }
 
-        const suggested = scoreSuggestionsMap[ind.code]?.suggestedScore ?? ind.smartSuggestion.suggestedScore;
-        if (score !== undefined && score > suggested) {
+        // Chỉ tiêu không có gợi ý (mã mới) thì không so sánh, tránh cảnh báo sai
+        const suggested = scoreSuggestionsMap[ind.code]?.suggestedScore ?? ind.smartSuggestion?.suggestedScore;
+        if (suggested !== undefined && score !== undefined && score > suggested) {
           discrepancy.add(ind.code);
         }
       });
     });
 
     return { urgentIndicatorCodes: urgent, discrepancyIndicatorCodes: discrepancy };
-  }, [evidences, criteriaScores, scoreSuggestionsMap]);
+  }, [criteriaGroups, evidences, criteriaScores, scoreSuggestionsMap]);
 
   return (
     <div className="space-y-5">
@@ -235,63 +243,41 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
       {/* Reactive Real-time Progress Bar */}
       <RealtimeProgressBar calculation={calculation} targetStar={4} />
 
-      {/* Top 3 Group Summary Cards + Visual Pillar Chart */}
+      {/* Thẻ tóm tắt theo từng nhóm của phiên bản tiêu chí + Biểu đồ đối chiếu */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div className="lg:col-span-5 grid grid-cols-1 gap-3">
-          <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1 flex flex-col justify-center">
-            <div className="flex items-center justify-between text-xs font-bold text-emerald-950">
-              <span>Phần A: Sản phẩm &amp; Cộng đồng</span>
-              <span className="font-mono text-emerald-800 font-black">
-                {calculation.partAScore.toFixed(1)} / 40.0đ
-              </span>
-            </div>
-            <div className="w-full bg-emerald-200/60 rounded-full h-1.5 overflow-hidden">
+        <div className="lg:col-span-5 grid grid-cols-1 gap-3 content-start">
+          {groupSummaries.map((g, idx) => {
+            const theme = getGroupTheme(idx);
+            return (
               <div
-                className="bg-emerald-700 h-full rounded-full transition-all"
-                style={{ width: `${Math.min((calculation.partAScore / 40.0) * 100, 100)}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl space-y-1 flex flex-col justify-center">
-            <div className="flex items-center justify-between text-xs font-bold text-blue-950">
-              <span>Phần B: Khả năng Tiếp thị</span>
-              <span className="font-mono text-blue-800 font-black">
-                {calculation.partBScore.toFixed(1)} / 25.0đ
-              </span>
-            </div>
-            <div className="w-full bg-blue-200/60 rounded-full h-1.5 overflow-hidden">
-              <div
-                className="bg-blue-700 h-full rounded-full transition-all"
-                style={{ width: `${Math.min((calculation.partBScore / 25.0) * 100, 100)}%` }}
-              />
-            </div>
-          </div>
-
-          <div className="p-3.5 bg-purple-50/70 border border-purple-200 rounded-xl space-y-1 flex flex-col justify-center">
-            <div className="flex items-center justify-between text-xs font-bold text-purple-950">
-              <span>Phần C: Chất lượng Sản phẩm</span>
-              <span className="font-mono text-purple-800 font-black">
-                {calculation.partCScore.toFixed(1)} / 35.0đ
-              </span>
-            </div>
-            <div className="w-full bg-purple-200/60 rounded-full h-1.5 overflow-hidden">
-              <div
-                className="bg-purple-700 h-full rounded-full transition-all"
-                style={{ width: `${Math.min((calculation.partCScore / 35.0) * 100, 100)}%` }}
-              />
-            </div>
-          </div>
+                key={g.code}
+                className={`p-3.5 ${theme.card} border rounded-xl space-y-1 flex flex-col justify-center`}
+              >
+                <div className={`flex items-start justify-between gap-2 text-xs font-bold ${theme.title}`}>
+                  <span className="break-words whitespace-normal min-w-0">{formatGroupTitle(g)}</span>
+                  <span className={`font-mono ${theme.value} font-black shrink-0`}>
+                    {g.actual.toFixed(1)} / {g.max.toFixed(1)}đ
+                  </span>
+                </div>
+                <div className={`w-full ${theme.track} rounded-full h-1.5 overflow-hidden`}>
+                  <div
+                    className={`${theme.bar} h-full rounded-full transition-all`}
+                    style={{ width: `${Math.min(safePercent(g.actual, g.max), 100)}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 shadow-xs flex flex-col">
           <div className="flex items-center justify-between mb-2">
             <h4 className="text-xs font-black text-slate-800 flex items-center gap-1.5">
               <BarChart3 className="w-4 h-4 text-emerald-600" />
-              Biểu đồ đối chiếu điểm 3 Trụ cột QĐ 148 (Thực tế / Tối đa)
+              Biểu đồ đối chiếu điểm {groupSummaries.length} nhóm tiêu chí (Thực tế / Tối đa)
             </h4>
             <span className="text-[11px] font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
-              {calculation.totalScore.toFixed(1)} / 100đ
+              {calculation.totalScore.toFixed(1)} / {formatPoints(calculation.totalMaxScore)}đ
             </span>
           </div>
           <div className="h-44 w-full">
@@ -299,7 +285,7 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
               <BarChart data={pillarChartData} margin={{ top: 6, right: 12, left: -12, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                 <XAxis dataKey="name" tick={{ fontSize: 10, fontWeight: 700 }} />
-                <YAxis domain={[0, 40]} tick={{ fontSize: 10 }} />
+                <YAxis domain={[0, chartYMax]} tick={{ fontSize: 10 }} />
                 <RechartsTooltip />
                 <Legend wrapperStyle={{ fontSize: '10px' }} />
                 <Bar dataKey="actual" name="Điểm tự chấm" fill="#059669" radius={[5, 5, 0, 0]} />
@@ -404,39 +390,21 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
           >
             <span>Chênh lệch gợi ý ({discrepancyIndicatorCodes.size})</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setActiveGroupCode('GA')}
-            className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
-              activeGroupCode === 'GA'
-                ? 'bg-emerald-700 text-white shadow-xs'
-                : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-            }`}
-          >
-            Phần A: Sản phẩm (40đ)
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveGroupCode('GB')}
-            className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
-              activeGroupCode === 'GB'
-                ? 'bg-blue-700 text-white shadow-xs'
-                : 'bg-blue-50 text-blue-800 hover:bg-blue-100'
-            }`}
-          >
-            Phần B: Tiếp thị (25đ)
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveGroupCode('GC')}
-            className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
-              activeGroupCode === 'GC'
-                ? 'bg-purple-700 text-white shadow-xs'
-                : 'bg-purple-50 text-purple-800 hover:bg-purple-100'
-            }`}
-          >
-            Phần C: Chất lượng (35đ)
-          </button>
+          {criteriaGroups.map((group, idx) => {
+            const theme = getGroupTheme(idx);
+            return (
+              <button
+                key={group.code}
+                type="button"
+                onClick={() => setActiveGroupCode(group.code)}
+                className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer text-left break-words whitespace-normal ${
+                  activeGroupCode === group.code ? theme.filterActive : theme.filterIdle
+                }`}
+              >
+                {formatGroupTitle(group)} ({formatPoints(group.maxScore)}đ)
+              </button>
+            );
+          })}
         </div>
 
         <div className="flex items-center gap-2">
@@ -477,20 +445,16 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
 
             if (filteredIndicators.length === 0) return null;
 
+            const groupActual = groupSummaryByCode[group.code]?.actual ?? 0;
+
             return (
               <div key={group.code} className="space-y-3">
-                <div className="flex items-center justify-between bg-slate-100/90 px-4 py-2.5 rounded-xl border border-slate-200">
-                  <span className="font-black text-xs text-slate-900 uppercase tracking-wide">
-                    {group.name}: {group.fullName} (Tối đa {group.maxScore.toFixed(1)}đ)
+                <div className="flex items-center justify-between gap-3 bg-slate-100/90 px-4 py-2.5 rounded-xl border border-slate-200">
+                  <span className="font-black text-xs text-slate-900 uppercase tracking-wide break-words whitespace-normal min-w-0">
+                    {formatGroupTitle(group)} (Tối đa {group.maxScore.toFixed(1)}đ)
                   </span>
-                  <span className="text-xs font-mono font-black text-emerald-800">
-                    Thực đạt:{' '}
-                    {group.code === 'GA'
-                      ? calculation.partAScore.toFixed(1)
-                      : group.code === 'GB'
-                      ? calculation.partBScore.toFixed(1)
-                      : calculation.partCScore.toFixed(1)}{' '}
-                    / {group.maxScore.toFixed(1)}đ
+                  <span className="text-xs font-mono font-black text-emerald-800 shrink-0">
+                    Thực đạt: {groupActual.toFixed(1)} / {group.maxScore.toFixed(1)}đ
                   </span>
                 </div>
 

@@ -1,4 +1,5 @@
 // Master Dataset and Logic for OCOP QĐ 148/QĐ-TTg (Fresh Produce - Ớt chuông Sweet Palermo Đỏ Đà Lạt)
+import { calculateScoresForGroups } from '../utils/ocopScoring';
 
 export interface ScoringOption {
   score: number;
@@ -12,7 +13,7 @@ export interface CriterionIndicator {
   criterionCode: string; // TC-A.1
   criterionName: string;
   name: string;
-  groupCode: 'GA' | 'GB' | 'GC';
+  groupCode: string; // mã nhóm lấy từ phiên bản tiêu chí (QĐ 148 dùng GA/GB/GC, bộ mới có thể khác)
   groupName: string;
   maxScore: number;
   isMandatory: boolean;
@@ -24,7 +25,8 @@ export interface CriterionIndicator {
     farmerAdvice: string;
     exampleEvidence: string;
   };
-  smartSuggestion: {
+  /** Chỉ có với chỉ tiêu chuẩn QĐ 148. Chỉ tiêu mã mới không có gợi ý tham chiếu tĩnh. */
+  smartSuggestion?: {
     suggestedScore: number;
     reason: string;
     dataSource: string;
@@ -33,7 +35,7 @@ export interface CriterionIndicator {
 }
 
 export interface CriteriaGroup {
-  code: 'GA' | 'GB' | 'GC';
+  code: string;
   name: string;
   fullName: string;
   maxScore: number;
@@ -411,11 +413,23 @@ export const INITIAL_DRAFT_SCORES: Record<string, number> = {
   'TC-C.3.1': 6.0,
 };
 
+export interface GroupScoreSummary {
+  code: string;
+  name: string;
+  fullName: string;
+  /** Điểm tự chấm của nhóm (đã giới hạn theo điểm tối đa của nhóm) */
+  actual: number;
+  /** Điểm tối đa của nhóm */
+  max: number;
+  /** Tỷ lệ actual / max (%), bằng 0 khi max = 0 */
+  percent: number;
+}
+
 export interface ScoreCalculationResult {
-  partAScore: number;
-  partBScore: number;
-  partCScore: number;
+  groupSummaries: GroupScoreSummary[];
   totalScore: number;
+  /** Tổng điểm tối đa của toàn bộ các nhóm trong phiên bản tiêu chí */
+  totalMaxScore: number;
   starRating: 3 | 4 | 5 | 0;
   starLabel: string;
   isPassingMandatory: boolean;
@@ -426,94 +440,12 @@ export interface ScoreCalculationResult {
   totalIndicatorsCount: number;
 }
 
+/** Tính điểm theo bộ tiêu chí QĐ 148 tĩnh (dùng cho luồng tạo hồ sơ). Cùng một engine với bản động. */
 export function calculateOcopScores(
   scores: Record<string, number>,
   evidencesCountMap: Record<string, number> = {}
 ): ScoreCalculationResult {
-  let partAScore = 0;
-  let partBScore = 0;
-  let partCScore = 0;
-  let scoredCount = 0;
-  let validEvidenceCount = 0;
-  const mandatoryIssues: string[] = [];
-
-  ALL_INDICATORS.forEach(ind => {
-    const val = scores[ind.code] ?? 0;
-    if (scores[ind.code] !== undefined && scores[ind.code] !== null) {
-      scoredCount += 1;
-    }
-
-    if (ind.groupCode === 'GA') partAScore += val;
-    else if (ind.groupCode === 'GB') partBScore += val;
-    else if (ind.groupCode === 'GC') partCScore += val;
-
-    const hasEv = (evidencesCountMap[ind.code] ?? 0) > 0;
-    if (hasEv) validEvidenceCount += 1;
-
-    // Check mandatory constraints
-    if (ind.isMandatory) {
-      if (val === 0) {
-        mandatoryIssues.push(`Chỉ tiêu bắt buộc ${ind.code} (${ind.criterionName}) chưa có điểm.`);
-      }
-      if (!hasEv) {
-        mandatoryIssues.push(`Chỉ tiêu bắt buộc ${ind.code} (${ind.criterionName}) chưa có minh chứng hợp lệ.`);
-      }
-    }
-  });
-
-  // Cap scores to group max
-  partAScore = Math.min(partAScore, 40.0);
-  partBScore = Math.min(partBScore, 25.0);
-  partCScore = Math.min(partCScore, 35.0);
-
-  const totalScore = Math.round((partAScore + partBScore + partCScore) * 10) / 10;
-  const isPassingMandatory = mandatoryIssues.length === 0;
-
-  // Star Rating Prediction
-  let starRating: 3 | 4 | 5 | 0 = 0;
-  let starLabel = 'Chưa đạt chuẩn sao OCOP';
-
-  if (totalScore >= 90.0) {
-    if (isPassingMandatory) {
-      starRating = 5;
-      starLabel = '5 SAO OCOP (Tiềm năng Quốc gia)';
-    } else {
-      starRating = 4;
-      starLabel = '4 SAO OCOP (Hạ từ 5 sao do thiếu điều kiện khống chế)';
-    }
-  } else if (totalScore >= 70.0) {
-    if (isPassingMandatory && (scores['TC-C.2.1'] ?? 0) >= 10.0) {
-      starRating = 4;
-      starLabel = '4 SAO OCOP (Cấp Tỉnh)';
-    } else {
-      starRating = 3;
-      starLabel = '3 SAO OCOP (Hạ từ 4 sao do chưa đạt VietGAP/điều kiện khống chế)';
-    }
-  } else if (totalScore >= 50.0) {
-    starRating = 3;
-    starLabel = '3 SAO OCOP (Cấp Tỉnh)';
-  }
-
-  // Reactive Completion Percentage (50% scoring + 50% evidences)
-  const totalCount = ALL_INDICATORS.length;
-  const scoringRatio = scoredCount / totalCount;
-  const evidenceRatio = Math.min(validEvidenceCount / totalCount, 1.0);
-  const completionPercentage = Math.round((scoringRatio * 50 + evidenceRatio * 50));
-
-  return {
-    partAScore: Math.round(partAScore * 10) / 10,
-    partBScore: Math.round(partBScore * 10) / 10,
-    partCScore: Math.round(partCScore * 10) / 10,
-    totalScore,
-    starRating,
-    starLabel,
-    isPassingMandatory,
-    mandatoryIssues,
-    completionPercentage,
-    scoredCriteriaCount: scoredCount,
-    validEvidenceCount,
-    totalIndicatorsCount: totalCount,
-  };
+  return calculateScoresForGroups(OCOP_QD148_CRITERIA_DATA, scores, evidencesCountMap);
 }
 
 export type CriterionBadgeStatus = 'GREEN' | 'YELLOW' | 'RED';
