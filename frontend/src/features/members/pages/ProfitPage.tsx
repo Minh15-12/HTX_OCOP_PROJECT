@@ -47,12 +47,12 @@ export const ProfitPage: React.FC = () => {
   const renderToast = () =>
     vm.toast && (
       <div
-        className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-xl shadow-modal text-white text-xs font-extrabold flex items-center gap-2 ${
+        className={`fixed top-4 right-4 z-[70] max-w-md px-4 py-3 rounded-xl shadow-modal text-white text-xs font-extrabold flex items-center gap-2 ${
           vm.toast.type === 'danger' ? 'bg-rose-600' : 'bg-emerald-600'
         }`}
       >
         <CheckCircle2 className="w-4 h-4 shrink-0" />
-        <span>{vm.toast.message}</span>
+        <span className="break-words">{vm.toast.message}</span>
       </div>
     );
 
@@ -340,6 +340,7 @@ export const ProfitPage: React.FC = () => {
       <CreateSurplusPlanModal
         isOpen={vm.isCreateModalOpen}
         editingPlan={vm.editingPlan}
+        serverError={vm.toast?.type === 'danger' ? vm.toast.message : null}
         onClose={() => {
           vm.setIsCreateModalOpen(false);
           vm.setEditingPlan(null);

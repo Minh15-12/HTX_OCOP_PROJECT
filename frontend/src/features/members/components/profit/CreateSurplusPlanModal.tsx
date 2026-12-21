@@ -7,6 +7,7 @@ import { SurplusReconciliationPreviewPanel } from './SurplusReconciliationPrevie
 interface CreateSurplusPlanModalProps {
   isOpen: boolean;
   editingPlan?: any | null;
+  serverError?: string | null;
   onClose: () => void;
   onSubmit: (formData: SurplusPlanPayload) => void;
   isPending: boolean;
@@ -17,6 +18,7 @@ const formatMoney = (n: number) => `${Math.round(n || 0).toLocaleString('vi-VN')
 export const CreateSurplusPlanModal: React.FC<CreateSurplusPlanModalProps> = ({
   isOpen,
   editingPlan,
+  serverError,
   onClose,
   onSubmit,
   isPending,
@@ -204,10 +206,10 @@ export const CreateSurplusPlanModal: React.FC<CreateSurplusPlanModalProps> = ({
             </div>
 
             <div className="lg:col-span-6 space-y-3">
-              {validationError && (
+              {(validationError || serverError) && (
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{validationError}</span>
+                  <span className="break-words">{validationError || serverError}</span>
                 </div>
               )}
 
