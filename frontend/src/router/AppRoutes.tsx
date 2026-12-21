@@ -85,9 +85,11 @@ export const AppRoutes: React.FC = () => {
             <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'ACCOUNTANT']} />}>
               <Route path="/capital" element={<CapitalPage />} />
             </Route>
-            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'ACCOUNTANT', 'AUDITOR']} />}>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'ACCOUNTANT', 'AUDITOR', 'HTX_MEMBER']} />}>
               <Route path="/profit-distribution" element={<ProfitPage />} />
               <Route path="/profit" element={<ProfitPage />} />
+            </Route>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'ACCOUNTANT', 'AUDITOR']} />}>
               <Route path="/finance" element={<FinancePage />} />
               <Route path="/finance/*" element={<FinancePage />} />
             </Route>

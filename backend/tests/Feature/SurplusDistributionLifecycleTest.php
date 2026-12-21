@@ -471,4 +471,55 @@ class SurplusDistributionLifecycleTest extends TestCase
         $this->assertEquals(10000000.0, (float) $lines->where('account_code', '136')->sum('credit_amount'));
         $this->assertEquals(75000000.0, (float) $lines->where('account_code', '111')->sum('credit_amount'));
     }
+
+    public function test_member_can_only_view_own_approved_or_executed_allocations_via_my_allocations(): void
+    {
+        $coop = $this->createCoop('HTX Minh Bạch', 200000000);
+        $accountant = $this->createUserWithPermissions($coop, ['FINANCE.READ', 'FINANCE.CREATE', 'FINANCE.UPDATE'], 'Kế toán MB');
+        $director = $this->createUserWithPermissions($coop, ['FINANCE.READ', 'FINANCE.TRANSACTION.APPROVE'], 'Giám đốc MB');
+
+        // Regular member user with NO FINANCE.READ permission
+        $memberUser = $this->createUserWithPermissions($coop, [], 'Nguyễn Văn Xã Viên');
+        $m1 = $this->createActiveMemberWithCapital($coop, 'TV-MB01', 'Nguyễn Văn Xã Viên', 20000000);
+        $m1->update(['user_id' => $memberUser->id]);
+        $this->createActiveMemberWithCapital($coop, 'TV-MB02', 'Trần Thị Khác', 20000000);
+
+        // 1. Create DRAFT plan for 2026 -> member MUST NOT see draft plans
+        $planId = $this->actingAs($accountant, 'sanctum')->postJson('/api/v1/surplus-distribution-plans', [
+            'financial_year' => 2026,
+            'total_surplus' => 40000000,
+            'distributable_surplus' => 38000000,
+            'capital_weight' => 30,
+            'service_usage_weight' => 70,
+            'is_manual_override' => true,
+            'adjustment_reason' => 'Kiểm thử quyền xem cá nhân của xã viên',
+        ])->assertStatus(201)->json('data.id');
+
+        // Member is forbidden from listing all plans or viewing full plan detail
+        $this->actingAs($memberUser, 'sanctum')->getJson('/api/v1/surplus-distribution-plans')->assertStatus(403);
+        $this->actingAs($memberUser, 'sanctum')->getJson("/api/v1/surplus-distribution-plans/{$planId}")->assertStatus(403);
+
+        // Draft plan is hidden from my-allocations
+        $this->actingAs($memberUser, 'sanctum')
+            ->getJson('/api/v1/surplus-distribution-plans/my-allocations')
+            ->assertStatus(200)
+            ->assertJsonCount(0, 'data');
+
+        // 2. Submit & Approve plan -> member now sees ONLY their own allocation (19M)
+        $this->actingAs($accountant, 'sanctum')->postJson("/api/v1/surplus-distribution-plans/{$planId}/submit")->assertStatus(200);
+        $this->actingAs($director, 'sanctum')
+            ->withHeader('Idempotency-Key', (string) Str::uuid())
+            ->postJson("/api/v1/surplus-distribution-plans/{$planId}/approve")
+            ->assertStatus(200);
+
+        $myRes = $this->actingAs($memberUser, 'sanctum')
+            ->getJson('/api/v1/surplus-distribution-plans/my-allocations')
+            ->assertStatus(200);
+
+        $myRes->assertJsonCount(1, 'data');
+        $myRes->assertJsonPath('data.0.member_id', $m1->id);
+        $myRes->assertJsonPath('data.0.member_code', 'TV-MB01');
+        $myRes->assertJsonPath('data.0.total_allocated_amount', 19000000);
+        $myRes->assertJsonPath('data.0.plan_status', 'APPROVED');
+    }
 }

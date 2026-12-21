@@ -114,7 +114,7 @@ export const navigationConfig: NavGroup[] = [
         title: 'Phân phối thặng dư',
         path: '/profit-distribution',
         icon: TrendingUp,
-        roles: ['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'ACCOUNTANT'],
+        roles: ['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'ACCOUNTANT', 'HTX_MEMBER'],
       },
     ],
   },

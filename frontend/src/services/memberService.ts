@@ -633,3 +633,40 @@ export const downloadSurplusResolutionApi = async (id: string): Promise<Blob> =>
   });
   return response instanceof Blob ? response : new Blob([response]);
 };
+
+export interface MySurplusAllocationRecord {
+  id: string;
+  plan_id: string;
+  plan_code: string;
+  financial_year: number;
+  plan_status: string;
+  resolution_number?: string | null;
+  resolution_date?: string | null;
+  cooperative_name?: string | null;
+  service_usage_weight: number;
+  capital_weight: number;
+  executed_at?: string | null;
+  member_id: string;
+  member_code: string;
+  member_name: string;
+  member_type: string;
+  capital_contribution_snapshot: number;
+  service_usage_snapshot: number;
+  service_usage_produce_kg: number;
+  capital_share_amount: number;
+  service_share_amount: number;
+  total_allocated_amount: number;
+  debt_deduction: number;
+  net_payout_amount: number;
+  reinvest_as_capital: boolean;
+  payout_channel?: string | null;
+  payout_voucher_number?: string | null;
+  reinvest_certificate_code?: string | null;
+}
+
+export const fetchMySurplusAllocationsApi = async (): Promise<MySurplusAllocationRecord[]> => {
+  const response: any = await apiClient.get('/surplus-distribution-plans/my-allocations');
+  if (Array.isArray(response)) return response;
+  if (Array.isArray(response?.data)) return response.data;
+  return [];
+};

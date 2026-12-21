@@ -983,6 +983,81 @@ class SurplusDistributionService
         ];
     }
 
+    /**
+     * Returns only the authenticated member's own surplus allocations across APPROVED / EXECUTED plans.
+     * Strictly tenant-scoped and never exposes other members' financial allocations.
+     */
+    public function listMyAllocations(): array
+    {
+        $userId = auth()->id();
+        if (!$userId) {
+            return [];
+        }
+
+        $coopId = $this->tenantContext->hasTenant()
+            ? $this->tenantContext->getCooperativeId()
+            : (auth()->user()?->cooperative_id ?? null);
+
+        $memberQuery = MemberModel::where('user_id', $userId);
+        if ($coopId) {
+            $memberQuery->where('cooperative_id', $coopId);
+        }
+        $member = $memberQuery->first();
+
+        if (!$member) {
+            return [];
+        }
+
+        $allocations = SurplusDistributionAllocationModel::with(['plan.cooperative', 'member'])
+            ->where('member_id', $member->id)
+            ->whereHas('plan', function ($q) use ($member) {
+                $q->where('cooperative_id', $member->cooperative_id)
+                    ->whereIn('status', [
+                        SurplusDistributionPlan::STATUS_APPROVED,
+                        SurplusDistributionPlan::STATUS_EXECUTED,
+                    ]);
+            })
+            ->get()
+            ->sortByDesc(fn ($alloc) => (int) ($alloc->plan?->financial_year ?? 0))
+            ->values();
+
+        $info = is_array($member->identity_information) ? $member->identity_information : [];
+
+        return $allocations->map(function (SurplusDistributionAllocationModel $alloc) use ($member, $info) {
+            $plan = $alloc->plan;
+
+            return [
+                'id' => $alloc->id,
+                'plan_id' => $alloc->plan_id,
+                'plan_code' => $plan?->plan_code,
+                'financial_year' => (int) ($plan?->financial_year ?? 0),
+                'plan_status' => $plan?->status,
+                'resolution_number' => $plan?->resolution_number,
+                'resolution_date' => $plan?->resolution_date?->format('Y-m-d'),
+                'cooperative_name' => $plan?->cooperative?->legal_name,
+                'service_usage_weight' => (float) ($plan?->service_usage_weight ?? 70),
+                'capital_weight' => (float) ($plan?->capital_weight ?? 30),
+                'executed_at' => $plan?->executed_at?->toIso8601String(),
+                'member_id' => $member->id,
+                'member_code' => $member->member_code,
+                'member_name' => $info['full_name'] ?? $info['name'] ?? $member->member_code,
+                'member_type' => $member->member_type,
+                'capital_contribution_snapshot' => (float) $alloc->capital_contribution_snapshot,
+                'service_usage_snapshot' => (float) $alloc->service_usage_snapshot,
+                'service_usage_produce_kg' => (float) ($alloc->service_usage_produce_kg ?? 0),
+                'capital_share_amount' => (float) $alloc->capital_share_amount,
+                'service_share_amount' => (float) $alloc->service_share_amount,
+                'total_allocated_amount' => (float) $alloc->total_allocated_amount,
+                'debt_deduction' => (float) ($alloc->debt_deduction ?? 0),
+                'net_payout_amount' => $alloc->net_payout_amount !== null ? (float) $alloc->net_payout_amount : (float) $alloc->total_allocated_amount,
+                'reinvest_as_capital' => (bool) $alloc->reinvest_as_capital,
+                'payout_channel' => $alloc->payout_channel,
+                'payout_voucher_number' => $alloc->payout_voucher_number,
+                'reinvest_certificate_code' => $alloc->reinvest_certificate_code,
+            ];
+        })->all();
+    }
+
     private function validatePlanLegalRules(CreateSurplusDistributionPlanDTO $dto): void
     {
         $minReserveRate = (float) config('htx.legal.min_surplus_reserve_rate', 5.0);

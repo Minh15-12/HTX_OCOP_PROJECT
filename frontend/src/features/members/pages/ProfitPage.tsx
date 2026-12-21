@@ -12,6 +12,7 @@ import {
   Ban,
   AlertTriangle,
   Edit3,
+  Printer,
 } from 'lucide-react';
 import { ProfitKpiCards, getSurplusPlanStatusLabel } from '../components/profit/ProfitKpiCards';
 import { ProfitAllocationTable } from '../components/profit/ProfitAllocationTable';
@@ -19,12 +20,18 @@ import { ProfitCharts } from '../components/profit/ProfitCharts';
 import { CreateSurplusPlanModal } from '../components/profit/CreateSurplusPlanModal';
 import { SurplusReconciliationCard } from '../components/profit/SurplusReconciliationCard';
 import { SurplusVoucherPrintModal } from '../components/profit/SurplusVoucherPrintModal';
+import { SurplusPlanSummaryPrintModal } from '../components/profit/SurplusPlanSummaryPrintModal';
+import { MemberMySurplusView } from '../components/profit/MemberMySurplusView';
 import { ExecuteSurplusModal } from '../components/profit/ExecuteSurplusModal';
 import { SurplusActionReasonModal } from '../components/profit/SurplusActionReasonModal';
 import { useProfitPageData } from '../hooks/useProfitPageData';
 
 export const ProfitPage: React.FC = () => {
   const vm = useProfitPageData();
+
+  if (!vm.canReadAllSurplus) {
+    return <MemberMySurplusView />;
+  }
 
   if (vm.isLoadingPlans) {
     return (
@@ -159,6 +166,15 @@ export const ProfitPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => vm.setIsSummaryPrintOpen(true)}
+            className="px-3 py-2 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-xs rounded-xl shadow-2xs inline-flex items-center gap-1.5 transition cursor-pointer"
+            title="In hoặc xuất PDF/Excel Bảng tổng hợp Phương án phân phối thặng dư toàn HTX"
+          >
+            <Printer className="w-3.5 h-3.5" /> In / Xuất Bảng tổng hợp
+          </button>
+
           {isEditableStatus && vm.canManageSurplus && (
             <>
               <button
@@ -339,12 +355,20 @@ export const ProfitPage: React.FC = () => {
       />
 
       {vm.activeSurplusPlan && (
-        <SurplusVoucherPrintModal
-          isOpen={vm.isPrintModalOpen}
-          onClose={() => vm.setIsPrintModalOpen(false)}
-          selectedSurplusItem={vm.selectedSurplusItem}
-          surplusPlan={vm.activeSurplusPlan}
-        />
+        <>
+          <SurplusVoucherPrintModal
+            isOpen={vm.isPrintModalOpen}
+            onClose={() => vm.setIsPrintModalOpen(false)}
+            selectedSurplusItem={vm.selectedSurplusItem}
+            surplusPlan={vm.activeSurplusPlan}
+          />
+          <SurplusPlanSummaryPrintModal
+            isOpen={vm.isSummaryPrintOpen}
+            onClose={() => vm.setIsSummaryPrintOpen(false)}
+            surplusPlan={vm.activeSurplusPlan}
+            allocations={vm.surplusItems}
+          />
+        </>
       )}
 
       <ExecuteSurplusModal

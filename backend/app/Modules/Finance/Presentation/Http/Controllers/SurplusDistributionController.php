@@ -43,6 +43,16 @@ class SurplusDistributionController extends BaseController
         );
     }
 
+    public function myAllocations(): JsonResponse
+    {
+        $items = $this->surplusService->listMyAllocations();
+
+        return ApiResponse::success(
+            data: $items,
+            message: 'Lấy lịch sử phân phối thặng dư cá nhân thành công'
+        );
+    }
+
     public function index(Request $request): JsonResponse
     {
         if (!Gate::allows('FINANCE.READ')) {

@@ -400,6 +400,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
 
     // Surplus Distribution Plan APIs (Section 28 of 12_API_SPECIFICATION.md)
     Route::get('/surplus-distribution-plans/preview', [SurplusDistributionController::class, 'preview'])->name('api.surplus.plans.preview');
+    Route::get('/surplus-distribution-plans/my-allocations', [SurplusDistributionController::class, 'myAllocations'])->name('api.surplus.plans.my-allocations');
     Route::get('/surplus-distribution-plans', [SurplusDistributionController::class, 'index'])->name('api.surplus.plans.index');
     Route::post('/surplus-distribution-plans', [SurplusDistributionController::class, 'store'])->name('api.surplus.plans.store');
     Route::get('/surplus-distribution-plans/{id}', [SurplusDistributionController::class, 'show'])->name('api.surplus.plans.show');
