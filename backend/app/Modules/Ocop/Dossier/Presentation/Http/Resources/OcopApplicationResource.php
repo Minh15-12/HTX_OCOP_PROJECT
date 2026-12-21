@@ -39,7 +39,10 @@ class OcopApplicationResource extends JsonResource
             }
         }
 
-        $readiness = app(OcopReadinessService::class)->evaluate($this->resource);
+        $readinessService = app(OcopReadinessService::class);
+        $readiness = $request->routeIs('api.ocop.applications.index')
+            ? $readinessService->evaluateSummary($this->resource)
+            : $readinessService->evaluate($this->resource);
 
         return [
             'id' => $this->id,

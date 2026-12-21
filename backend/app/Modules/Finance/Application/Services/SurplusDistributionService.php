@@ -488,10 +488,6 @@ class SurplusDistributionService
             return $plan; // Idempotent
         }
 
-        if ($plan->status !== SurplusDistributionPlan::STATUS_APPROVED) {
-            throw new DomainException('Chỉ có thể thực thi chi trả / tái đầu tư khi phương án đã được phê duyệt', 'INVALID_PLAN_STATUS', null, 400);
-        }
-
         return DB::transaction(function () use ($plan, $options) {
             $lockedPlan = SurplusDistributionPlanModel::where('id', $plan->id)
                 ->where('cooperative_id', $plan->cooperative_id)
@@ -504,6 +500,10 @@ class SurplusDistributionService
 
             if ($lockedPlan->status === SurplusDistributionPlan::STATUS_EXECUTED) {
                 return $lockedPlan->fresh(['allocations.member', 'creator', 'approver', 'rejector', 'canceller', 'executor']);
+            }
+
+            if ($lockedPlan->status !== SurplusDistributionPlan::STATUS_APPROVED) {
+                throw new DomainException('Chỉ có thể thực thi chi trả / tái đầu tư khi phương án đã được phê duyệt', 'INVALID_PLAN_STATUS', null, 400);
             }
 
             $postingDate = now()->toDateString();

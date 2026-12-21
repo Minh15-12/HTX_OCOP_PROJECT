@@ -160,7 +160,7 @@ class CashTransactionService
         return $paginator;
     }
 
-    public function getTransactionById(string $id): CashTransactionModel
+    public function getTransactionById(string $id, bool $enrich = true): CashTransactionModel
     {
         $query = CashTransactionModel::with(['cooperative', 'member', 'creator', 'approver']);
 
@@ -174,11 +174,13 @@ class CashTransactionService
             throw new DomainException('Giao dịch tiền mặt không tồn tại trong hệ thống', 'CASH_TRANSACTION_NOT_FOUND', null, 404);
         }
 
-        $this->enrichTransactionsWithRunningBalanceAndJournal(
-            items: collect([$tx]),
-            fundChannel: $tx->fund_channel ?? 'CASH_111',
-            coopId: $tx->cooperative_id
-        );
+        if ($enrich) {
+            $this->enrichTransactionsWithRunningBalanceAndJournal(
+                items: collect([$tx]),
+                fundChannel: $tx->fund_channel ?? 'CASH_111',
+                coopId: $tx->cooperative_id
+            );
+        }
 
         return $tx;
     }
@@ -199,27 +201,53 @@ class CashTransactionService
         }
 
         // 1. Tính số dư lũy kế theo đúng thứ tự thời gian (transaction_date, created_at, id)
-        // Khớp nguyên tắc thời điểm với Sổ cái: gồm cả POSTED và REVERSED (phiếu gốc + phiếu đảo tự triệt tiêu).
-        $ledgerQuery = CashTransactionModel::withoutTenantScope()
+        // Chỉ quét cửa sổ ngày của trang hiện tại + 1 truy vấn SQL SUM cho số dư đầu kỳ trước ngày nhỏ nhất của trang.
+        $baseQuery = CashTransactionModel::withoutTenantScope()
             ->where('cooperative_id', $resolvedCoopId)
-            ->whereIn('status', ['POSTED', 'REVERSED'])
-            ->orderBy('transaction_date', 'asc')
-            ->orderBy('created_at', 'asc')
-            ->orderBy('id', 'asc');
+            ->whereIn('status', ['POSTED', 'REVERSED']);
 
         if ($fundChannel === 'CASH_111') {
-            $ledgerQuery->where(function ($q) {
+            $baseQuery->where(function ($q) {
                 $q->where('fund_channel', 'CASH_111')->orWhereNull('fund_channel');
             });
         } elseif ($fundChannel === 'BANK_112') {
-            $ledgerQuery->where('fund_channel', 'BANK_112');
+            $baseQuery->where('fund_channel', 'BANK_112');
         }
 
+        $dates = $items
+            ->map(fn ($item) => $item->transaction_date?->format('Y-m-d'))
+            ->filter()
+            ->sort()
+            ->values();
+
         $running = 0.0;
+        $windowQuery = clone $baseQuery;
+
+        if ($dates->isNotEmpty()) {
+            $minDate = $dates->first();
+            $maxDate = $dates->last();
+
+            $opening = (float) ((clone $baseQuery)
+                ->whereDate('transaction_date', '<', $minDate)
+                ->selectRaw("COALESCE(SUM(CASE WHEN UPPER(transaction_type) IN ('INCOME', 'RECEIPT') THEN amount ELSE -amount END), 0) as net")
+                ->value('net') ?? 0.0);
+
+            $running = round($opening, 2);
+            $windowQuery
+                ->whereDate('transaction_date', '>=', $minDate)
+                ->whereDate('transaction_date', '<=', $maxDate);
+        }
+
         $runningById = [];
         $pageIdSet = array_flip($items->pluck('id')->all());
 
-        foreach ($ledgerQuery->get(['id', 'transaction_type', 'amount']) as $row) {
+        $windowRows = $windowQuery
+            ->orderBy('transaction_date', 'asc')
+            ->orderBy('created_at', 'asc')
+            ->orderBy('id', 'asc')
+            ->get(['id', 'transaction_type', 'amount']);
+
+        foreach ($windowRows as $row) {
             $isIncome = in_array(strtoupper((string) $row->transaction_type), ['INCOME', 'RECEIPT'], true);
             $running = round($running + ($isIncome ? (float) $row->amount : -(float) $row->amount), 2);
             if (isset($pageIdSet[$row->id])) {
@@ -393,7 +421,7 @@ class CashTransactionService
 
     public function approveTransaction(string $id): CashTransactionModel
     {
-        $tx = $this->getTransactionById($id);
+        $tx = $this->getTransactionById($id, enrich: false);
 
         if ($tx->status === 'APPROVED' || $tx->status === 'POSTED') {
             return $tx;
@@ -464,31 +492,37 @@ class CashTransactionService
 
     public function postTransaction(string $id): CashTransactionModel
     {
-        $tx = $this->getTransactionById($id);
+        $tx = $this->getTransactionById($id, enrich: false);
 
         if ($tx->status === 'POSTED') {
             return $tx; // Idempotent
         }
 
-        $domainEntity = new CashTransaction(
-            id: $tx->id,
-            cooperativeId: $tx->cooperative_id,
-            voucherNumber: $tx->voucher_number,
-            transactionType: $tx->transaction_type,
-            amount: (float) $tx->amount,
-            transactionDate: $tx->transaction_date->format('Y-m-d'),
-            category: $tx->category,
-            status: $tx->status
-        );
-
-        $domainEntity->post();
-
-        return DB::transaction(function () use ($tx, $domainEntity) {
+        return DB::transaction(function () use ($tx) {
             DB::table('cooperatives')->where('id', $tx->cooperative_id)->lockForUpdate()->first();
-            $lockedTx = CashTransactionModel::where('id', $tx->id)->lockForUpdate()->first();
+            $lockedTx = CashTransactionModel::where('id', $tx->id)
+                ->where('cooperative_id', $tx->cooperative_id)
+                ->lockForUpdate()
+                ->first();
+            if (!$lockedTx) {
+                throw new DomainException('Phiếu thu/chi không tồn tại', 'CASH_TRANSACTION_NOT_FOUND', null, 404);
+            }
             if ($lockedTx->status === 'POSTED') {
                 return $lockedTx->fresh(['member', 'creator', 'approver']);
             }
+
+            $domainEntity = new CashTransaction(
+                id: $lockedTx->id,
+                cooperativeId: $lockedTx->cooperative_id,
+                voucherNumber: $lockedTx->voucher_number,
+                transactionType: $lockedTx->transaction_type,
+                amount: (float) $lockedTx->amount,
+                transactionDate: $lockedTx->transaction_date->format('Y-m-d'),
+                category: $lockedTx->category,
+                status: $lockedTx->status
+            );
+
+            $domainEntity->post();
 
             $this->accountingPeriodService->assertPostingDateOpen(
                 $lockedTx->cooperative_id,
@@ -639,7 +673,7 @@ class CashTransactionService
 
     public function reverseTransaction(string $id, string $reason): CashTransactionModel
     {
-        $tx = $this->getTransactionById($id);
+        $tx = $this->getTransactionById($id, enrich: false);
         if ($tx->status !== 'POSTED') {
             throw new DomainException('Chỉ phiếu thu/chi đã ghi sổ (POSTED) mới có thể lập bút toán đảo', 'INVALID_TRANSACTION_STATE', null, 422);
         }

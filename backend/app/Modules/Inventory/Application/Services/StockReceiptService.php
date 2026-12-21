@@ -205,40 +205,48 @@ class StockReceiptService
         }
 
         $approverId = auth()->check() ? auth()->id() : null;
-        if ($approverId && $receipt->created_by && $approverId === $receipt->created_by) {
-            throw new DomainException(
-                'Vi phạm nguyên tắc Bất kiêm nhiệm (SoD): Người lập phiếu nhập kho không được tự phê duyệt phiếu của chính mình!',
-                'SEPARATION_OF_DUTIES_VIOLATION',
-                null,
-                403
-            );
-        }
 
-        $evRef = is_array($receipt->evidence_reference) ? $receipt->evidence_reference : [];
-        if (($evRef['kcs_status'] ?? null) === 'REJECTED' || ($evRef['kcs_passed'] ?? null) === false) {
-            throw new DomainException(
-                'KCS vật tư đầu vào KHÔNG ĐẠT (REJECTED). Không được phép nhập lô hàng kém chất lượng vào kho HTX!',
-                'KCS_MATERIAL_INSPECTION_FAILED',
-                null,
-                422
-            );
-        }
-
-        $domainEntity = new StockReceipt(
-            id: $receipt->id,
-            cooperativeId: $receipt->cooperative_id,
-            receiptNumber: $receipt->receipt_number,
-            receiptDate: $receipt->receipt_date->format('Y-m-d'),
-            status: $receipt->status
-        );
-
-        $domainEntity->approve($approverId ?: 'SYSTEM');
-
-        return DB::transaction(function () use ($receipt, $domainEntity, $approverId) {
-            $lockedReceipt = StockReceiptModel::with('lines')->where('id', $receipt->id)->lockForUpdate()->first();
+        return DB::transaction(function () use ($receipt, $approverId) {
+            $lockedReceipt = StockReceiptModel::with('lines')
+                ->where('id', $receipt->id)
+                ->where('cooperative_id', $receipt->cooperative_id)
+                ->lockForUpdate()
+                ->first();
+            if (!$lockedReceipt) {
+                throw new DomainException('Phiếu nhập kho không tồn tại', 'STOCK_RECEIPT_NOT_FOUND', null, 404);
+            }
             if ($lockedReceipt->status === 'APPROVED') {
                 return $lockedReceipt->fresh(['lines.material', 'warehouse', 'creator', 'approver']);
             }
+
+            if ($approverId && $lockedReceipt->created_by && $approverId === $lockedReceipt->created_by) {
+                throw new DomainException(
+                    'Vi phạm nguyên tắc Bất kiêm nhiệm (SoD): Người lập phiếu nhập kho không được tự phê duyệt phiếu của chính mình!',
+                    'SEPARATION_OF_DUTIES_VIOLATION',
+                    null,
+                    403
+                );
+            }
+
+            $evRef = is_array($lockedReceipt->evidence_reference) ? $lockedReceipt->evidence_reference : [];
+            if (($evRef['kcs_status'] ?? null) === 'REJECTED' || ($evRef['kcs_passed'] ?? null) === false) {
+                throw new DomainException(
+                    'KCS vật tư đầu vào KHÔNG ĐẠT (REJECTED). Không được phép nhập lô hàng kém chất lượng vào kho HTX!',
+                    'KCS_MATERIAL_INSPECTION_FAILED',
+                    null,
+                    422
+                );
+            }
+
+            $domainEntity = new StockReceipt(
+                id: $lockedReceipt->id,
+                cooperativeId: $lockedReceipt->cooperative_id,
+                receiptNumber: $lockedReceipt->receipt_number,
+                receiptDate: $lockedReceipt->receipt_date->format('Y-m-d'),
+                status: $lockedReceipt->status
+            );
+
+            $domainEntity->approve($approverId ?: 'SYSTEM');
 
             // INV-RULE-005: Block approval while an unapproved StockCount session is open on the cooperative/warehouse
             $hasOpenStockCount = StockCountModel::where('cooperative_id', $lockedReceipt->cooperative_id)
@@ -379,15 +387,26 @@ class StockReceiptService
         $this->assertWarehouseBelongsToCooperative($receipt->cooperative_id, $dto->warehouseId ?? $receipt->warehouse_id);
 
         return DB::transaction(function () use ($receipt, $dto) {
-            $before = $receipt->toArray();
+            $lockedReceipt = StockReceiptModel::where('id', $receipt->id)
+                ->where('cooperative_id', $receipt->cooperative_id)
+                ->lockForUpdate()
+                ->first();
+            if (!$lockedReceipt) {
+                throw new DomainException('Phiếu nhập kho không tồn tại', 'STOCK_RECEIPT_NOT_FOUND', null, 404);
+            }
+            if ($lockedReceipt->status !== 'DRAFT') {
+                throw new DomainException('Chỉ được chỉnh sửa phiếu nhập kho ở trạng thái DRAFT', 'INVALID_RECEIPT_STATE', null, 422);
+            }
+
+            $before = $lockedReceipt->toArray();
             $totalAmount = 0.0;
-            $receipt->lines()->delete();
+            $lockedReceipt->lines()->delete();
 
             foreach ($dto->lines as $lineDto) {
                 if ($lineDto->quantity <= 0) {
                     throw new DomainException('Số lượng nhập phải lớn hơn 0', 'INVALID_LINE_QUANTITY', null, 400);
                 }
-                $material = MaterialModel::where('cooperative_id', $receipt->cooperative_id)
+                $material = MaterialModel::where('cooperative_id', $lockedReceipt->cooperative_id)
                     ->where('id', $lineDto->materialId)
                     ->first();
                 if (!$material) {
@@ -397,7 +416,7 @@ class StockReceiptService
                 $totalAmount += $lineAmount;
                 StockReceiptLineModel::create([
                     'id' => (string) Str::uuid(),
-                    'stock_receipt_id' => $receipt->id,
+                    'stock_receipt_id' => $lockedReceipt->id,
                     'material_id' => $material->id,
                     'quantity' => $lineDto->quantity,
                     'unit_price' => $lineDto->unitPrice,
@@ -407,25 +426,25 @@ class StockReceiptService
                 ]);
             }
 
-            $receipt->update([
-                'warehouse_id' => $dto->warehouseId ?? $receipt->warehouse_id,
+            $lockedReceipt->update([
+                'warehouse_id' => $dto->warehouseId ?? $lockedReceipt->warehouse_id,
                 'receipt_date' => $dto->receiptDate,
-                'supplier_information' => $dto->supplierInformation ?? $receipt->supplier_information,
-                'evidence_reference' => $dto->evidenceReference ?? $receipt->evidence_reference,
-                'payment_mode' => $dto->paymentMode ?: $receipt->payment_mode,
+                'supplier_information' => $dto->supplierInformation ?? $lockedReceipt->supplier_information,
+                'evidence_reference' => $dto->evidenceReference ?? $lockedReceipt->evidence_reference,
+                'payment_mode' => $dto->paymentMode ?: $lockedReceipt->payment_mode,
                 'total_amount' => $totalAmount,
             ]);
 
             $this->auditService->log(
                 action: 'STOCK_RECEIPT_UPDATED',
                 entityType: 'StockReceipt',
-                entityId: $receipt->id,
+                entityId: $lockedReceipt->id,
                 before: $before,
-                after: $receipt->toArray(),
-                cooperativeId: $receipt->cooperative_id
+                after: $lockedReceipt->toArray(),
+                cooperativeId: $lockedReceipt->cooperative_id
             );
 
-            return $receipt->fresh(['lines.material', 'warehouse', 'creator']);
+            return $lockedReceipt->fresh(['lines.material', 'warehouse', 'creator']);
         });
     }
 
@@ -437,16 +456,27 @@ class StockReceiptService
         }
 
         DB::transaction(function () use ($receipt) {
-            $before = $receipt->toArray();
-            $receipt->lines()->delete();
-            $receipt->delete();
+            $lockedReceipt = StockReceiptModel::where('id', $receipt->id)
+                ->where('cooperative_id', $receipt->cooperative_id)
+                ->lockForUpdate()
+                ->first();
+            if (!$lockedReceipt) {
+                throw new DomainException('Phiếu nhập kho không tồn tại', 'STOCK_RECEIPT_NOT_FOUND', null, 404);
+            }
+            if ($lockedReceipt->status !== 'DRAFT') {
+                throw new DomainException('Chỉ có thể xóa phiếu nhập kho nháp (DRAFT)', 'INVALID_RECEIPT_STATE', null, 422);
+            }
+
+            $before = $lockedReceipt->toArray();
+            $lockedReceipt->lines()->delete();
+            $lockedReceipt->delete();
 
             $this->auditService->log(
                 action: 'STOCK_RECEIPT_DELETED',
                 entityType: 'StockReceipt',
-                entityId: $receipt->id,
+                entityId: $lockedReceipt->id,
                 before: $before,
-                cooperativeId: $receipt->cooperative_id
+                cooperativeId: $lockedReceipt->cooperative_id
             );
         });
     }

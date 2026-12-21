@@ -76,14 +76,7 @@ class ToolTrackingService
         }
 
         if (!empty($data['farm_plot_id'])) {
-            $plot = FarmPlotModel::with(['productionUnit' => fn ($q) => $q->withoutTenantScope()])
-                ->find($data['farm_plot_id']);
-            if (!$plot) {
-                throw new DomainException('Thửa đất canh tác không tồn tại trong hệ thống', 'PLOT_NOT_FOUND', null, 404);
-            }
-            if ($plot->productionUnit?->cooperative_id !== $coopId) {
-                throw new DomainException('Thửa đất không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
-            }
+            $this->assertPlotBelongsToCooperative($data['farm_plot_id'], $coopId);
         }
 
         $material = MaterialModel::where('cooperative_id', $coopId)->findOrFail($data['material_id']);
@@ -261,6 +254,10 @@ class ToolTrackingService
             'note',
         ]));
 
+        if (!empty($allowed['farm_plot_id'])) {
+            $this->assertPlotBelongsToCooperative($allowed['farm_plot_id'], $coopId);
+        }
+
         if (!empty($allowed)) {
             $tracking->update($allowed);
             $this->auditService->log(
@@ -274,5 +271,19 @@ class ToolTrackingService
         }
 
         return $tracking->fresh(['member', 'plot', 'material', 'creator']);
+    }
+
+    private function assertPlotBelongsToCooperative(string $farmPlotId, string $coopId): void
+    {
+        $plot = FarmPlotModel::with(['productionUnit' => fn ($q) => $q->withoutTenantScope()])
+            ->find($farmPlotId);
+
+        if (!$plot) {
+            throw new DomainException('Thửa đất canh tác không tồn tại trong hệ thống', 'PLOT_NOT_FOUND', null, 404);
+        }
+
+        if ($plot->productionUnit?->cooperative_id !== $coopId) {
+            throw new DomainException('Thửa đất không thuộc Hợp tác xã hiện tại', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+        }
     }
 }

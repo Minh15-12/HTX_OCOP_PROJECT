@@ -32,7 +32,9 @@ class OcopApplicationService
             'cooperative',
             'product',
             'criteriaVersion.groups.criteria.indicators',
-            'selfAssessments',
+            'criteriaVersion.mandatoryConditions',
+            'criteriaVersion.scoringRules',
+            'selfAssessments.indicator',
             'evidences.currentVersion',
             'evidences.indicators',
             'finalDecision',
@@ -222,85 +224,98 @@ class OcopApplicationService
     public function updateApplication(string $id, UpdateOcopApplicationDTO $dto): OcopApplicationModel
     {
         $app = $this->getApplicationById($id);
-        $before = $app->toArray();
 
-        $domainEntity = new OcopApplication(
-            id: $app->id,
-            cooperativeId: $app->cooperative_id,
-            productId: $app->product_id,
-            criteriaVersionId: $app->criteria_version_id,
-            applicationNumber: $app->application_number,
-            applicationType: $app->application_type,
-            status: $app->status
-        );
-        $domainEntity->assertEditable();
-
-        $updates = [];
-        if ($dto->applicationType !== null) {
-            $updates['application_type'] = $dto->applicationType;
-        }
-        if ($dto->targetStar !== null) {
-            $updates['target_star'] = $dto->targetStar;
-        }
-        if ($dto->evalYear !== null) {
-            $updates['eval_year'] = $dto->evalYear;
-        }
-        if ($dto->evalBatch !== null) {
-            $updates['eval_batch'] = $dto->evalBatch;
-        }
-        if ($dto->evalLevel !== null) {
-            $updates['eval_level'] = $dto->evalLevel;
-        }
-        if ($dto->submissionDeadline !== null) {
-            $updates['submission_deadline'] = $dto->submissionDeadline;
-        }
-        if ($dto->communeConfirmationStatus !== null) {
-            $updates['commune_confirmation_status'] = $dto->communeConfirmationStatus;
-            if ($dto->communeConfirmationStatus === 'CONFIRMED' && !$app->commune_confirmed_at) {
-                $updates['commune_confirmed_at'] = now();
+        return DB::transaction(function () use ($app, $dto) {
+            $lockedApp = OcopApplicationModel::withoutTenantScope()
+                ->with(['product', 'cooperative', 'criteriaVersion'])
+                ->where('id', $app->id)
+                ->where('cooperative_id', $app->cooperative_id)
+                ->lockForUpdate()
+                ->first();
+            if (!$lockedApp) {
+                throw new DomainException('Hồ sơ OCOP không tồn tại trong hệ thống', 'APPLICATION_NOT_FOUND', null, 404);
             }
-        }
-        if ($dto->communeEvidenceId !== null) {
-            if ($dto->communeEvidenceId !== '') {
-                $this->assertEvidenceBelongsToCooperative($dto->communeEvidenceId, $app->cooperative_id);
-            }
-            $updates['commune_evidence_id'] = $dto->communeEvidenceId ?: null;
-        }
-        if ($dto->rawMaterialInfo !== null) {
-            $rawNormalized = $this->resolveAndNormalizeRawMaterialInfo($app->cooperative_id, $dto->rawMaterialInfo, $app->product);
-            $updates['raw_material_info'] = $rawNormalized;
 
-            if (!empty($dto->rawMaterialInfo['sync_to_product']) && (!empty($rawNormalized['plot_ids']) || !empty($rawNormalized['production_unit_ids'])) && $app->product) {
-                $plotIds = $rawNormalized['plot_ids'] ?? [];
-                $unitIds = $rawNormalized['production_unit_ids'] ?? [];
-                $pucCodes = $rawNormalized['puc_codes'] ?? [];
-                $prodUpdates = [
-                    'farm_plot_ids' => $plotIds,
-                    'farm_plot_id' => $plotIds[0] ?? null,
-                    'production_unit_ids' => $unitIds,
-                    'production_unit_id' => $unitIds[0] ?? null,
-                ];
-                if (!empty($pucCodes)) {
-                    $prodUpdates['puc_code'] = implode(', ', $pucCodes);
-                }
-                $app->product->update($prodUpdates);
-            }
-        }
+            $before = $lockedApp->toArray();
 
-        if (!empty($updates)) {
-            $app->update($updates);
-
-            $this->auditService->log(
-                action: 'OCOP_APPLICATION_UPDATED',
-                entityType: 'OcopApplication',
-                entityId: $app->id,
-                before: $before,
-                after: $app->toArray(),
-                cooperativeId: $app->cooperative_id
+            $domainEntity = new OcopApplication(
+                id: $lockedApp->id,
+                cooperativeId: $lockedApp->cooperative_id,
+                productId: $lockedApp->product_id,
+                criteriaVersionId: $lockedApp->criteria_version_id,
+                applicationNumber: $lockedApp->application_number,
+                applicationType: $lockedApp->application_type,
+                status: $lockedApp->status
             );
-        }
+            $domainEntity->assertEditable();
 
-        return $app->fresh(['cooperative', 'product', 'criteriaVersion']);
+            $updates = [];
+            if ($dto->applicationType !== null) {
+                $updates['application_type'] = $dto->applicationType;
+            }
+            if ($dto->targetStar !== null) {
+                $updates['target_star'] = $dto->targetStar;
+            }
+            if ($dto->evalYear !== null) {
+                $updates['eval_year'] = $dto->evalYear;
+            }
+            if ($dto->evalBatch !== null) {
+                $updates['eval_batch'] = $dto->evalBatch;
+            }
+            if ($dto->evalLevel !== null) {
+                $updates['eval_level'] = $dto->evalLevel;
+            }
+            if ($dto->submissionDeadline !== null) {
+                $updates['submission_deadline'] = $dto->submissionDeadline;
+            }
+            if ($dto->communeConfirmationStatus !== null) {
+                $updates['commune_confirmation_status'] = $dto->communeConfirmationStatus;
+                if ($dto->communeConfirmationStatus === 'CONFIRMED' && !$lockedApp->commune_confirmed_at) {
+                    $updates['commune_confirmed_at'] = now();
+                }
+            }
+            if ($dto->communeEvidenceId !== null) {
+                if ($dto->communeEvidenceId !== '') {
+                    $this->assertEvidenceBelongsToCooperative($dto->communeEvidenceId, $lockedApp->cooperative_id);
+                }
+                $updates['commune_evidence_id'] = $dto->communeEvidenceId ?: null;
+            }
+            if ($dto->rawMaterialInfo !== null) {
+                $rawNormalized = $this->resolveAndNormalizeRawMaterialInfo($lockedApp->cooperative_id, $dto->rawMaterialInfo, $lockedApp->product);
+                $updates['raw_material_info'] = $rawNormalized;
+
+                if (!empty($dto->rawMaterialInfo['sync_to_product']) && (!empty($rawNormalized['plot_ids']) || !empty($rawNormalized['production_unit_ids'])) && $lockedApp->product) {
+                    $plotIds = $rawNormalized['plot_ids'] ?? [];
+                    $unitIds = $rawNormalized['production_unit_ids'] ?? [];
+                    $pucCodes = $rawNormalized['puc_codes'] ?? [];
+                    $prodUpdates = [
+                        'farm_plot_ids' => $plotIds,
+                        'farm_plot_id' => $plotIds[0] ?? null,
+                        'production_unit_ids' => $unitIds,
+                        'production_unit_id' => $unitIds[0] ?? null,
+                    ];
+                    if (!empty($pucCodes)) {
+                        $prodUpdates['puc_code'] = implode(', ', $pucCodes);
+                    }
+                    $lockedApp->product->update($prodUpdates);
+                }
+            }
+
+            if (!empty($updates)) {
+                $lockedApp->update($updates);
+
+                $this->auditService->log(
+                    action: 'OCOP_APPLICATION_UPDATED',
+                    entityType: 'OcopApplication',
+                    entityId: $lockedApp->id,
+                    before: $before,
+                    after: $lockedApp->toArray(),
+                    cooperativeId: $lockedApp->cooperative_id
+                );
+            }
+
+            return $lockedApp->fresh(['cooperative', 'product', 'criteriaVersion']);
+        });
     }
 
     private function resolveAndNormalizeRawMaterialInfo(string $tenantId, ?array $input, ?ProductModel $product = null): ?array
@@ -476,40 +491,51 @@ class OcopApplicationService
     {
         $app = $this->getApplicationById($id);
 
-        $domainEntity = new OcopApplication(
-            id: $app->id,
-            cooperativeId: $app->cooperative_id,
-            productId: $app->product_id,
-            criteriaVersionId: $app->criteria_version_id,
-            applicationNumber: $app->application_number,
-            applicationType: $app->application_type,
-            status: $app->status
-        );
-        $domainEntity->assertSubmittable();
+        return DB::transaction(function () use ($app, $actorId) {
+            $lockedApp = OcopApplicationModel::withoutTenantScope()
+                ->where('id', $app->id)
+                ->where('cooperative_id', $app->cooperative_id)
+                ->lockForUpdate()
+                ->first();
+            if (!$lockedApp) {
+                throw new DomainException('Hồ sơ OCOP không tồn tại trong hệ thống', 'APPLICATION_NOT_FOUND', null, 404);
+            }
 
-        $readiness = app(OcopReadinessService::class)->evaluate($app);
-        $totalIndicators = (int) $readiness['self_assessment']['total_indicators'];
-        $assessedIndicators = (int) $readiness['self_assessment']['assessed_indicators'];
-        $blockers = $readiness['submission_blockers'] ?? [];
+            $domainEntity = new OcopApplication(
+                id: $lockedApp->id,
+                cooperativeId: $lockedApp->cooperative_id,
+                productId: $lockedApp->product_id,
+                criteriaVersionId: $lockedApp->criteria_version_id,
+                applicationNumber: $lockedApp->application_number,
+                applicationType: $lockedApp->application_type,
+                status: $lockedApp->status
+            );
+            $domainEntity->assertSubmittable();
 
-        $domainEntity->submit($totalIndicators, $assessedIndicators, $blockers);
+            $readiness = app(OcopReadinessService::class)->evaluate($lockedApp);
+            $totalIndicators = (int) $readiness['self_assessment']['total_indicators'];
+            $assessedIndicators = (int) $readiness['self_assessment']['assessed_indicators'];
+            $blockers = $readiness['submission_blockers'] ?? [];
 
-        $app->update([
-            'status' => $domainEntity->status,
-            'submitted_at' => $domainEntity->submittedAt,
-            'submitted_by' => $actorId,
-        ]);
+            $domainEntity->submit($totalIndicators, $assessedIndicators, $blockers);
 
-        $this->auditService->log(
-            action: 'OCOP_APPLICATION_SUBMITTED',
-            entityType: 'OcopApplication',
-            entityId: $app->id,
-            after: $app->toArray(),
-            actorId: $actorId,
-            cooperativeId: $app->cooperative_id
-        );
+            $lockedApp->update([
+                'status' => $domainEntity->status,
+                'submitted_at' => $domainEntity->submittedAt,
+                'submitted_by' => $actorId,
+            ]);
 
-        return $app->fresh(['cooperative', 'product', 'criteriaVersion.groups.criteria.indicators', 'selfAssessments', 'evidences.currentVersion', 'evidences.indicators']);
+            $this->auditService->log(
+                action: 'OCOP_APPLICATION_SUBMITTED',
+                entityType: 'OcopApplication',
+                entityId: $lockedApp->id,
+                after: $lockedApp->toArray(),
+                actorId: $actorId,
+                cooperativeId: $lockedApp->cooperative_id
+            );
+
+            return $lockedApp->fresh(['cooperative', 'product', 'criteriaVersion.groups.criteria.indicators', 'selfAssessments', 'evidences.currentVersion', 'evidences.indicators']);
+        });
     }
 
     public function syncSnapshots(string $id, ?string $actorId = null): OcopApplicationModel
@@ -661,34 +687,43 @@ class OcopApplicationService
     {
         $app = $this->getApplicationById($id);
 
-        $domainEntity = new OcopApplication(
-            id: $app->id,
-            cooperativeId: $app->cooperative_id,
-            productId: $app->product_id,
-            criteriaVersionId: $app->criteria_version_id,
-            applicationNumber: $app->application_number,
-            applicationType: $app->application_type,
-            status: $app->status
-        );
-        $domainEntity->assertCanDelete();
-
         DB::transaction(function () use ($app, $actorId) {
-            $beforeData = $app->toArray();
+            $lockedApp = OcopApplicationModel::withoutTenantScope()
+                ->where('id', $app->id)
+                ->where('cooperative_id', $app->cooperative_id)
+                ->lockForUpdate()
+                ->first();
+            if (!$lockedApp) {
+                throw new DomainException('Hồ sơ OCOP không tồn tại trong hệ thống', 'APPLICATION_NOT_FOUND', null, 404);
+            }
+
+            $domainEntity = new OcopApplication(
+                id: $lockedApp->id,
+                cooperativeId: $lockedApp->cooperative_id,
+                productId: $lockedApp->product_id,
+                criteriaVersionId: $lockedApp->criteria_version_id,
+                applicationNumber: $lockedApp->application_number,
+                applicationType: $lockedApp->application_type,
+                status: $lockedApp->status
+            );
+            $domainEntity->assertCanDelete();
+
+            $beforeData = $lockedApp->toArray();
 
             // Xóa các quan hệ phụ thuộc trước khi xóa hồ sơ
-            $app->selfAssessments()->delete();
-            $app->reviews()->delete();
-            $app->evidences()->delete();
+            $lockedApp->selfAssessments()->delete();
+            $lockedApp->reviews()->delete();
+            $lockedApp->evidences()->delete();
 
-            $app->delete();
+            $lockedApp->delete();
 
             $this->auditService->log(
                 action: 'OCOP_APPLICATION_DELETED',
                 entityType: 'OcopApplication',
-                entityId: $app->id,
+                entityId: $lockedApp->id,
                 before: $beforeData,
                 actorId: $actorId,
-                cooperativeId: $app->cooperative_id
+                cooperativeId: $lockedApp->cooperative_id
             );
         });
     }

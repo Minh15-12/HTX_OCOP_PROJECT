@@ -154,7 +154,17 @@ class HarvestController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền thực hiện kiểm tra cổng thu hoạch', status: 403);
         }
 
-        $harvest = $this->harvestService->gateCheck($id, $request->all());
+        $validated = $request->validate([
+            'harvest_date' => 'nullable|date',
+            'note' => 'nullable|string|max:1000',
+            'inspector_name' => 'nullable|string|max:255',
+            'vehicle_plate' => 'nullable|string|max:50',
+            'packaging_clean' => 'nullable|boolean',
+            'temperature_c' => 'nullable|numeric|between:-20,60',
+            'checked_at' => 'nullable|date',
+        ]);
+
+        $harvest = $this->harvestService->gateCheck($id, $validated);
 
         return ApiResponse::success(
             data: new HarvestResource($harvest),
@@ -168,7 +178,21 @@ class HarvestController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền cập nhật kết quả kiểm nghiệm lab', status: 403);
         }
 
-        $harvest = $this->harvestService->quickLab($id, $request->all());
+        $validated = $request->validate([
+            'status' => 'nullable|string|in:LAB_PASSED,LAB_REJECTED',
+            'test_result' => 'nullable|string|in:LAB_PASSED,LAB_REJECTED',
+            'test_kit' => 'nullable|string|max:100',
+            'kit_code' => 'nullable|string|max:100',
+            'ppm' => 'nullable|numeric|min:0|max:1000',
+            'residue_ppm' => 'nullable|numeric|min:0|max:1000',
+            'active_substances_tested' => 'nullable|array|max:30',
+            'active_substances_tested.*' => 'string|max:150',
+            'tested_at' => 'nullable|date',
+            'tester_name' => 'nullable|string|max:255',
+            'note' => 'nullable|string|max:1000',
+        ]);
+
+        $harvest = $this->harvestService->quickLab($id, $validated);
 
         return ApiResponse::success(
             data: new HarvestResource($harvest),
@@ -182,7 +206,19 @@ class HarvestController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền phân loại phẩm cấp thu hoạch', status: 403);
         }
 
-        $harvest = $this->harvestService->grading($id, $request->all());
+        $validated = $request->validate([
+            'grade_a_kg' => 'nullable|numeric|min:0',
+            'grade_b_kg' => 'nullable|numeric|min:0',
+            'reject_kg' => 'nullable|numeric|min:0',
+            'brix_level' => 'nullable|numeric|min:0|max:100',
+            'uniformity_rate' => 'nullable|numeric|min:0|max:100',
+            'brix' => 'nullable|numeric|min:0|max:100',
+            'uniformity_percent' => 'nullable|numeric|min:0|max:100',
+            'grader_name' => 'nullable|string|max:255',
+            'note' => 'nullable|string|max:1000',
+        ]);
+
+        $harvest = $this->harvestService->grading($id, $validated);
 
         return ApiResponse::success(
             data: new HarvestResource($harvest),

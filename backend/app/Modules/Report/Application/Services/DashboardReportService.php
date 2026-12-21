@@ -49,7 +49,9 @@ class DashboardReportService
             $warehousesQuery->where('cooperative_id', $coopId);
         }
 
-        $totalMembers = $membersQuery->count();
+        $totalMembers = (clone $membersQuery)->count();
+        $activeMembers = (clone $membersQuery)->where('status', 'ACTIVE')->count();
+        $pendingMembers = (clone $membersQuery)->whereIn('status', ['DRAFT', 'PROSPECTIVE', 'PENDING'])->count();
         $totalCapital = (float) $capitalQuery->whereIn('status', ['COMPLETED', 'PAID', 'APPROVED'])->sum('amount');
         $totalProducts = $productsQuery->count();
         $totalApplications = $applicationsQuery->count();
@@ -66,7 +68,9 @@ class DashboardReportService
         $totalIncome = (float) (clone $activeCashQuery)->whereIn('transaction_type', ['INCOME', 'RECEIPT'])->sum('amount');
         $totalExpense = (float) (clone $activeCashQuery)->whereIn('transaction_type', ['EXPENSE', 'PAYMENT'])->sum('amount');
         $cashBalance = $totalIncome - $totalExpense;
-        $totalReceivables = (float) (clone $debtsQuery)->where('debt_type', 'RECEIVABLE')->where('status', '!=', 'SETTLED')->sum('outstanding_amount');
+        $pendingReceivablesQuery = (clone $debtsQuery)->where('debt_type', 'RECEIVABLE')->where('status', '!=', 'SETTLED');
+        $totalReceivables = (float) (clone $pendingReceivablesQuery)->sum('outstanding_amount');
+        $pendingReceivablesCount = (clone $pendingReceivablesQuery)->count();
         $totalPayables = (float) (clone $debtsQuery)->where('debt_type', 'PAYABLE')->where('status', '!=', 'SETTLED')->sum('outstanding_amount');
 
         // Agriculture summary
@@ -87,8 +91,79 @@ class DashboardReportService
         $totalPlotAreaHa = (float) $plotsQuery->sum('farm_plots.area');
         $totalPlots = $plotsQuery->count();
         $activeSeasons = (clone $seasonsQuery)->where('crop_seasons.status', 'ACTIVE')->count();
+        $activeSeasonName = (clone $seasonsQuery)
+            ->where('crop_seasons.status', 'ACTIVE')
+            ->orderByDesc('crop_seasons.start_date')
+            ->value('crop_seasons.name')
+            ?? (clone $seasonsQuery)->orderByDesc('crop_seasons.start_date')->value('crop_seasons.name');
         $totalHarvests = (clone $harvestsQuery)->count();
         $totalHarvestKg = (float) (clone $harvestsQuery)->sum('harvests.quantity');
+
+        $pendingFarmingLogsCount = 0;
+        if (Schema::hasTable('farming_logs')) {
+            $pendingLogsQuery = DB::table('farming_logs')
+                ->where('farming_logs.status', 'SUBMITTED');
+            if ($coopId) {
+                $pendingLogsQuery->join('crop_seasons', 'farming_logs.crop_season_id', '=', 'crop_seasons.id')
+                    ->join('production_units', 'crop_seasons.production_unit_id', '=', 'production_units.id')
+                    ->where('production_units.cooperative_id', $coopId);
+            }
+            $pendingFarmingLogsCount = $pendingLogsQuery->count();
+        }
+
+        // Low-stock count via grouped queries (matches MaterialService::calculateAvailableStock, SQLite & PostgreSQL safe)
+        $materialsRows = (clone $materialsQuery)
+            ->when(Schema::hasColumn('materials', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))
+            ->select('id', 'reorder_threshold')
+            ->get();
+        $lowStockCount = 0;
+        if ($materialsRows->isNotEmpty()) {
+            $matIds = $materialsRows->pluck('id')->all();
+            $receiptTotals = DB::table('stock_receipt_lines as srl')
+                ->join('stock_receipts as sr', 'srl.stock_receipt_id', '=', 'sr.id')
+                ->where('sr.status', 'APPROVED')
+                ->whereIn('srl.material_id', $matIds)
+                ->groupBy('srl.material_id')
+                ->select('srl.material_id', DB::raw('SUM(srl.quantity) as total'))
+                ->pluck('total', 'material_id');
+            $issueTotals = DB::table('stock_issue_lines as sil')
+                ->join('stock_issues as si', 'sil.stock_issue_id', '=', 'si.id')
+                ->where('si.status', 'APPROVED')
+                ->whereIn('sil.material_id', $matIds)
+                ->groupBy('sil.material_id')
+                ->select('sil.material_id', DB::raw('SUM(sil.quantity) as total'))
+                ->pluck('total', 'material_id');
+            $countAdjustments = Schema::hasTable('stock_count_lines')
+                ? DB::table('stock_count_lines as scl')
+                    ->join('stock_counts as sc', 'scl.stock_count_id', '=', 'sc.id')
+                    ->where('sc.status', 'APPROVED')
+                    ->whereIn('scl.material_id', $matIds)
+                    ->groupBy('scl.material_id')
+                    ->select('scl.material_id', DB::raw('SUM(scl.difference) as total'))
+                    ->pluck('total', 'material_id')
+                : collect();
+            $disposedTotals = (Schema::hasTable('material_batches') && Schema::hasColumn('material_batches', 'disposed_quantity'))
+                ? DB::table('material_batches')
+                    ->where('status', 'DISPOSED')
+                    ->whereIn('material_id', $matIds)
+                    ->groupBy('material_id')
+                    ->select('material_id', DB::raw('SUM(disposed_quantity) as total'))
+                    ->pluck('total', 'material_id')
+                : collect();
+
+            foreach ($materialsRows as $mat) {
+                $available = max(
+                    0.0,
+                    (float) ($receiptTotals[$mat->id] ?? 0)
+                    - (float) ($issueTotals[$mat->id] ?? 0)
+                    + (float) ($countAdjustments[$mat->id] ?? 0)
+                    - (float) ($disposedTotals[$mat->id] ?? 0)
+                );
+                if ($available < (float) ($mat->reorder_threshold ?? 0)) {
+                    $lowStockCount++;
+                }
+            }
+        }
 
         // Total inventory valuation (quantity * unit_cost) from active material batches
         $totalInventoryValue = 0.0;
@@ -119,6 +194,8 @@ class DashboardReportService
             // Detailed domain groups for 4-Tab Reporting Center
             'members' => [
                 'total_members' => $totalMembers,
+                'active_members' => $activeMembers,
+                'pending_members' => $pendingMembers,
                 'total_capital_contribution' => $totalCapital,
             ],
             'finance' => [
@@ -126,18 +203,22 @@ class DashboardReportService
                 'total_expense' => $totalExpense,
                 'net_balance' => $cashBalance,
                 'total_receivables' => $totalReceivables,
+                'pending_receivables_count' => $pendingReceivablesCount,
                 'total_payables' => $totalPayables,
             ],
             'agriculture' => [
                 'total_plots' => $totalPlots,
                 'total_area_ha' => round($totalPlotAreaHa, 2),
                 'active_crop_seasons' => $activeSeasons,
+                'active_season_name' => $activeSeasonName,
+                'pending_farming_logs_count' => $pendingFarmingLogsCount,
                 'total_harvests' => $totalHarvests,
                 'total_harvest_kg' => round($totalHarvestKg, 2),
             ],
             'inventory' => [
                 'total_inventory_value' => $totalInventoryValue,
                 'total_materials' => (clone $materialsQuery)->count(),
+                'low_stock_count' => $lowStockCount,
                 'total_warehouses' => (clone $warehousesQuery)->count(),
                 'pending_issues_count' => DB::table('stock_issues')
                     ->when($coopId, fn ($q) => $q->where('cooperative_id', $coopId))

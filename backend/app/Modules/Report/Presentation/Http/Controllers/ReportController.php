@@ -6,6 +6,7 @@ use App\Shared\Infrastructure\Export\OpenXmlSpreadsheetService;
 use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Cooperative\Application\Services\TenantContext;
@@ -177,6 +178,15 @@ class ReportController extends BaseController
         }
         if (!empty($filters['category'])) {
             $query->where('category', $filters['category']);
+        }
+        if (!empty($filters['search']) && is_string($filters['search'])) {
+            $keyword = '%'.trim($filters['search']).'%';
+            $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
+            $query->where(function ($q) use ($keyword, $likeOp) {
+                $q->where('voucher_number', $likeOp, $keyword)
+                    ->orWhere('description', $likeOp, $keyword)
+                    ->orWhere('category', $likeOp, $keyword);
+            });
         }
 
         $transactions = $query->orderBy('transaction_date', 'desc')->orderBy('created_at', 'desc')->get();

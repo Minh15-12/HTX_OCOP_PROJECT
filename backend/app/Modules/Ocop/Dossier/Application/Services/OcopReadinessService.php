@@ -75,7 +75,12 @@ class OcopReadinessService
         return $state;
     }
 
-    public function evaluate(OcopApplicationModel $app): array
+    public function evaluateSummary(OcopApplicationModel $app): array
+    {
+        return $this->evaluate($app, verifyStorage: false);
+    }
+
+    public function evaluate(OcopApplicationModel $app, bool $verifyStorage = true): array
     {
         $app->loadMissing([
             'cooperative',
@@ -155,6 +160,22 @@ class OcopReadinessService
         $now = now()->startOfDay();
         $soonThreshold = now()->addDays(30)->endOfDay();
 
+        // Memoize storage existence checks so each evidence file_reference is probed at most once per evaluate()
+        $fileExistsCache = [];
+        $checkFileExists = function (?string $ref) use ($verifyStorage, $evidenceDisk, &$fileExistsCache): bool {
+            if (empty($ref)) {
+                return false;
+            }
+            if (!$verifyStorage) {
+                return true;
+            }
+            if (!array_key_exists($ref, $fileExistsCache)) {
+                $fileExistsCache[$ref] = $this->evidenceFileExists($evidenceDisk, $ref);
+            }
+
+            return $fileExistsCache[$ref];
+        };
+
         foreach ($app->evidences as $ev) {
             if ($ev->status === 'REJECTED' || $ev->status === 'SUPERSEDED') {
                 continue;
@@ -166,10 +187,8 @@ class OcopReadinessService
                     $expiringSoonCount++;
                 }
             }
-            $ver = $ev->currentVersion;
-            $ref = $ver?->file_reference;
-            $fileExists = $this->evidenceFileExists($evidenceDisk, $ref);
-            if (!$fileExists) {
+            $ref = $ev->currentVersion?->file_reference;
+            if (!$checkFileExists($ref)) {
                 $missingFileCount++;
             }
         }
@@ -227,7 +246,7 @@ class OcopReadinessService
 
         $validEvidenceIds = $validEvidences->pluck('id')->all();
         $expiredOrMissingIds = $app->evidences
-            ->filter(function ($ev) use ($now, $evidenceDisk) {
+            ->filter(function ($ev) use ($now, $checkFileExists) {
                 if (in_array($ev->status, ['REJECTED', 'SUPERSEDED'], true)) {
                     return true;
                 }
@@ -235,9 +254,8 @@ class OcopReadinessService
                     return true;
                 }
                 $ref = $ev->currentVersion?->file_reference;
-                $fileExists = $this->evidenceFileExists($evidenceDisk, $ref);
 
-                return !$fileExists;
+                return !$checkFileExists($ref);
             })
             ->pluck('id')
             ->all();

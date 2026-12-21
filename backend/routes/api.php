@@ -456,7 +456,9 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/ocop/applications/{id}/self-assessments', [SelfAssessmentController::class, 'index'])->name('api.ocop.applications.self-assessments.index');
     Route::post('/ocop/applications/{id}/self-assessments', [SelfAssessmentController::class, 'store'])->name('api.ocop.applications.self-assessments.store');
     Route::post('/ocop/applications/{id}/ready-for-submission', [OcopApplicationController::class, 'readyForSubmission'])->name('api.ocop.applications.ready-for-submission');
-    Route::post('/ocop/applications/{id}/submit', [OcopApplicationController::class, 'submit'])->name('api.ocop.applications.submit');
+    Route::post('/ocop/applications/{id}/submit', [OcopApplicationController::class, 'submit'])
+        ->middleware('idempotency')
+        ->name('api.ocop.applications.submit');
     Route::post('/ocop/applications/{id}/sync-snapshots', [OcopApplicationController::class, 'syncSnapshots'])->name('api.ocop.applications.sync-snapshots');
     Route::patch('/ocop/applications/{id}/checklist', [OcopApplicationController::class, 'updateChecklist'])->name('api.ocop.applications.checklist');
     Route::get('/ocop/applications/{applicationId}/documents/export', [DocumentController::class, 'exportDocument'])
@@ -496,8 +498,12 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/ocop/evaluation-sessions/{id}/consolidation', [ConsolidatedResultController::class, 'show'])->name('api.ocop.evaluation-sessions.consolidation');
     Route::get('/ocop/decisions', [FinalDecisionController::class, 'index'])->name('api.ocop.decisions.index');
     Route::get('/ocop/applications/{applicationId}/decision', [FinalDecisionController::class, 'show'])->name('api.ocop.applications.decision.show');
-    Route::post('/ocop/applications/{applicationId}/approve', [FinalDecisionController::class, 'approve'])->name('api.ocop.applications.approve');
-    Route::post('/ocop/applications/{applicationId}/reject', [FinalDecisionController::class, 'reject'])->name('api.ocop.applications.reject');
+    Route::post('/ocop/applications/{applicationId}/approve', [FinalDecisionController::class, 'approve'])
+        ->middleware('idempotency')
+        ->name('api.ocop.applications.approve');
+    Route::post('/ocop/applications/{applicationId}/reject', [FinalDecisionController::class, 'reject'])
+        ->middleware('idempotency')
+        ->name('api.ocop.applications.reject');
 
     // Audit Query & Traceability APIs (Section 33 of 12_API_SPECIFICATION.md)
     Route::get('/audit-logs', [AuditLogController::class, 'index'])->name('api.audit-logs.index');

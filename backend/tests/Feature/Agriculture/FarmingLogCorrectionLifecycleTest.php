@@ -241,7 +241,15 @@ class FarmingLogCorrectionLifecycleTest extends TestCase
             'status' => 'AVAILABLE',
         ]);
 
-        // Cannot void or direct-edit a verified/harvested log
+        // Cannot void, unverify, or direct-edit a verified/harvested log
+        $this->actingAs($ctx['officerA'], 'sanctum')
+            ->postJson("/api/v1/farming-logs/{$log->id}/unverify", [
+                'reason' => 'Không được hoàn duyệt nhật ký sau thu hoạch',
+            ])
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'ERR_POST_HARVEST_REQUIRES_AMENDMENT');
+        $this->assertEquals('VERIFIED', FarmingLogModel::find($log->id)->status);
+
         $this->actingAs($ctx['officerA'], 'sanctum')
             ->postJson("/api/v1/farming-logs/{$log->id}/void", [
                 'void_reason' => 'Không được xóa nhật ký sau thu hoạch',

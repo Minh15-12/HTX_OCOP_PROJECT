@@ -236,30 +236,34 @@ class AccountingPeriodService
             return $period;
         }
 
-        $checklist = $this->evaluatePreCloseChecklist($period->id);
-        if (!$checklist['can_close']) {
-            $failedMessages = collect($checklist['checks'])
-                ->where('passed', false)
-                ->pluck('message')
-                ->implode(' | ');
-
-            throw new DomainException(
-                "Không thể khóa sổ kỳ [{$period->period_code}] do chưa đạt điều kiện tiền kiểm: {$failedMessages}",
-                'PRECLOSE_CHECKLIST_FAILED',
-                $checklist,
-                422
-            );
-        }
-
         return DB::transaction(function () use ($period) {
+            DB::table('cooperatives')->where('id', $period->cooperative_id)->lockForUpdate()->first();
             $locked = AccountingPeriodModel::withoutTenantScope()
                 ->where('id', $period->id)
                 ->where('cooperative_id', $period->cooperative_id)
                 ->lockForUpdate()
                 ->first();
 
+            if (!$locked) {
+                throw new DomainException('Kỳ kế toán không tồn tại', 'PERIOD_NOT_FOUND', null, 404);
+            }
             if ($locked->status === 'CLOSED') {
                 return $locked;
+            }
+
+            $checklist = $this->evaluatePreCloseChecklist($locked->id);
+            if (!$checklist['can_close']) {
+                $failedMessages = collect($checklist['checks'])
+                    ->where('passed', false)
+                    ->pluck('message')
+                    ->implode(' | ');
+
+                throw new DomainException(
+                    "Không thể khóa sổ kỳ [{$locked->period_code}] do chưa đạt điều kiện tiền kiểm: {$failedMessages}",
+                    'PRECLOSE_CHECKLIST_FAILED',
+                    $checklist,
+                    422
+                );
             }
 
             $snapshotHash = $this->sealPeriodBalances($locked);
@@ -436,145 +440,149 @@ class AccountingPeriodService
         $closingDate = sprintf('%04d-12-31', $year);
         $entryNumber = sprintf('JE-KC-%04d-1231', $year);
 
-        $existing = JournalEntryModel::withoutTenantScope()
-            ->with('lines')
-            ->where('cooperative_id', $coopId)
-            ->where('source_type', 'YEAR_END_CLOSING')
-            ->whereDate('posting_date', $closingDate)
-            ->first();
+        return DB::transaction(function () use ($year, $coopId, $closingDate, $entryNumber) {
+            DB::table('cooperatives')->where('id', $coopId)->lockForUpdate()->first();
 
-        if ($existing) {
+            $existing = JournalEntryModel::withoutTenantScope()
+                ->with('lines')
+                ->where('cooperative_id', $coopId)
+                ->where('source_type', 'YEAR_END_CLOSING')
+                ->whereDate('posting_date', $closingDate)
+                ->first();
+
+            if ($existing) {
+                return [
+                    'financial_year' => $year,
+                    'already_closed' => true,
+                    'entry_id' => $existing->id,
+                    'entry_number' => $existing->entry_number,
+                    'posting_date' => $existing->posting_date?->format('Y-m-d'),
+                    'lines_count' => $existing->lines->count(),
+                    'net_surplus_transferred' => $this->extractTransferredSurplus($existing),
+                ];
+            }
+
+            // Chặn nếu kỳ chứa ngày 31/12 đã khóa sổ
+            $closingPeriod = $this->assertPostingDateOpen($coopId, $closingDate);
+
+            $rows = DB::table('journal_lines as jl')
+                ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
+                ->where('je.cooperative_id', $coopId)
+                ->where('je.status', 'POSTED')
+                ->where('je.source_type', '!=', 'YEAR_END_CLOSING')
+                ->whereDate('je.posting_date', '>=', sprintf('%04d-01-01', $year))
+                ->whereDate('je.posting_date', '<=', $closingDate)
+                ->select(
+                    'jl.account_code',
+                    'jl.partner_scope',
+                    DB::raw('SUM(jl.debit_amount) as dr'),
+                    DB::raw('SUM(jl.credit_amount) as cr')
+                )
+                ->groupBy('jl.account_code', 'jl.partner_scope')
+                ->get();
+
+            // Gom theo mã TK kiểm soát (511, 632, 642) & phạm vi đối tượng
+            $grouped = [];
+            foreach ($rows as $r) {
+                $ctrl = substr(trim((string) $r->account_code), 0, 3);
+                if (!in_array($ctrl, ['511', '632', '642'], true)) {
+                    continue;
+                }
+                $scope = in_array(strtoupper((string) $r->partner_scope), ['EXTERNAL_NON_MEMBER', 'EXTERNAL'], true)
+                    ? 'EXTERNAL_NON_MEMBER'
+                    : 'INTERNAL_MEMBER';
+                $key = "{$ctrl}|{$scope}";
+                $grouped[$key] = [
+                    'account' => $ctrl,
+                    'scope' => $scope,
+                    'dr' => ($grouped[$key]['dr'] ?? 0.0) + (float) $r->dr,
+                    'cr' => ($grouped[$key]['cr'] ?? 0.0) + (float) $r->cr,
+                ];
+            }
+
+            $lines = [];
+            $netSurplus = 0.0;
+
+            foreach ($grouped as $g) {
+                if ($g['account'] === '511') {
+                    $netRev = round($g['cr'] - $g['dr'], 2);
+                    if ($netRev > 0) {
+                        $lines[] = ['account_code' => '511', 'debit_amount' => $netRev, 'credit_amount' => 0, 'partner_scope' => $g['scope']];
+                        $lines[] = ['account_code' => '911', 'debit_amount' => 0, 'credit_amount' => $netRev, 'partner_scope' => $g['scope']];
+                        $netSurplus += $netRev;
+                    } elseif ($netRev < 0) {
+                        $absRev = abs($netRev);
+                        $lines[] = ['account_code' => '911', 'debit_amount' => $absRev, 'credit_amount' => 0, 'partner_scope' => $g['scope']];
+                        $lines[] = ['account_code' => '511', 'debit_amount' => 0, 'credit_amount' => $absRev, 'partner_scope' => $g['scope']];
+                        $netSurplus -= $absRev;
+                    }
+                } else {
+                    $netExp = round($g['dr'] - $g['cr'], 2);
+                    if ($netExp > 0) {
+                        $lines[] = ['account_code' => '911', 'debit_amount' => $netExp, 'credit_amount' => 0, 'partner_scope' => $g['scope']];
+                        $lines[] = ['account_code' => $g['account'], 'debit_amount' => 0, 'credit_amount' => $netExp, 'partner_scope' => $g['scope']];
+                        $netSurplus -= $netExp;
+                    } elseif ($netExp < 0) {
+                        $absExp = abs($netExp);
+                        $lines[] = ['account_code' => $g['account'], 'debit_amount' => $absExp, 'credit_amount' => 0, 'partner_scope' => $g['scope']];
+                        $lines[] = ['account_code' => '911', 'debit_amount' => 0, 'credit_amount' => $absExp, 'partner_scope' => $g['scope']];
+                        $netSurplus += $absExp;
+                    }
+                }
+            }
+
+            $netSurplus = round($netSurplus, 2);
+            if ($netSurplus > 0) {
+                $lines[] = ['account_code' => '911', 'debit_amount' => $netSurplus, 'credit_amount' => 0, 'partner_scope' => 'INTERNAL_MEMBER'];
+                $lines[] = ['account_code' => '421', 'debit_amount' => 0, 'credit_amount' => $netSurplus, 'partner_scope' => 'INTERNAL_MEMBER'];
+            } elseif ($netSurplus < 0) {
+                $loss = abs($netSurplus);
+                $lines[] = ['account_code' => '421', 'debit_amount' => $loss, 'credit_amount' => 0, 'partner_scope' => 'INTERNAL_MEMBER'];
+                $lines[] = ['account_code' => '911', 'debit_amount' => 0, 'credit_amount' => $loss, 'partner_scope' => 'INTERNAL_MEMBER'];
+            }
+
+            if (count($lines) < 2) {
+                throw new DomainException("Năm tài chính {$year} chưa có phát sinh Doanh thu/Chi phí (TK 511, 632, 642) để kết chuyển cuối năm.", 'NO_PNL_TO_CLOSE', null, 422);
+            }
+
+            /** @var JournalPostingService $journalService */
+            $journalService = app(JournalPostingService::class);
+            $entry = $journalService->postEntry(
+                cooperativeId: $coopId,
+                postingDate: $closingDate,
+                sourceType: 'YEAR_END_CLOSING',
+                sourceId: null,
+                description: "Bút toán kết chuyển doanh thu, chi phí xác định kết quả hoạt động năm tài chính {$year} (TK 911 -> TK 421)",
+                lines: $lines,
+                entryNumber: $entryNumber
+            );
+
+            if ($closingPeriod) {
+                $closingPeriod->update(['closing_journal_entry_id' => $entry->id]);
+            }
+
+            $this->auditService->log(
+                action: 'YEAR_END_CLOSING_EXECUTED',
+                entityType: 'JournalEntry',
+                entityId: $entry->id,
+                after: [
+                    'financial_year' => $year,
+                    'entry_number' => $entry->entry_number,
+                    'net_surplus_transferred' => $netSurplus,
+                ],
+                cooperativeId: $coopId
+            );
+
             return [
                 'financial_year' => $year,
-                'already_closed' => true,
-                'entry_id' => $existing->id,
-                'entry_number' => $existing->entry_number,
-                'posting_date' => $existing->posting_date?->format('Y-m-d'),
-                'lines_count' => $existing->lines->count(),
-                'net_surplus_transferred' => $this->extractTransferredSurplus($existing),
-            ];
-        }
-
-        // Chặn nếu kỳ chứa ngày 31/12 đã khóa sổ
-        $closingPeriod = $this->assertPostingDateOpen($coopId, $closingDate);
-
-        $rows = DB::table('journal_lines as jl')
-            ->join('journal_entries as je', 'je.id', '=', 'jl.journal_entry_id')
-            ->where('je.cooperative_id', $coopId)
-            ->where('je.status', 'POSTED')
-            ->where('je.source_type', '!=', 'YEAR_END_CLOSING')
-            ->whereDate('je.posting_date', '>=', sprintf('%04d-01-01', $year))
-            ->whereDate('je.posting_date', '<=', $closingDate)
-            ->select(
-                'jl.account_code',
-                'jl.partner_scope',
-                DB::raw('SUM(jl.debit_amount) as dr'),
-                DB::raw('SUM(jl.credit_amount) as cr')
-            )
-            ->groupBy('jl.account_code', 'jl.partner_scope')
-            ->get();
-
-        // Gom theo mã TK kiểm soát (511, 632, 642) & phạm vi đối tượng
-        $grouped = [];
-        foreach ($rows as $r) {
-            $ctrl = substr(trim((string) $r->account_code), 0, 3);
-            if (!in_array($ctrl, ['511', '632', '642'], true)) {
-                continue;
-            }
-            $scope = in_array(strtoupper((string) $r->partner_scope), ['EXTERNAL_NON_MEMBER', 'EXTERNAL'], true)
-                ? 'EXTERNAL_NON_MEMBER'
-                : 'INTERNAL_MEMBER';
-            $key = "{$ctrl}|{$scope}";
-            $grouped[$key] = [
-                'account' => $ctrl,
-                'scope' => $scope,
-                'dr' => ($grouped[$key]['dr'] ?? 0.0) + (float) $r->dr,
-                'cr' => ($grouped[$key]['cr'] ?? 0.0) + (float) $r->cr,
-            ];
-        }
-
-        $lines = [];
-        $netSurplus = 0.0;
-
-        foreach ($grouped as $g) {
-            if ($g['account'] === '511') {
-                $netRev = round($g['cr'] - $g['dr'], 2);
-                if ($netRev > 0) {
-                    $lines[] = ['account_code' => '511', 'debit_amount' => $netRev, 'credit_amount' => 0, 'partner_scope' => $g['scope']];
-                    $lines[] = ['account_code' => '911', 'debit_amount' => 0, 'credit_amount' => $netRev, 'partner_scope' => $g['scope']];
-                    $netSurplus += $netRev;
-                } elseif ($netRev < 0) {
-                    $absRev = abs($netRev);
-                    $lines[] = ['account_code' => '911', 'debit_amount' => $absRev, 'credit_amount' => 0, 'partner_scope' => $g['scope']];
-                    $lines[] = ['account_code' => '511', 'debit_amount' => 0, 'credit_amount' => $absRev, 'partner_scope' => $g['scope']];
-                    $netSurplus -= $absRev;
-                }
-            } else {
-                $netExp = round($g['dr'] - $g['cr'], 2);
-                if ($netExp > 0) {
-                    $lines[] = ['account_code' => '911', 'debit_amount' => $netExp, 'credit_amount' => 0, 'partner_scope' => $g['scope']];
-                    $lines[] = ['account_code' => $g['account'], 'debit_amount' => 0, 'credit_amount' => $netExp, 'partner_scope' => $g['scope']];
-                    $netSurplus -= $netExp;
-                } elseif ($netExp < 0) {
-                    $absExp = abs($netExp);
-                    $lines[] = ['account_code' => $g['account'], 'debit_amount' => $absExp, 'credit_amount' => 0, 'partner_scope' => $g['scope']];
-                    $lines[] = ['account_code' => '911', 'debit_amount' => 0, 'credit_amount' => $absExp, 'partner_scope' => $g['scope']];
-                    $netSurplus += $absExp;
-                }
-            }
-        }
-
-        $netSurplus = round($netSurplus, 2);
-        if ($netSurplus > 0) {
-            $lines[] = ['account_code' => '911', 'debit_amount' => $netSurplus, 'credit_amount' => 0, 'partner_scope' => 'INTERNAL_MEMBER'];
-            $lines[] = ['account_code' => '421', 'debit_amount' => 0, 'credit_amount' => $netSurplus, 'partner_scope' => 'INTERNAL_MEMBER'];
-        } elseif ($netSurplus < 0) {
-            $loss = abs($netSurplus);
-            $lines[] = ['account_code' => '421', 'debit_amount' => $loss, 'credit_amount' => 0, 'partner_scope' => 'INTERNAL_MEMBER'];
-            $lines[] = ['account_code' => '911', 'debit_amount' => 0, 'credit_amount' => $loss, 'partner_scope' => 'INTERNAL_MEMBER'];
-        }
-
-        if (count($lines) < 2) {
-            throw new DomainException("Năm tài chính {$year} chưa có phát sinh Doanh thu/Chi phí (TK 511, 632, 642) để kết chuyển cuối năm.", 'NO_PNL_TO_CLOSE', null, 422);
-        }
-
-        /** @var JournalPostingService $journalService */
-        $journalService = app(JournalPostingService::class);
-        $entry = $journalService->postEntry(
-            cooperativeId: $coopId,
-            postingDate: $closingDate,
-            sourceType: 'YEAR_END_CLOSING',
-            sourceId: null,
-            description: "Bút toán kết chuyển doanh thu, chi phí xác định kết quả hoạt động năm tài chính {$year} (TK 911 -> TK 421)",
-            lines: $lines,
-            entryNumber: $entryNumber
-        );
-
-        if ($closingPeriod) {
-            $closingPeriod->update(['closing_journal_entry_id' => $entry->id]);
-        }
-
-        $this->auditService->log(
-            action: 'YEAR_END_CLOSING_EXECUTED',
-            entityType: 'JournalEntry',
-            entityId: $entry->id,
-            after: [
-                'financial_year' => $year,
+                'already_closed' => false,
+                'entry_id' => $entry->id,
                 'entry_number' => $entry->entry_number,
+                'posting_date' => $closingDate,
+                'lines_count' => $entry->lines->count(),
                 'net_surplus_transferred' => $netSurplus,
-            ],
-            cooperativeId: $coopId
-        );
-
-        return [
-            'financial_year' => $year,
-            'already_closed' => false,
-            'entry_id' => $entry->id,
-            'entry_number' => $entry->entry_number,
-            'posting_date' => $closingDate,
-            'lines_count' => $entry->lines->count(),
-            'net_surplus_transferred' => $netSurplus,
-        ];
+            ];
+        });
     }
 
     /**

@@ -75,7 +75,17 @@ class MeetingController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền cập nhật cuộc họp', status: 403);
         }
 
-        $meeting = $this->meetingService->updateMeeting($id, $request->all());
+        $validated = $request->validate([
+            'title' => 'sometimes|string|max:255',
+            'meeting_type' => 'sometimes|string|max:50',
+            'meeting_date' => 'sometimes|date',
+            'location' => 'nullable|string|max:255',
+            'agenda' => 'nullable|string|max:5000',
+            'minutes' => 'nullable|string|max:10000',
+            'status' => 'sometimes|string|in:DRAFT,SCHEDULED,ONGOING,COMPLETED,CANCELLED',
+        ]);
+
+        $meeting = $this->meetingService->updateMeeting($id, $validated);
 
         return ApiResponse::success(
             data: new MeetingResource($meeting),

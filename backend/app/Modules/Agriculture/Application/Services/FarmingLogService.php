@@ -156,25 +156,26 @@ class FarmingLogService
 
         if (!empty($filters['search']) && is_string($filters['search'])) {
             $keyword = '%'.trim($filters['search']).'%';
-            $query->where(function ($q) use ($keyword) {
-                $q->where('description', 'like', $keyword)
-                    ->orWhere('active_ingredient', 'like', $keyword)
-                    ->orWhere('material_lot_number', 'like', $keyword)
-                    ->orWhere('material_batch_number', 'like', $keyword)
-                    ->orWhere('activity_type', 'like', $keyword)
-                    ->orWhereHas('plot', function ($pq) use ($keyword) {
-                        $pq->where('plot_code', 'like', $keyword)
-                            ->orWhere('name', 'like', $keyword);
+            $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
+            $query->where(function ($q) use ($keyword, $likeOp) {
+                $q->where('description', $likeOp, $keyword)
+                    ->orWhere('active_ingredient', $likeOp, $keyword)
+                    ->orWhere('material_lot_number', $likeOp, $keyword)
+                    ->orWhere('material_batch_number', $likeOp, $keyword)
+                    ->orWhere('activity_type', $likeOp, $keyword)
+                    ->orWhereHas('plot', function ($pq) use ($keyword, $likeOp) {
+                        $pq->where('plot_code', $likeOp, $keyword)
+                            ->orWhere('name', $likeOp, $keyword);
                     })
-                    ->orWhereHas('performer', function ($uq) use ($keyword) {
-                        $uq->where('full_name', 'like', $keyword);
+                    ->orWhereHas('performer', function ($uq) use ($keyword, $likeOp) {
+                        $uq->where('full_name', $likeOp, $keyword);
                     })
-                    ->orWhereHas('material', function ($mq) use ($keyword) {
-                        $mq->where('name', 'like', $keyword);
+                    ->orWhereHas('material', function ($mq) use ($keyword, $likeOp) {
+                        $mq->where('name', $likeOp, $keyword);
                     })
-                    ->orWhereHas('items', function ($iq) use ($keyword) {
-                        $iq->where('material_name', 'like', $keyword)
-                            ->orWhere('active_ingredient', 'like', $keyword);
+                    ->orWhereHas('items', function ($iq) use ($keyword, $likeOp) {
+                        $iq->where('material_name', $likeOp, $keyword)
+                            ->orWhere('active_ingredient', $likeOp, $keyword);
                     });
             });
         }
@@ -1585,34 +1586,58 @@ class FarmingLogService
     {
         $log = $this->getLogById($id);
 
-        if ($log->cropSeason->logbook_status === 'FROZEN_ARCHIVED') {
-            throw new DomainException('Sổ nhật ký mùa vụ này đã khóa đóng băng (FROZEN_ARCHIVED), không thể thu hồi thẩm định!', 'LOGBOOK_FROZEN', null, 403);
-        }
+        return DB::transaction(function () use ($log, $reason) {
+            $lockedLog = FarmingLogModel::with('cropSeason.productionUnit')
+                ->where('id', $log->id)
+                ->lockForUpdate()
+                ->first();
+            if (!$lockedLog) {
+                throw new DomainException('Nhật ký canh tác không tồn tại', 'LOG_NOT_FOUND', null, 404);
+            }
 
-        if (in_array($log->cropSeason->status, ['COMPLETED', 'CANCELLED'], true)) {
-            throw new DomainException('Không thể thu hồi thẩm định nhật ký của mùa vụ đã đóng hoặc hủy.', 'SEASON_CLOSED', null, 400);
-        }
+            if ($lockedLog->cropSeason->logbook_status === 'FROZEN_ARCHIVED') {
+                throw new DomainException('Sổ nhật ký mùa vụ này đã khóa đóng băng (FROZEN_ARCHIVED), không thể thu hồi thẩm định!', 'LOGBOOK_FROZEN', null, 403);
+            }
 
-        if ($log->status !== 'VERIFIED') {
-            throw new DomainException('Nhật ký này chưa được thẩm định hoặc đang ở trạng thái khác', 'LOG_NOT_VERIFIED', null, 400);
-        }
+            if (in_array($lockedLog->cropSeason->status, ['COMPLETED', 'CANCELLED'], true)) {
+                throw new DomainException('Không thể thu hồi thẩm định nhật ký của mùa vụ đã đóng hoặc hủy.', 'SEASON_CLOSED', null, 400);
+            }
 
-        $log->update([
-            'status' => 'SUBMITTED',
-            'verified_by' => null,
-            'verified_at' => null,
-            'rejection_reason' => $reason ? "Thu hồi thẩm định: {$reason}" : 'Thu hồi thẩm định để chỉnh sửa giải trình',
-        ]);
+            if ($lockedLog->status !== 'VERIFIED') {
+                throw new DomainException('Nhật ký này chưa được thẩm định hoặc đang ở trạng thái khác', 'LOG_NOT_VERIFIED', null, 400);
+            }
 
-        $this->auditService->log(
-            action: 'FARMING_LOG_UNVERIFIED',
-            entityType: 'FarmingLog',
-            entityId: $log->id,
-            after: ['status' => 'SUBMITTED', 'reason' => $reason],
-            cooperativeId: $log->cropSeason->productionUnit->cooperative_id
-        );
+            $activityDate = $lockedLog->activity_date?->format('Y-m-d') ?? now()->toDateString();
+            $hasPostActivityHarvest = HarvestModel::where('crop_season_id', $lockedLog->crop_season_id)
+                ->where('plot_id', $lockedLog->plot_id)
+                ->whereDate('harvest_date', '>=', $activityDate)
+                ->exists();
+            if ($hasPostActivityHarvest) {
+                throw new DomainException(
+                    'Thửa đất đã phát sinh thu hoạch sau ngày thực hiện tác vụ này. Không thể thu hồi thẩm định; vui lòng lập Bút toán Đính chính (Amendment) để bảo toàn chuỗi truy xuất.',
+                    'ERR_POST_HARVEST_REQUIRES_AMENDMENT',
+                    null,
+                    422
+                );
+            }
 
-        return $log->fresh(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'phiCalculations']);
+            $lockedLog->update([
+                'status' => 'SUBMITTED',
+                'verified_by' => null,
+                'verified_at' => null,
+                'rejection_reason' => $reason ? "Thu hồi thẩm định: {$reason}" : 'Thu hồi thẩm định để chỉnh sửa giải trình',
+            ]);
+
+            $this->auditService->log(
+                action: 'FARMING_LOG_UNVERIFIED',
+                entityType: 'FarmingLog',
+                entityId: $lockedLog->id,
+                after: ['status' => 'SUBMITTED', 'reason' => $reason],
+                cooperativeId: $lockedLog->cropSeason->productionUnit->cooperative_id
+            );
+
+            return $lockedLog->fresh(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'phiCalculations']);
+        });
     }
 
     /**
@@ -1623,6 +1648,14 @@ class FarmingLogService
         $results = [];
         foreach ($logs as $index => $itemData) {
             try {
+                if (!is_array($itemData)) {
+                    throw new DomainException('Dữ liệu nhật ký ngoại tuyến không hợp lệ', 'INVALID_SYNC_ITEM', null, 422);
+                }
+                foreach (['crop_season_id', 'plot_id', 'activity_type', 'activity_date'] as $requiredKey) {
+                    if (empty($itemData[$requiredKey])) {
+                        throw new DomainException("Thiếu trường bắt buộc [{$requiredKey}] trong bản ghi đồng bộ", 'MISSING_SYNC_FIELD', null, 422);
+                    }
+                }
                 $dto = new CreateFarmingLogDTO(
                     cropSeasonId: $itemData['crop_season_id'],
                     plotId: $itemData['plot_id'],
@@ -1671,12 +1704,12 @@ class FarmingLogService
                     'server_id' => $created->id,
                     'status' => 'SUCCESS',
                 ];
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 $results[] = [
                     'index' => $index,
-                    'client_uuid' => $itemData['client_uuid'] ?? null,
+                    'client_uuid' => is_array($itemData) ? ($itemData['client_uuid'] ?? null) : null,
                     'status' => 'ERROR',
-                    'message' => $e->getMessage(),
+                    'message' => $e instanceof DomainException ? $e->getMessage() : 'Không thể đồng bộ bản ghi nhật ký',
                 ];
             }
         }
