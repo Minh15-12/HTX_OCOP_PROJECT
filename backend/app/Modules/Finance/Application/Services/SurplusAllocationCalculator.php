@@ -233,7 +233,7 @@ class SurplusAllocationCalculator
                     return $diff;
                 }
 
-                return ($weightsById[$b] <=> $weightsById[$a]);
+                return $weightsById[$b] <=> $weightsById[$a];
             });
 
             for ($i = 0; $i < $residualUnits && $i < $count; $i++) {

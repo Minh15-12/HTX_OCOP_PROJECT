@@ -13,7 +13,6 @@ use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
-use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\MandatoryConditionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\ScoringRuleModel;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceModel;

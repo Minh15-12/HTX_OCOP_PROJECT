@@ -5,8 +5,11 @@ namespace Database\Seeders;
 use Carbon\Carbon;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Modules\Finance\Application\Services\AccountingPeriodService;
 use Modules\Finance\Application\Services\JournalPostingService;
+use Modules\Finance\Infrastructure\Persistence\Models\AccountingPeriodModel;
 use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 
 /**
@@ -1177,7 +1180,7 @@ class FinanceAccountingReconciliationSeeder extends Seeder
 
     private function syncIncurredDatesAndSealClosedPeriods(string $coopId): void
     {
-        if (\Illuminate\Support\Facades\Schema::hasColumn('receivable_payables', 'incurred_date')) {
+        if (Schema::hasColumn('receivable_payables', 'incurred_date')) {
             $driver = DB::connection()->getDriverName();
             if ($driver === 'pgsql') {
                 DB::statement('UPDATE receivable_payables SET incurred_date = CAST(created_at AS DATE) WHERE cooperative_id = ? AND created_at IS NOT NULL', [$coopId]);
@@ -1186,13 +1189,13 @@ class FinanceAccountingReconciliationSeeder extends Seeder
             }
         }
 
-        if (!\Illuminate\Support\Facades\Schema::hasTable('accounting_period_balances')) {
+        if (!Schema::hasTable('accounting_period_balances')) {
             return;
         }
 
-        /** @var \Modules\Finance\Application\Services\AccountingPeriodService $periodService */
-        $periodService = app(\Modules\Finance\Application\Services\AccountingPeriodService::class);
-        $closedPeriods = \Modules\Finance\Infrastructure\Persistence\Models\AccountingPeriodModel::withoutTenantScope()
+        /** @var AccountingPeriodService $periodService */
+        $periodService = app(AccountingPeriodService::class);
+        $closedPeriods = AccountingPeriodModel::withoutTenantScope()
             ->where('cooperative_id', $coopId)
             ->where('status', 'CLOSED')
             ->orderBy('start_date')

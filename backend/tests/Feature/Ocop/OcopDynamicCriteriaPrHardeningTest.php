@@ -4,7 +4,6 @@ namespace Tests\Feature\Ocop;
 
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
-use Modules\Audit\Infrastructure\Persistence\Models\AuditEventModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Modules\Audit\Application\Services\AuditService;
 use Modules\Audit\Infrastructure\Persistence\Models\AuditEventModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
@@ -379,7 +380,7 @@ class AuditAndReportTest extends TestCase
     public function test_audit_logs_expose_hash_actor_severity_sanitized_payload_and_server_filters(): void
     {
         $auth = $this->createAuthUser(null, 'HTX_SUPERVISOR');
-        $auditService = app(\Modules\Audit\Application\Services\AuditService::class);
+        $auditService = app(AuditService::class);
 
         $entityId = (string) Str::uuid();
         $auditService->log(

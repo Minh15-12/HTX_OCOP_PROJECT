@@ -5,6 +5,7 @@ namespace Modules\Finance\Application\Services;
 use App\Shared\Domain\Exceptions\DomainException;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
@@ -189,7 +190,7 @@ class CashTransactionService
      * Gắn số dư lũy kế thực tế (tính toàn cục theo thứ tự ngày chứng từ, không bị đứt khi phân trang/lọc)
      * và định khoản Nợ/Có thực tế đã ghi sổ cái cho từng phiếu thu/chi.
      */
-    private function enrichTransactionsWithRunningBalanceAndJournal(\Illuminate\Support\Collection $items, ?string $fundChannel, ?string $coopId): void
+    private function enrichTransactionsWithRunningBalanceAndJournal(Collection $items, ?string $fundChannel, ?string $coopId): void
     {
         if ($items->isEmpty()) {
             return;

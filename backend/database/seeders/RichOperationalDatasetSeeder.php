@@ -6,6 +6,8 @@ use Database\Seeders\Support\IcsDemoMediaAndGeoHelper;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Modules\Finance\Application\Services\JournalPostingService;
+use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 
 class RichOperationalDatasetSeeder extends Seeder
 {
@@ -776,7 +778,7 @@ class RichOperationalDatasetSeeder extends Seeder
             ['PC-2026-10-03', 'EXPENSE', 45000000, 'CASH', 'CASH_111', 'CHI_PHI_VAN_HANH', 'INTERNAL_MEMBER', 'Tổ dịch vụ thu hoạch & sơ chế HTX Tân Tiến', null, 'Chi tạm ứng tiền công thu hoạch đợt 2 cho tổ dịch vụ nông nghiệp HTX', '2026-10-29'],
         ];
 
-        $journalService = app(\Modules\Finance\Application\Services\JournalPostingService::class);
+        $journalService = app(JournalPostingService::class);
         foreach ($extraCash as $ec) {
             $existingTx = DB::table('cash_transactions')->where('cooperative_id', $coopId)->where('voucher_number', $ec[0])->first();
             $txId = $existingTx?->id ?: (string) Str::uuid();
@@ -801,7 +803,7 @@ class RichOperationalDatasetSeeder extends Seeder
                     'updated_at' => $ec[10].' 10:00:00',
                 ]);
             }
-            $cashModel = \Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel::withoutTenantScope()->find($txId);
+            $cashModel = CashTransactionModel::withoutTenantScope()->find($txId);
             if ($cashModel) {
                 $journalService->postCashTransaction($cashModel);
             }

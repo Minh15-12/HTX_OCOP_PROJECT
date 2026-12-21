@@ -11,8 +11,8 @@ use Modules\Ocop\Evaluation\Application\DTOs\CreateEvaluationSessionDTO;
 use Modules\Ocop\Evaluation\Application\Services\EvaluationSessionService;
 use Modules\Ocop\Evaluation\Presentation\Http\Requests\AssignEvaluatorsRequest;
 use Modules\Ocop\Evaluation\Presentation\Http\Requests\CreateEvaluationSessionRequest;
-use Modules\Ocop\Evaluation\Presentation\Http\Resources\EvaluatorAssignmentResource;
 use Modules\Ocop\Evaluation\Presentation\Http\Resources\EvaluationSessionResource;
+use Modules\Ocop\Evaluation\Presentation\Http\Resources\EvaluatorAssignmentResource;
 
 class EvaluationSessionController extends BaseController
 {
