@@ -80,7 +80,7 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
     {
       id: 'food-g1',
       code: 'NHÓM 1',
-      name: 'Sản phẩm & Sức mạnh cộng đồng - Ngành Thực phẩm (Tối đa 35 điểm)',
+      name: 'Sản phẩm & Sức mạnh cộng đồng - Ngành Thực phẩm (Tối đa 40 điểm)',
       criteria: [
         {
           id: 'f-c1',
@@ -96,10 +96,10 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
           id: 'f-c2',
           code: 'TC-02',
           name: 'Vùng nguyên liệu địa phương & Môi trường',
-          max_score: 15,
+          max_score: 20,
           indicators: [
             { id: 'f3', code: '1.3', name: 'Tỷ lệ nguyên liệu địa phương đạt từ 70% trở lên', max_score: 10, is_mandatory: false },
-            { id: 'f4', code: '1.4', name: 'Bảo vệ môi trường trong canh tác & chế biến nông sản', max_score: 5, is_mandatory: false },
+            { id: 'f4', code: '1.4', name: 'Bảo vệ môi trường trong canh tác & chế biến nông sản', max_score: 10, is_mandatory: false },
           ],
         },
       ],
@@ -124,16 +124,16 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
     {
       id: 'food-g3',
       code: 'NHÓM 3',
-      name: 'Chất lượng sản phẩm thực phẩm (Tối đa 40 điểm)',
+      name: 'Chất lượng sản phẩm thực phẩm (Tối đa 35 điểm)',
       criteria: [
         {
           id: 'f-c4',
           code: 'TC-04',
           name: 'Chất lượng cảm quan & Phiếu kiểm nghiệm ISO/IEC 17025',
-          max_score: 40,
+          max_score: 35,
           indicators: [
             { id: 'f7', code: '3.1 (*)', name: 'Phiếu kết quả thử nghiệm chỉ tiêu an toàn vi sinh & dư lượng thuốc BVTV', max_score: 25, is_mandatory: true },
-            { id: 'f8', code: '3.2', name: 'Tính độc đáo và bản sắc văn hóa nông sản truyền thống vùng miền', max_score: 15, is_mandatory: false },
+            { id: 'f8', code: '3.2', name: 'Tính độc đáo và bản sắc văn hóa nông sản truyền thống vùng miền', max_score: 10, is_mandatory: false },
           ],
         },
       ],
@@ -144,7 +144,7 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
     {
       id: 'drink-g1',
       code: 'NHÓM 1',
-      name: 'Sản phẩm & Sức mạnh cộng đồng - Ngành Đồ uống (Tối đa 35 điểm)',
+      name: 'Sản phẩm & Sức mạnh cộng đồng - Ngành Đồ uống (Tối đa 40 điểm)',
       criteria: [
         {
           id: 'd-c1',
@@ -160,10 +160,10 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
           id: 'd-c2',
           code: 'TC-02',
           name: 'Năng lực quản trị & Xử lý phụ phẩm',
-          max_score: 15,
+          max_score: 20,
           indicators: [
             { id: 'd3', code: '1.3', name: 'Tạo việc làm cho lao động đồng bào dân tộc thiểu số', max_score: 10, is_mandatory: false },
-            { id: 'd4', code: '1.4', name: 'Xử lý phụ phẩm bã trà/vỏ cà phê làm phân bón hữu cơ', max_score: 5, is_mandatory: false },
+            { id: 'd4', code: '1.4', name: 'Xử lý phụ phẩm bã trà/vỏ cà phê làm phân bón hữu cơ', max_score: 10, is_mandatory: false },
           ],
         },
       ],
@@ -188,16 +188,16 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
     {
       id: 'drink-g3',
       code: 'NHÓM 3',
-      name: 'Chất lượng Đồ uống & Thử nếm Sensory (Tối đa 40 điểm)',
+      name: 'Chất lượng Đồ uống & Thử nếm Sensory (Tối đa 35 điểm)',
       criteria: [
         {
           id: 'd-c4',
           code: 'TC-04',
           name: 'Đánh giá hương vị Sensory Cup Score & Kiểm định độc lập',
-          max_score: 40,
+          max_score: 35,
           indicators: [
             { id: 'd7', code: '3.1 (*)', name: 'Phiếu kiểm nghiệm hàm lượng Caffeine / Ocratoxin A / Kim loại nặng', max_score: 25, is_mandatory: true },
-            { id: 'd8', code: '3.2', name: 'Hương vị đặc trưng vùng miền & Điểm thử nếm chuyên gia (Sensory Cup Score >= 80)', max_score: 15, is_mandatory: false },
+            { id: 'd8', code: '3.2', name: 'Hương vị đặc trưng vùng miền & Điểm thử nếm chuyên gia (Sensory Cup Score >= 80)', max_score: 10, is_mandatory: false },
           ],
         },
       ],
@@ -208,7 +208,7 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
     {
       id: 'herb-g1',
       code: 'NHÓM 1',
-      name: 'Sản phẩm & Cộng đồng - Ngành Thảo dược & Dược liệu (Tối đa 35 điểm)',
+      name: 'Sản phẩm & Cộng đồng - Ngành Thảo dược & Dược liệu (Tối đa 40 điểm)',
       criteria: [
         {
           id: 'h-c1',
@@ -224,10 +224,10 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
           id: 'h-c2',
           code: 'TC-02',
           name: 'Tri thức bản địa & Sáng chế dược liệu',
-          max_score: 15,
+          max_score: 20,
           indicators: [
             { id: 'h3', code: '1.3', name: 'Ứng dụng bài thuốc cổ truyền dân tộc bản địa', max_score: 10, is_mandatory: false },
-            { id: 'h4', code: '1.4', name: 'Đăng ký Bằng sáng chế / Giải pháp hữu ích bài thuốc', max_score: 5, is_mandatory: false },
+            { id: 'h4', code: '1.4', name: 'Đăng ký Bằng sáng chế / Giải pháp hữu ích bài thuốc', max_score: 10, is_mandatory: false },
           ],
         },
       ],
@@ -252,16 +252,16 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
     {
       id: 'herb-g3',
       code: 'NHÓM 3',
-      name: 'Chất lượng Dược tính & An toàn Sinh học (Tối đa 40 điểm)',
+      name: 'Chất lượng Dược tính & An toàn Sinh học (Tối đa 35 điểm)',
       criteria: [
         {
           id: 'h-c4',
           code: 'TC-04',
           name: 'Định lượng hoạt chất sinh học Dược liệu',
-          max_score: 40,
+          max_score: 35,
           indicators: [
             { id: 'h7', code: '3.1 (*)', name: 'Phiếu kiểm nghiệm định lượng hàm lượng hoạt chất chính (Saponin, Flavonoid...)', max_score: 25, is_mandatory: true },
-            { id: 'h8', code: '3.2', name: 'Thử nghiệm an toàn độc tính cấp & Độ không kích ứng da', max_score: 15, is_mandatory: false },
+            { id: 'h8', code: '3.2', name: 'Thử nghiệm an toàn độc tính cấp & Độ không kích ứng da', max_score: 10, is_mandatory: false },
           ],
         },
       ],
@@ -272,7 +272,7 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
     {
       id: 'craft-g1',
       code: 'NHÓM 1',
-      name: 'Sản phẩm & Làng nghề - Ngành Thủ công Mỹ nghệ (Tối đa 35 điểm)',
+      name: 'Sản phẩm & Làng nghề - Ngành Thủ công Mỹ nghệ (Tối đa 40 điểm)',
       criteria: [
         {
           id: 'cr-c1',
@@ -288,10 +288,10 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
           id: 'cr-c2',
           code: 'TC-02',
           name: 'Sử dụng nguyên liệu tự nhiên & Khai thác bền vững',
-          max_score: 15,
+          max_score: 20,
           indicators: [
             { id: 'cr3', code: '1.3', name: 'Sử dụng 100% nguyên liệu tự nhiên địa phương (Đất sét, Mây tre, Gỗ)', max_score: 10, is_mandatory: false },
-            { id: 'cr4', code: '1.4', name: 'Có kế hoạch trồng tái tạo nguồn nguyên liệu tự nhiên', max_score: 5, is_mandatory: false },
+            { id: 'cr4', code: '1.4', name: 'Có kế hoạch trồng tái tạo nguồn nguyên liệu tự nhiên', max_score: 10, is_mandatory: false },
           ],
         },
       ],
@@ -316,16 +316,16 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
     {
       id: 'craft-g3',
       code: 'NHÓM 3',
-      name: 'Độ tinh xảo & An toàn Vật liệu Thủ công (Tối đa 40 điểm)',
+      name: 'Độ tinh xảo & An toàn Vật liệu Thủ công (Tối đa 35 điểm)',
       criteria: [
         {
           id: 'cr-c4',
           code: 'TC-04',
           name: 'Kỹ thuật chế tác thủ công & Độ bền cơ học',
-          max_score: 40,
+          max_score: 35,
           indicators: [
             { id: 'cr7', code: '3.1 (*)', name: 'Phiếu kiểm định an toàn không chứa Chì/Cadmi độc hại cho đồ gia dụng', max_score: 25, is_mandatory: true },
-            { id: 'cr8', code: '3.2', name: 'Độ tinh xảo thủ công, đường nét hoàn thiện & Tính ứng dụng cao', max_score: 15, is_mandatory: false },
+            { id: 'cr8', code: '3.2', name: 'Độ tinh xảo thủ công, đường nét hoàn thiện & Tính ứng dụng cao', max_score: 10, is_mandatory: false },
           ],
         },
       ],
@@ -336,7 +336,7 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
     {
       id: 'plant-g1',
       code: 'NHÓM 1',
-      name: 'Sản phẩm & Nhân giống - Ngành Sinh vật cảnh & Dệt may (Tối đa 35 điểm)',
+      name: 'Sản phẩm & Nhân giống - Ngành Sinh vật cảnh & Dệt may (Tối đa 40 điểm)',
       criteria: [
         {
           id: 'p-c1',
@@ -352,10 +352,10 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
           id: 'p-c2',
           code: 'TC-02',
           name: 'Giá trị nghệ thuật & Công nghệ tiết kiệm',
-          max_score: 15,
+          max_score: 20,
           indicators: [
             { id: 'p3', code: '1.3', name: 'Tạo việc làm cho nghệ nhân làm vườn & thợ dệt địa phương', max_score: 10, is_mandatory: false },
-            { id: 'p4', code: '1.4', name: 'Áp dụng công nghệ tưới tiết kiệm & phân bón sinh học', max_score: 5, is_mandatory: false },
+            { id: 'p4', code: '1.4', name: 'Áp dụng công nghệ tưới tiết kiệm & phân bón sinh học', max_score: 10, is_mandatory: false },
           ],
         },
       ],
@@ -380,16 +380,16 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
     {
       id: 'plant-g3',
       code: 'NHÓM 3',
-      name: 'Kiểm dịch & Dáng thế Nghệ thuật (Tối đa 40 điểm)',
+      name: 'Kiểm dịch & Dáng thế Nghệ thuật (Tối đa 35 điểm)',
       criteria: [
         {
           id: 'p-c4',
           code: 'TC-04',
           name: 'Giấy kiểm dịch thực vật & Giá trị thẩm mỹ',
-          max_score: 40,
+          max_score: 35,
           indicators: [
             { id: 'p7', code: '3.1 (*)', name: 'Giấy chứng nhận Kiểm dịch thực vật / Động vật còn hiệu lực', max_score: 25, is_mandatory: true },
-            { id: 'p8', code: '3.2', name: 'Giá trị dáng thế nghệ thuật độc đáo & Đạt giải thưởng vinh danh', max_score: 15, is_mandatory: false },
+            { id: 'p8', code: '3.2', name: 'Giá trị dáng thế nghệ thuật độc đáo & Đạt giải thưởng vinh danh', max_score: 10, is_mandatory: false },
           ],
         },
       ],
@@ -400,7 +400,7 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
     {
       id: 'tour-g1',
       code: 'NHÓM 1',
-      name: 'Cộng đồng & Bản sắc - Ngành Du lịch sinh thái OCOP (Tối đa 35 điểm)',
+      name: 'Cộng đồng & Bản sắc - Ngành Du lịch sinh thái OCOP (Tối đa 40 điểm)',
       criteria: [
         {
           id: 't-c1',
@@ -416,10 +416,10 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
           id: 't-c2',
           code: 'TC-02',
           name: 'Bảo vệ Môi trường Sinh thái điểm đến',
-          max_score: 15,
+          max_score: 20,
           indicators: [
             { id: 't3', code: '1.3', name: 'Hệ thống thu gom, phân loại rác thải & Xử lý nước thải đạt chuẩn', max_score: 10, is_mandatory: false },
-            { id: 't4', code: '1.4', name: 'Sử dụng năng lượng xanh tái tạo (Điện mặt trời, Gió)', max_score: 5, is_mandatory: false },
+            { id: 't4', code: '1.4', name: 'Sử dụng năng lượng xanh tái tạo (Điện mặt trời, Gió)', max_score: 10, is_mandatory: false },
           ],
         },
       ],
@@ -444,16 +444,16 @@ export const CRITERIA_TREES_BY_CATEGORY: Record<string, CriteriaGroupItem[]> = {
     {
       id: 'tour-g3',
       code: 'NHÓM 3',
-      name: 'Pháp lý Hoạt động & Trải nghiệm Nông nghiệp (Tối đa 40 điểm)',
+      name: 'Pháp lý Hoạt động & Trải nghiệm Nông nghiệp (Tối đa 35 điểm)',
       criteria: [
         {
           id: 't-c4',
           code: 'TC-04',
           name: 'Giấy phép điểm du lịch & Sự hài lòng của du khách',
-          max_score: 40,
+          max_score: 35,
           indicators: [
             { id: 't7', code: '3.1 (*)', name: 'Quyết định công nhận Điểm du lịch của UBND Tỉnh / Giấy phép lữ hành', max_score: 25, is_mandatory: true },
-            { id: 't8', code: '3.2', name: 'Độ phong phú Tour trải nghiệm sản phẩm OCOP & Khảo sát hài lòng >= 90%', max_score: 15, is_mandatory: false },
+            { id: 't8', code: '3.2', name: 'Độ phong phú Tour trải nghiệm sản phẩm OCOP & Khảo sát hài lòng >= 90%', max_score: 10, is_mandatory: false },
           ],
         },
       ],

@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, Star, Award, AlertCircle } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, Star, Award, AlertCircle, Layers } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { 
   DEFAULT_SUGGESTED_SCORES, 
@@ -18,6 +18,11 @@ import { WizardSuccessStep } from '../components/wizard/WizardSuccessStep';
 import { tokenStorage } from '@/services/tokenStorage';
 import { ocopServiceFull } from '@/services/ocopService';
 import { apiClient } from '@/services/apiClient';
+import {
+  extractVersionList,
+  pickDefaultVersionId,
+  selectIssuableVersions,
+} from '../utils/criteriaVersionSelection';
 
 export const CreateDossierWizardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -105,6 +110,31 @@ export const CreateDossierWizardPage: React.FC = () => {
     productStorySummary: incomingProduct?.product_story || '',
   });
 
+  // FE-03: chỉ cho chọn phiên bản bộ tiêu chí đang phát hành (loại DRAFT / ARCHIVED)
+  const [selectedVersionId, setSelectedVersionId] = useState<string>('');
+  const {
+    data: versionsRes,
+    isLoading: versionsLoading,
+    isError: versionsError,
+    refetch: refetchVersions,
+  } = useQuery({
+    queryKey: ['ocop-criteria-versions-issuable'],
+    queryFn: async () => {
+      const res: any = await apiClient.get('/ocop/criteria-versions', { params: { per_page: 50 } });
+      return res;
+    },
+  });
+  const issuableVersions = useMemo(
+    () => selectIssuableVersions(extractVersionList(versionsRes)),
+    [versionsRes]
+  );
+  const noIssuableVersion = !versionsLoading && !versionsError && issuableVersions.length === 0;
+  const selectedVersion = issuableVersions.find((v) => v.id === selectedVersionId);
+
+  useEffect(() => {
+    setSelectedVersionId((prev) => pickDefaultVersionId(issuableVersions, prev));
+  }, [issuableVersions]);
+
   // Empty Evidences & Scores State (Truthful Initial Data State)
   const [evidences, setEvidences] = useState<UploadedEvidence[]>([]);
   const [scores, setScores] = useState<Record<string, number>>({});
@@ -161,13 +191,10 @@ export const CreateDossierWizardPage: React.FC = () => {
         throw new Error('Vui lòng chọn một Sản phẩm OCOP có sẵn hoặc tạo mới sản phẩm ở Bước 2 trước khi lập hồ sơ.');
       }
 
-      // 2. Xác định Criteria Version ID
-      const verRes: any = await apiClient.get('/ocop/criteria-versions');
-      const verList = Array.isArray(verRes.data?.data) ? verRes.data.data : Array.isArray(verRes.data) ? verRes.data : [];
-      const activeVersion = verList.find((v: any) => v.status === 'PUBLISHED' || v.status === 'ACTIVE') || verList[0];
-      const targetCriteriaVersionId = activeVersion?.id;
+      // 2. Phiên bản bộ tiêu chí do người dùng chọn (chỉ gồm bản đang phát hành)
+      const targetCriteriaVersionId = selectedVersion?.id;
       if (!targetCriteriaVersionId) {
-        throw new Error('Không tìm thấy bộ tiêu chí đánh giá OCOP nào đang hoạt động.');
+        throw new Error('Chưa có phiên bản bộ tiêu chí đang phát hành để lập hồ sơ. Vui lòng liên hệ quản trị bộ tiêu chí.');
       }
 
       const targetStarNum = Number((formData as any).targetStar) || (calculation.starRating >= 3 ? calculation.starRating : 4);
@@ -346,15 +373,72 @@ export const CreateDossierWizardPage: React.FC = () => {
         </div>
       )}
 
+      {/* FE-03: phiên bản bộ tiêu chí áp dụng cho hồ sơ mới */}
+      {versionsError && (
+        <div role="alert" className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            Không tải được danh sách phiên bản bộ tiêu chí từ máy chủ.
+          </span>
+          <button
+            type="button"
+            onClick={() => refetchVersions()}
+            className="px-3 py-1 rounded-lg border border-rose-300 bg-white font-bold text-rose-800 cursor-pointer"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
+
+      {noIssuableVersion && (
+        <div role="alert" className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          <span>
+            Chưa có phiên bản bộ tiêu chí nào đang phát hành nên chưa thể lập hồ sơ mới. Bản nháp và bản đã lưu trữ
+            không dùng được cho hồ sơ mới. Vui lòng liên hệ quản trị bộ tiêu chí để phát hành một phiên bản.
+          </span>
+        </div>
+      )}
+
+      {issuableVersions.length > 0 && (
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs">
+            <Layers className="w-4 h-4 text-slate-500 shrink-0" />
+            <span className="font-black text-slate-900">Phiên bản bộ tiêu chí áp dụng cho hồ sơ này</span>
+          </div>
+          {issuableVersions.length > 1 ? (
+            <select
+              aria-label="Chọn phiên bản bộ tiêu chí áp dụng cho hồ sơ mới"
+              value={selectedVersionId}
+              onChange={(e) => setSelectedVersionId(e.target.value)}
+              className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 outline-none cursor-pointer"
+            >
+              {issuableVersions.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.version_code || v.name || v.id}
+                  {v.effective_from ? ` (hiệu lực từ ${v.effective_from})` : ''}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="text-xs font-bold text-slate-800 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
+              {issuableVersions[0].version_code || issuableVersions[0].name || issuableVersions[0].id}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Stepper Progress Bar Header */}
-      <WizardStepper
-        steps={steps}
-        currentStep={currentStep}
-        onSelectStep={setCurrentStep}
-      />
+      {!noIssuableVersion && (
+        <WizardStepper
+          steps={steps}
+          currentStep={currentStep}
+          onSelectStep={setCurrentStep}
+        />
+      )}
 
       {/* Main Form Content */}
-      <div className="space-y-6">
+      <div className="space-y-6" hidden={noIssuableVersion}>
         {currentStep === 1 && (
           <WizardGeneralStep
             formData={formData}

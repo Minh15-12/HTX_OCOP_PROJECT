@@ -17,6 +17,11 @@ import {
   OCOP_26_SUB_PRODUCT_SETS,
   CRITERIA_TREES_BY_CATEGORY,
 } from '../data/criteriaCatalogData';
+import {
+  centralScoreRange,
+  provinceScoreRange,
+  starRangeSubtitle,
+} from '../utils/starRuleLabels';
 import { SubProductSetSelector } from '../components/criteria/SubProductSetSelector';
 import { CriteriaGroupCard } from '../components/criteria/CriteriaGroupCard';
 import {
@@ -177,8 +182,8 @@ export const CriteriaPage: React.FC = () => {
           code: lvl.code,
           name: lvl.name,
           starTarget: isCentral
-            ? '5 Sao OCOP Quốc gia (90 - 100 điểm)'
-            : '3 - 4 Sao OCOP cấp Tỉnh (50 - 89 điểm)',
+            ? `5 Sao OCOP Quốc gia (${centralScoreRange()})`
+            : `3 - 4 Sao OCOP cấp Tỉnh (${provinceScoreRange()})`,
           authorityRole:
             lvl.description ||
             (isCentral
@@ -201,7 +206,7 @@ export const CriteriaPage: React.FC = () => {
         id: 'province',
         code: 'PROVINCE',
         name: 'Hội đồng Đánh giá OCOP cấp Tỉnh / Thành phố',
-        starTarget: '3 - 4 Sao OCOP (50 - 89 điểm)',
+        starTarget: `3 - 4 Sao OCOP (${provinceScoreRange()})`,
         authorityRole:
           'UBND cấp Tỉnh đánh giá, phê duyệt 3-4 sao & đề xuất 5 sao (QĐ 1489/QĐ-TTg bãi bỏ cấp Huyện)',
         badgeColor: 'border-l-emerald-600 bg-emerald-50/30',
@@ -211,7 +216,7 @@ export const CriteriaPage: React.FC = () => {
         id: 'central',
         code: 'CENTRAL',
         name: 'Hội đồng Đánh giá OCOP cấp Trung ương',
-        starTarget: '5 Sao OCOP Quốc gia (90 - 100 điểm)',
+        starTarget: `5 Sao OCOP Quốc gia (${centralScoreRange()})`,
         authorityRole:
           'Bộ Nông nghiệp & Môi trường chủ trì đánh giá và ban hành quyết định công nhận Quốc gia',
         badgeColor: 'border-l-blue-600 bg-blue-50/30',
@@ -360,7 +365,7 @@ export const CriteriaPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Bộ Tiêu Chí Quốc Gia OCOP"
-        subtitle="Cấu trúc cây chỉ tiêu, thang điểm (3 sao: 50-69đ, 4 sao: 70-89đ, 5 sao: ≥90đ) và phân cấp 2 cấp Hội đồng theo QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg"
+        subtitle={`Cấu trúc cây chỉ tiêu, thang điểm (${starRangeSubtitle()}) và phân cấp 2 cấp Hội đồng theo QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg`}
       />
 
       {/* Council Levels Header Cards phân cấp theo QĐ 1489/QĐ-TTg (bãi bỏ cấp Huyện) */}
