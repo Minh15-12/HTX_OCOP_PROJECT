@@ -455,12 +455,23 @@ class JournalPostingService
         float $reserveAmount,
         float $cashPayoutTotal,
         float $reinvestTotal,
-        string $fundChannel = 'CASH_111'
+        string $fundChannel = 'CASH_111',
+        float $welfareFundAmount = 0.0,
+        float $debtDeductionTotal = 0.0
     ): ?JournalEntryModel {
         $reserve = $this->normalizeMoney($reserveAmount);
+        $welfare = $this->normalizeMoney($welfareFundAmount);
+        $debtDeduction = $this->normalizeMoney($debtDeductionTotal);
         $cashPayout = $this->normalizeMoney($cashPayoutTotal);
         $reinvest = $this->normalizeMoney($reinvestTotal);
-        $totalAllocated = $this->addMoney($reserve, $this->addMoney($cashPayout, $reinvest));
+
+        $totalAllocated = $this->addMoney(
+            $reserve,
+            $this->addMoney(
+                $welfare,
+                $this->addMoney($debtDeduction, $this->addMoney($cashPayout, $reinvest))
+            )
+        );
 
         if ($this->compareMoney($totalAllocated, '0.00') <= 0) {
             return null;
@@ -473,6 +484,12 @@ class JournalPostingService
 
         if ($this->compareMoney($reserve, '0.00') > 0) {
             $lines[] = ['account_code' => '414', 'debit_amount' => '0.00', 'credit_amount' => $reserve, 'partner_scope' => 'INTERNAL_MEMBER'];
+        }
+        if ($this->compareMoney($welfare, '0.00') > 0) {
+            $lines[] = ['account_code' => '338', 'debit_amount' => '0.00', 'credit_amount' => $welfare, 'partner_scope' => 'INTERNAL_MEMBER'];
+        }
+        if ($this->compareMoney($debtDeduction, '0.00') > 0) {
+            $lines[] = ['account_code' => '136', 'debit_amount' => '0.00', 'credit_amount' => $debtDeduction, 'partner_scope' => 'INTERNAL_MEMBER'];
         }
         if ($this->compareMoney($cashPayout, '0.00') > 0) {
             $lines[] = ['account_code' => $cashAccount, 'debit_amount' => '0.00', 'credit_amount' => $cashPayout, 'partner_scope' => 'INTERNAL_MEMBER'];

@@ -4,7 +4,9 @@ namespace Modules\Finance\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
@@ -14,6 +16,8 @@ use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Finance\Application\DTOs\CreateSurplusDistributionPlanDTO;
 use Modules\Finance\Domain\Entities\SurplusDistributionPlan;
 use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
+use Modules\Finance\Infrastructure\Persistence\Models\DebtSettlementModel;
+use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
 use Modules\Finance\Infrastructure\Persistence\Models\SurplusDistributionAllocationModel;
 use Modules\Finance\Infrastructure\Persistence\Models\SurplusDistributionPlanModel;
 
@@ -530,12 +534,42 @@ class SurplusDistributionService
             };
 
             $fundChannel = strtoupper((string) ($options['fund_channel'] ?? 'CASH_111')) === 'BANK_112' ? 'BANK_112' : 'CASH_111';
+            $shouldDeductDebt = array_key_exists('auto_deduct_overdue_debt', $options)
+                ? (bool) $options['auto_deduct_overdue_debt']
+                : (bool) $lockedPlan->auto_deduct_overdue_debt;
 
-            // Pre-pass: compute total cash payout and batch-level reinvestment totals so 30% cap is order-independent
+            // Lock open member RECEIVABLE debts up-front when debt auto-deduction is enabled
+            $lockedDebtsByMember = [];
+            if ($shouldDeductDebt) {
+                $allocMemberIds = $allocations->pluck('member_id')->unique()->values()->all();
+                if ($allocMemberIds !== []) {
+                    $allOpenDebts = ReceivablePayableModel::where('cooperative_id', $lockedPlan->cooperative_id)
+                        ->where('debt_type', 'RECEIVABLE')
+                        ->whereIn('status', ['OPEN', 'PARTIALLY_SETTLED', 'OVERDUE'])
+                        ->where('outstanding_amount', '>', 0)
+                        ->where(function ($q) use ($allocMemberIds) {
+                            $q->whereIn('member_id', $allocMemberIds)->orWhereIn('counterparty_id', $allocMemberIds);
+                        })
+                        ->orderBy('due_date', 'asc')
+                        ->orderBy('created_at', 'asc')
+                        ->lockForUpdate()
+                        ->get();
+
+                    foreach ($allOpenDebts as $debt) {
+                        $mId = $debt->member_id ?: $debt->counterparty_id;
+                        if ($mId) {
+                            $lockedDebtsByMember[$mId][] = $debt;
+                        }
+                    }
+                }
+            }
+
+            // Pre-pass: compute planned debt deduction, cash payout and batch-level reinvestment totals
             $totalCashPayout = 0.0;
             $plannedBatchReinvestTotal = 0.0;
             $plannedBatchAssociateReinvest = 0.0;
             $plannedReinvestByMember = [];
+            $plannedDebtOffsetByAlloc = [];
 
             foreach ($allocations as $alloc) {
                 $member = $alloc->member;
@@ -551,14 +585,31 @@ class SurplusDistributionService
                 if ($amount <= 0) {
                     continue;
                 }
+
+                $plannedDebtDeduction = 0.0;
+                if ($shouldDeductDebt && !empty($lockedDebtsByMember[$member->id])) {
+                    $memberOpenTotal = array_reduce(
+                        $lockedDebtsByMember[$member->id],
+                        fn (float $carry, ReceivablePayableModel $d) => $carry + (float) $d->outstanding_amount,
+                        0.0
+                    );
+                    $plannedDebtDeduction = round(min($amount, $memberOpenTotal), 2);
+                }
+                $plannedDebtOffsetByAlloc[$alloc->id] = $plannedDebtDeduction;
+                $remainingAfterDebt = round(max(0.0, $amount - $plannedDebtDeduction), 2);
+
+                if ($remainingAfterDebt <= 0) {
+                    continue;
+                }
+
                 if ($resolveIsReinvest($alloc, $member)) {
-                    $plannedBatchReinvestTotal += $amount;
-                    $plannedReinvestByMember[$member->id] = ($plannedReinvestByMember[$member->id] ?? 0.0) + $amount;
+                    $plannedBatchReinvestTotal += $remainingAfterDebt;
+                    $plannedReinvestByMember[$member->id] = ($plannedReinvestByMember[$member->id] ?? 0.0) + $remainingAfterDebt;
                     if (in_array($member->member_type, $associateTypes, true)) {
-                        $plannedBatchAssociateReinvest += $amount;
+                        $plannedBatchAssociateReinvest += $remainingAfterDebt;
                     }
                 } else {
-                    $totalCashPayout += $amount;
+                    $totalCashPayout += $remainingAfterDebt;
                 }
             }
 
@@ -634,6 +685,7 @@ class SurplusDistributionService
 
             $reinvestTotal = 0.0;
             $executedCashTotal = 0.0;
+            $executedDebtOffsetTotal = 0.0;
             $actorId = auth()->check() ? auth()->id() : null;
 
             foreach ($allocations as $alloc) {
@@ -642,7 +694,67 @@ class SurplusDistributionService
                     continue;
                 }
 
-                $payoutAmount = (float) $alloc->total_allocated_amount;
+                $grossAllocated = (float) $alloc->total_allocated_amount;
+                $actualDebtOffset = 0.0;
+
+                if ($shouldDeductDebt && !empty($lockedDebtsByMember[$member->id])) {
+                    $remainingToOffset = $plannedDebtOffsetByAlloc[$alloc->id] ?? 0.0;
+                    foreach ($lockedDebtsByMember[$member->id] as $debtModel) {
+                        if ($remainingToOffset <= 0) {
+                            break;
+                        }
+                        $currentOut = (float) $debtModel->outstanding_amount;
+                        if ($currentOut <= 0) {
+                            continue;
+                        }
+                        $applied = round(min($currentOut, $remainingToOffset), 2);
+                        $newOut = round(max(0.0, $currentOut - $applied), 2);
+                        $newStatus = $newOut <= 0 ? 'SETTLED' : 'PARTIALLY_SETTLED';
+
+                        $debtModel->update([
+                            'outstanding_amount' => $newOut,
+                            'status' => $newStatus,
+                        ]);
+
+                        DebtSettlementModel::create([
+                            'id' => (string) Str::uuid(),
+                            'cooperative_id' => $lockedPlan->cooperative_id,
+                            'debt_id' => $debtModel->id,
+                            'settlement_type' => 'SURPLUS_OFFSET',
+                            'payment_method' => 'SURPLUS_OFFSET',
+                            'amount' => $applied,
+                            'settlement_date' => $postingDate,
+                            'reference_number' => $lockedPlan->plan_code,
+                            'note' => "Cấn trừ công nợ từ phân phối thặng dư niên độ {$lockedPlan->financial_year} ({$lockedPlan->plan_code})",
+                            'reference' => [
+                                'surplus_plan_id' => $lockedPlan->id,
+                                'surplus_allocation_id' => $alloc->id,
+                            ],
+                            'status' => 'POSTED',
+                            'created_by' => $actorId,
+                            'created_at' => now(),
+                        ]);
+
+                        $actualDebtOffset = round($actualDebtOffset + $applied, 2);
+                        $remainingToOffset = round($remainingToOffset - $applied, 2);
+                    }
+                }
+
+                $executedDebtOffsetTotal = round($executedDebtOffsetTotal + $actualDebtOffset, 2);
+                $payoutAmount = round(max(0.0, $grossAllocated - $actualDebtOffset), 2);
+
+                if ($payoutAmount <= 0) {
+                    $alloc->update([
+                        'debt_deduction' => $actualDebtOffset,
+                        'net_payout_amount' => 0.00,
+                        'reinvest_as_capital' => false,
+                        'payout_channel' => 'DEBT_OFFSET_ONLY',
+                        'payout_voucher_number' => null,
+                        'reinvest_certificate_code' => null,
+                    ]);
+                    continue;
+                }
+
                 $reinvest = $resolveIsReinvest($alloc, $member);
 
                 if ($reinvest) {
@@ -663,7 +775,7 @@ class SurplusDistributionService
                         'qr_code_url' => 'https://htx.ocop.gov.vn/verify-certificate?code='.$certCode,
                     ]);
 
-                    $reinvestTotal += $payoutAmount;
+                    $reinvestTotal = round($reinvestTotal + $payoutAmount, 2);
 
                     if ($bonusCreditRate > 0) {
                         $newCreditLimit = round((float) ($member->credit_limit ?? 0) + ($payoutAmount * $bonusCreditRate), 2);
@@ -671,6 +783,7 @@ class SurplusDistributionService
                     }
 
                     $alloc->update([
+                        'debt_deduction' => $actualDebtOffset,
                         'reinvest_as_capital' => true,
                         'net_payout_amount' => 0.00,
                         'payout_channel' => 'REINVEST_CAPITAL',
@@ -698,14 +811,16 @@ class SurplusDistributionService
                             'surplus_plan_id' => $lockedPlan->id,
                             'surplus_allocation_id' => $alloc->id,
                             'fund_channel' => $fundChannel,
+                            'debt_deduction' => $actualDebtOffset,
                         ],
                         'created_by' => $actorId,
                         'approved_by' => $lockedPlan->approved_by ?? $actorId,
                     ]);
 
-                    $executedCashTotal += $payoutAmount;
+                    $executedCashTotal = round($executedCashTotal + $payoutAmount, 2);
 
                     $alloc->update([
+                        'debt_deduction' => $actualDebtOffset,
                         'reinvest_as_capital' => false,
                         'net_payout_amount' => $payoutAmount,
                         'payout_channel' => $fundChannel,
@@ -715,20 +830,25 @@ class SurplusDistributionService
                 }
             }
 
-            $reserveAmount = max(0.0, round((float) $lockedPlan->total_surplus - (float) $lockedPlan->distributable_surplus, 2));
+            $totalRetention = max(0.0, round((float) $lockedPlan->total_surplus - (float) $lockedPlan->distributable_surplus, 2));
+            $welfareAmount = round(min($totalRetention, (float) ($lockedPlan->welfare_fund_amount ?? 0.0)), 2);
+            $reserveAndDevAmount = round(max(0.0, $totalRetention - $welfareAmount), 2);
+
             $this->journalPostingService->postSurplusDistribution(
                 plan: $lockedPlan,
-                reserveAmount: $reserveAmount,
+                reserveAmount: $reserveAndDevAmount,
                 cashPayoutTotal: round($executedCashTotal, 2),
                 reinvestTotal: round($reinvestTotal, 2),
-                fundChannel: $fundChannel
+                fundChannel: $fundChannel,
+                welfareFundAmount: $welfareAmount,
+                debtDeductionTotal: round($executedDebtOffsetTotal, 2)
             );
 
             $lockedPlan->update([
                 'status' => SurplusDistributionPlan::STATUS_EXECUTED,
                 'executed_by' => $actorId,
                 'executed_at' => now(),
-                'executed_fund_channel' => $executedCashTotal > 0 ? $fundChannel : 'REINVEST_CAPITAL',
+                'executed_fund_channel' => $executedCashTotal > 0 ? $fundChannel : ($reinvestTotal > 0 ? 'REINVEST_CAPITAL' : 'DEBT_OFFSET_ONLY'),
             ]);
 
             $this->auditService->log(
@@ -739,6 +859,9 @@ class SurplusDistributionService
                     'status' => $lockedPlan->status,
                     'executed_by' => $actorId,
                     'fund_channel' => $fundChannel,
+                    'reserve_and_dev_amount' => $reserveAndDevAmount,
+                    'welfare_fund_amount' => $welfareAmount,
+                    'debt_deduction_total' => round($executedDebtOffsetTotal, 2),
                     'cash_payout_total' => round($executedCashTotal, 2),
                     'reinvest_total' => round($reinvestTotal, 2),
                 ],
@@ -747,6 +870,117 @@ class SurplusDistributionService
 
             return $lockedPlan->fresh(['allocations.member', 'creator', 'approver', 'rejector', 'canceller', 'executor']);
         });
+    }
+
+    public function uploadResolutionDocument(
+        string $id,
+        UploadedFile $file,
+        ?string $resolutionNumber = null,
+        ?string $resolutionDate = null
+    ): SurplusDistributionPlanModel {
+        $plan = $this->getPlanById($id);
+
+        if ($plan->status === SurplusDistributionPlan::STATUS_CANCELLED) {
+            throw new DomainException('Không thể đính kèm Nghị quyết cho phương án đã hủy', 'INVALID_PLAN_STATE', null, 422);
+        }
+
+        $safeExt = strtolower($file->getClientOriginalExtension() ?: 'pdf');
+        $storedRelative = "surplus_resolutions/{$plan->cooperative_id}/{$plan->id}_".Str::random(8).".{$safeExt}";
+        $originalName = $file->getClientOriginalName();
+
+        $storedDisk = 'local';
+        $remoteDisk = (string) config('filesystems.evidence_disk', 's3');
+        if ($remoteDisk !== 'local') {
+            try {
+                Storage::disk($remoteDisk)->put($storedRelative, file_get_contents($file->getRealPath()));
+                $storedDisk = $remoteDisk;
+            } catch (\Throwable) {
+                Storage::disk('local')->put($storedRelative, file_get_contents($file->getRealPath()));
+                $storedDisk = 'local';
+            }
+        } else {
+            Storage::disk('local')->put($storedRelative, file_get_contents($file->getRealPath()));
+        }
+
+        $updates = [
+            'resolution_document_path' => "{$storedDisk}:{$storedRelative}",
+            'resolution_document_name' => $originalName,
+        ];
+        if ($resolutionNumber !== null && trim($resolutionNumber) !== '') {
+            $updates['resolution_number'] = trim($resolutionNumber);
+        }
+        if ($resolutionDate !== null && trim($resolutionDate) !== '') {
+            $updates['resolution_date'] = trim($resolutionDate);
+        }
+
+        $plan->update($updates);
+
+        $this->auditService->log(
+            action: 'SURPLUS_PLAN_RESOLUTION_ATTACHED',
+            entityType: 'SurplusDistributionPlan',
+            entityId: $plan->id,
+            after: [
+                'resolution_number' => $plan->resolution_number,
+                'resolution_date' => $plan->resolution_date?->format('Y-m-d'),
+                'resolution_document_name' => $originalName,
+            ],
+            cooperativeId: $plan->cooperative_id
+        );
+
+        return $plan->fresh(['allocations.member', 'creator', 'approver', 'rejector', 'canceller', 'executor']);
+    }
+
+    /**
+     * @return array{content: string, filename: string, mime: string}
+     */
+    public function downloadResolutionDocument(string $id): array
+    {
+        $plan = $this->getPlanById($id);
+        if (empty($plan->resolution_document_path)) {
+            throw new DomainException('Phương án chưa đính kèm tệp Nghị quyết Đại hội thành viên', 'RESOLUTION_DOCUMENT_NOT_FOUND', null, 404);
+        }
+
+        $rawPath = (string) $plan->resolution_document_path;
+        $disk = 'local';
+        $relativePath = $rawPath;
+        if (str_contains($rawPath, ':')) {
+            [$disk, $relativePath] = explode(':', $rawPath, 2);
+        }
+
+        $content = null;
+        if ($disk !== 'local') {
+            try {
+                if (Storage::disk($disk)->exists($relativePath)) {
+                    $content = Storage::disk($disk)->get($relativePath);
+                }
+            } catch (\Throwable) {
+                // Safe fallback to local disk when MinIO/S3 is offline (Principle E)
+            }
+        }
+
+        if ($content === null && Storage::disk('local')->exists($relativePath)) {
+            $content = Storage::disk('local')->get($relativePath);
+        }
+
+        if ($content === null) {
+            throw new DomainException('Không tìm thấy tệp Nghị quyết trên kho lưu trữ', 'RESOLUTION_DOCUMENT_MISSING', null, 404);
+        }
+
+        $filename = $plan->resolution_document_name ?: basename($relativePath);
+        $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+        $mime = match ($ext) {
+            'pdf' => 'application/pdf',
+            'png' => 'image/png',
+            'jpg', 'jpeg' => 'image/jpeg',
+            'webp' => 'image/webp',
+            default => 'application/octet-stream',
+        };
+
+        return [
+            'content' => $content,
+            'filename' => $filename,
+            'mime' => $mime,
+        ];
     }
 
     private function validatePlanLegalRules(CreateSurplusDistributionPlanDTO $dto): void

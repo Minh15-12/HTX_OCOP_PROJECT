@@ -594,6 +594,7 @@ export const executeSurplusPlanApi = async (
     reinvest_as_capital?: boolean;
     reinvest_member_ids?: string[];
     fund_channel?: 'CASH_111' | 'BANK_112';
+    auto_deduct_overdue_debt?: boolean;
     notes?: string;
   },
   idempotencyKey?: string
@@ -605,4 +606,30 @@ export const executeSurplusPlanApi = async (
     { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
   );
   return response;
+};
+
+export const uploadSurplusResolutionApi = async (
+  id: string,
+  file: File,
+  resolutionNumber?: string,
+  resolutionDate?: string
+) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (resolutionNumber) formData.append('resolution_number', resolutionNumber);
+  if (resolutionDate) formData.append('resolution_date', resolutionDate);
+
+  const response: any = await apiClient.post(
+    `/surplus-distribution-plans/${id}/resolution-document`,
+    formData,
+    { headers: { 'Content-Type': 'multipart/form-data' } }
+  );
+  return response;
+};
+
+export const downloadSurplusResolutionApi = async (id: string): Promise<Blob> => {
+  const response: any = await apiClient.get(`/surplus-distribution-plans/${id}/resolution-document`, {
+    responseType: 'blob',
+  });
+  return response instanceof Blob ? response : new Blob([response]);
 };

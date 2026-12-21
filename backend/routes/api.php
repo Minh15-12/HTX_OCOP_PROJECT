@@ -410,6 +410,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::post('/surplus-distribution-plans/{id}/reject', [SurplusDistributionController::class, 'reject'])->name('api.surplus.plans.reject');
     Route::post('/surplus-distribution-plans/{id}/cancel', [SurplusDistributionController::class, 'cancel'])->name('api.surplus.plans.cancel');
     Route::post('/surplus-distribution-plans/{id}/execute', [SurplusDistributionController::class, 'execute'])->middleware('idempotency')->name('api.surplus.plans.execute');
+    Route::post('/surplus-distribution-plans/{id}/resolution-document', [SurplusDistributionController::class, 'uploadResolutionDocument'])->name('api.surplus.plans.resolution.upload');
+    Route::get('/surplus-distribution-plans/{id}/resolution-document', [SurplusDistributionController::class, 'downloadResolutionDocument'])->name('api.surplus.plans.resolution.download');
 
     // OCOP Criteria Engine APIs (Section 29 of 12_API_SPECIFICATION.md)
     Route::get('/ocop/council-levels', [CouncilLevelController::class, 'index'])->name('api.ocop.council-levels.index');

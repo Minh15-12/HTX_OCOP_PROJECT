@@ -6,6 +6,7 @@ use App\Shared\Application\Responses\ApiResponse;
 use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
 use Modules\Finance\Application\DTOs\CreateSurplusDistributionPlanDTO;
 use Modules\Finance\Application\Services\SurplusDistributionService;
@@ -204,6 +205,7 @@ class SurplusDistributionController extends BaseController
             'reinvest_member_ids' => ['nullable', 'array'],
             'reinvest_member_ids.*' => ['uuid'],
             'fund_channel' => ['nullable', 'string', 'in:CASH_111,BANK_112'],
+            'auto_deduct_overdue_debt' => ['nullable', 'boolean'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -213,6 +215,9 @@ class SurplusDistributionController extends BaseController
             'fund_channel' => $request->input('fund_channel', 'CASH_111'),
             'notes' => $request->input('notes'),
         ];
+        if ($request->has('auto_deduct_overdue_debt')) {
+            $options['auto_deduct_overdue_debt'] = (bool) $request->boolean('auto_deduct_overdue_debt');
+        }
 
         $plan = $this->surplusService->executePlan($id, $options);
 
@@ -222,6 +227,49 @@ class SurplusDistributionController extends BaseController
                 ? 'Thực thi phương án thành công: Đã chuyển thặng dư thành vốn góp tái đầu tư cho xã viên'
                 : 'Thực thi phương án thành công: Đã tạo phiếu chi trả thặng dư và ghi sổ kế toán'
         );
+    }
+
+    public function uploadResolutionDocument(string $id, Request $request): JsonResponse
+    {
+        if (!Gate::allows('FINANCE.UPDATE') && !Gate::allows('FINANCE.TRANSACTION.APPROVE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền đính kèm Nghị quyết Đại hội thành viên', status: 403);
+        }
+
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp', 'max:10240'],
+            'resolution_number' => ['nullable', 'string', 'max:120'],
+            'resolution_date' => ['nullable', 'date'],
+        ], [
+            'file.required' => 'Vui lòng chọn tệp Nghị quyết Đại hội thành viên',
+            'file.mimes' => 'Tệp Nghị quyết chỉ chấp nhận định dạng PDF, JPG, PNG hoặc WEBP',
+            'file.max' => 'Dung lượng tệp tối đa 10MB',
+        ]);
+
+        $plan = $this->surplusService->uploadResolutionDocument(
+            id: $id,
+            file: $request->file('file'),
+            resolutionNumber: $request->input('resolution_number'),
+            resolutionDate: $request->input('resolution_date')
+        );
+
+        return ApiResponse::success(
+            data: new SurplusDistributionPlanResource($plan),
+            message: 'Đã đính kèm tệp Nghị quyết Đại hội thành viên thành công'
+        );
+    }
+
+    public function downloadResolutionDocument(string $id): Response|JsonResponse
+    {
+        if (!Gate::allows('FINANCE.READ')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền tải tệp Nghị quyết Đại hội thành viên', status: 403);
+        }
+
+        $doc = $this->surplusService->downloadResolutionDocument($id);
+
+        return response($doc['content'], 200, [
+            'Content-Type' => $doc['mime'],
+            'Content-Disposition' => 'inline; filename="'.addslashes($doc['filename']).'"',
+        ]);
     }
 
     private function buildPlanDto(CreateSurplusDistributionPlanRequest $request): CreateSurplusDistributionPlanDTO

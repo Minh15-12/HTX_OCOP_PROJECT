@@ -2,14 +2,18 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CapitalContributionModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
+use Modules\Finance\Infrastructure\Persistence\Models\DebtSettlementModel;
 use Modules\Finance\Infrastructure\Persistence\Models\JournalEntryModel;
 use Modules\Finance\Infrastructure\Persistence\Models\JournalLineModel;
+use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
 use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
@@ -329,5 +333,142 @@ class SurplusDistributionLifecycleTest extends TestCase
             ])
             ->assertStatus(200)
             ->assertJsonPath('data.status', 'EXECUTED');
+    }
+
+    public function test_auto_debt_deduction_multi_fund_journal_and_resolution_document(): void
+    {
+        Storage::fake('local');
+        config(['filesystems.evidence_disk' => 'local']);
+
+        $coop = $this->createCoop('HTX Kế Toán TT71', 300000000);
+        $otherCoop = $this->createCoop('HTX Khác', 100000000);
+        $accountant = $this->createUserWithPermissions($coop, ['FINANCE.READ', 'FINANCE.CREATE', 'FINANCE.UPDATE'], 'Kế toán TT71');
+        $director = $this->createUserWithPermissions($coop, ['FINANCE.READ', 'FINANCE.TRANSACTION.APPROVE'], 'Giám đốc TT71');
+        $otherUser = $this->createUserWithPermissions($otherCoop, ['FINANCE.READ', 'FINANCE.UPDATE'], 'User Khác');
+
+        $m1 = $this->createActiveMemberWithCapital($coop, 'TV101', 'Nguyễn Văn Nợ', 30000000);
+        $m2 = $this->createActiveMemberWithCapital($coop, 'TV102', 'Trần Thị Sạch Nợ', 30000000);
+
+        // Create open member receivable of 10,000,000 VND for m1
+        $debt = ReceivablePayableModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop->id,
+            'member_id' => $m1->id,
+            'debt_code' => 'CN-VT-2026-01',
+            'debt_type' => 'RECEIVABLE',
+            'counterparty_type' => 'MEMBER',
+            'counterparty_id' => $m1->id,
+            'counterparty_name' => 'Nguyễn Văn Nợ',
+            'original_amount' => 10000000,
+            'outstanding_amount' => 10000000,
+            'due_date' => '2026-09-01',
+            'status' => 'OVERDUE',
+        ]);
+
+        // Cash in CASH_111 = 100M
+        CashTransactionModel::create([
+            'id' => (string) Str::uuid(),
+            'cooperative_id' => $coop->id,
+            'voucher_number' => 'PT-CASH-2026',
+            'transaction_type' => 'INCOME',
+            'fund_channel' => 'CASH_111',
+            'counterparty_scope' => 'INTERNAL_MEMBER',
+            'amount' => 100000000,
+            'transaction_date' => '2026-08-01',
+            'category' => 'BAN_NONG_SAN',
+            'status' => 'POSTED',
+        ]);
+
+        // Preview exposes cash_balance_breakdown, ledger_reconciliation and member_open_receivables_total
+        $previewRes = $this->actingAs($accountant, 'sanctum')
+            ->getJson('/api/v1/surplus-distribution-plans/preview?financial_year=2026')
+            ->assertStatus(200);
+        $previewRes->assertJsonPath('data.cash_balance_breakdown.cash_111', 100000000);
+        $previewRes->assertJsonPath('data.member_open_receivables_total', 10000000);
+        $this->assertArrayHasKey('ledger_reconciliation', $previewRes->json('data'));
+
+        // Create plan: 100M total, 5% reserve (5M), 5% dev (5M), 5% welfare (5M) => 85M distributable (42.5M each)
+        // auto_deduct_overdue_debt = true => m1 deducted 10M (net 32.5M), m2 deducted 0 (net 42.5M)
+        $createRes = $this->actingAs($accountant, 'sanctum')->postJson('/api/v1/surplus-distribution-plans', [
+            'financial_year' => 2026,
+            'total_surplus' => 100000000,
+            'distributable_surplus' => 85000000,
+            'reserve_fund_rate' => 5,
+            'development_fund_rate' => 5,
+            'welfare_fund_rate' => 5,
+            'capital_weight' => 30,
+            'service_usage_weight' => 70,
+            'accounting_basis' => 'DOUBLE_ENTRY_LEDGER',
+            'auto_deduct_overdue_debt' => true,
+            'resolution_number' => '08/NQ-DHTV-2026',
+            'resolution_date' => '2026-12-15',
+        ])->assertStatus(201);
+
+        $planId = $createRes->json('data.id');
+        $createRes->assertJsonPath('data.resolution_number', '08/NQ-DHTV-2026');
+        $createRes->assertJsonPath('data.welfare_fund_amount', 5000000);
+        $createRes->assertJsonPath('data.development_fund_amount', 5000000);
+        $createRes->assertJsonPath('data.unallocated_common_fund_amount', 5000000);
+
+        // Attach General Assembly Resolution PDF
+        $fakePdf = UploadedFile::fake()->create('nghi_quyet_08.pdf', 120, 'application/pdf');
+        $this->actingAs($accountant, 'sanctum')
+            ->post("/api/v1/surplus-distribution-plans/{$planId}/resolution-document", [
+                'file' => $fakePdf,
+                'resolution_number' => '08/NQ-DHTV-2026',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.has_resolution_document', true);
+
+        // Cross-tenant user CANNOT download resolution document
+        $this->actingAs($otherUser, 'sanctum')
+            ->get("/api/v1/surplus-distribution-plans/{$planId}/resolution-document")
+            ->assertStatus(404);
+
+        // Authorized user CAN download resolution document
+        $this->actingAs($accountant, 'sanctum')
+            ->get("/api/v1/surplus-distribution-plans/{$planId}/resolution-document")
+            ->assertStatus(200);
+
+        // Submit -> Approve -> Execute
+        $this->actingAs($accountant, 'sanctum')->postJson("/api/v1/surplus-distribution-plans/{$planId}/submit")->assertStatus(200);
+        $this->actingAs($director, 'sanctum')
+            ->withHeader('Idempotency-Key', (string) Str::uuid())
+            ->postJson("/api/v1/surplus-distribution-plans/{$planId}/approve")
+            ->assertStatus(200);
+
+        $this->actingAs($accountant, 'sanctum')
+            ->withHeader('Idempotency-Key', (string) Str::uuid())
+            ->postJson("/api/v1/surplus-distribution-plans/{$planId}/execute", [
+                'reinvest_as_capital' => false,
+                'fund_channel' => 'CASH_111',
+            ])
+            ->assertStatus(200)
+            ->assertJsonPath('data.status', 'EXECUTED');
+
+        // Verify debt is SETTLED in DB and SURPLUS_OFFSET settlement record created
+        $debt->refresh();
+        $this->assertEquals(0.0, (float) $debt->outstanding_amount);
+        $this->assertEquals('SETTLED', $debt->status);
+        $this->assertTrue(
+            DebtSettlementModel::where('debt_id', $debt->id)
+                ->where('settlement_type', 'SURPLUS_OFFSET')
+                ->where('amount', 10000000)
+                ->exists()
+        );
+
+        // Verify exact double-entry journal:
+        // Debit 421: 100M = Credit 414 (5M reserve + 5M dev = 10M) + Credit 338 (5M welfare) + Credit 136 (10M debt offset) + Credit 111 (75M cash payout)
+        $je = JournalEntryModel::where('cooperative_id', $coop->id)
+            ->where('source_type', 'SURPLUS_PLAN')
+            ->where('source_id', $planId)
+            ->first();
+        $this->assertNotNull($je);
+        $lines = JournalLineModel::where('journal_entry_id', $je->id)->get();
+        $this->assertEquals(100000000.0, (float) $lines->where('account_code', '421')->sum('debit_amount'));
+        $this->assertEquals(10000000.0, (float) $lines->where('account_code', '414')->sum('credit_amount'));
+        $this->assertEquals(5000000.0, (float) $lines->where('account_code', '338')->sum('credit_amount'));
+        $this->assertEquals(10000000.0, (float) $lines->where('account_code', '136')->sum('credit_amount'));
+        $this->assertEquals(75000000.0, (float) $lines->where('account_code', '111')->sum('credit_amount'));
     }
 }

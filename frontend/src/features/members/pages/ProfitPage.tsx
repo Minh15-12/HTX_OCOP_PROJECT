@@ -284,7 +284,11 @@ export const ProfitPage: React.FC = () => {
         apiPlans={vm.apiPlans}
       />
 
-      <SurplusReconciliationCard planData={planData} />
+      <SurplusReconciliationCard
+        planData={planData}
+        canManageSurplus={vm.canManageSurplus}
+        onNotify={vm.triggerToast}
+      />
 
       {/* MAIN ALLOCATION TABLE */}
       {vm.isLoadingDetail ? (
