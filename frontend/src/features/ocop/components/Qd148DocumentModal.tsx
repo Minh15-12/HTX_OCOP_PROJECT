@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { exportSheetsToExcel } from '@/utils/exportUtils';
 import { X, Printer, FileText, Download, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { OcopDossier, EvidenceItem } from '../../../services/ocopService';
+import { buildCriteriaGroupsFromDossier } from '../utils/dynamicCriteriaHelper';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
 import { BieuMau01PrintView } from './print/BieuMau01PrintView';
@@ -98,26 +99,38 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
       ];
       // Sheet 1 prepared for exceljs export
 
-      // Sheet 2: BIỂU 02 - TỰ ĐÁNH GIÁ
+      const dynamicGroups = buildCriteriaGroupsFromDossier((dossier as any).criteriaVersionDetail);
+      const versionCodeLabel =
+        (dossier as any).criteriaVersionDetail?.version_code || 'QĐ 148 & QĐ 1489';
+      const dynamicTotalScore = dynamicGroups.reduce(
+        (sum, grp) => sum + grp.indicators.reduce((s, ind) => s + Number(scores[ind.code] ?? 0), 0),
+        0
+      );
+      const dynamicTotalMax = dynamicGroups.reduce((sum, grp) => sum + grp.maxScore, 0) || 100;
+
+      // Sheet 2: BIỂU 02 - TỰ ĐÁNH GIÁ (đọc động theo phiên bản bộ tiêu chí của hồ sơ)
       const s2: any[][] = [
-        ['BIỂU SỐ 02: BÁO CÁO TỰ ĐÁNH GIÁ SẢN PHẨM OCOP (QĐ 148 & QĐ 1489)'],
+        [`BIỂU SỐ 02: BÁO CÁO TỰ ĐÁNH GIÁ SẢN PHẨM OCOP (${versionCodeLabel})`],
         ['Chủ thể', dossier.subjectName],
         ['Sản phẩm', dossier.productName],
-        ['Tổng điểm tự chấm', `${dossier.totalScore ?? 0} / 100 điểm`],
+        ['Phiên bản bộ tiêu chí', versionCodeLabel],
+        ['Tổng điểm tự chấm', `${(dynamicTotalScore > 0 ? dynamicTotalScore : dossier.totalScore ?? 0).toFixed(1)} / ${dynamicTotalMax.toFixed(1)} điểm`],
         [],
-        ['Mã tiêu chí', 'Nội dung chỉ tiêu', 'Điểm tự chấm', 'Căn cứ giải trình'],
-        ['TC-A.1.1', 'Nguồn nguyên liệu địa phương', scores['TC-A.1.1'] ?? 0, explanations['TC-A.1.1'] || ''],
-        ['TC-A.2.1', 'Quy mô sản xuất & lao động', scores['TC-A.2.1'] ?? 0, explanations['TC-A.2.1'] || ''],
-        ['TC-A.3.1', 'Liên kết chuỗi giá trị', scores['TC-A.3.1'] ?? 0, explanations['TC-A.3.1'] || ''],
-        ['TC-A.4.1', 'Bảo vệ môi trường', scores['TC-A.4.1'] ?? 0, explanations['TC-A.4.1'] || ''],
-        ['TC-B.1.1', 'Câu chuyện sản phẩm', scores['TC-B.1.1'] ?? 0, explanations['TC-B.1.1'] || ''],
-        ['TC-B.1.2', 'Bao bì, nhãn mác', scores['TC-B.1.2'] ?? 0, explanations['TC-B.1.2'] || ''],
-        ['TC-B.2.1', 'Xúc tiến thương mại', scores['TC-B.2.1'] ?? 0, explanations['TC-B.2.1'] || ''],
-        ['TC-C.1.1', 'Chất lượng cảm quan & dinh dưỡng', scores['TC-C.1.1'] ?? 0, explanations['TC-C.1.1'] || ''],
-        ['TC-C.2.1', 'An toàn thực phẩm', scores['TC-C.2.1'] ?? 0, explanations['TC-C.2.1'] || ''],
-        ['TC-C.2.2', 'Kiểm nghiệm định kỳ & cách ly PHI', scores['TC-C.2.2'] ?? 0, explanations['TC-C.2.2'] || ''],
-        ['TC-C.3.1', 'Tính độc đáo sản phẩm', scores['TC-C.3.1'] ?? 0, explanations['TC-C.3.1'] || ''],
+        ['Mã tiêu chí', 'Nội dung chỉ tiêu', 'Điểm tối đa', 'Điểm tự chấm', 'Căn cứ giải trình'],
       ];
+      dynamicGroups.forEach((grp) => {
+        const grpActual = grp.indicators.reduce((s, ind) => s + Number(scores[ind.code] ?? 0), 0);
+        s2.push([grp.code, grp.fullName || grp.name, grp.maxScore, Number(grpActual.toFixed(1)), '']);
+        grp.indicators.forEach((ind) => {
+          s2.push([
+            ind.code,
+            `${ind.name}${ind.isMandatory ? ' (*)' : ''}`,
+            ind.maxScore,
+            scores[ind.code] ?? 0,
+            explanations[ind.code] || '',
+          ]);
+        });
+      });
       // Sheet 2 prepared for exceljs export
 
       // Sheet 3: BIỂU 03 - XÁC NHẬN UBND XÃ
@@ -159,7 +172,7 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
       await exportSheetsToExcel(
         [
           { name: '01_DANG_KY', rows: s1, colWidths: [25, 60] },
-          { name: '02_TU_DANH_GIA', rows: s2, colWidths: [15, 40, 18, 50] },
+          { name: '02_TU_DANH_GIA', rows: s2, colWidths: [15, 42, 14, 16, 50] },
           { name: '03_UBND_XA', rows: s3, colWidths: [8, 45, 70] },
           { name: '04_MINH_CHUNG_SHA256', rows: s4, colWidths: [6, 40, 20, 15, 30, 68, 12] },
         ],
@@ -188,18 +201,21 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
     ];
 
     if (activeForm === 'bieu02' || activeForm === 'phieucham') {
-      rows.push(['Mã tiêu chí', 'Nội dung chỉ tiêu', 'Điểm tự chấm / Điểm HĐ', 'Ghi chú']);
-      rows.push(['TC-A.1.1', 'Nguồn nguyên liệu địa phương', scores['TC-A.1.1'] ?? 0, '']);
-      rows.push(['TC-A.2.1', 'Quy mô sản xuất', scores['TC-A.2.1'] ?? 0, '']);
-      rows.push(['TC-A.3.1', 'Liên kết chuỗi giá trị', scores['TC-A.3.1'] ?? 0, '']);
-      rows.push(['TC-A.4.1', 'Bảo vệ môi trường', scores['TC-A.4.1'] ?? 0, '']);
-      rows.push(['TC-B.1.1', 'Câu chuyện sản phẩm', scores['TC-B.1.1'] ?? 0, '']);
-      rows.push(['TC-B.1.2', 'Bao bì, nhãn mác', scores['TC-B.1.2'] ?? 0, '']);
-      rows.push(['TC-B.2.1', 'Xúc tiến thương mại', scores['TC-B.2.1'] ?? 0, '']);
-      rows.push(['TC-C.1.1', 'Chất lượng cảm quan & dinh dưỡng', scores['TC-C.1.1'] ?? 0, '']);
-      rows.push(['TC-C.2.1', 'An toàn thực phẩm', scores['TC-C.2.1'] ?? 0, '']);
-      rows.push(['TC-C.2.2', 'Kiểm nghiệm định kỳ', scores['TC-C.2.2'] ?? 0, '']);
-      rows.push(['TC-C.3.1', 'Tính độc đáo sản phẩm', scores['TC-C.3.1'] ?? 0, '']);
+      const dynamicGroups = buildCriteriaGroupsFromDossier((dossier as any).criteriaVersionDetail);
+      rows.push(['Mã tiêu chí', 'Nội dung chỉ tiêu', 'Điểm tối đa', 'Điểm tự chấm / Điểm HĐ', 'Căn cứ giải trình / Ghi chú']);
+      dynamicGroups.forEach((grp) => {
+        const grpActual = grp.indicators.reduce((s, ind) => s + Number(scores[ind.code] ?? 0), 0);
+        rows.push([grp.code, grp.fullName || grp.name, grp.maxScore, Number(grpActual.toFixed(1)), '']);
+        grp.indicators.forEach((ind) => {
+          rows.push([
+            ind.code,
+            `${ind.name}${ind.isMandatory ? ' (*)' : ''}`,
+            ind.maxScore,
+            scores[ind.code] ?? 0,
+            explanations[ind.code] || '',
+          ]);
+        });
+      });
     } else if (activeForm === 'bangtonghop') {
       rows.push(['STT', 'Họ tên thành viên Hội đồng', 'Chức vụ', 'Điểm chấm', 'Đề xuất phân hạng']);
       for (let i = 1; i <= 7; i++) rows.push([i, '', '', '', '']);
