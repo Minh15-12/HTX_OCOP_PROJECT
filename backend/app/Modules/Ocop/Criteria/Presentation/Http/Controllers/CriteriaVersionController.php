@@ -6,6 +6,10 @@ use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Storage;
+use App\Shared\Domain\Exceptions\DomainException;
+use Modules\Ocop\Criteria\Application\Services\CriteriaDocumentImportService;
+use Symfony\Component\HttpFoundation\Response;
 use Modules\Ocop\Criteria\Application\DTOs\CreateCriteriaVersionDTO;
 use Modules\Ocop\Criteria\Application\DTOs\UpdateCriteriaVersionDTO;
 use Modules\Ocop\Criteria\Application\Services\CriteriaVersionService;
@@ -134,6 +138,60 @@ class CriteriaVersionController extends BaseController
             message: 'Nhân bản phiên bản bộ tiêu chí thành bản nháp thành công',
             status: 201
         );
+    }
+
+    /**
+     * BE-05: nhập bộ tiêu chí từ tệp Word (.docx) thành một bản nháp.
+     */
+    public function importDocument(Request $request, CriteriaDocumentImportService $importService): JsonResponse
+    {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền nhập bộ tiêu chí OCOP từ tệp', status: 403);
+        }
+
+        $validated = $request->validate([
+            'file' => ['required', 'file', 'max:10240'],
+            'version_code' => ['required', 'string', 'max:100'],
+            'name' => ['required', 'string', 'max:255'],
+            'effective_from' => ['nullable', 'date'],
+            'effective_to' => ['nullable', 'date'],
+        ]);
+
+        $result = $importService->importDocx(
+            file: $request->file('file'),
+            versionCode: $validated['version_code'],
+            name: $validated['name'],
+            effectiveFrom: $validated['effective_from'] ?? null,
+            effectiveTo: $validated['effective_to'] ?? null
+        );
+
+        return $this->success(
+            data: new CriteriaVersionResource($result['version']),
+            message: 'Đã bóc tách tệp thành bản nháp bộ tiêu chí, vui lòng đối chiếu và chỉnh sửa',
+            meta: ['warnings' => $result['warnings']],
+            status: 201
+        );
+    }
+
+    /**
+     * Tải về tệp gốc đã dùng để nhập, phục vụ đối chiếu Split-View.
+     */
+    public function sourceDocument(string $id): Response
+    {
+        if (!Gate::allows('OCOP_CRITERIA.READ') && !Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem tệp gốc của bộ tiêu chí OCOP', status: 403);
+        }
+
+        $version = $this->versionService->getVersionById($id);
+        $import = is_array($version->source_reference) ? ($version->source_reference['import'] ?? null) : null;
+        $disk = is_array($import) ? (string) ($import['disk'] ?? '') : '';
+        $path = is_array($import) ? (string) ($import['path'] ?? '') : '';
+
+        if ($disk === '' || $path === '' || !Storage::disk($disk)->exists($path)) {
+            throw new DomainException('Phiên bản này không có tệp gốc đính kèm', 'CRITERIA_SOURCE_NOT_FOUND', null, 404);
+        }
+
+        return Storage::disk($disk)->download($path, (string) ($import['original_name'] ?? 'bo-tieu-chi.docx'));
     }
 
     public function archive(string $id): JsonResponse

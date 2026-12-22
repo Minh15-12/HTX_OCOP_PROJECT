@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Award, ShieldCheck, Landmark, Layers, Copy, Edit3, Send, Loader2, Trash2, Archive, Plus } from 'lucide-react';
+import { Award, ShieldCheck, Landmark, Layers, Copy, Edit3, Send, Loader2, Trash2, Archive, Plus, FileUp } from 'lucide-react';
 import { PageHeader } from '@/layouts/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -23,6 +23,7 @@ import {
   starRangeSubtitle,
 } from '../utils/starRuleLabels';
 import { SubProductSetSelector } from '../components/criteria/SubProductSetSelector';
+import { CriteriaImportModal } from '../components/criteria/CriteriaImportModal';
 import { CriteriaGroupCard } from '../components/criteria/CriteriaGroupCard';
 import {
   CriteriaVersionFormValues,
@@ -63,6 +64,7 @@ export const CriteriaPage: React.FC = () => {
   const [selectedSubSetId, setSelectedSubSetId] = useState<string>('sp-01');
   const [selectedVersionId, setSelectedVersionId] = useState<string>('');
   const [modalMode, setModalMode] = useState<'CLONE' | 'EDIT' | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const activeSubSet =
@@ -368,6 +370,18 @@ export const CriteriaPage: React.FC = () => {
         subtitle={`Cấu trúc cây chỉ tiêu, thang điểm (${starRangeSubtitle()}) và phân cấp 2 cấp Hội đồng theo QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg`}
       />
 
+      {canManageCriteria && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer bg-sky-50 border-sky-200 text-sky-900"
+          >
+            <FileUp className="w-3.5 h-3.5" /> Nhập từ PDF / Word
+          </button>
+        </div>
+      )}
+
       {/* Council Levels Header Cards phân cấp theo QĐ 1489/QĐ-TTg (bãi bỏ cấp Huyện) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {councilLevelCards.map((cl) => (
@@ -528,6 +542,15 @@ export const CriteriaPage: React.FC = () => {
         isLoading={removeMutation.isPending || publishMutation.isPending}
         onClose={() => setPending(null)}
         onConfirm={runPending}
+      />
+
+      <CriteriaImportModal
+        isOpen={importOpen}
+        onClose={() => setImportOpen(false)}
+        onOpenDraft={(id) => {
+          setSelectedVersionId(id);
+          setSelectedSubSetId('sp-01');
+        }}
       />
 
       <CriteriaVersionManageModal
