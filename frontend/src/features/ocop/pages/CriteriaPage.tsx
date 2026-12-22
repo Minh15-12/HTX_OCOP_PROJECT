@@ -55,7 +55,7 @@ interface CouncilLevelApiItem {
 export const CriteriaPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { hasRole } = useAuthStore();
-  const canManageCriteria = hasRole(['CRITERIA_ADMIN']);
+  const canManageCriteria = hasRole(['CRITERIA_ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER']);
   const { showToast } = useToast();
   const [nodeTarget, setNodeTarget] = useState<NodeTarget | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -247,9 +247,9 @@ export const CriteriaPage: React.FC = () => {
           is_mandatory: Boolean(ind.is_mandatory ?? ind.mandatory),
         }));
         const computedCritMax =
-          c.max_score !== undefined && c.max_score !== null
-            ? Number(c.max_score)
-            : indicators.reduce((s: number, i: any) => s + i.max_score, 0);
+          indicators.length > 0
+            ? indicators.reduce((s: number, i: any) => s + i.max_score, 0)
+            : Number(c.max_score ?? 0);
         return {
           id: String(c.id),
           code: String(c.code),

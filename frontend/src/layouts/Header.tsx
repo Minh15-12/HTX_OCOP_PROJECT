@@ -17,7 +17,19 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
-  const { user, logout } = useAuthStore();
+  const { user, logout, hasRole } = useAuthStore();
+  const canReadCropSeasons = hasRole([
+    'SYSTEM_ADMIN',
+    'HTX_OWNER',
+    'HTX_DIRECTOR',
+    'HTX_SUPERVISOR',
+    'HTX_STAFF',
+    'HTX_MEMBER',
+    'AGRICULTURE_OFFICER',
+    'ACCOUNTANT',
+    'STOREKEEPER',
+    'OCOP_PREPARER',
+  ]);
   const navigate = useNavigate();
   const { selectedSeasonId, setSelectedSeasonId } = useCropSeasonContextStore();
   const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
@@ -39,6 +51,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
   const { data: headerSeasons = [] } = useQuery<CropSeason[]>({
     queryKey: ['cropSeasons'],
     queryFn: () => fetchCropSeasons().catch(() => []),
+    enabled: canReadCropSeasons,
     staleTime: 60000,
   });
 

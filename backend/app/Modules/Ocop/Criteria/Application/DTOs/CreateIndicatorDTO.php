@@ -15,7 +15,7 @@ class CreateIndicatorDTO extends BaseDTO
         public readonly bool $mandatory = false,
         public readonly ?array $evidenceRequirement = null,
         public readonly ?array $scoringOptions = null,
-        public readonly int $displayOrder = 0
+        public readonly ?int $displayOrder = null
     ) {}
 
     public static function fromArray(array $data): self
@@ -29,7 +29,9 @@ class CreateIndicatorDTO extends BaseDTO
             mandatory: isset($data['mandatory']) ? (bool) $data['mandatory'] : false,
             scoringOptions: $data['scoring_options'] ?? null,
             evidenceRequirement: isset($data['evidence_requirement']) && is_array($data['evidence_requirement']) ? $data['evidence_requirement'] : null,
-            displayOrder: isset($data['display_order']) ? (int) $data['display_order'] : 0
+            displayOrder: array_key_exists('display_order', $data) && $data['display_order'] !== null
+                ? (int) $data['display_order']
+                : null
         );
     }
 }

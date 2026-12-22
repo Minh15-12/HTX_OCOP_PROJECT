@@ -6,6 +6,7 @@ use App\Shared\Domain\Exceptions\DomainException;
 use App\Shared\Infrastructure\Security\MalwareScanGuard;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
@@ -171,6 +172,10 @@ class CriteriaDocumentImportService
         try {
             $phpWord = IOFactory::load($path, 'Word2007');
         } catch (\Throwable $e) {
+            Log::warning('Failed to parse OCOP criteria DOCX file', [
+                'exception' => get_class($e),
+                'message' => $e->getMessage(),
+            ]);
             throw new DomainException('Không đọc được nội dung tệp Word', 'INVALID_IMPORT_FILE', null, 422);
         }
 
@@ -544,7 +549,9 @@ class CriteriaDocumentImportService
 
     private function normalizeSpace(string $text): string
     {
-        return trim((string) preg_replace('/\s+/u', ' ', $text));
+        $decoded = html_entity_decode($text, ENT_QUOTES | ENT_XML1, 'UTF-8');
+
+        return trim((string) preg_replace('/\s+/u', ' ', $decoded));
     }
 
     private function cleanCode(string $code): string

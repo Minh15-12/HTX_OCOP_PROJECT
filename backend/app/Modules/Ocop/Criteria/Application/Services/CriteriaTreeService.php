@@ -60,13 +60,17 @@ class CriteriaTreeService
             throw new DomainException("Mã nhóm tiêu chí [{$dto->code}] đã tồn tại trong phiên bản này", 'DUPLICATE_GROUP_CODE', null, 409);
         }
 
+        $displayOrder = $dto->displayOrder ?? (
+            ((int) (CriteriaGroupModel::where('criteria_version_id', $versionModel->id)->max('display_order') ?? 0)) + 1
+        );
+
         $groupEntity = new CriteriaGroup(
             id: (string) Str::uuid(),
             criteriaVersionId: $versionModel->id,
             code: $dto->code,
             name: $dto->name,
             description: $dto->description,
-            displayOrder: $dto->displayOrder
+            displayOrder: $displayOrder
         );
 
         $group = CriteriaGroupModel::create([
@@ -118,6 +122,10 @@ class CriteriaTreeService
         );
         $versionEntity->assertEditable();
 
+        $displayOrder = $dto->displayOrder ?? (
+            ((int) (CriterionModel::where('criteria_group_id', $group->id)->max('display_order') ?? 0)) + 1
+        );
+
         $criterionEntity = new Criterion(
             id: (string) Str::uuid(),
             criteriaGroupId: $group->id,
@@ -126,7 +134,7 @@ class CriteriaTreeService
             description: $dto->description,
             maxScore: $dto->maxScore,
             mandatory: $dto->mandatory,
-            displayOrder: $dto->displayOrder
+            displayOrder: $displayOrder
         );
 
         $criterion = CriterionModel::create([
@@ -187,6 +195,10 @@ class CriteriaTreeService
             throw new DomainException("Mã chỉ tiêu [{$dto->code}] đã tồn tại trong tiêu chí này", 'DUPLICATE_INDICATOR_CODE', null, 409);
         }
 
+        $displayOrder = $dto->displayOrder ?? (
+            ((int) (IndicatorModel::where('criterion_id', $criterion->id)->max('display_order') ?? 0)) + 1
+        );
+
         $indicatorEntity = new Indicator(
             id: (string) Str::uuid(),
             criterionId: $criterion->id,
@@ -196,7 +208,7 @@ class CriteriaTreeService
             maxScore: $dto->maxScore,
             mandatory: $dto->mandatory,
             evidenceRequirement: $dto->evidenceRequirement,
-            displayOrder: $dto->displayOrder
+            displayOrder: $displayOrder
         );
 
         $this->assertScoringOptions($dto->scoringOptions, $dto->maxScore);
@@ -213,6 +225,8 @@ class CriteriaTreeService
             'scoring_options' => $dto->scoringOptions,
             'display_order' => $indicatorEntity->displayOrder,
         ]);
+
+        $this->syncCriterionMaxScore($criterion);
 
         $this->auditService->log(
             action: 'INDICATOR_CREATED',
@@ -272,6 +286,9 @@ class CriteriaTreeService
 
         if (!empty($updates)) {
             $indicator->update($updates);
+            if (array_key_exists('max_score', $updates)) {
+                $this->syncCriterionMaxScore($indicator->criterion);
+            }
 
             $this->auditService->log(
                 action: 'INDICATOR_UPDATED',
@@ -479,8 +496,10 @@ class CriteriaTreeService
         $versionEntity->assertEditable();
 
         $before = $indicator->toArray();
+        $criterion = $indicator->criterion;
 
         $indicator->delete();
+        $this->syncCriterionMaxScore($criterion);
 
         $this->auditService->log(
             action: 'INDICATOR_DELETED',
@@ -497,6 +516,15 @@ class CriteriaTreeService
             if ((float) $option['score'] > $maxScore) {
                 throw new DomainException('Mức điểm lựa chọn không được vượt điểm tối đa của chỉ tiêu', 'INVALID_SCORING_OPTION', null, 400);
             }
+        }
+    }
+
+    private function syncCriterionMaxScore(CriterionModel $criterion): void
+    {
+        $count = IndicatorModel::where('criterion_id', $criterion->id)->count();
+        if ($count > 0) {
+            $sum = round((float) IndicatorModel::where('criterion_id', $criterion->id)->sum('max_score'), 2);
+            $criterion->update(['max_score' => $sum]);
         }
     }
 }

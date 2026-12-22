@@ -15,6 +15,29 @@ OCOP_QD148_CRITERIA_DATA.forEach((group) => {
 });
 
 /**
+ * Chuẩn hóa trường `evidence_requirement` (có thể là chuỗi hoặc object JSON từ PostgreSQL) thành chuỗi dễ đọc.
+ */
+export function extractEvidenceRequirementText(raw: unknown): string {
+  if (raw === null || raw === undefined) return '';
+  if (typeof raw === 'string') return raw.trim();
+  if (Array.isArray(raw)) {
+    return raw.map(extractEvidenceRequirementText).filter(Boolean).join('; ');
+  }
+  if (typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    const candidate = obj.description ?? obj.summary ?? obj.text ?? obj.label ?? obj.name;
+    if (typeof candidate === 'string' && candidate.trim() !== '') {
+      return candidate.trim();
+    }
+    if (Array.isArray(obj.required)) {
+      return obj.required.map(extractEvidenceRequirementText).filter(Boolean).join('; ');
+    }
+    return '';
+  }
+  return String(raw).trim();
+}
+
+/**
  * Đọc `scoring_options` do API trả về cho một chỉ tiêu (mức điểm chi tiết do quản trị viên cấu hình).
  * Trả về null nếu chỉ tiêu không có cấu hình hợp lệ để dùng mức điểm mặc định.
  */
@@ -62,11 +85,14 @@ export function buildCriteriaGroupsFromDossier(criteriaVersionDetail: any): Crit
         const isMandatory = Boolean(ind.is_mandatory ?? ind.mandatory);
         const template = STATIC_INDICATOR_MAP[code];
 
+        const evidenceText = extractEvidenceRequirementText(ind.evidence_requirement);
+        const descriptionText = typeof ind.description === 'string' ? ind.description.trim() : '';
+
         const defaultOptions = [
           {
             score: maxScore,
             label: `Đạt mức tối đa (${maxScore.toFixed(1)}đ)`,
-            description: String(ind.evidence_requirement || ind.description || 'Đáp ứng đầy đủ yêu cầu chỉ tiêu.'),
+            description: evidenceText || descriptionText || 'Đáp ứng đầy đủ yêu cầu chỉ tiêu.',
             farmerNote: 'Chọn mức này khi đã có đầy đủ minh chứng hợp lệ.',
           },
           {
@@ -95,9 +121,9 @@ export function buildCriteriaGroupsFromDossier(criteriaVersionDetail: any): Crit
           mandatoryReason: template?.mandatoryReason,
           plainExplanation: template?.plainExplanation || {
             term: String(ind.name || code),
-            explanation: String(ind.description || ind.evidence_requirement || 'Đánh giá theo bộ tiêu chí OCOP hiện hành.'),
+            explanation: descriptionText || evidenceText || 'Đánh giá theo bộ tiêu chí OCOP hiện hành.',
             farmerAdvice: 'Chuẩn bị đầy đủ tài liệu minh chứng còn hiệu lực để đạt điểm tối đa.',
-            exampleEvidence: String(ind.evidence_requirement || 'Hồ sơ/tài liệu chứng minh hợp lệ'),
+            exampleEvidence: evidenceText || 'Hồ sơ/tài liệu chứng minh hợp lệ',
           },
           options:
             parseApiScoringOptions(ind.scoring_options, maxScore) ??

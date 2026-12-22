@@ -221,7 +221,7 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
           </div>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <section className="border border-slate-200 rounded-xl overflow-hidden">
             <h4 className="px-3 py-2 bg-slate-50 border-b text-xs font-black flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5" /> Nội dung trong tệp gốc

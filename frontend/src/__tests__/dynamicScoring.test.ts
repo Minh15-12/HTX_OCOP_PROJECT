@@ -8,6 +8,7 @@ import {
 import {
   buildCriteriaGroupsFromDossier,
   calculateDynamicOcopScores,
+  extractEvidenceRequirementText,
 } from '@/features/ocop/utils/dynamicCriteriaHelper';
 import { calculateScoresForGroups, safePercent } from '@/features/ocop/utils/ocopScoring';
 
@@ -301,6 +302,45 @@ describe('gợi ý và mức điểm của chỉ tiêu', () => {
       );
       expect(groups[0].indicators[0].options.map((o) => o.score)).toEqual([10, 5, 0]);
     });
+  });
+  it('chuyển hóa evidence_requirement dạng object JSON thành mô tả sạch, không hiện [object Object]', () => {
+    expect(
+      extractEvidenceRequirementText({
+        type: 'FARM_PLOT_OR_LAND_USE',
+        description: 'Bản đồ số vùng trồng và giấy chứng nhận quyền sử dụng đất',
+      })
+    ).toBe('Bản đồ số vùng trồng và giấy chứng nhận quyền sử dụng đất');
+
+    const groups = buildCriteriaGroupsFromDossier({
+      groups: [
+        {
+          code: 'GA',
+          name: 'Phần A',
+          criteria: [
+            {
+              code: 'TC-A.4',
+              name: 'Câu chuyện sản phẩm',
+              indicators: [
+                {
+                  code: 'TC-A.4.1',
+                  name: 'Câu chuyện sản phẩm',
+                  max_score: 10,
+                  mandatory: false,
+                  evidence_requirement: {
+                    type: 'STORY_DOC',
+                    description: 'Văn bản câu chuyện sản phẩm gắn văn hóa Đà Lạt',
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const optDesc = groups[0].indicators[0].options[0].description;
+    expect(optDesc).not.toContain('[object Object]');
+    expect(optDesc).toBe('Văn bản câu chuyện sản phẩm gắn văn hóa Đà Lạt');
   });
 });
 

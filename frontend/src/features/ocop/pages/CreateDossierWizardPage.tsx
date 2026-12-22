@@ -3,10 +3,11 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { ArrowLeft, Star, Award, AlertCircle, Layers } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
-import { 
-  DEFAULT_SUGGESTED_SCORES, 
-  calculateOcopScores 
-} from '../data/ocopQd148Data';
+import { DEFAULT_SUGGESTED_SCORES } from '../data/ocopQd148Data';
+import {
+  buildCriteriaGroupsFromDossier,
+  calculateDynamicOcopScores,
+} from '../utils/dynamicCriteriaHelper';
 import { UploadedEvidence, WizardFormData } from '../components/wizard/wizardTypes';
 import { WizardStepper } from '../components/wizard/WizardStepper';
 import { WizardGeneralStep } from '../components/wizard/WizardGeneralStep';
@@ -135,10 +136,46 @@ export const CreateDossierWizardPage: React.FC = () => {
     setSelectedVersionId((prev) => pickDefaultVersionId(issuableVersions, prev));
   }, [issuableVersions]);
 
+  const { data: selectedVersionDetail } = useQuery({
+    queryKey: ['criteria-version-detail', selectedVersionId],
+    enabled: Boolean(selectedVersionId),
+    queryFn: async () => {
+      const res: any = await apiClient.get(`/ocop/criteria-versions/${selectedVersionId}`);
+      return res?.data || res;
+    },
+  });
+
+  const criteriaGroups = useMemo(
+    () => buildCriteriaGroupsFromDossier(selectedVersionDetail),
+    [selectedVersionDetail]
+  );
+
   // Empty Evidences & Scores State (Truthful Initial Data State)
   const [evidences, setEvidences] = useState<UploadedEvidence[]>([]);
   const [scores, setScores] = useState<Record<string, number>>({});
   const [smartAppliedNotification, setSmartAppliedNotification] = useState<string | null>(null);
+
+  // Khi đổi phiên bản tiêu chí, loại bỏ mã không còn tồn tại và giới hạn điểm theo maxScore mới
+  useEffect(() => {
+    if (!selectedVersionDetail?.groups) return;
+    const maxMap = new Map<string, number>();
+    criteriaGroups.forEach((g) => g.indicators.forEach((ind) => maxMap.set(ind.code, ind.maxScore)));
+    setScores((prev) => {
+      const next: Record<string, number> = {};
+      let changed = false;
+      Object.entries(prev).forEach(([code, val]) => {
+        const max = maxMap.get(code);
+        if (max === undefined) {
+          changed = true;
+          return;
+        }
+        const clamped = Math.min(Math.max(val, 0), max);
+        if (clamped !== val) changed = true;
+        next[code] = clamped;
+      });
+      return changed ? next : prev;
+    });
+  }, [selectedVersionDetail, criteriaGroups]);
 
   // Evidence map for score calculator
   const evidenceCountMap: Record<string, number> = {};
@@ -146,8 +183,11 @@ export const CreateDossierWizardPage: React.FC = () => {
     evidenceCountMap[ev.criterionCode] = (evidenceCountMap[ev.criterionCode] || 0) + 1;
   });
 
-  // Real-time calculation
-  const calculation = calculateOcopScores(scores, evidenceCountMap);
+  // Real-time calculation theo cây tiêu chí thật của phiên bản đã chọn
+  const calculation = useMemo(
+    () => calculateDynamicOcopScores(criteriaGroups, scores, evidenceCountMap),
+    [criteriaGroups, scores, evidences]
+  );
 
   const steps = [
     { num: 1, title: 'Thông tin chung' },
@@ -159,11 +199,21 @@ export const CreateDossierWizardPage: React.FC = () => {
   ];
 
   const handleApplyAllSmartSuggestions = () => {
-    setScores(DEFAULT_SUGGESTED_SCORES);
+    const nextScores: Record<string, number> = {};
+    criteriaGroups.forEach((group) => {
+      group.indicators.forEach((ind) => {
+        const defaultSuggested = DEFAULT_SUGGESTED_SCORES[ind.code];
+        const rawScore =
+          defaultSuggested !== undefined ? Math.min(defaultSuggested, ind.maxScore) : ind.maxScore;
+        nextScores[ind.code] = Number(Math.max(0, rawScore).toFixed(1));
+      });
+    });
+    const nextCalc = calculateDynamicOcopScores(criteriaGroups, nextScores, evidenceCountMap);
+    setScores(nextScores);
     setSmartAppliedNotification(
-      `Đã áp dụng toàn bộ mức điểm gợi ý tối ưu từ dữ liệu vùng trồng, VietGAP và hồ sơ năng lực của ${
+      `Đã áp dụng mức điểm gợi ý theo phiên bản [${selectedVersion?.version_code || 'OCOP'}] cho ${
         activeCooperative?.legal_name || 'HTX'
-      } (Tổng: 98.5đ - 4 Sao OCOP)!`
+      } (Tổng: ${nextCalc.totalScore.toFixed(1)}đ - ${nextCalc.starLabel})!`
     );
     setTimeout(() => {
       setSmartAppliedNotification(null);
@@ -270,13 +320,17 @@ export const CreateDossierWizardPage: React.FC = () => {
         }
       }
 
-      // 6. Lưu từng chỉ tiêu đã chấm vào self-assessments
-      const scoreEntries = Object.entries(scores);
+      // 6. Lưu từng chỉ tiêu đã chấm vào self-assessments (lọc và giới hạn theo đúng cây phiên bản đã chọn)
+      const indicatorMaxMap = new Map<string, number>();
+      criteriaGroups.forEach((g) => g.indicators.forEach((ind) => indicatorMaxMap.set(ind.code, ind.maxScore)));
+      const scoreEntries = Object.entries(scores).filter(([code]) => indicatorMaxMap.has(code));
       for (const [code, val] of scoreEntries) {
+        const maxScore = indicatorMaxMap.get(code) ?? 100;
+        const safeScore = Math.min(Math.max(Number(val) || 0, 0), maxScore);
         await ocopServiceFull.saveSelfAssessment(newDossier.id, {
           indicator_id: code,
-          score: val,
-          explanation: `HTX tự chấm điểm theo QĐ 148 cho chỉ tiêu ${code}`,
+          score: safeScore,
+          explanation: `HTX tự chấm điểm theo bộ tiêu chí ${selectedVersion?.version_code || 'OCOP'} cho chỉ tiêu ${code}`,
         });
       }
 
@@ -469,6 +523,8 @@ export const CreateDossierWizardPage: React.FC = () => {
 
         {currentStep === 4 && (
           <WizardCriteriaStep
+            criteriaGroups={criteriaGroups}
+            versionCode={selectedVersion?.version_code ?? undefined}
             scores={scores}
             onSelectScore={(code, score) => setScores({ ...scores, [code]: score })}
             onApplyAllSmartSuggestions={handleApplyAllSmartSuggestions}

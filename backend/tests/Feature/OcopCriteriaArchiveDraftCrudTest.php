@@ -335,4 +335,38 @@ class OcopCriteriaArchiveDraftCrudTest extends TestCase
         $resp->assertStatus(200);
         $resp->assertJsonPath('data.total_score', 100);
     }
+
+    public function test_new_group_appends_display_order_and_criterion_max_score_syncs_with_indicators(): void
+    {
+        $auth = $this->createAuthUser();
+        $headers = $auth['headers'];
+        $versionId = $this->createDraftVersion($headers, 'OCOP-ORDER-'.Str::random(4));
+        $tree = $this->buildTree($headers, $versionId);
+
+        // Nhóm mới không truyền display_order phải nằm sau nhóm đã có (display_order = max + 1)
+        $g2 = $this->withHeaders($headers)->postJson("/api/v1/ocop/criteria-versions/{$versionId}/groups", [
+            'code' => 'GD',
+            'name' => 'Phần D: Đổi mới sáng tạo',
+        ]);
+        $g2->assertStatus(201);
+        $this->assertGreaterThan(
+            CriteriaGroupModel::findOrFail($tree['groupId'])->display_order,
+            $g2->json('data.display_order')
+        );
+
+        // Hạ điểm chỉ tiêu đầu (60đ -> 50đ, chỉ tiêu còn lại 40đ) -> criterion.max_score tự đồng bộ về 90đ
+        $this->withHeaders($headers)
+            ->patchJson("/api/v1/ocop/indicators/{$tree['indicatorId']}", ['max_score' => 50])
+            ->assertStatus(200);
+        $this->assertEquals(90.0, (float) CriterionModel::findOrFail($tree['criterionId'])->max_score);
+
+        // Thêm chỉ tiêu thứ 3 (+10đ) -> criterion.max_score tự đồng bộ lại 100đ
+        $ind3 = $this->withHeaders($headers)->postJson("/api/v1/ocop/criteria/{$tree['criterionId']}/indicators", [
+            'code' => 'TC-A.1.3',
+            'name' => 'Chỉ tiêu bổ sung',
+            'max_score' => 10,
+        ]);
+        $ind3->assertStatus(201);
+        $this->assertEquals(100.0, (float) CriterionModel::findOrFail($tree['criterionId'])->max_score);
+    }
 }

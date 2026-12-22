@@ -11,7 +11,7 @@ class CreateCriteriaGroupDTO extends BaseDTO
         public readonly string $code,
         public readonly string $name,
         public readonly ?string $description = null,
-        public readonly int $displayOrder = 0
+        public readonly ?int $displayOrder = null
     ) {}
 
     public static function fromArray(array $data): self
@@ -21,7 +21,9 @@ class CreateCriteriaGroupDTO extends BaseDTO
             code: (string) ($data['code'] ?? ''),
             name: (string) ($data['name'] ?? ''),
             description: isset($data['description']) ? (string) $data['description'] : null,
-            displayOrder: isset($data['display_order']) ? (int) $data['display_order'] : 0
+            displayOrder: array_key_exists('display_order', $data) && $data['display_order'] !== null
+                ? (int) $data['display_order']
+                : null
         );
     }
 }

@@ -164,4 +164,16 @@ class CriteriaDocumentImportServiceTest extends TestCase
         $this->expectException(DomainException::class);
         $this->service()->parse($this->makeDocx([['PHẦN A', 'Nhóm A', '', '100']], false));
     }
+
+    public function test_xml_entities_in_cells_are_decoded_cleanly(): void
+    {
+        $result = $this->service()->parse($this->makeDocx([
+            ['PHẦN A', 'Sản phẩm &amp; Cộng đồng', '', '100'],
+            ['TC-A.1', 'Vùng nguyên liệu', '', '100'],
+            ['TC-A.1.1', 'Liên kết chuỗi', 'Hồ sơ WebGIS &amp; bảng kê', '100'],
+        ]));
+
+        $this->assertSame('Sản phẩm & Cộng đồng', $result['groups'][0]['name']);
+        $this->assertSame('Hồ sơ WebGIS & bảng kê', $result['groups'][0]['criteria'][0]['indicators'][0]['evidence']);
+    }
 }
