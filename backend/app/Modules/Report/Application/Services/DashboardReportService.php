@@ -309,7 +309,7 @@ class DashboardReportService
         ];
     }
 
-    public function getOcopAnalyticsSummary(?string $cooperativeId = null): array
+    public function getOcopAnalyticsSummary(?string $cooperativeId = null, ?string $criteriaVersionId = null): array
     {
         $tenantContext = app(TenantContext::class);
         $user = auth()->user();
@@ -337,6 +337,7 @@ class DashboardReportService
         $apps = $appsQuery->select(
             'ocop_applications.id',
             'ocop_applications.application_number',
+            'ocop_applications.criteria_version_id',
             'ocop_applications.status',
             'ocop_applications.submitted_at',
             'products.product_code',
@@ -345,6 +346,50 @@ class DashboardReportService
         )->get();
 
         $appIds = $apps->pluck('id')->toArray();
+
+        // Danh sách phiên bản tiêu chí đang có hồ sơ của HTX (cô lập Radar & Gap theo từng phiên bản để tránh trộn trục)
+        $versionCounts = $apps->pluck('criteria_version_id')->filter()->countBy();
+        $availableVersions = $versionCounts->isEmpty()
+            ? collect()
+            : DB::table('criteria_versions')
+                ->whereIn('id', $versionCounts->keys()->all())
+                ->orderByDesc('effective_from')
+                ->get(['id', 'version_code', 'name', 'status', 'effective_from'])
+                ->map(fn ($v) => [
+                    'id' => $v->id,
+                    'version_code' => $v->version_code,
+                    'name' => $v->name,
+                    'status' => $v->status,
+                    'effective_from' => $v->effective_from,
+                    'applications_count' => (int) ($versionCounts[$v->id] ?? 0),
+                ])
+                ->sortByDesc('applications_count')
+                ->values();
+
+        $activeVersionId = null;
+        if ($criteriaVersionId !== null && $criteriaVersionId !== '') {
+            $exists = DB::table('criteria_versions')->where('id', $criteriaVersionId)->exists();
+            if ($exists) {
+                $activeVersionId = $criteriaVersionId;
+            }
+        }
+        if ($activeVersionId === null && $availableVersions->isNotEmpty()) {
+            $activeVersionId = (string) $availableVersions->first()['id'];
+        }
+        if ($activeVersionId === null) {
+            $activeVersionId = DB::table('criteria_versions')
+                ->where('status', 'PUBLISHED')
+                ->orderByDesc('effective_from')
+                ->value('id');
+        }
+
+        $selectedVersionRow = $activeVersionId
+            ? DB::table('criteria_versions')->where('id', $activeVersionId)->first(['id', 'version_code', 'name', 'status'])
+            : null;
+
+        $scopedAppIds = $activeVersionId
+            ? $apps->where('criteria_version_id', $activeVersionId)->pluck('id')->values()->all()
+            : $appIds;
 
         // 2. Metrics & Status breakdown
         $certifiedCount = 0;
@@ -410,14 +455,14 @@ class DashboardReportService
             ];
         }
 
-        // 4. Group Scores (GA, GB, GC) from Self Assessments
-        $groupScores = empty($appIds)
+        // 4. Group Scores scoped strictly to $activeVersionId (không trộn trục 3 nhóm GA/GB/GC với 5 trụ cột P1..P5)
+        $groupScores = empty($scopedAppIds)
             ? collect()
             : DB::table('self_assessments')
                 ->join('indicators', 'self_assessments.indicator_id', '=', 'indicators.id')
                 ->join('criteria', 'indicators.criterion_id', '=', 'criteria.id')
                 ->join('criteria_groups', 'criteria.criteria_group_id', '=', 'criteria_groups.id')
-                ->whereIn('self_assessments.application_id', $appIds)
+                ->whereIn('self_assessments.application_id', $scopedAppIds)
                 ->select(
                     'self_assessments.application_id',
                     'criteria_groups.code as group_code',
@@ -426,7 +471,7 @@ class DashboardReportService
                 ->groupBy('self_assessments.application_id', 'criteria_groups.code')
                 ->get();
 
-        $radarPillars = $this->buildRadarPillars($appIds, $groupScores);
+        $radarPillars = $this->buildRadarPillars($scopedAppIds, $groupScores, $activeVersionId);
 
         // 5. Star Distribution computed from real final decisions
         $threeStarCount = $decisions->whereIn('final_classification', ['THREE_STAR', '3_STAR'])->count();
@@ -438,12 +483,12 @@ class DashboardReportService
             ['star' => '5 sao', 'label' => '5 sao (Quốc gia)', 'count' => $fiveStarCount, 'color' => '#7c3aed'],
         ];
 
-        // 6. Gap Analysis computed dynamically from lowest-scoring self assessments
-        $gapRows = empty($appIds)
+        // 6. Gap Analysis scoped to $scopedAppIds (đồng bộ cùng phiên bản tiêu chí đang chọn)
+        $gapRows = empty($scopedAppIds)
             ? collect()
             : DB::table('self_assessments')
                 ->join('indicators', 'self_assessments.indicator_id', '=', 'indicators.id')
-                ->whereIn('self_assessments.application_id', $appIds)
+                ->whereIn('self_assessments.application_id', $scopedAppIds)
                 ->whereColumn('self_assessments.score', '<', 'indicators.max_score')
                 ->select(
                     'indicators.code as indicator_code',
@@ -484,6 +529,13 @@ class DashboardReportService
 
         return [
             'cooperative_name' => $cooperativeName,
+            'selected_criteria_version' => $selectedVersionRow ? [
+                'id' => $selectedVersionRow->id,
+                'version_code' => $selectedVersionRow->version_code,
+                'name' => $selectedVersionRow->name,
+                'status' => $selectedVersionRow->status,
+            ] : null,
+            'available_criteria_versions' => $availableVersions->all(),
             'summary_metrics' => [
                 'total_products' => $apps->count(),
                 'total_applications' => $apps->count(),
@@ -507,10 +559,12 @@ class DashboardReportService
         ];
     }
 
-    /** Trụ radar theo nhóm thực tế của các phiên bản tiêu chí đang dùng (chưa có hồ sơ thì lấy bản phát hành mới nhất). */
-    private function buildRadarPillars(iterable $appIds, Collection $groupScores): array
+    /** Trụ radar cô lập theo đúng 1 phiên bản tiêu chí (không trộn 3 nhóm QĐ 148 với 5 trụ cột ESG). */
+    private function buildRadarPillars(iterable $appIds, Collection $groupScores, ?string $activeVersionId = null): array
     {
-        $versionIds = DB::table('ocop_applications')->whereIn('id', collect($appIds)->all())->pluck('criteria_version_id')->filter()->unique();
+        $versionIds = $activeVersionId
+            ? collect([$activeVersionId])
+            : DB::table('ocop_applications')->whereIn('id', collect($appIds)->all())->pluck('criteria_version_id')->filter()->unique();
         if ($versionIds->isEmpty()) {
             $versionIds = DB::table('criteria_versions')->where('status', 'PUBLISHED')->orderByDesc('effective_from')->limit(1)->pluck('id');
         }

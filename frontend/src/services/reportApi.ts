@@ -55,8 +55,19 @@ export interface DashboardMetrics {
   };
 }
 
+export interface OcopAnalyticsVersionOption {
+  id: string;
+  version_code: string;
+  name: string;
+  status: string;
+  effective_from?: string | null;
+  applications_count?: number;
+}
+
 export interface OcopAnalyticsData {
   cooperative_name: string;
+  selected_criteria_version?: OcopAnalyticsVersionOption | null;
+  available_criteria_versions?: OcopAnalyticsVersionOption[];
   summary_metrics: {
     total_products: number;
     total_applications: number;
@@ -110,8 +121,9 @@ export interface OcopAnalyticsData {
 }
 
 export const reportApi = {
-  async getOcopAnalytics(): Promise<OcopAnalyticsData> {
-    const res = await apiClient.get<any>('/reports/ocop-analytics');
+  async getOcopAnalytics(criteriaVersionId?: string): Promise<OcopAnalyticsData> {
+    const params = criteriaVersionId ? { criteria_version_id: criteriaVersionId } : undefined;
+    const res = await apiClient.get<any>('/reports/ocop-analytics', { params });
     return res.data?.data || res.data || res;
   },
 

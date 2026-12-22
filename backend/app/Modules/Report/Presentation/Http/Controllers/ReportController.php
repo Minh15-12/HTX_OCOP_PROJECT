@@ -75,7 +75,11 @@ class ReportController extends BaseController
             return $this->error('UNAUTHORIZED_TENANT_ACCESS', 'Bạn không có quyền xem báo cáo của Hợp tác xã khác', status: 403);
         }
 
-        $analytics = $this->dashboardReportService->getOcopAnalyticsSummary($cooperativeId);
+        $criteriaVersionId = $request->filled('criteria_version_id')
+            ? (string) $request->query('criteria_version_id')
+            : null;
+
+        $analytics = $this->dashboardReportService->getOcopAnalyticsSummary($cooperativeId, $criteriaVersionId);
 
         return $this->success(
             data: $analytics,

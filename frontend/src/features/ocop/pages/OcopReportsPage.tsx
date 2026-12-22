@@ -26,15 +26,16 @@ export const OcopReportsPage: React.FC = () => {
   const [isDocModalOpen, setIsDocModalOpen] = useState(false);
   const [selectedDossierForDoc, setSelectedDossierForDoc] = useState<any>(null);
   const [filterStar, setFilterStar] = useState<string>('ALL');
+  const [selectedCriteriaVersionId, setSelectedCriteriaVersionId] = useState<string>('');
 
-  // 1. Fetch Real OCOP Strategic Analytics
+  // 1. Fetch Real OCOP Strategic Analytics (cô lập theo phiên bản bộ tiêu chí)
   const { 
     data: analytics, 
     isLoading: loadingAnalytics, 
     refetch: refetchAnalytics 
   } = useQuery<OcopAnalyticsData>({
-    queryKey: ['ocopAnalytics'],
-    queryFn: () => reportApi.getOcopAnalytics(),
+    queryKey: ['ocopAnalytics', selectedCriteriaVersionId],
+    queryFn: () => reportApi.getOcopAnalytics(selectedCriteriaVersionId || undefined),
   });
 
   // 2. Fetch Real OCOP Dossiers List from Database
@@ -141,6 +142,21 @@ export const OcopReportsPage: React.FC = () => {
             <RefreshCw className="w-4 h-4 text-slate-500" />
             <span className="hidden sm:inline">Làm mới</span>
           </button>
+
+          {(analytics?.available_criteria_versions?.length ?? 0) > 0 && (
+            <select
+              aria-label="Lọc biểu đồ phân tích theo phiên bản bộ tiêu chí"
+              value={selectedCriteriaVersionId || analytics?.selected_criteria_version?.id || ''}
+              onChange={(e) => setSelectedCriteriaVersionId(e.target.value)}
+              className="p-2 bg-emerald-50 border border-emerald-200 rounded-xl text-xs font-bold text-emerald-900 cursor-pointer max-w-[240px]"
+            >
+              {(analytics?.available_criteria_versions || []).map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.version_code} ({v.applications_count ?? 0} HS)
+                </option>
+              ))}
+            </select>
+          )}
 
           <select 
             value={filterStar}
@@ -286,26 +302,23 @@ export const OcopReportsPage: React.FC = () => {
             </ResponsiveContainer>
           </div>
 
-          <div className="grid grid-cols-3 gap-1 pt-1 text-center border-t border-slate-100 text-[10.5px]">
-            <div className="p-1 rounded bg-slate-50">
-              <span className="text-slate-500 block">Phần A</span>
-              <span className="font-mono font-bold text-emerald-800">
-                {radarData[0]?.score ?? 0}/40đ
-              </span>
-            </div>
-            <div className="p-1 rounded bg-slate-50">
-              <span className="text-slate-500 block">Phần B</span>
-              <span className="font-mono font-bold text-emerald-800">
-                {radarData[1]?.score ?? 0}/25đ
-              </span>
-            </div>
-            <div className="p-1 rounded bg-slate-50">
-              <span className="text-slate-500 block">Phần C</span>
-              <span className="font-mono font-bold text-emerald-800">
-                {radarData[2]?.score ?? 0}/35đ
-              </span>
-            </div>
+          <div className="flex flex-wrap gap-1.5 pt-1 text-center border-t border-slate-100 text-[10.5px]">
+            {radarData.map((pillar, idx) => (
+              <div key={`${pillar.subject}-${idx}`} className="flex-1 min-w-[85px] p-1.5 rounded bg-slate-50">
+                <span className="text-slate-500 block break-words whitespace-normal leading-tight">
+                  {pillar.subject}
+                </span>
+                <span className="font-mono font-bold text-emerald-800">
+                  {pillar.score}/{pillar.maxScore}đ
+                </span>
+              </div>
+            ))}
           </div>
+          {analytics?.selected_criteria_version && (
+            <div className="text-[10px] text-slate-500 text-right font-mono">
+              Phiên bản phân tích: <strong className="text-emerald-800">{analytics.selected_criteria_version.version_code}</strong>
+            </div>
+          )}
         </div>
 
         {/* Stacked Bar Chart: Cơ cấu phân hạng sao OCOP */}
