@@ -1257,6 +1257,8 @@ HTML;
             'generated_at' => now(),
         ]);
 
+        $actorUuid = Str::isUuid($requestedBy) ? $requestedBy : null;
+
         $this->auditService->log(
             action: 'OCOP_FORM_DOCX_EXPORTED',
             entityType: 'GeneratedDocument',
@@ -1267,7 +1269,7 @@ HTML;
                 'template_version' => $templateVersion,
                 'checksum' => $checksum,
             ],
-            actorId: $requestedBy,
+            actorId: $actorUuid,
             cooperativeId: $app->cooperative_id
         );
 
