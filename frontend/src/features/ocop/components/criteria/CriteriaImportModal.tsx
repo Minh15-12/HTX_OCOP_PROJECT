@@ -28,9 +28,8 @@ import {
   type ImportedVersion,
   type NewFrameworkInlinePayload,
 } from '../../api/criteriaApi';
-import { OCOP_26_SUB_PRODUCT_SETS } from '../../data/criteriaCatalogData';
 import { buildImportView } from '../../utils/criteriaImportView';
-import { findSubProductSet, normalizeProductGroupCode } from '../../utils/productGroupCode';
+import { normalizeProductGroupCode } from '../../utils/productGroupCode';
 
 interface CriteriaImportModalProps {
   isOpen: boolean;
@@ -145,23 +144,10 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({
 
     if (!versionCodeTouched) {
       if (fwPrefix && productGroupCode) {
-        setVersionCode(`${fwPrefix}-${productGroupCode}`);
+        const normCode = normalizeProductGroupCode(productGroupCode) || productGroupCode.trim();
+        setVersionCode(`${fwPrefix}-${normCode}`);
       } else if (fwPrefix) {
         setVersionCode(`${fwPrefix}-DRAFT`);
-      }
-    }
-
-    if (!nameTouched && productGroupCode) {
-      const sub = findSubProductSet(productGroupCode);
-      if (sub) {
-        const cleanSubName = sub.name.replace(/^Bộ sản phẩm:\s*/i, '');
-        const docLabel =
-          frameworkMode === 'EXISTING'
-            ? activeFramework?.legal_document_number || activeFramework?.code
-            : frameworkMode === 'NEW'
-            ? newFwLegalDoc.trim() || newFwCode.trim()
-            : '';
-        setName(docLabel ? `${cleanSubName} (${docLabel})` : cleanSubName);
       }
     }
   }, [
@@ -595,19 +581,9 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({
                 </div>
               </div>
               <p className="text-sky-900">
-                Hệ thống tự tách theo đúng số lượng bộ có trong tệp Word (không giới hạn số bộ). Bạn có thể giữ nguyên hoặc chỉnh mã Bộ sản phẩm từng dòng; các bản nháp sẽ tạo với mã{' '}
+                Hệ thống tự tách theo đúng số lượng và tên bộ sản phẩm có trong tệp Word (không gán cứng ngành hàng hay số bộ). Bạn có thể giữ nguyên hoặc chỉnh lại mã Bộ sản phẩm từng dòng; các bản nháp sẽ tạo với mã{' '}
                 <code className="font-mono font-bold">{versionCode.trim() || 'PREFIX'}-MÃ_SP</code>.
               </p>
-              <datalist id="ocop-product-group-suggestions">
-                {OCOP_26_SUB_PRODUCT_SETS.map((sub) => {
-                  const code = normalizeProductGroupCode(sub.id) || sub.id;
-                  return (
-                    <option key={sub.id} value={code}>
-                      {sub.name.replace(/^Bộ sản phẩm:\s*/i, '')}
-                    </option>
-                  );
-                })}
-              </datalist>
               <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
                 {detectedSets.map((s) => {
                   const checked = selectedSetIndexes.includes(s.index);
@@ -634,7 +610,6 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({
                       <div className="flex items-center gap-2 shrink-0">
                         <input
                           type="text"
-                          list="ocop-product-group-suggestions"
                           aria-label={`Mã bộ sản phẩm cho mục ${s.index}`}
                           value={currentCode}
                           onChange={(e) =>
@@ -643,7 +618,7 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({
                               [s.index]: e.target.value.toUpperCase(),
                             }))
                           }
-                          placeholder="VD: SP01, SP27..."
+                          placeholder="VD: SP01, NHOM-A..."
                           className="border border-slate-300 rounded-md px-2 py-1 text-[11px] font-mono font-bold bg-slate-50 w-28"
                         />
                         <span
@@ -681,14 +656,14 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({
             </div>
           )}
 
-          {/* Trường hợp 2: Nhập lẻ từng bộ sản phẩm (không giới hạn số bộ) */}
+          {/* Trường hợp 2: Nhập lẻ từng bộ sản phẩm (không áp đặt danh mục cũ) */}
           {!isMultiSet && (
             <div className="space-y-3">
               <div className="space-y-1">
-                <span className="block text-xs font-bold text-slate-700">
-                  3. Mã Bộ sản phẩm áp dụng cho tệp Word này (chọn từ gợi ý hoặc gõ mã mới bất kỳ)
-                </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="block text-xs font-bold text-slate-700 mb-1">
+                    3. Mã Bộ sản phẩm áp dụng (tự nhận từ tiêu đề tệp Word hoặc tự nhập mã bất kỳ)
+                  </span>
                   <input
                     type="text"
                     aria-label="Mã Bộ sản phẩm áp dụng"
@@ -697,41 +672,11 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({
                       setProductGroupCode(e.target.value.toUpperCase());
                       setProductGroupTouched(true);
                       setVersionCodeTouched(false);
-                      setNameTouched(false);
                     }}
-                    placeholder="VD: SP01, SP11, SP27 hoặc mã nhóm mới..."
+                    placeholder="VD: SP01, SP02, NHOM-A, DICH-VU-SO..."
                     className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-bold bg-white"
                   />
-                  <select
-                    aria-label="Chọn nhanh từ danh mục gợi ý QĐ 148"
-                    value={findSubProductSet(productGroupCode) ? normalizeProductGroupCode(productGroupCode) || '' : ''}
-                    onChange={(e) => {
-                      if (!e.target.value) return;
-                      setProductGroupCode(e.target.value);
-                      setProductGroupTouched(true);
-                      setVersionCodeTouched(false);
-                      setNameTouched(false);
-                    }}
-                    className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold bg-slate-50 text-slate-700"
-                  >
-                    <option value="">-- Chọn nhanh từ gợi ý tham chiếu (tùy chọn) --</option>
-                    {OCOP_26_SUB_PRODUCT_SETS.map((sub) => {
-                      const code = normalizeProductGroupCode(sub.id) || sub.id;
-                      const existingVer =
-                        frameworkMode === 'EXISTING' && activeFramework
-                          ? activeFramework.versions.find(
-                              (v) => normalizeProductGroupCode(v.product_group_code) === code
-                            )
-                          : null;
-                      return (
-                        <option key={sub.id} value={code}>
-                          {code} — {sub.name.replace(/^Bộ sản phẩm:\s*/i, '')}
-                          {existingVer ? ` [Đã có: ${existingVer.status}]` : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
+                </label>
               </div>
 
               {existingDraftForSingle && (

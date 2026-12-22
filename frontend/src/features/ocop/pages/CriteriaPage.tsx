@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
@@ -6,10 +6,8 @@ import {
   BookOpen,
   Copy,
   Edit3,
-  Eye,
   FileUp,
   Landmark,
-  Layers,
   Plus,
   Send,
   Trash2,
@@ -24,17 +22,13 @@ import { apiClient } from '@/services/apiClient';
 import { useAuthStore } from '@/stores/authStore';
 import { ScoreProgress } from '../components/criteria/ScoreProgress';
 import { CriteriaNodeModal } from '../components/criteria/CriteriaNodeModal';
-import {
-  CriteriaGroupItem,
-  CriteriaVersionItem,
-  CRITERIA_TREES_BY_CATEGORY,
-} from '../data/criteriaCatalogData';
+import { CriteriaGroupItem, CriteriaVersionItem } from '../data/criteriaCatalogData';
 import {
   centralScoreRange,
   provinceScoreRange,
   starRangeSubtitle,
 } from '../utils/starRuleLabels';
-import { findSubProductSet, normalizeProductGroupCode } from '../utils/productGroupCode';
+import { normalizeProductGroupCode } from '../utils/productGroupCode';
 import { SubProductSetSelector } from '../components/criteria/SubProductSetSelector';
 import { CriteriaImportModal } from '../components/criteria/CriteriaImportModal';
 import { CriteriaGroupCard } from '../components/criteria/CriteriaGroupCard';
@@ -101,19 +95,12 @@ export const CriteriaPage: React.FC = () => {
   const [pending, setPending] = useState<PendingAction | null>(null);
 
   const [selectedFrameworkId, setSelectedFrameworkId] = useState<string>('');
-  const [selectedCategory, setSelectedCategory] = useState<string>('FOOD');
-  const [selectedProductGroupCode, setSelectedProductGroupCode] = useState<string>('SP01');
   const [selectedVersionId, setSelectedVersionId] = useState<string>('');
-  const [showReferenceFallback, setShowReferenceFallback] = useState<boolean>(false);
 
-  const [modalMode, setModalMode] = useState<'CLONE' | 'EDIT' | null>(null);
+  const [modalMode, setModalMode] = useState<'CREATE' | 'CLONE' | 'EDIT' | null>(null);
   const [frameworkModalMode, setFrameworkModalMode] = useState<'CREATE' | 'EDIT' | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [importDefaultProductGroup, setImportDefaultProductGroup] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-
-  const activeProductGroupCode = normalizeProductGroupCode(selectedProductGroupCode) || 'SP01';
-  const activeSubSet = findSubProductSet(activeProductGroupCode);
 
   const { data: councilRes } = useQuery({
     queryKey: ['ocop-council-levels'],
@@ -146,7 +133,7 @@ export const CriteriaPage: React.FC = () => {
     [allVersions]
   );
 
-  // Mặc định chọn Bộ tiêu chí tổng thể mới nhất đang phát hành (ưu tiên QĐ 1489)
+  // Mặc định chọn Bộ tiêu chí tổng thể đang phát hành mới nhất (ưu tiên QĐ 1489)
   const effectiveFrameworkId = useMemo(() => {
     if (selectedFrameworkId === UNASSIGNED_FRAMEWORK_KEY && unassignedVersions.length > 0) {
       return UNASSIGNED_FRAMEWORK_KEY;
@@ -168,68 +155,27 @@ export const CriteriaPage: React.FC = () => {
     [frameworks, effectiveFrameworkId]
   );
 
-  // Gom các phiên bản thuộc Framework đang chọn theo mã Bộ sản phẩm (`SP01`..`SP26`)
-  const versionsByProductGroup = useMemo(() => {
-    if (!activeFramework) return undefined;
-    const map: Record<string, CriteriaFrameworkVersionSummary[]> = {};
-    for (const ver of activeFramework.versions) {
-      const norm = normalizeProductGroupCode(ver.product_group_code);
-      if (!norm) continue;
-      if (!map[norm]) map[norm] = [];
-      map[norm].push(ver);
-    }
-    return map;
-  }, [activeFramework]);
-
-  // Danh sách phiên bản hiển thị cho ngữ cảnh đang chọn
-  const candidateVersions: CriteriaFrameworkVersionSummary[] = useMemo(() => {
+  // Danh sách bộ sản phẩm thực tế thuộc Bộ tiêu chí tổng thể đang xem (100% từ DB, không hardcode ngành hay số bộ)
+  const frameworkVersions: CriteriaFrameworkVersionSummary[] = useMemo(() => {
     if (effectiveFrameworkId === UNASSIGNED_FRAMEWORK_KEY) {
       return unassignedVersions;
     }
-    if (!activeFramework) return [];
-    const matched = versionsByProductGroup?.[activeProductGroupCode] ?? [];
-    if (matched.length > 0) return matched;
-    // Nếu Framework có bản chưa gán product_group_code và người dùng đang chọn đúng nó, vẫn giữ khả năng chọn
-    return activeFramework.versions.filter((v) => !normalizeProductGroupCode(v.product_group_code));
-  }, [effectiveFrameworkId, unassignedVersions, activeFramework, versionsByProductGroup, activeProductGroupCode]);
-
-  const hasDbVersionForSelectedSubSet = useMemo(() => {
-    if (effectiveFrameworkId === UNASSIGNED_FRAMEWORK_KEY) {
-      return unassignedVersions.length > 0;
-    }
-    if (!activeFramework) return false;
-    return (versionsByProductGroup?.[activeProductGroupCode]?.length ?? 0) > 0;
-  }, [effectiveFrameworkId, unassignedVersions, activeFramework, versionsByProductGroup, activeProductGroupCode]);
+    return activeFramework?.versions ?? [];
+  }, [effectiveFrameworkId, unassignedVersions, activeFramework]);
 
   const effectiveVersionId = useMemo(() => {
-    if (selectedVersionId && candidateVersions.some((v) => v.id === selectedVersionId)) {
+    if (selectedVersionId && frameworkVersions.some((v) => v.id === selectedVersionId)) {
       return selectedVersionId;
     }
-    if (effectiveFrameworkId === UNASSIGNED_FRAMEWORK_KEY) {
-      return pickPreferredVersion(unassignedVersions)?.id || '';
-    }
-    const matched = versionsByProductGroup?.[activeProductGroupCode] ?? [];
-    return pickPreferredVersion(matched)?.id || '';
-  }, [
-    selectedVersionId,
-    candidateVersions,
-    effectiveFrameworkId,
-    unassignedVersions,
-    versionsByProductGroup,
-    activeProductGroupCode,
-  ]);
+    return pickPreferredVersion(frameworkVersions)?.id || '';
+  }, [selectedVersionId, frameworkVersions]);
 
   const activeVersionMeta = useMemo(
     () =>
       allVersions.find((v) => v.id === effectiveVersionId) ||
-      (candidateVersions.find((v) => v.id === effectiveVersionId) as CriteriaVersionItem | undefined),
-    [allVersions, candidateVersions, effectiveVersionId]
+      (frameworkVersions.find((v) => v.id === effectiveVersionId) as CriteriaVersionItem | undefined),
+    [allVersions, frameworkVersions, effectiveVersionId]
   );
-
-  // Reset cờ xem tham chiếu khi đổi Bộ sản phẩm hoặc Bộ tổng thể
-  useEffect(() => {
-    setShowReferenceFallback(false);
-  }, [activeProductGroupCode, effectiveFrameworkId]);
 
   const refresh = () =>
     Promise.all([
@@ -248,13 +194,14 @@ export const CriteriaPage: React.FC = () => {
     onSuccess: async (fw) => {
       await refresh();
       setSelectedFrameworkId(fw.id);
+      setSelectedVersionId('');
       setFrameworkModalMode(null);
       setActionFeedback({
         type: 'success',
         text:
           frameworkModalMode === 'EDIT'
             ? `Đã cập nhật Bộ tiêu chí tổng thể [${fw.code}]!`
-            : `Đã tạo Bộ tiêu chí tổng thể [${fw.code}]! Bạn có thể nhập file Word tổng hoặc nhập lẻ từng bộ sản phẩm vào đây.`,
+            : `Đã tạo Bộ tiêu chí tổng thể [${fw.code}]! Bạn có thể nhập file Word tổng, nhập lẻ từng bộ sản phẩm, hoặc tạo thủ công ngay bên dưới.`,
       });
     },
     onError: (err: any) => {
@@ -267,12 +214,23 @@ export const CriteriaPage: React.FC = () => {
 
   const versionMutation = useMutation({
     mutationFn: async (values: CriteriaVersionFormValues) => {
+      if (modalMode === 'CREATE') {
+        const res: any = await apiClient.post('/ocop/criteria-versions', {
+          framework_id: activeFramework?.id ?? null,
+          product_group_code: values.product_group_code || null,
+          version_code: values.version_code,
+          name: values.name,
+          effective_from: values.effective_from || null,
+          effective_to: values.effective_to || null,
+        });
+        return res?.data || res;
+      }
       if (!effectiveVersionId) throw new Error('Chưa chọn phiên bản nguồn');
       if (modalMode === 'CLONE') {
         const res: any = await apiClient.post(`/ocop/criteria-versions/${effectiveVersionId}/clone`, {
           ...values,
           framework_id: activeFramework?.id ?? null,
-          product_group_code: values.product_group_code || activeProductGroupCode,
+          product_group_code: values.product_group_code || null,
         });
         return res?.data || res;
       }
@@ -286,21 +244,15 @@ export const CriteriaPage: React.FC = () => {
     },
     onSuccess: async (data: any) => {
       await refresh();
-      if (data?.product_group_code) {
-        const norm = normalizeProductGroupCode(data.product_group_code);
-        if (norm) {
-          setSelectedProductGroupCode(norm);
-          const found = findSubProductSet(norm);
-          if (found) setSelectedCategory(found.categoryKey);
-        }
-      }
-      if (modalMode === 'CLONE' && data?.id) {
+      if ((modalMode === 'CREATE' || modalMode === 'CLONE') && data?.id) {
         setSelectedVersionId(String(data.id));
       }
       setActionFeedback({
         type: 'success',
         text:
-          modalMode === 'CLONE'
+          modalMode === 'CREATE'
+            ? `Đã tạo bản nháp bộ sản phẩm [${data?.version_code || ''}]!`
+            : modalMode === 'CLONE'
             ? `Đã nhân bản phiên bản [${data?.version_code || ''}] thành bản nháp mới!`
             : 'Đã cập nhật thông tin bản nháp bộ tiêu chí!',
       });
@@ -434,17 +386,14 @@ export const CriteriaPage: React.FC = () => {
     }));
   }, [versionDetailData]);
 
-  const currentCategoryKey =
-    selectedCategory in CRITERIA_TREES_BY_CATEGORY ? selectedCategory : 'FOOD';
   const status = activeVersionMeta?.status;
   const isDraft = status === 'DRAFT';
-
-  // Hiển thị cây DB thật cho MỌI bộ sản phẩm SP01..SP26 đã có phiên bản trong DB
   const showDbTree = Boolean(effectiveVersionId) && dbGroupsTree !== null;
   const canEdit = canManageCriteria && isDraft && Boolean(effectiveVersionId);
   const canEditTree = canEdit && showDbTree;
   const totalScore = totalScoreOf(dbGroupsTree ?? []);
   const publishable = dbGroupsTree !== null && scoreState(totalScore).valid;
+  const canAddToActiveFramework = !activeFramework || activeFramework.status !== 'ARCHIVED';
 
   const handleTreeError = (err: FormattedError) => {
     showToast(err.message, 'error');
@@ -485,6 +434,7 @@ export const CriteriaPage: React.FC = () => {
       if (action.kind === 'deleteVersion') {
         queryClient.removeQueries({ queryKey: ['criteria-version-detail', effectiveVersionId] });
         setSelectedVersionId('');
+        setActionFeedback(null);
         await refresh();
         showToast('Đã xóa bản nháp', 'success');
       } else if (action.kind === 'deleteFramework') {
@@ -493,7 +443,6 @@ export const CriteriaPage: React.FC = () => {
         }
         setSelectedFrameworkId('');
         setSelectedVersionId('');
-        setSelectedProductGroupCode('SP01');
         setActionFeedback(null);
         await refresh();
         showToast('Đã xóa Bộ tiêu chí tổng thể nháp', 'success');
@@ -524,11 +473,6 @@ export const CriteriaPage: React.FC = () => {
   const openNode = (target: NodeTarget) => {
     nodeMutation.reset();
     setNodeTarget(target);
-  };
-
-  const openImportForCurrentContext = (productGroupOverride?: string | null) => {
-    setImportDefaultProductGroup(productGroupOverride ?? null);
-    setImportOpen(true);
   };
 
   const deleteMessage = (target: NodeTarget) => {
@@ -577,7 +521,7 @@ export const CriteriaPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Bộ Tiêu Chí Quốc Gia OCOP"
-        subtitle={`Quản trị theo Bộ tiêu chí tổng thể (Quyết định Nhà nước) & các Bộ sản phẩm chi tiết động (${starRangeSubtitle()})`}
+        subtitle={`Quản trị theo Bộ tiêu chí tổng thể (Quyết định Nhà nước) & các Bộ sản phẩm động theo văn bản hiện hành (${starRangeSubtitle()})`}
       />
 
       {/* Tầng 1: Thanh quản trị Bộ tiêu chí tổng thể (Criteria Frameworks) */}
@@ -599,14 +543,14 @@ export const CriteriaPage: React.FC = () => {
           setActionFeedback(null);
           setFrameworkModalMode('EDIT');
         }}
-        onOpenImport={() => openImportForCurrentContext(null)}
+        onOpenImport={() => setImportOpen(true)}
         onPublishFramework={() => setPending({ kind: 'publishFramework' })}
         onArchiveFramework={() => setPending({ kind: 'archiveFramework' })}
         onDeleteFramework={() => setPending({ kind: 'deleteFramework' })}
         isBusy={actionMutation.isPending || frameworkMutation.isPending}
       />
 
-      {/* Council Levels Header Cards phân cấp theo QĐ 1489/QĐ-TTg (bãi bỏ cấp Huyện) */}
+      {/* Council Levels Header Cards phân cấp theo QĐ 1489/QĐ-TTg */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {councilLevelCards.map((cl) => (
           <Card key={cl.id} className={`p-4 border-l-4 ${cl.badgeColor} transition-all shadow-xs`}>
@@ -624,7 +568,7 @@ export const CriteriaPage: React.FC = () => {
         ))}
       </div>
 
-      {/* Tầng 2: 26 Bộ Sản Phẩm & Cây Tiêu Chí Chi Tiết */}
+      {/* Tầng 2: Danh sách Bộ Sản Phẩm thực tế & Cây Tiêu Chí từ DB */}
       <Card className="p-5">
         {(versionsError || frameworksError) && (
           <div role="alert" className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800">
@@ -644,22 +588,24 @@ export const CriteriaPage: React.FC = () => {
           </div>
         )}
 
-        {/* Bộ chọn Bộ Sản Phẩm động (gắn trạng thái thực tế của Framework đang xem, không giới hạn số bộ) */}
-        {effectiveFrameworkId !== UNASSIGNED_FRAMEWORK_KEY && (
-          <SubProductSetSelector
-            selectedCategory={selectedCategory}
-            setSelectedCategory={setSelectedCategory}
-            selectedProductGroupCode={activeProductGroupCode}
-            onSelectProductGroupCode={(code) => {
-              setSelectedProductGroupCode(code);
-              setSelectedVersionId('');
-            }}
-            versionsByProductGroup={versionsByProductGroup}
-            frameworkName={activeFramework?.code}
-          />
-        )}
+        {/* Bộ chọn Bộ Sản Phẩm 100% động từ DB (không áp đặt 6 ngành hay 26 bộ của QĐ cũ) */}
+        <SubProductSetSelector
+          versions={frameworkVersions}
+          selectedVersionId={effectiveVersionId}
+          onSelectVersion={(id) => {
+            setSelectedVersionId(id);
+            setActionFeedback(null);
+          }}
+          frameworkCode={activeFramework?.code}
+          canManageCriteria={canManageCriteria}
+          canAddToFramework={canAddToActiveFramework}
+          onImportMore={() => setImportOpen(true)}
+          onCreateManual={() => {
+            setActionFeedback(null);
+            setModalMode('CREATE');
+          }}
+        />
 
-        {/* Thanh phiên bản chi tiết cho Bộ sản phẩm đang chọn */}
         {effectiveVersionId && activeVersionMeta ? (
           <>
             <div className="flex flex-wrap items-center justify-between gap-4 border-y border-slate-200/80 py-3.5 mb-4">
@@ -689,79 +635,59 @@ export const CriteriaPage: React.FC = () => {
                 </h3>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {candidateVersions.length > 1 && (
-                  <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
-                    <Layers className="w-3.5 h-3.5 text-slate-500" />
-                    <select
-                      aria-label="Chọn phiên bản của bộ sản phẩm"
-                      value={effectiveVersionId}
-                      onChange={(e) => setSelectedVersionId(e.target.value)}
-                      className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
-                    >
-                      {candidateVersions.map((ver) => (
-                        <option key={ver.id} value={ver.id}>
-                          {ver.version_code} ({ver.status})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-
-                {canManageCriteria && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActionFeedback(null);
-                        setModalMode('CLONE');
-                      }}
-                      className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer bg-emerald-50 border-emerald-200 text-emerald-800"
-                    >
-                      <Copy className="w-3.5 h-3.5" /> Nhân bản (Clone)
-                    </button>
-                    {isDraft && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActionFeedback(null);
-                            setModalMode('EDIT');
-                          }}
-                          className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer bg-amber-50 border-amber-200 text-amber-900"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" /> Sửa bản nháp
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!publishable || publishMutation.isPending}
-                          title={publishable ? '' : 'Tổng điểm phải đúng 100.0đ'}
-                          onClick={() => setPending({ kind: 'publish' })}
-                          className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-emerald-700 border-emerald-700 text-white"
-                        >
-                          <Send className="w-3.5 h-3.5" /> Phát hành
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPending({ kind: 'deleteVersion' })}
-                          className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer bg-rose-50 border-rose-200 text-rose-800"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" /> Xóa bản nháp
-                        </button>
-                      </>
-                    )}
-                    {status === 'PUBLISHED' && (
+              {canManageCriteria && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionFeedback(null);
+                      setModalMode('CLONE');
+                    }}
+                    className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer bg-emerald-50 border-emerald-200 text-emerald-800"
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Nhân bản (Clone)
+                  </button>
+                  {isDraft && (
+                    <>
                       <button
                         type="button"
-                        onClick={() => setPending({ kind: 'archive' })}
-                        className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer bg-slate-50 border-slate-200 text-slate-800"
+                        onClick={() => {
+                          setActionFeedback(null);
+                          setModalMode('EDIT');
+                        }}
+                        className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer bg-amber-50 border-amber-200 text-amber-900"
                       >
-                        <Archive className="w-3.5 h-3.5" /> Lưu trữ
+                        <Edit3 className="w-3.5 h-3.5" /> Sửa bản nháp
                       </button>
-                    )}
-                  </>
-                )}
-              </div>
+                      <button
+                        type="button"
+                        disabled={!publishable || publishMutation.isPending}
+                        title={publishable ? '' : 'Tổng điểm phải đúng 100.0đ'}
+                        onClick={() => setPending({ kind: 'publish' })}
+                        className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-emerald-700 border-emerald-700 text-white"
+                      >
+                        <Send className="w-3.5 h-3.5" /> Phát hành
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPending({ kind: 'deleteVersion' })}
+                        className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer bg-rose-50 border-rose-200 text-rose-800"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Xóa bản nháp
+                      </button>
+                    </>
+                  )}
+                  {status === 'PUBLISHED' && (
+                    <button
+                      type="button"
+                      onClick={() => setPending({ kind: 'archive' })}
+                      className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer bg-slate-50 border-slate-200 text-slate-800"
+                    >
+                      <Archive className="w-3.5 h-3.5" /> Lưu trữ
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {canEdit && dbGroupsTree && <ScoreProgress total={totalScore} />}
@@ -787,7 +713,7 @@ export const CriteriaPage: React.FC = () => {
                   </button>
                 )}
                 {canEditTree && dbGroupsTree.length === 0 && (
-                  <p className="text-xs text-slate-500">Bản nháp chưa có nhóm tiêu chí nào.</p>
+                  <p className="text-xs text-slate-500">Bản nháp chưa có nhóm tiêu chí nào. Bấm "Thêm nhóm" để bắt đầu xây dựng cây tiêu chí.</p>
                 )}
                 {dbGroupsTree.map((group) => (
                   <CriteriaGroupCard
@@ -805,49 +731,38 @@ export const CriteriaPage: React.FC = () => {
             )}
           </>
         ) : (
-          /* Empty State trung thực khi Bộ sản phẩm chưa được nhập vào CSDL của Framework này */
-          <div className="space-y-4">
-            <div className="p-6 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 text-center space-y-3">
-              <BookOpen className="w-8 h-8 text-slate-400 mx-auto" />
-              <div className="space-y-1">
-                <h4 className="text-sm font-black text-slate-800">
-                  Bộ sản phẩm {activeProductGroupCode}
-                  {activeSubSet ? ` (${activeSubSet.name.replace(/^Bộ sản phẩm:\s*/i, '')})` : ''} chưa được nhập
-                  {activeFramework ? ` trong [${activeFramework.code}]` : ''}
-                </h4>
-                <p className="text-xs text-slate-600 max-w-xl mx-auto">
-                  Bạn có thể tải lên tệp Word (<code>.docx</code>) riêng cho bộ sản phẩm này (nhập lẻ nhiều lần vào chung Bộ tổng thể) hoặc tải tệp Word tổng nhiều bộ sản phẩm để hệ thống tự tách.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                {canManageCriteria && (!activeFramework || activeFramework.status !== 'ARCHIVED') && (
-                  <button
-                    type="button"
-                    onClick={() => openImportForCurrentContext(activeProductGroupCode)}
-                    className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <FileUp className="w-3.5 h-3.5" /> Nhập file Word cho {activeProductGroupCode}
-                  </button>
-                )}
+          /* Empty State 100% trung thực khi Bộ tiêu chí tổng thể chưa có bộ sản phẩm nào */
+          <div className="p-8 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/70 text-center space-y-3">
+            <BookOpen className="w-9 h-9 text-slate-400 mx-auto" />
+            <div className="space-y-1">
+              <h4 className="text-sm font-black text-slate-800">
+                {activeFramework
+                  ? `Bộ tiêu chí tổng thể [${activeFramework.code}] hiện chưa có bộ sản phẩm nào`
+                  : 'Chưa có bộ tiêu chí nào trong hệ thống'}
+              </h4>
+              <p className="text-xs text-slate-600 max-w-xl mx-auto leading-relaxed">
+                Hệ thống không tự áp đặt danh sách ngành hàng hay số lượng bộ sản phẩm của Quyết định cũ. Danh mục bộ sản phẩm của bộ tiêu chí này sẽ được hình thành hoàn toàn theo tệp Word bạn nhập (<b>1 tệp tổng nhiều bộ</b> hoặc <b>nhập lẻ từng bộ nhiều lần</b>) hoặc do bạn tự tạo thủ công.
+              </p>
+            </div>
+            {canManageCriteria && canAddToActiveFramework && (
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowReferenceFallback((v) => !v)}
-                  className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => setImportOpen(true)}
+                  className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Eye className="w-3.5 h-3.5" />
-                  {showReferenceFallback ? 'Ẩn khung tham chiếu QĐ 148' : 'Xem khung tham chiếu mẫu (chỉ đọc)'}
+                  <FileUp className="w-3.5 h-3.5" /> Nhập từ tệp Word (1 bộ / nhiều bộ)
                 </button>
-              </div>
-            </div>
-
-            {showReferenceFallback && !hasDbVersionForSelectedSubSet && (
-              <div className="space-y-4">
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900">
-                  Khung tham chiếu tĩnh chỉ dùng để đối chiếu cấu trúc ngành hàng theo Phụ lục III QĐ 148/QĐ-TTg (không phải dữ liệu CSDL đang ban hành).
-                </div>
-                {CRITERIA_TREES_BY_CATEGORY[currentCategoryKey].map((group) => (
-                  <CriteriaGroupCard key={group.id} group={group} versionId="" />
-                ))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionFeedback(null);
+                    setModalMode('CREATE');
+                  }}
+                  className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Tạo bộ sản phẩm thủ công
+                </button>
               </div>
             )}
           </div>
@@ -878,18 +793,12 @@ export const CriteriaPage: React.FC = () => {
         onClose={() => setImportOpen(false)}
         frameworks={frameworks}
         defaultFrameworkId={activeFramework?.id ?? null}
-        defaultProductGroupCode={importDefaultProductGroup}
-        onOpenDraft={(id, fwId, groupCode) => {
+        defaultProductGroupCode={null}
+        onOpenDraft={(id, fwId) => {
           if (fwId) {
             setSelectedFrameworkId(fwId);
           } else {
             setSelectedFrameworkId(UNASSIGNED_FRAMEWORK_KEY);
-          }
-          const normGroup = normalizeProductGroupCode(groupCode);
-          if (normGroup) {
-            setSelectedProductGroupCode(normGroup);
-            const found = findSubProductSet(normGroup);
-            if (found) setSelectedCategory(found.categoryKey);
           }
           setSelectedVersionId(id);
         }}
@@ -917,7 +826,9 @@ export const CriteriaPage: React.FC = () => {
       <CriteriaVersionManageModal
         isOpen={modalMode !== null}
         mode={modalMode || 'CLONE'}
-        sourceVersion={activeVersionMeta}
+        sourceVersion={modalMode === 'CREATE' ? undefined : activeVersionMeta}
+        frameworkCode={activeFramework?.code}
+        frameworkEffectiveFrom={activeFramework?.effective_from}
         isSubmitting={versionMutation.isPending}
         errorMessage={actionFeedback?.type === 'error' ? actionFeedback.text : null}
         onClose={() => setModalMode(null)}

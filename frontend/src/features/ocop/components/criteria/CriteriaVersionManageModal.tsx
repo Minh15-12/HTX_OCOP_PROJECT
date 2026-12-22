@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { X, Copy, Edit3, Loader2 } from 'lucide-react';
-import { CriteriaVersionItem, OCOP_26_SUB_PRODUCT_SETS } from '../../data/criteriaCatalogData';
+import { X, Copy, Edit3, Loader2, Plus } from 'lucide-react';
+import { CriteriaVersionItem } from '../../data/criteriaCatalogData';
 import { normalizeProductGroupCode } from '../../utils/productGroupCode';
 
 export interface CriteriaVersionFormValues {
@@ -13,8 +13,10 @@ export interface CriteriaVersionFormValues {
 
 interface CriteriaVersionManageModalProps {
   isOpen: boolean;
-  mode: 'CLONE' | 'EDIT';
+  mode: 'CREATE' | 'CLONE' | 'EDIT';
   sourceVersion?: CriteriaVersionItem;
+  frameworkCode?: string;
+  frameworkEffectiveFrom?: string | null;
   isSubmitting: boolean;
   errorMessage?: string | null;
   onClose: () => void;
@@ -25,6 +27,8 @@ export const CriteriaVersionManageModal: React.FC<CriteriaVersionManageModalProp
   isOpen,
   mode,
   sourceVersion,
+  frameworkCode,
+  frameworkEffectiveFrom,
   isSubmitting,
   errorMessage,
   onClose,
@@ -35,10 +39,18 @@ export const CriteriaVersionManageModal: React.FC<CriteriaVersionManageModalProp
   const [effectiveFrom, setEffectiveFrom] = useState('');
   const [effectiveTo, setEffectiveTo] = useState('');
   const [productGroupCode, setProductGroupCode] = useState('');
+  const [codeTouched, setCodeTouched] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
-    if (mode === 'CLONE') {
+    setCodeTouched(false);
+    if (mode === 'CREATE') {
+      setProductGroupCode('');
+      setVersionCode(frameworkCode ? `${frameworkCode}-` : '');
+      setName('');
+      setEffectiveFrom(frameworkEffectiveFrom || new Date().toISOString().slice(0, 10));
+      setEffectiveTo('');
+    } else if (mode === 'CLONE') {
       const year = new Date().getFullYear();
       setVersionCode(`${sourceVersion?.version_code || 'OCOP-QD1489'}-COPY-${year}`);
       setName(`Bản sao ${sourceVersion?.name || 'Bộ tiêu chí OCOP'}`);
@@ -52,9 +64,18 @@ export const CriteriaVersionManageModal: React.FC<CriteriaVersionManageModalProp
       setEffectiveTo(sourceVersion.effective_to || '');
       setProductGroupCode(normalizeProductGroupCode(sourceVersion.product_group_code) || '');
     }
-  }, [isOpen, mode, sourceVersion]);
+  }, [isOpen, mode, sourceVersion, frameworkCode, frameworkEffectiveFrom]);
 
   if (!isOpen) return null;
+
+  const handleProductGroupChange = (val: string) => {
+    const upper = val.toUpperCase();
+    setProductGroupCode(upper);
+    if (mode === 'CREATE' && !codeTouched && frameworkCode) {
+      const norm = normalizeProductGroupCode(upper) || upper.trim();
+      setVersionCode(norm ? `${frameworkCode}-${norm}` : `${frameworkCode}-`);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,9 +85,16 @@ export const CriteriaVersionManageModal: React.FC<CriteriaVersionManageModalProp
       name: name.trim(),
       effective_from: effectiveFrom,
       effective_to: effectiveTo,
-      product_group_code: productGroupCode || undefined,
+      product_group_code: productGroupCode.trim() || undefined,
     });
   };
+
+  const titleText =
+    mode === 'CREATE'
+      ? 'Tạo Bộ Sản Phẩm Thủ Công (Bản nháp mới)'
+      : mode === 'CLONE'
+      ? 'Nhân bản Phiên bản Bộ tiêu chí (Tạo Bản nháp)'
+      : 'Cập nhật Thông tin Bản nháp Bộ tiêu chí';
 
   return (
     <div
@@ -81,16 +109,14 @@ export const CriteriaVersionManageModal: React.FC<CriteriaVersionManageModalProp
       >
         <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            {mode === 'CLONE' ? (
+            {mode === 'CREATE' ? (
+              <Plus className="w-4 h-4 text-emerald-400" />
+            ) : mode === 'CLONE' ? (
               <Copy className="w-4 h-4 text-emerald-400" />
             ) : (
               <Edit3 className="w-4 h-4 text-amber-400" />
             )}
-            <h3 className="text-sm font-black">
-              {mode === 'CLONE'
-                ? 'Nhân bản Phiên bản Bộ tiêu chí (Tạo Bản nháp)'
-                : 'Cập nhật Thông tin Bản nháp Bộ tiêu chí'}
-            </h3>
+            <h3 className="text-sm font-black">{titleText}</h3>
           </div>
           <button
             type="button"
@@ -102,6 +128,13 @@ export const CriteriaVersionManageModal: React.FC<CriteriaVersionManageModalProp
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
+          {mode === 'CREATE' && frameworkCode && (
+            <div className="p-3 bg-sky-50 border border-sky-200 rounded-xl text-sky-900">
+              Tạo mới một bộ sản phẩm rỗng ở trạng thái <strong>DRAFT</strong> thuộc Bộ tiêu chí tổng thể{' '}
+              <strong className="font-mono">{frameworkCode}</strong>. Sau khi tạo, bạn có thể tự thêm Nhóm, Tiêu chí và Chỉ tiêu chấm điểm.
+            </div>
+          )}
+
           {mode === 'CLONE' && sourceVersion && (
             <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-900">
               Sao chép toàn bộ cây Nhóm / Tiêu chí / Chỉ tiêu / Quy tắc điểm từ:{' '}
@@ -117,6 +150,19 @@ export const CriteriaVersionManageModal: React.FC<CriteriaVersionManageModalProp
 
           <div className="space-y-1.5">
             <label className="block font-bold text-slate-700">
+              Mã bộ sản phẩm (tự do theo văn bản mới, không giới hạn)
+            </label>
+            <input
+              type="text"
+              value={productGroupCode}
+              onChange={(e) => handleProductGroupChange(e.target.value)}
+              placeholder="VD: SP01, SP02, NHOM-A, DICH-VU-SO..."
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs bg-white focus:ring-2 focus:ring-emerald-500 outline-none"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block font-bold text-slate-700">
               Mã phiên bản <span className="text-rose-600">*</span>
             </label>
             <input
@@ -124,46 +170,27 @@ export const CriteriaVersionManageModal: React.FC<CriteriaVersionManageModalProp
               required
               disabled={mode === 'EDIT'}
               value={versionCode}
-              onChange={(e) => setVersionCode(e.target.value)}
-              placeholder="VD: OCOP-QD1489-2026"
+              onChange={(e) => {
+                setVersionCode(e.target.value);
+                setCodeTouched(true);
+              }}
+              placeholder="VD: OCOP-QD2026-SP01"
               className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs disabled:bg-slate-100 focus:ring-2 focus:ring-emerald-500 outline-none"
             />
           </div>
 
           <div className="space-y-1.5">
             <label className="block font-bold text-slate-700">
-              Tên phiên bản / Văn bản căn cứ <span className="text-rose-600">*</span>
+              Tên bộ sản phẩm / Phiên bản <span className="text-rose-600">*</span>
             </label>
             <input
               type="text"
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="VD: Bộ tiêu chí OCOP theo QĐ 1489/QĐ-TTg"
+              placeholder="VD: Nông sản tươi sống, Thực phẩm chế biến..."
               className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-500 outline-none"
             />
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="block font-bold text-slate-700">Mã bộ sản phẩm áp dụng (tự do hoặc chọn từ gợi ý)</label>
-            <input
-              type="text"
-              list="ocop-manage-product-group-list"
-              value={productGroupCode}
-              onChange={(e) => setProductGroupCode(e.target.value.toUpperCase())}
-              placeholder="VD: SP01, SP11, SP27 hoặc mã nhóm sản phẩm mới"
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs bg-white focus:ring-2 focus:ring-emerald-500 outline-none"
-            />
-            <datalist id="ocop-manage-product-group-list">
-              {OCOP_26_SUB_PRODUCT_SETS.map((sub) => {
-                const code = normalizeProductGroupCode(sub.id) || sub.id;
-                return (
-                  <option key={sub.id} value={code}>
-                    {sub.name.replace(/^Bộ sản phẩm:\s*/i, '')}
-                  </option>
-                );
-              })}
-            </datalist>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -201,7 +228,7 @@ export const CriteriaVersionManageModal: React.FC<CriteriaVersionManageModalProp
               className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold inline-flex items-center gap-1.5 disabled:opacity-60 cursor-pointer"
             >
               {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              {mode === 'CLONE' ? 'Tạo bản nháp mới' : 'Lưu cập nhật'}
+              {mode === 'CREATE' ? 'Tạo bản nháp bộ SP' : mode === 'CLONE' ? 'Tạo bản nháp mới' : 'Lưu cập nhật'}
             </button>
           </div>
         </form>
