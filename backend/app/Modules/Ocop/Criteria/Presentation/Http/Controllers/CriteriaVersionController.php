@@ -29,7 +29,7 @@ class CriteriaVersionController extends BaseController
             return $this->error('FORBIDDEN', 'Bạn không có quyền xem bộ tiêu chí OCOP', status: 403);
         }
 
-        $filters = $request->only(['status', 'search']);
+        $filters = $request->only(['status', 'search', 'framework_id', 'product_group_code']);
         $perPage = (int) $request->get('per_page', 15);
         $sort = (string) $request->get('sort', '-created_at');
 
@@ -122,6 +122,8 @@ class CriteriaVersionController extends BaseController
             'effective_from' => ['nullable', 'date'],
             'effective_to' => ['nullable', 'date'],
             'source_reference' => ['nullable'],
+            'framework_id' => ['nullable', 'uuid', 'exists:criteria_frameworks,id'],
+            'product_group_code' => ['nullable', 'string', 'max:50'],
         ]);
 
         $version = $this->versionService->cloneVersion(
@@ -130,7 +132,9 @@ class CriteriaVersionController extends BaseController
             name: trim($validated['name']),
             effectiveFrom: $validated['effective_from'] ?? null,
             effectiveTo: $validated['effective_to'] ?? null,
-            sourceReference: $validated['source_reference'] ?? null
+            sourceReference: $validated['source_reference'] ?? null,
+            frameworkId: $validated['framework_id'] ?? null,
+            productGroupCode: $validated['product_group_code'] ?? null
         );
 
         return $this->success(
@@ -155,20 +159,45 @@ class CriteriaVersionController extends BaseController
             'name' => ['required', 'string', 'max:255'],
             'effective_from' => ['nullable', 'date'],
             'effective_to' => ['nullable', 'date'],
+            'framework_id' => ['nullable', 'uuid', 'exists:criteria_frameworks,id'],
+            'product_group_code' => ['nullable', 'string', 'max:50'],
+            'replace_existing_draft' => ['nullable', 'boolean'],
+            'new_framework_code' => ['nullable', 'string', 'max:100'],
+            'new_framework_name' => ['nullable', 'string', 'max:255'],
+            'new_framework_legal_doc' => ['nullable', 'string', 'max:150'],
+            'new_framework_description' => ['nullable', 'string', 'max:2000'],
         ]);
+
+        $newFramework = !empty($validated['new_framework_code'])
+            ? [
+                'code' => $validated['new_framework_code'],
+                'name' => $validated['new_framework_name'] ?? $validated['new_framework_code'],
+                'legal_document_number' => $validated['new_framework_legal_doc'] ?? null,
+                'description' => $validated['new_framework_description'] ?? null,
+                'effective_from' => $validated['effective_from'] ?? null,
+                'effective_to' => $validated['effective_to'] ?? null,
+            ]
+            : null;
 
         $result = $importService->importDocx(
             file: $request->file('file'),
             versionCode: $validated['version_code'],
             name: $validated['name'],
             effectiveFrom: $validated['effective_from'] ?? null,
-            effectiveTo: $validated['effective_to'] ?? null
+            effectiveTo: $validated['effective_to'] ?? null,
+            frameworkId: $validated['framework_id'] ?? null,
+            productGroupCode: $validated['product_group_code'] ?? null,
+            replaceExistingDraft: $request->boolean('replace_existing_draft', false),
+            newFramework: $newFramework
         );
 
         return $this->success(
             data: new CriteriaVersionResource($result['version']),
             message: 'Đã bóc tách tệp thành bản nháp bộ tiêu chí, vui lòng đối chiếu và chỉnh sửa',
-            meta: ['warnings' => $result['warnings']],
+            meta: [
+                'warnings' => $result['warnings'],
+                'replaced_version_code' => $result['replaced_version_code'],
+            ],
             status: 201
         );
     }
@@ -212,20 +241,44 @@ class CriteriaVersionController extends BaseController
             'selected_indexes.*' => ['integer', 'min:1'],
             'effective_from' => ['nullable', 'date'],
             'effective_to' => ['nullable', 'date'],
+            'framework_id' => ['nullable', 'uuid', 'exists:criteria_frameworks,id'],
+            'replace_existing_draft' => ['nullable', 'boolean'],
+            'product_group_overrides' => ['nullable', 'array'],
+            'product_group_overrides.*' => ['nullable', 'string', 'max:50'],
+            'new_framework_code' => ['nullable', 'string', 'max:100'],
+            'new_framework_name' => ['nullable', 'string', 'max:255'],
+            'new_framework_legal_doc' => ['nullable', 'string', 'max:150'],
+            'new_framework_description' => ['nullable', 'string', 'max:2000'],
         ]);
+
+        $newFramework = !empty($validated['new_framework_code'])
+            ? [
+                'code' => $validated['new_framework_code'],
+                'name' => $validated['new_framework_name'] ?? $validated['new_framework_code'],
+                'legal_document_number' => $validated['new_framework_legal_doc'] ?? null,
+                'description' => $validated['new_framework_description'] ?? null,
+                'effective_from' => $validated['effective_from'] ?? null,
+                'effective_to' => $validated['effective_to'] ?? null,
+            ]
+            : null;
 
         $results = $importService->importBatchDocx(
             file: $request->file('file'),
             versionCodePrefix: $validated['version_code_prefix'],
             selectedIndexes: array_map('intval', $validated['selected_indexes'] ?? []),
             effectiveFrom: $validated['effective_from'] ?? null,
-            effectiveTo: $validated['effective_to'] ?? null
+            effectiveTo: $validated['effective_to'] ?? null,
+            frameworkId: $validated['framework_id'] ?? null,
+            replaceExistingDraft: $request->boolean('replace_existing_draft', false),
+            productGroupOverrides: $validated['product_group_overrides'] ?? [],
+            newFramework: $newFramework
         );
 
         return $this->success(
             data: array_map(fn ($r) => [
                 'version' => new CriteriaVersionResource($r['version']),
                 'warnings' => $r['warnings'],
+                'replaced_version_code' => $r['replaced_version_code'],
             ], $results),
             message: 'Đã tách và nhập thành công '.count($results).' bản nháp bộ tiêu chí sản phẩm OCOP',
             status: 201
@@ -250,16 +303,30 @@ class CriteriaVersionController extends BaseController
             $disk === '' ||
             $path === '' ||
             str_contains($path, '..') ||
-            !str_starts_with($path, 'criteria-imports/') ||
-            !Storage::disk($disk)->exists($path)
+            !str_starts_with($path, 'criteria-imports/')
         ) {
+            throw new DomainException('Phiên bản này không có tệp gốc đính kèm', 'CRITERIA_SOURCE_NOT_FOUND', null, 404);
+        }
+
+        $resolvedDisk = $disk;
+        $exists = false;
+        try {
+            $exists = Storage::disk($resolvedDisk)->exists($path);
+        } catch (\Throwable) {
+            $exists = false;
+        }
+        if (!$exists && $resolvedDisk !== 'local') {
+            $resolvedDisk = 'local';
+            $exists = Storage::disk('local')->exists($path);
+        }
+        if (!$exists) {
             throw new DomainException('Phiên bản này không có tệp gốc đính kèm', 'CRITERIA_SOURCE_NOT_FOUND', null, 404);
         }
 
         $safeName = preg_replace('/[\r\n"\\\\\/]+/', '_', basename((string) ($import['original_name'] ?? 'bo-tieu-chi.docx')));
         $safeName = $safeName !== '' ? $safeName : 'bo-tieu-chi.docx';
 
-        return Storage::disk($disk)->download($path, $safeName);
+        return Storage::disk($resolvedDisk)->download($path, $safeName);
     }
 
     public function archive(string $id): JsonResponse

@@ -1,6 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Check, CheckCircle2, Download, FileText, Loader2, Pencil, Upload, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Download,
+  FilePlus2,
+  FileText,
+  Layers,
+  Loader2,
+  Pencil,
+  Upload,
+  X,
+} from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { cn } from '@/utils/cn';
 import {
@@ -10,17 +22,24 @@ import {
   previewCriteriaDocument,
   saveNode,
   scoreState,
+  type CriteriaFrameworkItem,
   type DetectedWordCriteriaSet,
   type ImportedIndicator,
   type ImportedVersion,
+  type NewFrameworkInlinePayload,
 } from '../../api/criteriaApi';
+import { OCOP_26_SUB_PRODUCT_SETS } from '../../data/criteriaCatalogData';
 import { buildImportView } from '../../utils/criteriaImportView';
+import { findSubProductSet, normalizeProductGroupCode } from '../../utils/productGroupCode';
 
 interface CriteriaImportModalProps {
   isOpen: boolean;
   onClose: () => void;
   /** Mở bản nháp vừa nhập ở màn hình chính để chỉnh sửa tiếp. */
-  onOpenDraft: (versionId: string) => void;
+  onOpenDraft: (versionId: string, frameworkId?: string | null, productGroupCode?: string | null) => void;
+  frameworks?: CriteriaFrameworkItem[];
+  defaultFrameworkId?: string | null;
+  defaultProductGroupCode?: string | null;
 }
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -30,13 +49,33 @@ const errorText = (e: unknown): string => {
   return err?.response?.data?.message || err?.message || 'Không nhập được tệp, vui lòng thử lại.';
 };
 
-export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen, onClose, onOpenDraft }) => {
+export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({
+  isOpen,
+  onClose,
+  onOpenDraft,
+  frameworks = [],
+  defaultFrameworkId = null,
+  defaultProductGroupCode = null,
+}) => {
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
+  const [frameworkMode, setFrameworkMode] = useState<'EXISTING' | 'NEW' | 'NONE'>('EXISTING');
+  const [selectedFrameworkId, setSelectedFrameworkId] = useState<string>('');
+  const [newFwCode, setNewFwCode] = useState('');
+  const [newFwName, setNewFwName] = useState('');
+  const [newFwLegalDoc, setNewFwLegalDoc] = useState('');
+
+  const [productGroupCode, setProductGroupCode] = useState<string>('');
   const [versionCode, setVersionCode] = useState('');
   const [name, setName] = useState('');
+  const [versionCodeTouched, setVersionCodeTouched] = useState(false);
+  const [nameTouched, setNameTouched] = useState(false);
+  const [replaceExistingDraft, setReplaceExistingDraft] = useState(false);
+
   const [fileError, setFileError] = useState<string | null>(null);
-  const [result, setResult] = useState<ImportedVersion | null>(null);
+  const [importedList, setImportedList] = useState<ImportedVersion[]>([]);
+  const [activeImportIdx, setActiveImportIdx] = useState(0);
+
   const [editingIndicatorId, setEditingIndicatorId] = useState<string | null>(null);
   const [inlineForm, setInlineForm] = useState<{ name: string; max_score: string; mandatory: boolean }>({
     name: '',
@@ -45,10 +84,134 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
   });
   const [inlineSaving, setInlineSaving] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
+
   const [detectedSets, setDetectedSets] = useState<DetectedWordCriteriaSet[]>([]);
   const [selectedSetIndexes, setSelectedSetIndexes] = useState<number[]>([]);
+  const [groupOverrides, setGroupOverrides] = useState<Record<number, string>>({});
   const [previewLoading, setPreviewLoading] = useState(false);
-  const [batchCreatedCount, setBatchCreatedCount] = useState<number | null>(null);
+
+  const editableFrameworks = useMemo(
+    () => frameworks.filter((fw) => fw.status !== 'ARCHIVED'),
+    [frameworks]
+  );
+
+  // Đồng bộ giá trị mặc định mỗi lần mở modal
+  useEffect(() => {
+    if (!isOpen) return;
+    const validDefaultFw =
+      defaultFrameworkId && editableFrameworks.some((fw) => fw.id === defaultFrameworkId)
+        ? defaultFrameworkId
+        : editableFrameworks[0]?.id || '';
+
+    if (validDefaultFw) {
+      setFrameworkMode('EXISTING');
+      setSelectedFrameworkId(validDefaultFw);
+    } else {
+      setFrameworkMode('NEW');
+      setSelectedFrameworkId('');
+    }
+    const normGroup = normalizeProductGroupCode(defaultProductGroupCode) || '';
+    setProductGroupCode(normGroup);
+    setVersionCodeTouched(false);
+    setNameTouched(false);
+    setReplaceExistingDraft(false);
+  }, [isOpen, defaultFrameworkId, defaultProductGroupCode, editableFrameworks]);
+
+  const activeFramework = useMemo(
+    () => editableFrameworks.find((fw) => fw.id === selectedFrameworkId) ?? null,
+    [editableFrameworks, selectedFrameworkId]
+  );
+
+  const isMultiSet = detectedSets.length > 1;
+
+  // Tự động gợi ý Mã phiên bản / Prefix & Tên theo Framework + Bộ sản phẩm (nếu người dùng chưa sửa tay)
+  useEffect(() => {
+    if (!isOpen) return;
+    const fwPrefix =
+      frameworkMode === 'EXISTING'
+        ? activeFramework?.code || ''
+        : frameworkMode === 'NEW'
+        ? newFwCode.trim()
+        : '';
+
+    if (isMultiSet) {
+      if (!versionCodeTouched && fwPrefix) {
+        setVersionCode(fwPrefix);
+      }
+      return;
+    }
+
+    if (!versionCodeTouched) {
+      if (fwPrefix && productGroupCode) {
+        setVersionCode(`${fwPrefix}-${productGroupCode}`);
+      } else if (fwPrefix) {
+        setVersionCode(`${fwPrefix}-DRAFT`);
+      }
+    }
+
+    if (!nameTouched && productGroupCode) {
+      const sub = findSubProductSet(productGroupCode);
+      if (sub) {
+        const cleanSubName = sub.name.replace(/^Bộ sản phẩm:\s*/i, '');
+        const docLabel =
+          frameworkMode === 'EXISTING'
+            ? activeFramework?.legal_document_number || activeFramework?.code
+            : frameworkMode === 'NEW'
+            ? newFwLegalDoc.trim() || newFwCode.trim()
+            : '';
+        setName(docLabel ? `${cleanSubName} (${docLabel})` : cleanSubName);
+      }
+    }
+  }, [
+    isOpen,
+    frameworkMode,
+    activeFramework,
+    newFwCode,
+    newFwLegalDoc,
+    productGroupCode,
+    isMultiSet,
+    versionCodeTouched,
+    nameTouched,
+  ]);
+
+  // Kiểm tra cảnh báo trùng bản nháp trong Framework đang chọn
+  const existingDraftForSingle = useMemo(() => {
+    if (frameworkMode !== 'EXISTING' || !activeFramework || !productGroupCode) return null;
+    return (
+      activeFramework.versions.find(
+        (v) => normalizeProductGroupCode(v.product_group_code) === productGroupCode && v.status === 'DRAFT'
+      ) ?? null
+    );
+  }, [frameworkMode, activeFramework, productGroupCode]);
+
+  const conflictingDraftGroupsInBatch = useMemo(() => {
+    if (!isMultiSet || frameworkMode !== 'EXISTING' || !activeFramework) return [];
+    const draftGroups = new Set(
+      activeFramework.versions
+        .filter((v) => v.status === 'DRAFT')
+        .map((v) => normalizeProductGroupCode(v.product_group_code))
+        .filter(Boolean)
+    );
+    return detectedSets
+      .filter((s) => selectedSetIndexes.includes(s.index))
+      .map((s) => normalizeProductGroupCode(groupOverrides[s.index] || s.suggested_product_group_code) || '')
+      .filter((code) => code && draftGroups.has(code));
+  }, [isMultiSet, frameworkMode, activeFramework, detectedSets, selectedSetIndexes, groupOverrides]);
+
+  const buildNewFrameworkPayload = (): NewFrameworkInlinePayload | null => {
+    if (frameworkMode !== 'NEW') return null;
+    return {
+      code: newFwCode.trim(),
+      name: newFwName.trim(),
+      legal_document_number: newFwLegalDoc.trim() || undefined,
+    };
+  };
+
+  const invalidateAll = () => {
+    queryClient.invalidateQueries({ queryKey: ['criteria-frameworks'] });
+    queryClient.invalidateQueries({ queryKey: ['criteria-versions'] });
+    queryClient.invalidateQueries({ queryKey: ['criteria-version-detail'] });
+  };
 
   const batchMutation = useMutation({
     mutationFn: () =>
@@ -56,16 +219,40 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
         file: file as File,
         version_code_prefix: versionCode,
         selected_indexes: selectedSetIndexes,
+        framework_id: frameworkMode === 'EXISTING' ? selectedFrameworkId || null : null,
+        replace_existing_draft: replaceExistingDraft,
+        product_group_overrides: groupOverrides,
+        new_framework: buildNewFrameworkPayload(),
       }),
     onSuccess: (items) => {
-      setBatchCreatedCount(items.length);
-      if (items[0]?.version) {
-        setResult(items[0].version);
-      }
-      queryClient.invalidateQueries({ queryKey: ['criteria-versions'] });
-      queryClient.invalidateQueries({ queryKey: ['criteria-version-detail'] });
+      setImportedList(items.map((i) => i.version));
+      setActiveImportIdx(0);
+      invalidateAll();
     },
   });
+
+  const singleMutation = useMutation({
+    mutationFn: () =>
+      importCriteriaDocument({
+        file: file as File,
+        version_code: versionCode,
+        name,
+        framework_id: frameworkMode === 'EXISTING' ? selectedFrameworkId || null : null,
+        product_group_code: productGroupCode || null,
+        replace_existing_draft: replaceExistingDraft,
+        new_framework: buildNewFrameworkPayload(),
+      }),
+    onSuccess: (version) => {
+      setImportedList([version]);
+      setActiveImportIdx(0);
+      invalidateAll();
+    },
+  });
+
+  const result = importedList[activeImportIdx] ?? null;
+  const view = useMemo(() => buildImportView(result), [result]);
+  const state = scoreState(view.total);
+  const importMeta = result?.source_reference?.import;
 
   const startInlineEdit = (ind: ImportedIndicator) => {
     setEditingIndicatorId(ind.id);
@@ -98,26 +285,28 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
           mandatory: inlineForm.mandatory,
         }
       );
-      setResult((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          groups: (prev.groups ?? []).map((g) => ({
-            ...g,
-            criteria: (g.criteria ?? []).map((c) => ({
-              ...c,
-              indicators: (c.indicators ?? []).map((item) =>
-                item.id === ind.id
-                  ? { ...item, name: inlineForm.name.trim(), max_score: scoreNum, mandatory: inlineForm.mandatory }
-                  : item
-              ),
-            })),
-          })),
-        };
-      });
+      setImportedList((prevList) =>
+        prevList.map((ver, idx) =>
+          idx !== activeImportIdx
+            ? ver
+            : {
+                ...ver,
+                groups: (ver.groups ?? []).map((g) => ({
+                  ...g,
+                  criteria: (g.criteria ?? []).map((c) => ({
+                    ...c,
+                    indicators: (c.indicators ?? []).map((item) =>
+                      item.id === ind.id
+                        ? { ...item, name: inlineForm.name.trim(), max_score: scoreNum, mandatory: inlineForm.mandatory }
+                        : item
+                    ),
+                  })),
+                })),
+              }
+        )
+      );
       setEditingIndicatorId(null);
-      queryClient.invalidateQueries({ queryKey: ['criteria-versions'] });
-      queryClient.invalidateQueries({ queryKey: ['criteria-version-detail'] });
+      invalidateAll();
     } catch (err) {
       setInlineError(errorText(err));
     } finally {
@@ -125,33 +314,40 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
     }
   };
 
-  const mutation = useMutation({
-    mutationFn: () => importCriteriaDocument({ file: file as File, version_code: versionCode, name }),
-    onSuccess: (version) => {
-      setResult(version);
-      queryClient.invalidateQueries({ queryKey: ['criteria-versions'] });
-      queryClient.invalidateQueries({ queryKey: ['criteria-version-detail'] });
-    },
-  });
-
-  const reset = () => {
+  const resetForNextProductInSameFramework = (keepFrameworkId?: string | null) => {
     setFile(null);
-    setVersionCode('');
-    setName('');
     setFileError(null);
-    setResult(null);
+    setImportedList([]);
+    setActiveImportIdx(0);
     setEditingIndicatorId(null);
     setInlineError(null);
     setDetectedSets([]);
     setSelectedSetIndexes([]);
+    setGroupOverrides({});
     setPreviewLoading(false);
-    setBatchCreatedCount(null);
-    mutation.reset();
+    setVersionCode('');
+    setName('');
+    setProductGroupCode('');
+    setVersionCodeTouched(false);
+    setNameTouched(false);
+    setReplaceExistingDraft(false);
+    singleMutation.reset();
     batchMutation.reset();
+    if (keepFrameworkId) {
+      setFrameworkMode('EXISTING');
+      setSelectedFrameworkId(keepFrameworkId);
+    }
+  };
+
+  const resetAll = () => {
+    resetForNextProductInSameFramework();
+    setNewFwCode('');
+    setNewFwName('');
+    setNewFwLegalDoc('');
   };
 
   const close = () => {
-    reset();
+    resetAll();
     onClose();
   };
 
@@ -169,13 +365,25 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
     setFile(f);
     setDetectedSets([]);
     setSelectedSetIndexes([]);
-    setBatchCreatedCount(null);
+    setGroupOverrides({});
     setPreviewLoading(true);
     previewCriteriaDocument(f)
       .then((preview) => {
         if (preview?.is_multi_set && Array.isArray(preview.detected_sets) && preview.detected_sets.length > 1) {
           setDetectedSets(preview.detected_sets);
           setSelectedSetIndexes(preview.detected_sets.map((s) => s.index));
+          const initialOverrides: Record<number, string> = {};
+          preview.detected_sets.forEach((s) => {
+            initialOverrides[s.index] = normalizeProductGroupCode(s.suggested_product_group_code) || s.suggested_product_group_code;
+          });
+          setGroupOverrides(initialOverrides);
+        } else if (preview?.detected_sets?.[0]) {
+          // Trường hợp 2: tệp 1 bộ sản phẩm -> nếu user chưa chọn bộ SP thì gợi ý theo tiêu đề file Word
+          const firstDetected = preview.detected_sets[0];
+          const detectedCode = normalizeProductGroupCode(firstDetected.suggested_product_group_code);
+          if (!productGroupCode && detectedCode && findSubProductSet(detectedCode)) {
+            setProductGroupCode(detectedCode);
+          }
         }
       })
       .catch(() => {
@@ -184,22 +392,24 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
       .finally(() => setPreviewLoading(false));
   };
 
-  const view = useMemo(() => buildImportView(result), [result]);
-  const isMultiSet = detectedSets.length > 1;
-  const canSubmit = isMultiSet
-    ? !!file && versionCode.trim() !== '' && selectedSetIndexes.length > 0 && !batchMutation.isPending
-    : !!file && versionCode.trim() !== '' && name.trim() !== '' && !mutation.isPending;
-  const state = scoreState(view.total);
-  const importMeta = result?.source_reference?.import;
+  const frameworkReady =
+    frameworkMode === 'NONE' ||
+    (frameworkMode === 'EXISTING' && selectedFrameworkId !== '') ||
+    (frameworkMode === 'NEW' && newFwCode.trim() !== '' && newFwName.trim() !== '');
 
-  // ------------------------------------------------------------------ bước 1: chọn tệp
+  const canSubmit = isMultiSet
+    ? !!file && frameworkReady && versionCode.trim() !== '' && selectedSetIndexes.length > 0 && !batchMutation.isPending
+    : !!file && frameworkReady && versionCode.trim() !== '' && name.trim() !== '' && !singleMutation.isPending;
+
+  // ------------------------------------------------------------------ bước 1: chọn tệp & gắn Bộ tiêu chí tổng thể
   if (!result) {
     return (
       <Modal
         isOpen={isOpen}
         onClose={close}
         size="lg"
-        title="Nhập bộ tiêu chí từ tệp Word"
+        className="max-w-3xl"
+        title="Nhập bộ tiêu chí từ tệp Word (.docx)"
         footer={
           <>
             <button type="button" onClick={close} className="px-4 py-2 rounded-xl border text-sm font-bold bg-white cursor-pointer">
@@ -208,59 +418,190 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
             <button
               type="button"
               disabled={!canSubmit}
-              onClick={() => (isMultiSet ? batchMutation.mutate() : mutation.mutate())}
+              onClick={() => (isMultiSet ? batchMutation.mutate() : singleMutation.mutate())}
               className="px-4 py-2 rounded-xl text-sm font-bold bg-emerald-700 text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {mutation.isPending || batchMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-              {isMultiSet ? `Tách & Nhập ${selectedSetIndexes.length} bản nháp` : 'Bóc tách tệp'}
+              {singleMutation.isPending || batchMutation.isPending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Upload className="w-4 h-4" />
+              )}
+              {isMultiSet ? `Tách & Nhập ${selectedSetIndexes.length} bộ sản phẩm` : 'Bóc tách tệp thành bản nháp'}
             </button>
           </>
         }
       >
         <div className="space-y-4 text-sm">
-          <p className="text-slate-600">
-            Hệ thống đọc bảng Mã / Tên / Mô tả minh chứng / Điểm tối đa trong tệp và tạo một <b>bản nháp</b>. Bản nháp chưa
-            được dùng cho hồ sơ cho tới khi bạn đối chiếu, chỉnh sửa và phát hành.
-          </p>
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
+            Hỗ trợ cả 2 trường hợp: <b>(1) Nhập 1 file Word tổng chứa nhiều bộ sản phẩm</b> (hệ thống tự tách hàng loạt) hoặc{' '}
+            <b>(2) Nhập nhiều lần từng file Word của mỗi bộ sản phẩm</b> vào chung một <b>Bộ tiêu chí tổng thể</b> (Quyết định Nhà nước).
+          </div>
 
+          {/* Tầng 1: Chọn Bộ tiêu chí tổng thể đích */}
+          <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-3 text-xs">
+            <div className="font-black text-emerald-950 flex items-center gap-1.5">
+              <Layers className="w-4 h-4 text-emerald-700" />
+              1. Thuộc Bộ tiêu chí tổng thể nào (Quyết định Nhà nước)?
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={editableFrameworks.length === 0}
+                onClick={() => setFrameworkMode('EXISTING')}
+                className={cn(
+                  'px-3 py-1.5 rounded-lg border font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed',
+                  frameworkMode === 'EXISTING'
+                    ? 'bg-emerald-700 text-white border-emerald-700'
+                    : 'bg-white text-slate-700 border-slate-300'
+                )}
+              >
+                Gắn vào Bộ tổng thể đã có ({editableFrameworks.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFrameworkMode('NEW')}
+                className={cn(
+                  'px-3 py-1.5 rounded-lg border font-bold cursor-pointer',
+                  frameworkMode === 'NEW'
+                    ? 'bg-emerald-700 text-white border-emerald-700'
+                    : 'bg-white text-slate-700 border-slate-300'
+                )}
+              >
+                + Tạo Bộ tổng thể mới
+              </button>
+              <button
+                type="button"
+                onClick={() => setFrameworkMode('NONE')}
+                className={cn(
+                  'px-3 py-1.5 rounded-lg border font-bold cursor-pointer',
+                  frameworkMode === 'NONE'
+                    ? 'bg-slate-800 text-white border-slate-800'
+                    : 'bg-white text-slate-600 border-slate-300'
+                )}
+              >
+                Nhập độc lập (không gom nhóm)
+              </button>
+            </div>
+
+            {frameworkMode === 'EXISTING' && (
+              <div className="space-y-1">
+                <select
+                  aria-label="Chọn Bộ tiêu chí tổng thể"
+                  value={selectedFrameworkId}
+                  onChange={(e) => {
+                    setSelectedFrameworkId(e.target.value);
+                    setVersionCodeTouched(false);
+                  }}
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-white"
+                >
+                  {editableFrameworks.map((fw) => (
+                    <option key={fw.id} value={fw.id}>
+                      [{fw.code}] {fw.name} — Đã có {fw.covered_product_groups.length}/26 bộ SP
+                    </option>
+                  ))}
+                </select>
+                {activeFramework && (
+                  <p className="text-[11px] text-emerald-800">
+                    Đang có <b>{activeFramework.published_count}</b> bộ đã phát hành, <b>{activeFramework.draft_count}</b> bản nháp.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {frameworkMode === 'NEW' && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <label className="block">
+                  <span className="block font-bold text-slate-700 mb-1">Mã bộ tổng thể *</span>
+                  <input
+                    value={newFwCode}
+                    onChange={(e) => setNewFwCode(e.target.value)}
+                    placeholder="VD: OCOP-QD2026"
+                    className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono text-xs bg-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block font-bold text-slate-700 mb-1">Số hiệu Quyết định</span>
+                  <input
+                    value={newFwLegalDoc}
+                    onChange={(e) => setNewFwLegalDoc(e.target.value)}
+                    placeholder="VD: 1489/QĐ-TTg"
+                    className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+                  />
+                </label>
+                <label className="block sm:col-span-3">
+                  <span className="block font-bold text-slate-700 mb-1">Tên Bộ tiêu chí tổng thể *</span>
+                  <input
+                    value={newFwName}
+                    onChange={(e) => setNewFwName(e.target.value)}
+                    placeholder="VD: Bộ tiêu chí Quốc gia OCOP sửa đổi năm 2026"
+                    className="w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs bg-white"
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+
+          {/* Tầng 2: Chọn tệp Word */}
           <label className="block">
-            <span className="block text-xs font-bold text-slate-700 mb-1">Tệp Word (.docx, tối đa 10 MB) *</span>
+            <span className="block text-xs font-bold text-slate-700 mb-1">2. Chọn tệp Word (.docx, tối đa 10 MB) *</span>
             <input
               type="file"
               accept=".docx"
               onChange={(e) => onPickFile(e.target.files?.[0] ?? null)}
               className="block w-full text-sm border border-slate-200 rounded-xl p-2 bg-white"
             />
-            <span className="block text-[11px] text-slate-500 mt-1">PDF: sắp có, chưa nhập được ở phiên bản này.</span>
-            {fileError && <span role="alert" className="block text-xs text-rose-700 mt-1">{fileError}</span>}
+            {fileError && (
+              <span role="alert" className="block text-xs text-rose-700 mt-1">
+                {fileError}
+              </span>
+            )}
           </label>
 
           {previewLoading && (
             <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center gap-2">
               <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
-              Đang kiểm tra số lượng bộ sản phẩm trong tệp Word...
+              Đang quét cấu trúc tệp Word (1 bộ hay nhiều bộ sản phẩm)...
             </div>
           )}
 
+          {/* Trường hợp 1: File Word tổng chứa nhiều bộ sản phẩm */}
           {isMultiSet && (
-            <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-2 text-xs">
-              <div className="font-black text-sky-900">
-                Phát hiện tệp tổng chứa {detectedSets.length} bộ tiêu chí sản phẩm OCOP!
+            <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-black text-sky-950">
+                  Trường hợp 1 (Nhập hàng loạt): Phát hiện {detectedSets.length} bộ tiêu chí sản phẩm trong cùng tệp Word!
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSetIndexes(detectedSets.map((s) => s.index))}
+                    className="text-[11px] font-bold text-sky-800 hover:underline cursor-pointer"
+                  >
+                    Chọn hết
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSetIndexes([])}
+                    className="text-[11px] font-bold text-slate-600 hover:underline cursor-pointer"
+                  >
+                    Bỏ chọn
+                  </button>
+                </div>
               </div>
-              <p className="text-sky-800">
-                Hệ thống sẽ tách thành các bản nháp <strong>DRAFT</strong> riêng biệt gắn mã theo tiền tố{' '}
-                <code className="font-mono font-bold">{versionCode.trim() || 'PREFIX'}-SP01</code>,{' '}
-                <code className="font-mono font-bold">{versionCode.trim() || 'PREFIX'}-SP02</code>...
+              <p className="text-sky-900">
+                Kiểm tra lại mã Bộ sản phẩm (<code>SP01..SP26</code>) từng dòng trước khi tách. Các bản nháp sẽ tạo với mã{' '}
+                <code className="font-mono font-bold">{versionCode.trim() || 'PREFIX'}-SPxx</code>.
               </p>
-              <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
+              <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
                 {detectedSets.map((s) => {
                   const checked = selectedSetIndexes.includes(s.index);
+                  const currentCode = groupOverrides[s.index] || s.suggested_product_group_code;
                   return (
-                    <label
+                    <div
                       key={s.index}
-                      className="flex items-center justify-between gap-2 p-1.5 rounded-lg bg-white border border-sky-100 cursor-pointer"
+                      className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-lg bg-white border border-sky-100"
                     >
-                      <span className="inline-flex items-center gap-2 min-w-0">
+                      <label className="inline-flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={checked}
@@ -270,19 +611,122 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
                             )
                           }
                         />
-                        <span className="font-mono font-bold text-sky-800">{s.suggested_product_group_code}</span>
-                        <span className="truncate text-slate-700">{s.suggested_name}</span>
-                      </span>
-                      <span className="font-mono shrink-0 text-[11px] font-bold text-emerald-800">
-                        {s.group_count} nhóm · {s.indicator_count} CT · {s.total_score.toFixed(1)}đ
-                      </span>
-                    </label>
+                        <span className="truncate font-semibold text-slate-800" title={s.suggested_name}>
+                          {s.suggested_name}
+                        </span>
+                      </label>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <select
+                          aria-label={`Bộ sản phẩm cho mục ${s.index}`}
+                          value={currentCode}
+                          onChange={(e) =>
+                            setGroupOverrides((prev) => ({
+                              ...prev,
+                              [s.index]: e.target.value,
+                            }))
+                          }
+                          className="border border-slate-300 rounded-md px-1.5 py-1 text-[11px] font-mono font-bold bg-slate-50 max-w-[175px]"
+                        >
+                          {OCOP_26_SUB_PRODUCT_SETS.map((sub) => {
+                            const code = normalizeProductGroupCode(sub.id) || sub.id;
+                            return (
+                              <option key={sub.id} value={code}>
+                                {code} · {sub.name.replace(/^Bộ sản phẩm:\s*/i, '')}
+                              </option>
+                            );
+                          })}
+                        </select>
+                        <span
+                          className={cn(
+                            'font-mono text-[11px] font-bold px-1.5 py-0.5 rounded',
+                            Math.abs(s.total_score - 100) <= 0.01
+                              ? 'bg-emerald-50 text-emerald-800'
+                              : 'bg-amber-50 text-amber-800'
+                          )}
+                        >
+                          {s.total_score.toFixed(1)}đ
+                        </span>
+                      </div>
+                    </div>
                   );
                 })}
               </div>
+
+              {conflictingDraftGroupsInBatch.length > 0 && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 space-y-1.5">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    Các bộ sản phẩm đã có bản nháp trong Bộ tổng thể này: {conflictingDraftGroupsInBatch.join(', ')}
+                  </div>
+                  <label className="inline-flex items-center gap-2 cursor-pointer font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={replaceExistingDraft}
+                      onChange={(e) => setReplaceExistingDraft(e.target.checked)}
+                    />
+                    <span>Ghi đè (thay thế) các bản nháp cũ nếu trùng bộ sản phẩm</span>
+                  </label>
+                </div>
+              )}
             </div>
           )}
 
+          {/* Trường hợp 2: Nhập lẻ từng bộ sản phẩm */}
+          {!isMultiSet && (
+            <div className="space-y-3">
+              <label className="block">
+                <span className="block text-xs font-bold text-slate-700 mb-1">
+                  3. Chọn Bộ sản phẩm chi tiết (SP01 – SP26) áp dụng cho tệp Word này
+                </span>
+                <select
+                  aria-label="Chọn Bộ sản phẩm áp dụng"
+                  value={productGroupCode}
+                  onChange={(e) => {
+                    setProductGroupCode(e.target.value);
+                    setVersionCodeTouched(false);
+                    setNameTouched(false);
+                  }}
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold bg-white"
+                >
+                  <option value="">-- Chưa chọn cố định bộ sản phẩm --</option>
+                  {OCOP_26_SUB_PRODUCT_SETS.map((sub) => {
+                    const code = normalizeProductGroupCode(sub.id) || sub.id;
+                    const existingVer =
+                      frameworkMode === 'EXISTING' && activeFramework
+                        ? activeFramework.versions.find(
+                            (v) => normalizeProductGroupCode(v.product_group_code) === code
+                          )
+                        : null;
+                    return (
+                      <option key={sub.id} value={code}>
+                        {code} — {sub.name.replace(/^Bộ sản phẩm:\s*/i, '')}
+                        {existingVer ? ` [Đã có: ${existingVer.status}]` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+
+              {existingDraftForSingle && (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-1.5">
+                  <div className="font-bold flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    Bộ sản phẩm {productGroupCode} đã có bản nháp [{existingDraftForSingle.version_code}] trong Bộ tổng thể này.
+                  </div>
+                  <label className="inline-flex items-center gap-2 cursor-pointer font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={replaceExistingDraft}
+                      onChange={(e) => setReplaceExistingDraft(e.target.checked)}
+                    />
+                    <span>Thay thế bản nháp cũ bằng tệp Word mới này</span>
+                  </label>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Thông tin mã & tên phiên bản */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="block">
               <span className="block text-xs font-bold text-slate-700 mb-1">
@@ -290,9 +734,12 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
               </span>
               <input
                 value={versionCode}
-                onChange={(e) => setVersionCode(e.target.value)}
-                placeholder={isMultiSet ? 'Ví dụ: QD1489-2026' : 'Ví dụ: QD1489-2026'}
-                className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                onChange={(e) => {
+                  setVersionCode(e.target.value);
+                  setVersionCodeTouched(true);
+                }}
+                placeholder={isMultiSet ? 'Ví dụ: OCOP-QD1489-2025' : 'Ví dụ: OCOP-QD1489-2025-SP02'}
+                className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm font-mono"
               />
             </label>
             {!isMultiSet && (
@@ -300,17 +747,20 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
                 <span className="block text-xs font-bold text-slate-700 mb-1">Tên phiên bản *</span>
                 <input
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Ví dụ: Bộ tiêu chí 4 nhóm (nhập từ Word)"
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setNameTouched(true);
+                  }}
+                  placeholder="Ví dụ: Thịt, thủy sản, trứng, sữa tươi (QĐ 1489)"
                   className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
                 />
               </label>
             )}
           </div>
 
-          {(mutation.isError || batchMutation.isError) && (
+          {(singleMutation.isError || batchMutation.isError) && (
             <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
-              {errorText(batchMutation.error || mutation.error)}
+              {errorText(batchMutation.error || singleMutation.error)}
             </div>
           )}
         </div>
@@ -319,13 +769,15 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
   }
 
   // ------------------------------------------------------------------ bước 2: Split-View đối chiếu
+  const currentFrameworkId = result.framework_id ?? result.framework?.id ?? null;
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={close}
       size="xl"
       className="max-w-6xl"
-      title={`Đối chiếu bản nháp ${result.version_code}`}
+      title={`Đối chiếu bản nháp ${result.version_code}${result.product_group_code ? ` (${result.product_group_code})` : ''}`}
       footer={
         <>
           <button type="button" onClick={close} className="px-4 py-2 rounded-xl border text-sm font-bold bg-white cursor-pointer">
@@ -333,24 +785,78 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
           </button>
           <button
             type="button"
+            onClick={() => resetForNextProductInSameFramework(currentFrameworkId)}
+            className="px-4 py-2 rounded-xl border border-sky-300 bg-sky-50 text-sky-900 text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <FilePlus2 className="w-4 h-4" /> Nhập tiếp bộ SP khác vào cùng Bộ tiêu chí
+          </button>
+          <button
+            type="button"
             onClick={() => {
-              onOpenDraft(result.id);
+              onOpenDraft(result.id, currentFrameworkId, result.product_group_code ?? null);
               close();
             }}
             className="px-4 py-2 rounded-xl text-sm font-bold bg-emerald-700 text-white cursor-pointer"
           >
-            Mở bản nháp để chỉnh sửa
+            Mở bản nháp đang xem để chỉnh sửa
           </button>
         </>
       }
     >
       <div className="space-y-3 text-sm">
-        {batchCreatedCount !== null && batchCreatedCount > 1 && (
-          <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs font-bold">
-            Đã tách và tạo thành công {batchCreatedCount} bản nháp bộ sản phẩm riêng biệt từ tệp Word tổng! Dưới đây là bản nháp đầu tiên để đối chiếu nhanh.
+        {/* Thanh chuyển nhanh giữa các bộ vừa tách trong TH1 (Batch) */}
+        {importedList.length > 1 && (
+          <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-2 text-xs">
+            <div className="font-black text-sky-950">
+              Đã tách và tạo thành công {importedList.length} bản nháp bộ sản phẩm! Chọn từng bộ bên dưới để đối chiếu & sửa nhanh:
+            </div>
+            <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+              {importedList.map((ver, idx) => {
+                const vView = buildImportView(ver);
+                const vState = scoreState(vView.total);
+                const active = idx === activeImportIdx;
+                return (
+                  <button
+                    key={ver.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveImportIdx(idx);
+                      setEditingIndicatorId(null);
+                      setInlineError(null);
+                    }}
+                    className={cn(
+                      'px-2.5 py-1 rounded-lg border font-bold inline-flex items-center gap-1.5 cursor-pointer transition-all',
+                      active
+                        ? 'bg-sky-800 text-white border-sky-900 shadow-xs'
+                        : 'bg-white text-slate-700 border-sky-200 hover:bg-sky-100'
+                    )}
+                  >
+                    <span className="font-mono">{ver.product_group_code || ver.version_code}</span>
+                    <span
+                      className={cn(
+                        'text-[10px] px-1.5 py-0.5 rounded font-mono',
+                        active
+                          ? 'bg-sky-950/60 text-sky-100'
+                          : vState.valid
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-amber-100 text-amber-900'
+                      )}
+                    >
+                      {vView.total.toFixed(1)}đ
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
+
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          {result.framework && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">
+              <Layers className="w-3.5 h-3.5" /> {result.framework.code}
+            </span>
+          )}
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 font-bold">
             {view.groupCount} nhóm, {view.indicatorCount} chỉ tiêu
           </span>
@@ -362,9 +868,6 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
           >
             {state.valid ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
             Tổng {view.total.toFixed(1)}đ ({state.message})
-          </span>
-          <span className="text-slate-500">
-            Bản nháp chỉ phát hành được khi tổng đúng 100.0đ. Mọi chỉnh sửa làm ở màn hình chính sau khi bấm nút bên dưới.
           </span>
           {importMeta?.original_name && (
             <button
@@ -380,7 +883,7 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
         {view.warnings.length > 0 ? (
           <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
             <div className="font-bold mb-1">{view.warnings.length} điểm cần kiểm tra lại</div>
-            <ul className="list-disc pl-5 space-y-0.5 max-h-28 overflow-y-auto">
+            <ul className="list-disc pl-5 space-y-0.5 max-h-24 overflow-y-auto">
               {view.warnings.map((w, i) => (
                 <li key={i}>
                   {w.row ? <b>Dòng {w.row}: </b> : null}
@@ -390,7 +893,7 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
             </ul>
           </div>
         ) : (
-          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
             Không có cảnh báo, nhưng vẫn nên đối chiếu hai bên trước khi phát hành.
           </div>
         )}
@@ -400,7 +903,7 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
             <h4 className="px-3 py-2 bg-slate-50 border-b text-xs font-black flex items-center gap-1.5">
               <FileText className="w-3.5 h-3.5" /> Nội dung trong tệp gốc
             </h4>
-            <div className="max-h-[48vh] overflow-auto">
+            <div className="max-h-[46vh] overflow-auto">
               <table className="w-full text-[11px]">
                 <tbody>
                   {(importMeta?.raw_rows ?? []).map((r) => (
@@ -448,7 +951,7 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
                 {inlineError}
               </div>
             )}
-            <div className="max-h-[48vh] overflow-auto p-2 space-y-2">
+            <div className="max-h-[46vh] overflow-auto p-2 space-y-2">
               {(result.groups ?? []).map((g) => (
                 <div key={g.id} className={cn('rounded-lg border p-2', view.warnedCodes.has(g.code) && 'bg-amber-50 border-amber-300')}>
                   <div className="text-xs font-black">

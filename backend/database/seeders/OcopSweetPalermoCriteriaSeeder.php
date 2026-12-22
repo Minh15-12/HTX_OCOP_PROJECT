@@ -6,6 +6,7 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Ocop\Criteria\Application\Services\CriteriaVersionService;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaFrameworkModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriterionModel;
@@ -59,10 +60,25 @@ class OcopSweetPalermoCriteriaSeeder extends Seeder
             $existing->delete();
         }
 
+        $framework = CriteriaFrameworkModel::firstOrCreate(
+            ['code' => 'OCOP-QD148-2023'],
+            [
+                'id' => (string) Str::uuid(),
+                'name' => 'Bộ tiêu chí Quốc gia OCOP theo QĐ 148/QĐ-TTg (2023)',
+                'legal_document_number' => '148/QĐ-TTg',
+                'description' => 'Bộ tiêu chí và quy trình đánh giá, phân hạng sản phẩm Chương trình Mỗi xã một sản phẩm (OCOP)',
+                'effective_from' => '2023-02-24',
+                'effective_to' => '2025-07-05',
+                'status' => 'PUBLISHED',
+            ]
+        );
+
         // 2. Create Criteria Version in DRAFT status
         $versionId = (string) Str::uuid();
         $version = CriteriaVersionModel::create([
             'id' => $versionId,
+            'framework_id' => $framework->id,
+            'product_group_code' => 'SP01',
             'version_code' => self::VERSION_CODE,
             'name' => 'Bộ tiêu chí OCOP QĐ 148/QĐ-TTg - Rau, củ, quả tươi (Ớt chuông Sweet Palermo)',
             'effective_from' => '2023-02-24',

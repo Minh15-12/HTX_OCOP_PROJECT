@@ -41,6 +41,7 @@ use Modules\Inventory\Presentation\Http\Controllers\ToolTrackingController;
 use Modules\Inventory\Presentation\Http\Controllers\WarehouseController;
 use Modules\Notification\Presentation\Http\Controllers\NotificationController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\CouncilLevelController;
+use Modules\Ocop\Criteria\Presentation\Http\Controllers\CriteriaFrameworkController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\CriteriaGroupController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\CriteriaVersionController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\CriterionController;
@@ -417,6 +418,13 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
 
     // OCOP Criteria Engine APIs (Section 29 of 12_API_SPECIFICATION.md)
     Route::get('/ocop/council-levels', [CouncilLevelController::class, 'index'])->name('api.ocop.council-levels.index');
+    Route::get('/ocop/criteria-frameworks', [CriteriaFrameworkController::class, 'index'])->name('api.ocop.criteria-frameworks.index');
+    Route::post('/ocop/criteria-frameworks', [CriteriaFrameworkController::class, 'store'])->name('api.ocop.criteria-frameworks.store');
+    Route::get('/ocop/criteria-frameworks/{id}', [CriteriaFrameworkController::class, 'show'])->name('api.ocop.criteria-frameworks.show');
+    Route::patch('/ocop/criteria-frameworks/{id}', [CriteriaFrameworkController::class, 'update'])->name('api.ocop.criteria-frameworks.update');
+    Route::post('/ocop/criteria-frameworks/{id}/publish', [CriteriaFrameworkController::class, 'publish'])->name('api.ocop.criteria-frameworks.publish');
+    Route::post('/ocop/criteria-frameworks/{id}/archive', [CriteriaFrameworkController::class, 'archive'])->name('api.ocop.criteria-frameworks.archive');
+    Route::delete('/ocop/criteria-frameworks/{id}', [CriteriaFrameworkController::class, 'destroy'])->name('api.ocop.criteria-frameworks.destroy');
     Route::get('/ocop/criteria-versions', [CriteriaVersionController::class, 'index'])->name('api.ocop.criteria-versions.index');
     Route::post('/ocop/criteria-versions', [CriteriaVersionController::class, 'store'])->name('api.ocop.criteria-versions.store');
     Route::post('/ocop/criteria-versions/import-document', [CriteriaVersionController::class, 'importDocument'])

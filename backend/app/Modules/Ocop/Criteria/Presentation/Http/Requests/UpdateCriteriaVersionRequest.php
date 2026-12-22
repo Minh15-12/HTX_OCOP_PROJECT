@@ -14,6 +14,7 @@ class UpdateCriteriaVersionRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'framework_id' => ['nullable', 'uuid', 'exists:criteria_frameworks,id'],
             'product_group_code' => ['nullable', 'string', 'max:50'],
             'name' => ['sometimes', 'string', 'max:255'],
             'effective_from' => ['nullable', 'date'],

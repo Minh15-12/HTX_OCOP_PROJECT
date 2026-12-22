@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { X, Copy, Edit3, Loader2 } from 'lucide-react';
-import { CriteriaVersionItem } from '../../data/criteriaCatalogData';
+import { CriteriaVersionItem, OCOP_26_SUB_PRODUCT_SETS } from '../../data/criteriaCatalogData';
+import { normalizeProductGroupCode } from '../../utils/productGroupCode';
 
 export interface CriteriaVersionFormValues {
   version_code: string;
   name: string;
   effective_from: string;
   effective_to: string;
+  product_group_code?: string;
 }
 
 interface CriteriaVersionManageModalProps {
@@ -32,6 +34,7 @@ export const CriteriaVersionManageModal: React.FC<CriteriaVersionManageModalProp
   const [name, setName] = useState('');
   const [effectiveFrom, setEffectiveFrom] = useState('');
   const [effectiveTo, setEffectiveTo] = useState('');
+  const [productGroupCode, setProductGroupCode] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -41,11 +44,13 @@ export const CriteriaVersionManageModal: React.FC<CriteriaVersionManageModalProp
       setName(`Bản sao ${sourceVersion?.name || 'Bộ tiêu chí OCOP'}`);
       setEffectiveFrom(new Date().toISOString().slice(0, 10));
       setEffectiveTo('');
+      setProductGroupCode(normalizeProductGroupCode(sourceVersion?.product_group_code) || '');
     } else if (sourceVersion) {
       setVersionCode(sourceVersion.version_code || '');
       setName(sourceVersion.name || '');
       setEffectiveFrom(sourceVersion.effective_from || '');
       setEffectiveTo(sourceVersion.effective_to || '');
+      setProductGroupCode(normalizeProductGroupCode(sourceVersion.product_group_code) || '');
     }
   }, [isOpen, mode, sourceVersion]);
 
@@ -59,6 +64,7 @@ export const CriteriaVersionManageModal: React.FC<CriteriaVersionManageModalProp
       name: name.trim(),
       effective_from: effectiveFrom,
       effective_to: effectiveTo,
+      product_group_code: productGroupCode || undefined,
     });
   };
 
@@ -136,6 +142,25 @@ export const CriteriaVersionManageModal: React.FC<CriteriaVersionManageModalProp
               placeholder="VD: Bộ tiêu chí OCOP theo QĐ 1489/QĐ-TTg"
               className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-500 outline-none"
             />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block font-bold text-slate-700">Bộ sản phẩm áp dụng (01 - 26)</label>
+            <select
+              value={productGroupCode}
+              onChange={(e) => setProductGroupCode(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-emerald-500 outline-none"
+            >
+              <option value="">-- Chưa gắn cố định bộ sản phẩm --</option>
+              {OCOP_26_SUB_PRODUCT_SETS.map((sub) => {
+                const code = normalizeProductGroupCode(sub.id) || sub.id;
+                return (
+                  <option key={sub.id} value={code}>
+                    {code} — {sub.name.replace(/^Bộ sản phẩm:\s*/i, '')}
+                  </option>
+                );
+              })}
+            </select>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

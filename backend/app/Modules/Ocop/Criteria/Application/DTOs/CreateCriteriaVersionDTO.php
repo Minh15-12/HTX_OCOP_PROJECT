@@ -11,7 +11,9 @@ class CreateCriteriaVersionDTO extends BaseDTO
         public readonly string $name,
         public readonly ?string $effectiveFrom = null,
         public readonly ?string $effectiveTo = null,
-        public readonly ?array $sourceReference = null
+        public readonly ?array $sourceReference = null,
+        public readonly ?string $frameworkId = null,
+        public readonly ?string $productGroupCode = null
     ) {}
 
     public static function fromArray(array $data): self
@@ -21,7 +23,9 @@ class CreateCriteriaVersionDTO extends BaseDTO
             name: (string) ($data['name'] ?? ''),
             effectiveFrom: isset($data['effective_from']) ? (string) $data['effective_from'] : null,
             effectiveTo: isset($data['effective_to']) ? (string) $data['effective_to'] : null,
-            sourceReference: isset($data['source_reference']) && is_array($data['source_reference']) ? $data['source_reference'] : null
+            sourceReference: isset($data['source_reference']) && is_array($data['source_reference']) ? $data['source_reference'] : null,
+            frameworkId: isset($data['framework_id']) && trim((string) $data['framework_id']) !== '' ? trim((string) $data['framework_id']) : null,
+            productGroupCode: isset($data['product_group_code']) && trim((string) $data['product_group_code']) !== '' ? trim((string) $data['product_group_code']) : null
         );
     }
 }

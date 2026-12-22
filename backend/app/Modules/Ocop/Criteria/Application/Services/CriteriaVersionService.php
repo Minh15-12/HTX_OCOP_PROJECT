@@ -12,6 +12,8 @@ use Modules\Audit\Application\Services\AuditService;
 use Modules\Ocop\Criteria\Application\DTOs\CreateCriteriaVersionDTO;
 use Modules\Ocop\Criteria\Application\DTOs\UpdateCriteriaVersionDTO;
 use Modules\Ocop\Criteria\Domain\Entities\CriteriaVersion;
+use Modules\Ocop\Criteria\Domain\Support\ProductGroupCode;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaFrameworkModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriterionModel;
@@ -28,10 +30,25 @@ class CriteriaVersionService
 
     public function listVersions(array $filters = [], int $perPage = 15, string $sort = '-created_at'): LengthAwarePaginator
     {
-        $query = CriteriaVersionModel::query();
+        $query = CriteriaVersionModel::query()->with('framework');
 
         if (!empty($filters['status'])) {
             $query->where('status', $filters['status']);
+        }
+
+        if (!empty($filters['framework_id'])) {
+            if ($filters['framework_id'] === 'UNASSIGNED') {
+                $query->whereNull('framework_id');
+            } else {
+                $query->where('framework_id', $filters['framework_id']);
+            }
+        }
+
+        if (!empty($filters['product_group_code'])) {
+            $variants = ProductGroupCode::variants((string) $filters['product_group_code']);
+            if (!empty($variants)) {
+                $query->whereIn('product_group_code', $variants);
+            }
         }
 
         if (!empty($filters['search'])) {
@@ -59,6 +76,7 @@ class CriteriaVersionService
     public function getVersionById(string $id): CriteriaVersionModel
     {
         $version = CriteriaVersionModel::with([
+            'framework',
             'groups.criteria.indicators',
             'scoringRules',
             'mandatoryConditions',
@@ -90,6 +108,8 @@ class CriteriaVersionService
 
         $version = CriteriaVersionModel::create([
             'id' => $domainEntity->id,
+            'framework_id' => $dto->frameworkId,
+            'product_group_code' => $dto->productGroupCode !== null && trim($dto->productGroupCode) !== '' ? trim($dto->productGroupCode) : null,
             'version_code' => $domainEntity->versionCode,
             'name' => $domainEntity->name,
             'effective_from' => $domainEntity->effectiveFrom,
@@ -105,7 +125,7 @@ class CriteriaVersionService
             after: $version->toArray()
         );
 
-        return $version->load(['groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']);
+        return $version->load(['framework', 'groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']);
     }
 
     public function updateVersion(string $id, UpdateCriteriaVersionDTO $dto): CriteriaVersionModel
@@ -143,8 +163,15 @@ class CriteriaVersionService
             $updates['star_thresholds'] = $dto->starThresholds;
         }
 
+        if ($dto->frameworkId !== null) {
+            if (!CriteriaFrameworkModel::where('id', $dto->frameworkId)->exists()) {
+                throw new DomainException('Bộ tiêu chí tổng thể không tồn tại trong hệ thống', 'CRITERIA_FRAMEWORK_NOT_FOUND', null, 404);
+            }
+            $updates['framework_id'] = $dto->frameworkId;
+        }
+
         if ($dto->productGroupCode !== null) {
-            $updates['product_group_code'] = $dto->productGroupCode;
+            $updates['product_group_code'] = trim($dto->productGroupCode) !== '' ? trim($dto->productGroupCode) : null;
         }
 
         if ($dto->evidenceChecklistSchema !== null) {
@@ -217,7 +244,9 @@ class CriteriaVersionService
         string $name,
         ?string $effectiveFrom = null,
         ?string $effectiveTo = null,
-        mixed $sourceReference = null
+        mixed $sourceReference = null,
+        ?string $frameworkId = null,
+        ?string $productGroupCode = null
     ): CriteriaVersionModel {
         $source = $this->getVersionById($sourceId);
 
@@ -225,9 +254,18 @@ class CriteriaVersionService
             throw new DomainException("Mã phiên bản tiêu chí [{$versionCode}] đã tồn tại trong hệ thống", 'DUPLICATE_VERSION_CODE', null, 409);
         }
 
-        $cloned = DB::transaction(function () use ($source, $versionCode, $name, $effectiveFrom, $effectiveTo, $sourceReference) {
+        $targetFrameworkId = $frameworkId ?? $source->framework_id;
+        if ($targetFrameworkId !== null && !CriteriaFrameworkModel::where('id', $targetFrameworkId)->exists()) {
+            throw new DomainException('Bộ tiêu chí tổng thể không tồn tại trong hệ thống', 'CRITERIA_FRAMEWORK_NOT_FOUND', null, 404);
+        }
+        $targetProductGroupCode = $productGroupCode !== null
+            ? (trim($productGroupCode) !== '' ? trim($productGroupCode) : null)
+            : $source->product_group_code;
+
+        $cloned = DB::transaction(function () use ($source, $versionCode, $name, $effectiveFrom, $effectiveTo, $sourceReference, $targetFrameworkId, $targetProductGroupCode) {
             $newVersion = CriteriaVersionModel::create([
                 'id' => (string) Str::uuid(),
+                'framework_id' => $targetFrameworkId,
                 'version_code' => $versionCode,
                 'name' => $name,
                 'effective_from' => $effectiveFrom ?? now()->toDateString(),
@@ -236,7 +274,7 @@ class CriteriaVersionService
                 'star_thresholds' => $source->star_thresholds,
                 'evidence_checklist_schema' => $source->evidence_checklist_schema,
                 'status' => 'DRAFT',
-                'product_group_code' => $source->product_group_code,
+                'product_group_code' => $targetProductGroupCode,
             ]);
 
             foreach ($source->groups as $group) {

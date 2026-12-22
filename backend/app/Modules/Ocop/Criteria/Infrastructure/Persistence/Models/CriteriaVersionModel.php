@@ -3,6 +3,7 @@
 namespace Modules\Ocop\Criteria\Infrastructure\Persistence\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CriteriaVersionModel extends Model
@@ -15,6 +16,7 @@ class CriteriaVersionModel extends Model
 
     protected $fillable = [
         'id',
+        'framework_id',
         'version_code',
         'name',
         'effective_from',
@@ -35,6 +37,11 @@ class CriteriaVersionModel extends Model
         'effective_from' => 'date',
         'effective_to' => 'date',
     ];
+
+    public function framework(): BelongsTo
+    {
+        return $this->belongsTo(CriteriaFrameworkModel::class, 'framework_id');
+    }
 
     public function groups(): HasMany
     {

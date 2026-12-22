@@ -113,8 +113,117 @@ export interface ImportedGroup {
   criteria?: ImportedCriterion[];
 }
 
+export interface CriteriaFrameworkVersionSummary {
+  id: string;
+  framework_id?: string | null;
+  version_code: string;
+  name: string;
+  product_group_code?: string | null;
+  status: string;
+  total_score?: number | null;
+  effective_from?: string | null;
+  effective_to?: string | null;
+  updated_at?: string | null;
+}
+
+export interface CriteriaFrameworkItem {
+  id: string;
+  code: string;
+  name: string;
+  legal_document_number?: string | null;
+  description?: string | null;
+  effective_from?: string | null;
+  effective_to?: string | null;
+  status: string;
+  version_count: number;
+  published_count: number;
+  draft_count: number;
+  archived_count: number;
+  covered_product_groups: string[];
+  versions: CriteriaFrameworkVersionSummary[];
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface CriteriaFrameworkPayload {
+  code?: string;
+  name: string;
+  legal_document_number?: string | null;
+  description?: string | null;
+  effective_from?: string | null;
+  effective_to?: string | null;
+}
+
+export interface PublishFrameworkResponse {
+  framework: CriteriaFrameworkItem;
+  published_version_codes: string[];
+  skipped_drafts: Array<{ version_code: string; reason: string }>;
+}
+
+const unwrapData = <T>(res: any): T => (res?.data?.data ?? res?.data ?? res) as T;
+
+export async function listCriteriaFrameworks(params?: {
+  status?: string;
+  search?: string;
+  per_page?: number;
+}): Promise<CriteriaFrameworkItem[]> {
+  const res: any = await apiClient.get('/ocop/criteria-frameworks', {
+    params: { per_page: 50, ...params },
+  });
+  const data = unwrapData<CriteriaFrameworkItem[]>(res);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function createCriteriaFramework(
+  payload: CriteriaFrameworkPayload
+): Promise<CriteriaFrameworkItem> {
+  const res: any = await apiClient.post('/ocop/criteria-frameworks', payload);
+  return unwrapData<CriteriaFrameworkItem>(res);
+}
+
+export async function updateCriteriaFramework(
+  id: string,
+  payload: CriteriaFrameworkPayload
+): Promise<CriteriaFrameworkItem> {
+  const res: any = await apiClient.patch(`/ocop/criteria-frameworks/${id}`, payload);
+  return unwrapData<CriteriaFrameworkItem>(res);
+}
+
+export async function publishCriteriaFramework(
+  id: string,
+  publishReadyDrafts = true
+): Promise<PublishFrameworkResponse> {
+  const res: any = await apiClient.post(`/ocop/criteria-frameworks/${id}/publish`, {
+    publish_ready_drafts: publishReadyDrafts,
+  });
+  const meta = res?.meta ?? res?.data?.meta ?? {};
+  return {
+    framework: unwrapData<CriteriaFrameworkItem>(res),
+    published_version_codes: Array.isArray(meta.published_version_codes) ? meta.published_version_codes : [],
+    skipped_drafts: Array.isArray(meta.skipped_drafts) ? meta.skipped_drafts : [],
+  };
+}
+
+export async function archiveCriteriaFramework(id: string): Promise<CriteriaFrameworkItem> {
+  const res: any = await apiClient.post(`/ocop/criteria-frameworks/${id}/archive`);
+  return unwrapData<CriteriaFrameworkItem>(res);
+}
+
+export async function deleteCriteriaFramework(id: string): Promise<void> {
+  await apiClient.delete(`/ocop/criteria-frameworks/${id}`);
+}
+
 export interface ImportedVersion {
   id: string;
+  framework_id?: string | null;
+  framework?: {
+    id: string;
+    code: string;
+    name: string;
+    legal_document_number?: string | null;
+    status: string;
+  } | null;
+  product_group_code?: string | null;
   version_code: string;
   name: string;
   status: string;
@@ -128,11 +237,22 @@ export interface ImportedVersion {
   groups?: ImportedGroup[];
 }
 
+export interface NewFrameworkInlinePayload {
+  code: string;
+  name: string;
+  legal_document_number?: string;
+  description?: string;
+}
+
 export interface ImportDocumentPayload {
   file: File;
   version_code: string;
   name: string;
   effective_from?: string;
+  framework_id?: string | null;
+  product_group_code?: string | null;
+  replace_existing_draft?: boolean;
+  new_framework?: NewFrameworkInlinePayload | null;
 }
 
 /** Gửi tệp .docx lên backend, nhận về bản nháp đã bóc tách kèm cảnh báo. */
@@ -142,12 +262,24 @@ export async function importCriteriaDocument(payload: ImportDocumentPayload): Pr
   form.append('version_code', payload.version_code.trim());
   form.append('name', payload.name.trim());
   if (payload.effective_from) form.append('effective_from', payload.effective_from);
+  if (payload.framework_id) form.append('framework_id', payload.framework_id);
+  if (payload.product_group_code) form.append('product_group_code', payload.product_group_code);
+  if (payload.replace_existing_draft) form.append('replace_existing_draft', '1');
+  if (payload.new_framework) {
+    form.append('new_framework_code', payload.new_framework.code.trim());
+    form.append('new_framework_name', payload.new_framework.name.trim());
+    if (payload.new_framework.legal_document_number?.trim()) {
+      form.append('new_framework_legal_doc', payload.new_framework.legal_document_number.trim());
+    }
+    if (payload.new_framework.description?.trim()) {
+      form.append('new_framework_description', payload.new_framework.description.trim());
+    }
+  }
 
   const res: any = await apiClient.post('/ocop/criteria-versions/import-document', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
-  // Tùy interceptor, dữ liệu nằm ở res, res.data hoặc res.data.data.
-  return (res?.data?.data ?? res?.data ?? res) as ImportedVersion;
+  return unwrapData<ImportedVersion>(res);
 }
 
 export interface DetectedWordCriteriaSet {
@@ -179,15 +311,38 @@ export async function importBatchCriteriaDocument(payload: {
   file: File;
   version_code_prefix: string;
   selected_indexes: number[];
-}): Promise<Array<{ version: ImportedVersion; warnings: ImportWarning[] }>> {
+  framework_id?: string | null;
+  replace_existing_draft?: boolean;
+  product_group_overrides?: Record<number, string>;
+  new_framework?: NewFrameworkInlinePayload | null;
+}): Promise<Array<{ version: ImportedVersion; warnings: ImportWarning[]; replaced_version_code?: string | null }>> {
   const form = new FormData();
   form.append('file', payload.file);
   form.append('version_code_prefix', payload.version_code_prefix.trim());
   payload.selected_indexes.forEach((idx) => form.append('selected_indexes[]', String(idx)));
+  if (payload.framework_id) form.append('framework_id', payload.framework_id);
+  if (payload.replace_existing_draft) form.append('replace_existing_draft', '1');
+  if (payload.product_group_overrides) {
+    Object.entries(payload.product_group_overrides).forEach(([idx, code]) => {
+      if (code && code.trim()) {
+        form.append(`product_group_overrides[${idx}]`, code.trim());
+      }
+    });
+  }
+  if (payload.new_framework) {
+    form.append('new_framework_code', payload.new_framework.code.trim());
+    form.append('new_framework_name', payload.new_framework.name.trim());
+    if (payload.new_framework.legal_document_number?.trim()) {
+      form.append('new_framework_legal_doc', payload.new_framework.legal_document_number.trim());
+    }
+    if (payload.new_framework.description?.trim()) {
+      form.append('new_framework_description', payload.new_framework.description.trim());
+    }
+  }
   const res: any = await apiClient.post('/ocop/criteria-versions/import-document/batch', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
-  return (res?.data?.data ?? res?.data ?? res) as Array<{ version: ImportedVersion; warnings: ImportWarning[] }>;
+  return unwrapData<Array<{ version: ImportedVersion; warnings: ImportWarning[]; replaced_version_code?: string | null }>>(res);
 }
 
 /** Tải tệp gốc đã dùng để nhập, lưu về máy bằng tên tệp ban đầu. */

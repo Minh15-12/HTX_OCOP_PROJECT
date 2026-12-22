@@ -23,9 +23,19 @@ export interface CriteriaGroupItem {
 
 export interface CriteriaVersionItem {
   id: string;
+  framework_id?: string | null;
+  framework?: {
+    id: string;
+    code: string;
+    name: string;
+    legal_document_number?: string | null;
+    status: string;
+  } | null;
+  product_group_code?: string | null;
   version_code: string;
   name: string;
   status: string;
+  total_score?: number | null;
   effective_date?: string;
   effective_from?: string | null;
   effective_to?: string | null;

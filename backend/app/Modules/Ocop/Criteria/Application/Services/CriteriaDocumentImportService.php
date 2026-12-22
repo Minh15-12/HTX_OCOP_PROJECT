@@ -11,10 +11,13 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
+use Modules\Ocop\Criteria\Domain\Support\ProductGroupCode;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaFrameworkModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriterionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
+use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use PhpOffice\PhpWord\Element\AbstractElement;
 use PhpOffice\PhpWord\Element\Cell;
 use PhpOffice\PhpWord\Element\Table;
@@ -55,17 +58,64 @@ class CriteriaDocumentImportService
     }
 
     /**
-     * @return array{version: CriteriaVersionModel, warnings: array<int, array<string, mixed>>}
+     * @param  array<string, mixed>|null  $newFramework
+     * @return array{version: CriteriaVersionModel, framework: ?CriteriaFrameworkModel, warnings: array<int, array<string, mixed>>, replaced_version_code: ?string}
      */
     public function importDocx(
         UploadedFile $file,
         string $versionCode,
         string $name,
         ?string $effectiveFrom = null,
-        ?string $effectiveTo = null
+        ?string $effectiveTo = null,
+        ?string $frameworkId = null,
+        ?string $productGroupCode = null,
+        bool $replaceExistingDraft = false,
+        ?array $newFramework = null
     ): array {
         $versionCode = trim($versionCode);
-        if (CriteriaVersionModel::where('version_code', $versionCode)->exists()) {
+        $normalizedGroupCode = ProductGroupCode::normalize($productGroupCode);
+
+        $existingFramework = null;
+        if ($frameworkId !== null && trim($frameworkId) !== '') {
+            $existingFramework = CriteriaFrameworkModel::find(trim($frameworkId));
+            if (!$existingFramework) {
+                throw new DomainException('Bộ tiêu chí tổng thể không tồn tại trong hệ thống', 'CRITERIA_FRAMEWORK_NOT_FOUND', null, 404);
+            }
+            if ($existingFramework->status === 'ARCHIVED') {
+                throw new DomainException('Không thể nhập thêm bộ sản phẩm vào bộ tiêu chí tổng thể đã lưu trữ', 'CRITERIA_FRAMEWORK_ARCHIVED', null, 409);
+            }
+        } elseif ($newFramework !== null) {
+            $fwCode = trim((string) ($newFramework['code'] ?? ''));
+            if ($fwCode === '' || trim((string) ($newFramework['name'] ?? '')) === '') {
+                throw new DomainException('Mã và tên bộ tiêu chí tổng thể mới không được để trống', 'INVALID_FRAMEWORK_PAYLOAD', null, 422);
+            }
+            if (CriteriaFrameworkModel::where('code', $fwCode)->exists()) {
+                throw new DomainException("Mã bộ tiêu chí tổng thể [{$fwCode}] đã tồn tại trong hệ thống", 'DUPLICATE_FRAMEWORK_CODE', null, 409);
+            }
+        }
+
+        $draftToReplace = null;
+        if ($existingFramework !== null && $normalizedGroupCode !== null) {
+            $draftToReplace = CriteriaVersionModel::where('framework_id', $existingFramework->id)
+                ->whereIn('product_group_code', ProductGroupCode::variants($normalizedGroupCode))
+                ->where('status', 'DRAFT')
+                ->first();
+
+            if ($draftToReplace !== null && !$replaceExistingDraft) {
+                throw new DomainException(
+                    "Bộ sản phẩm [{$normalizedGroupCode}] đã có bản nháp [{$draftToReplace->version_code}] trong bộ tiêu chí tổng thể [{$existingFramework->code}]. Hãy bật tùy chọn thay thế bản nháp cũ hoặc chọn bộ sản phẩm khác.",
+                    'DUPLICATE_PRODUCT_GROUP_DRAFT',
+                    null,
+                    409
+                );
+            }
+        }
+
+        $duplicateVersionQuery = CriteriaVersionModel::where('version_code', $versionCode);
+        if ($draftToReplace !== null && $replaceExistingDraft) {
+            $duplicateVersionQuery->where('id', '!=', $draftToReplace->id);
+        }
+        if ($duplicateVersionQuery->exists()) {
             throw new DomainException("Mã phiên bản tiêu chí [{$versionCode}] đã tồn tại trong hệ thống", 'DUPLICATE_VERSION_CODE', null, 409);
         }
 
@@ -93,14 +143,61 @@ class CriteriaDocumentImportService
             Storage::disk('local')->putFileAs("criteria-imports/{$versionId}", $file, 'source.docx');
         }
 
+        $replacedVersionCode = null;
+        $resolvedFramework = $existingFramework;
+
         try {
-            $version = DB::transaction(function () use ($parsed, $versionId, $versionCode, $name, $effectiveFrom, $effectiveTo, $safeOriginalName, $disk, $storedPath, $path) {
+            $version = DB::transaction(function () use (
+                $parsed,
+                $versionId,
+                $versionCode,
+                $name,
+                $effectiveFrom,
+                $effectiveTo,
+                $safeOriginalName,
+                $disk,
+                $storedPath,
+                $path,
+                $normalizedGroupCode,
+                $draftToReplace,
+                $replaceExistingDraft,
+                $newFramework,
+                &$resolvedFramework,
+                &$replacedVersionCode
+            ) {
+                if ($resolvedFramework === null && $newFramework !== null) {
+                    $resolvedFramework = CriteriaFrameworkModel::create([
+                        'id' => (string) Str::uuid(),
+                        'code' => trim((string) $newFramework['code']),
+                        'name' => trim((string) $newFramework['name']),
+                        'legal_document_number' => isset($newFramework['legal_document_number']) && trim((string) $newFramework['legal_document_number']) !== ''
+                            ? trim((string) $newFramework['legal_document_number'])
+                            : null,
+                        'description' => isset($newFramework['description']) && trim((string) $newFramework['description']) !== ''
+                            ? trim((string) $newFramework['description'])
+                            : null,
+                        'effective_from' => $newFramework['effective_from'] ?? $effectiveFrom,
+                        'effective_to' => $newFramework['effective_to'] ?? $effectiveTo,
+                        'status' => 'DRAFT',
+                    ]);
+                }
+
+                if ($draftToReplace !== null && $replaceExistingDraft) {
+                    $replacedVersionCode = $draftToReplace->version_code;
+                    $this->purgeDraftVersion($draftToReplace);
+                }
+
+                $finalEffectiveFrom = $effectiveFrom ?? $resolvedFramework?->effective_from?->format('Y-m-d');
+                $finalEffectiveTo = $effectiveTo ?? $resolvedFramework?->effective_to?->format('Y-m-d');
+
                 $version = CriteriaVersionModel::create([
                     'id' => $versionId,
+                    'framework_id' => $resolvedFramework?->id,
+                    'product_group_code' => $normalizedGroupCode,
                     'version_code' => $versionCode,
                     'name' => trim($name),
-                    'effective_from' => $effectiveFrom,
-                    'effective_to' => $effectiveTo,
+                    'effective_from' => $finalEffectiveFrom,
+                    'effective_to' => $finalEffectiveTo,
                     'evidence_checklist_schema' => !empty($parsed['evidence_checklist_schema']) ? $parsed['evidence_checklist_schema'] : null,
                     'source_reference' => [
                         'import' => [
@@ -130,12 +227,21 @@ class CriteriaDocumentImportService
             action: 'CRITERIA_VERSION_IMPORTED',
             entityType: 'CriteriaVersion',
             entityId: $version->id,
-            after: ['version_code' => $version->version_code, 'source' => 'DOCX', 'warning_count' => count($parsed['warnings'])]
+            after: [
+                'version_code' => $version->version_code,
+                'framework_id' => $version->framework_id,
+                'product_group_code' => $version->product_group_code,
+                'replaced_version_code' => $replacedVersionCode,
+                'source' => 'DOCX',
+                'warning_count' => count($parsed['warnings']),
+            ]
         );
 
         return [
-            'version' => $version->load(['groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']),
+            'version' => $version->load(['framework', 'groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']),
+            'framework' => $resolvedFramework,
             'warnings' => $parsed['warnings'],
+            'replaced_version_code' => $replacedVersionCode,
         ];
     }
 
@@ -168,21 +274,47 @@ class CriteriaDocumentImportService
     }
 
     /**
-     * Nhập hàng loạt nhiều bộ sản phẩm OCOP từ 1 tệp Word tổng thành các bản nháp DRAFT riêng biệt.
+     * Nhập hàng loạt nhiều bộ sản phẩm OCOP từ 1 tệp Word tổng thành các bản nháp DRAFT riêng biệt,
+     * gắn chung vào 1 Bộ tiêu chí tổng thể (`CriteriaFrameworkModel`) đã có hoặc tạo mới.
      *
      * @param  array<int, int>  $selectedIndexes
-     * @return array<int, array{version: CriteriaVersionModel, warnings: array<int, array<string, mixed>>}>
+     * @param  array<int|string, string>  $productGroupOverrides  Map `set_index => SPxx` do người dùng chỉnh lại trước khi tách
+     * @param  array<string, mixed>|null  $newFramework
+     * @return array<int, array{version: CriteriaVersionModel, warnings: array<int, array<string, mixed>>, replaced_version_code: ?string}>
      */
     public function importBatchDocx(
         UploadedFile $file,
         string $versionCodePrefix,
         array $selectedIndexes = [],
         ?string $effectiveFrom = null,
-        ?string $effectiveTo = null
+        ?string $effectiveTo = null,
+        ?string $frameworkId = null,
+        bool $replaceExistingDraft = false,
+        array $productGroupOverrides = [],
+        ?array $newFramework = null
     ): array {
         $prefix = trim($versionCodePrefix);
         if ($prefix === '') {
             throw new DomainException('Tiền tố mã phiên bản không được để trống', 'INVALID_VERSION_PREFIX', null, 422);
+        }
+
+        $existingFramework = null;
+        if ($frameworkId !== null && trim($frameworkId) !== '') {
+            $existingFramework = CriteriaFrameworkModel::find(trim($frameworkId));
+            if (!$existingFramework) {
+                throw new DomainException('Bộ tiêu chí tổng thể không tồn tại trong hệ thống', 'CRITERIA_FRAMEWORK_NOT_FOUND', null, 404);
+            }
+            if ($existingFramework->status === 'ARCHIVED') {
+                throw new DomainException('Không thể nhập thêm bộ sản phẩm vào bộ tiêu chí tổng thể đã lưu trữ', 'CRITERIA_FRAMEWORK_ARCHIVED', null, 409);
+            }
+        } elseif ($newFramework !== null) {
+            $fwCode = trim((string) ($newFramework['code'] ?? ''));
+            if ($fwCode === '' || trim((string) ($newFramework['name'] ?? '')) === '') {
+                throw new DomainException('Mã và tên bộ tiêu chí tổng thể mới không được để trống', 'INVALID_FRAMEWORK_PAYLOAD', null, 422);
+            }
+            if (CriteriaFrameworkModel::where('code', $fwCode)->exists()) {
+                throw new DomainException("Mã bộ tiêu chí tổng thể [{$fwCode}] đã tồn tại trong hệ thống", 'DUPLICATE_FRAMEWORK_CODE', null, 409);
+            }
         }
 
         $path = (string) $file->getRealPath();
@@ -201,6 +333,7 @@ class CriteriaDocumentImportService
         $fileHash = hash_file('sha256', $path);
         $disk = (string) config('filesystems.evidence_disk', 'local');
         $created = [];
+        $resolvedFramework = $existingFramework;
 
         $storedPaths = [];
         try {
@@ -212,12 +345,71 @@ class CriteriaDocumentImportService
                 $safeOriginalName,
                 $file,
                 $fileHash,
+                $replaceExistingDraft,
+                $productGroupOverrides,
+                $newFramework,
+                &$resolvedFramework,
                 &$disk,
                 &$storedPaths
             ) {
+                if ($resolvedFramework === null && $newFramework !== null) {
+                    $resolvedFramework = CriteriaFrameworkModel::create([
+                        'id' => (string) Str::uuid(),
+                        'code' => trim((string) $newFramework['code']),
+                        'name' => trim((string) $newFramework['name']),
+                        'legal_document_number' => isset($newFramework['legal_document_number']) && trim((string) $newFramework['legal_document_number']) !== ''
+                            ? trim((string) $newFramework['legal_document_number'])
+                            : null,
+                        'description' => isset($newFramework['description']) && trim((string) $newFramework['description']) !== ''
+                            ? trim((string) $newFramework['description'])
+                            : null,
+                        'effective_from' => $newFramework['effective_from'] ?? $effectiveFrom,
+                        'effective_to' => $newFramework['effective_to'] ?? $effectiveTo,
+                        'status' => 'DRAFT',
+                    ]);
+                }
+
+                $finalEffectiveFrom = $effectiveFrom ?? $resolvedFramework?->effective_from?->format('Y-m-d');
+                $finalEffectiveTo = $effectiveTo ?? $resolvedFramework?->effective_to?->format('Y-m-d');
+
                 $results = [];
+                $seenGroupCodes = [];
+
                 foreach ($targetSets as $set) {
-                    $groupCode = $set['suggested_product_group_code'];
+                    $overrideRaw = $productGroupOverrides[$set['index']] ?? $productGroupOverrides[(string) $set['index']] ?? null;
+                    $groupCode = ProductGroupCode::normalize($overrideRaw !== null ? (string) $overrideRaw : (string) $set['suggested_product_group_code'])
+                        ?? $set['suggested_product_group_code'];
+
+                    if (in_array($groupCode, $seenGroupCodes, true)) {
+                        throw new DomainException(
+                            "Mã bộ sản phẩm [{$groupCode}] bị trùng giữa các bộ được chọn trong cùng tệp Word. Vui lòng chỉnh lại mã bộ sản phẩm trước khi tách.",
+                            'DUPLICATE_PRODUCT_GROUP_IN_BATCH',
+                            null,
+                            422
+                        );
+                    }
+                    $seenGroupCodes[] = $groupCode;
+
+                    $replacedCode = null;
+                    if ($resolvedFramework !== null) {
+                        $existingDraft = CriteriaVersionModel::where('framework_id', $resolvedFramework->id)
+                            ->whereIn('product_group_code', ProductGroupCode::variants($groupCode))
+                            ->where('status', 'DRAFT')
+                            ->first();
+                        if ($existingDraft !== null) {
+                            if (!$replaceExistingDraft) {
+                                throw new DomainException(
+                                    "Bộ sản phẩm [{$groupCode}] đã có bản nháp [{$existingDraft->version_code}] trong bộ tiêu chí tổng thể [{$resolvedFramework->code}]. Hãy bật tùy chọn thay thế bản nháp cũ hoặc bỏ chọn bộ này.",
+                                    'DUPLICATE_PRODUCT_GROUP_DRAFT',
+                                    null,
+                                    409
+                                );
+                            }
+                            $replacedCode = $existingDraft->version_code;
+                            $this->purgeDraftVersion($existingDraft);
+                        }
+                    }
+
                     $versionCode = mb_substr("{$prefix}-{$groupCode}", 0, 100);
                     if (CriteriaVersionModel::where('version_code', $versionCode)->exists()) {
                         throw new DomainException("Mã phiên bản tiêu chí [{$versionCode}] đã tồn tại trong hệ thống", 'DUPLICATE_VERSION_CODE', null, 409);
@@ -235,11 +427,12 @@ class CriteriaDocumentImportService
 
                     $version = CriteriaVersionModel::create([
                         'id' => $versionId,
+                        'framework_id' => $resolvedFramework?->id,
                         'version_code' => $versionCode,
                         'product_group_code' => $groupCode,
                         'name' => mb_substr($set['suggested_name'], 0, 255),
-                        'effective_from' => $effectiveFrom,
-                        'effective_to' => $effectiveTo,
+                        'effective_from' => $finalEffectiveFrom,
+                        'effective_to' => $finalEffectiveTo,
                         'evidence_checklist_schema' => !empty($set['evidence_checklist_schema']) ? $set['evidence_checklist_schema'] : null,
                         'source_reference' => [
                             'import' => [
@@ -259,8 +452,9 @@ class CriteriaDocumentImportService
 
                     $this->persistTree($version, $set['groups']);
                     $results[] = [
-                        'version' => $version->load(['groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']),
+                        'version' => $version->load(['framework', 'groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']),
                         'warnings' => $set['warnings'],
+                        'replaced_version_code' => $replacedCode,
                     ];
                 }
 
@@ -282,6 +476,7 @@ class CriteriaDocumentImportService
             entityType: 'CriteriaVersion',
             entityId: $created[0]['version']->id,
             after: [
+                'framework_id' => $resolvedFramework?->id,
                 'prefix' => $prefix,
                 'count' => count($created),
                 'version_codes' => array_map(fn ($r) => $r['version']->version_code, $created),
@@ -289,6 +484,37 @@ class CriteriaDocumentImportService
         );
 
         return $created;
+    }
+
+    private function purgeDraftVersion(CriteriaVersionModel $draft): void
+    {
+        if ($draft->status !== 'DRAFT') {
+            throw new DomainException('Chỉ được thay thế phiên bản ở trạng thái DRAFT', 'CRITERIA_VERSION_IMMUTABLE', null, 409);
+        }
+
+        $hasApplications = OcopApplicationModel::withoutTenantScope()
+            ->where('criteria_version_id', $draft->id)
+            ->exists();
+        if ($hasApplications) {
+            throw new DomainException(
+                "Bản nháp [{$draft->version_code}] đang có hồ sơ OCOP tham chiếu nên không thể ghi đè.",
+                'CRITERIA_VERSION_IN_USE',
+                null,
+                409
+            );
+        }
+
+        $draft->load(['groups.criteria.indicators']);
+        foreach ($draft->groups as $group) {
+            foreach ($group->criteria as $criterion) {
+                $criterion->indicators()->delete();
+            }
+            $group->criteria()->delete();
+        }
+        $draft->groups()->delete();
+        $draft->scoringRules()->delete();
+        $draft->mandatoryConditions()->delete();
+        $draft->delete();
     }
 
     /**

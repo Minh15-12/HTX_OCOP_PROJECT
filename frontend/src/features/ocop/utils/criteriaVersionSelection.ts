@@ -1,9 +1,20 @@
+import { normalizeProductGroupCode } from './productGroupCode';
+
 /**
  * FE-03: chọn phiên bản bộ tiêu chí khi lập hồ sơ mới.
  * Chỉ phiên bản đang phát hành mới được dùng; DRAFT và ARCHIVED/RETIRED bị loại.
  */
 export interface CriteriaVersionLite {
   id: string;
+  framework_id?: string | null;
+  framework?: {
+    id: string;
+    code: string;
+    name: string;
+    legal_document_number?: string | null;
+    status?: string | null;
+  } | null;
+  product_group_code?: string | null;
   status?: string | null;
   version_code?: string | null;
   name?: string | null;
@@ -32,8 +43,19 @@ export function selectIssuableVersions(list: CriteriaVersionLite[]): CriteriaVer
     .sort((a, b) => String(b.effective_from ?? '').localeCompare(String(a.effective_from ?? '')));
 }
 
-/** Giữ lựa chọn hiện tại nếu còn hợp lệ, nếu không lấy bản đầu tiên. */
-export function pickDefaultVersionId(issuable: CriteriaVersionLite[], currentId?: string): string {
+/** Giữ lựa chọn hiện tại nếu còn hợp lệ; nếu chưa chọn, ưu tiên bản khớp bộ sản phẩm (SP01..SP26) rồi mới đến bản mới nhất. */
+export function pickDefaultVersionId(
+  issuable: CriteriaVersionLite[],
+  currentId?: string,
+  preferredProductGroupCode?: string | null
+): string {
   if (currentId && issuable.some((v) => v.id === currentId)) return currentId;
+  const targetGroup = normalizeProductGroupCode(preferredProductGroupCode);
+  if (targetGroup) {
+    const matched = issuable.find(
+      (v) => normalizeProductGroupCode(v.product_group_code) === targetGroup
+    );
+    if (matched) return matched.id;
+  }
   return issuable[0]?.id ?? '';
 }

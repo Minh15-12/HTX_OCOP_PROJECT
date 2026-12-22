@@ -25,6 +25,7 @@ import {
   pickDefaultVersionId,
   selectIssuableVersions,
 } from '../utils/criteriaVersionSelection';
+import { inferProductGroupCodeFromText, normalizeProductGroupCode } from '../utils/productGroupCode';
 
 export const CreateDossierWizardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -122,7 +123,7 @@ export const CreateDossierWizardPage: React.FC = () => {
   } = useQuery({
     queryKey: ['ocop-criteria-versions-issuable'],
     queryFn: async () => {
-      const res: any = await apiClient.get('/ocop/criteria-versions', { params: { per_page: 50 } });
+      const res: any = await apiClient.get('/ocop/criteria-versions', { params: { per_page: 100 } });
       return res;
     },
   });
@@ -132,10 +133,16 @@ export const CreateDossierWizardPage: React.FC = () => {
   );
   const noIssuableVersion = !versionsLoading && !versionsError && issuableVersions.length === 0;
   const selectedVersion = issuableVersions.find((v) => v.id === selectedVersionId);
+  const inferredProductGroupCode = useMemo(
+    () => inferProductGroupCodeFromText(formData.subCategory),
+    [formData.subCategory]
+  );
 
   useEffect(() => {
-    setSelectedVersionId((prev) => pickDefaultVersionId(issuableVersions, prev));
-  }, [issuableVersions]);
+    setSelectedVersionId((prev) =>
+      pickDefaultVersionId(issuableVersions, prev, inferredProductGroupCode)
+    );
+  }, [issuableVersions, inferredProductGroupCode]);
 
   useEffect(() => {
     if (selectedVersionId && formData.criteriaVersionId !== selectedVersionId) {
@@ -479,12 +486,18 @@ export const CreateDossierWizardPage: React.FC = () => {
               onChange={(e) => setSelectedVersionId(e.target.value)}
               className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 outline-none cursor-pointer"
             >
-              {issuableVersions.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.version_code || v.name || v.id}
-                  {v.effective_from ? ` (hiệu lực từ ${v.effective_from})` : ''}
-                </option>
-              ))}
+              {issuableVersions.map((v) => {
+                const groupTag = normalizeProductGroupCode(v.product_group_code);
+                const fwTag = v.framework?.legal_document_number || v.framework?.code;
+                return (
+                  <option key={v.id} value={v.id}>
+                    {fwTag ? `[${fwTag}] ` : ''}
+                    {groupTag ? `${groupTag} · ` : ''}
+                    {v.version_code || v.name || v.id}
+                    {v.effective_from ? ` (từ ${v.effective_from})` : ''}
+                  </option>
+                );
+              })}
             </select>
           ) : (
             <span className="text-xs font-bold text-slate-800 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">

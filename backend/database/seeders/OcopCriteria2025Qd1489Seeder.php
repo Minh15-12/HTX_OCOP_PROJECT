@@ -6,6 +6,7 @@ use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Modules\Ocop\Criteria\Application\Services\CriteriaVersionService;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaFrameworkModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriterionModel;
@@ -42,8 +43,23 @@ class OcopCriteria2025Qd1489Seeder extends Seeder
             ->whereNull('effective_to')
             ->update(['effective_to' => '2025-07-05']);
 
+        $framework = CriteriaFrameworkModel::firstOrCreate(
+            ['code' => 'OCOP-QD1489-2025'],
+            [
+                'id' => (string) Str::uuid(),
+                'name' => 'Bộ tiêu chí Quốc gia OCOP theo QĐ 1489/QĐ-TTg (2025)',
+                'legal_document_number' => '1489/QĐ-TTg',
+                'description' => 'Sửa đổi, bổ sung Quyết định 148/QĐ-TTg (bãi bỏ cấp Huyện, phân cấp đánh giá Tỉnh & Trung ương)',
+                'effective_from' => '2025-07-06',
+                'effective_to' => null,
+                'status' => 'PUBLISHED',
+            ]
+        );
+
         $version = CriteriaVersionModel::create([
             'id' => (string) Str::uuid(),
+            'framework_id' => $framework->id,
+            'product_group_code' => 'SP01',
             'version_code' => self::VERSION_CODE,
             'name' => 'Bộ tiêu chí OCOP QĐ 1489/QĐ-TTg (2025) - Rau, củ, quả, hạt tươi',
             'effective_from' => '2025-07-06',

@@ -28,6 +28,14 @@ class CriteriaVersionResource extends JsonResource
 
         return [
             'id' => $this->id,
+            'framework_id' => $this->framework_id,
+            'framework' => $this->whenLoaded('framework', fn () => $this->framework ? [
+                'id' => $this->framework->id,
+                'code' => $this->framework->code,
+                'name' => $this->framework->name,
+                'legal_document_number' => $this->framework->legal_document_number,
+                'status' => $this->framework->status,
+            ] : null),
             'version_code' => $this->version_code,
             'name' => $this->name,
             'effective_from' => $this->effective_from?->format('Y-m-d'),
