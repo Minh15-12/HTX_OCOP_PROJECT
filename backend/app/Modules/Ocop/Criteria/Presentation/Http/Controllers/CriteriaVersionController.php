@@ -174,6 +174,65 @@ class CriteriaVersionController extends BaseController
     }
 
     /**
+     * GĐ 5: Quét trước tệp Word tổng (1 hoặc 20–28 bộ sản phẩm OCOP) để tách danh sách bộ sản phẩm.
+     */
+    public function previewImportDocument(Request $request, CriteriaDocumentImportService $importService): JsonResponse
+    {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xem trước tệp nhập bộ tiêu chí OCOP', status: 403);
+        }
+
+        $request->validate([
+            'file' => ['required', 'file', 'max:10240'],
+        ]);
+
+        $preview = $importService->previewMultiDocx($request->file('file'));
+
+        return $this->success(
+            data: $preview,
+            message: $preview['is_multi_set']
+                ? "Phát hiện {$preview['set_count']} bộ tiêu chí sản phẩm trong cùng tệp Word"
+                : 'Tệp chứa 1 bộ tiêu chí sản phẩm'
+        );
+    }
+
+    /**
+     * GĐ 5: Nhập hàng loạt nhiều bộ sản phẩm OCOP từ 1 tệp Word tổng thành các bản nháp riêng biệt.
+     */
+    public function importBatchDocument(Request $request, CriteriaDocumentImportService $importService): JsonResponse
+    {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền nhập hàng loạt bộ tiêu chí OCOP', status: 403);
+        }
+
+        $validated = $request->validate([
+            'file' => ['required', 'file', 'max:10240'],
+            'version_code_prefix' => ['required', 'string', 'max:60'],
+            'selected_indexes' => ['nullable', 'array'],
+            'selected_indexes.*' => ['integer', 'min:1'],
+            'effective_from' => ['nullable', 'date'],
+            'effective_to' => ['nullable', 'date'],
+        ]);
+
+        $results = $importService->importBatchDocx(
+            file: $request->file('file'),
+            versionCodePrefix: $validated['version_code_prefix'],
+            selectedIndexes: array_map('intval', $validated['selected_indexes'] ?? []),
+            effectiveFrom: $validated['effective_from'] ?? null,
+            effectiveTo: $validated['effective_to'] ?? null
+        );
+
+        return $this->success(
+            data: array_map(fn ($r) => [
+                'version' => new CriteriaVersionResource($r['version']),
+                'warnings' => $r['warnings'],
+            ], $results),
+            message: 'Đã tách và nhập thành công '.count($results).' bản nháp bộ tiêu chí sản phẩm OCOP',
+            status: 201
+        );
+    }
+
+    /**
      * Tải về tệp gốc đã dùng để nhập, phục vụ đối chiếu Split-View.
      */
     public function sourceDocument(string $id): Response

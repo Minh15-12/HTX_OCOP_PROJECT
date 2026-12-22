@@ -139,6 +139,437 @@ class CriteriaDocumentImportService
         ];
     }
 
+    /**
+     * Xem trước danh sách các bộ tiêu chí sản phẩm (1 hoặc nhiều bộ 20–28 bộ) trong cùng 1 tệp Word (.docx).
+     *
+     * @return array{is_multi_set: bool, set_count: int, detected_sets: array<int, array<string, mixed>>}
+     */
+    public function previewMultiDocx(UploadedFile $file): array
+    {
+        $path = (string) $file->getRealPath();
+        $this->assertValidDocx($file, $path);
+        $this->malwareGuard->assertUploadedFileClean($file, null, 'OCOP_CRITERIA_IMPORT_PREVIEW');
+
+        $sets = $this->parseMultiSets($path);
+
+        return [
+            'is_multi_set' => count($sets) > 1,
+            'set_count' => count($sets),
+            'detected_sets' => array_map(fn (array $s) => [
+                'index' => $s['index'],
+                'suggested_product_group_code' => $s['suggested_product_group_code'],
+                'suggested_name' => $s['suggested_name'],
+                'group_count' => count($s['groups']),
+                'indicator_count' => $s['indicator_count'],
+                'total_score' => $s['total_score'],
+                'warning_count' => count($s['warnings']),
+            ], $sets),
+        ];
+    }
+
+    /**
+     * Nhập hàng loạt nhiều bộ sản phẩm OCOP từ 1 tệp Word tổng thành các bản nháp DRAFT riêng biệt.
+     *
+     * @param  array<int, int>  $selectedIndexes
+     * @return array<int, array{version: CriteriaVersionModel, warnings: array<int, array<string, mixed>>}>
+     */
+    public function importBatchDocx(
+        UploadedFile $file,
+        string $versionCodePrefix,
+        array $selectedIndexes = [],
+        ?string $effectiveFrom = null,
+        ?string $effectiveTo = null
+    ): array {
+        $prefix = trim($versionCodePrefix);
+        if ($prefix === '') {
+            throw new DomainException('Tiền tố mã phiên bản không được để trống', 'INVALID_VERSION_PREFIX', null, 422);
+        }
+
+        $path = (string) $file->getRealPath();
+        $safeOriginalName = $this->assertValidDocx($file, $path);
+        $this->malwareGuard->assertUploadedFileClean($file, null, 'OCOP_CRITERIA_BATCH_IMPORT');
+
+        $sets = $this->parseMultiSets($path);
+        $targetSets = empty($selectedIndexes)
+            ? $sets
+            : array_values(array_filter($sets, fn (array $s) => in_array($s['index'], $selectedIndexes, true)));
+
+        if (empty($targetSets)) {
+            throw new DomainException('Không có bộ sản phẩm nào được chọn để nhập', 'CRITERIA_IMPORT_EMPTY', null, 422);
+        }
+
+        $fileHash = hash_file('sha256', $path);
+        $disk = (string) config('filesystems.evidence_disk', 'local');
+        $created = [];
+
+        $storedPaths = [];
+        try {
+            $created = DB::transaction(function () use (
+                $targetSets,
+                $prefix,
+                $effectiveFrom,
+                $effectiveTo,
+                $safeOriginalName,
+                $file,
+                $fileHash,
+                &$disk,
+                &$storedPaths
+            ) {
+                $results = [];
+                foreach ($targetSets as $set) {
+                    $groupCode = $set['suggested_product_group_code'];
+                    $versionCode = mb_substr("{$prefix}-{$groupCode}", 0, 100);
+                    if (CriteriaVersionModel::where('version_code', $versionCode)->exists()) {
+                        throw new DomainException("Mã phiên bản tiêu chí [{$versionCode}] đã tồn tại trong hệ thống", 'DUPLICATE_VERSION_CODE', null, 409);
+                    }
+
+                    $versionId = (string) Str::uuid();
+                    $storedPath = "criteria-imports/{$versionId}/source.docx";
+                    try {
+                        Storage::disk($disk)->putFileAs("criteria-imports/{$versionId}", $file, 'source.docx');
+                    } catch (\Throwable) {
+                        $disk = 'local';
+                        Storage::disk('local')->putFileAs("criteria-imports/{$versionId}", $file, 'source.docx');
+                    }
+                    $storedPaths[] = [$disk, $storedPath];
+
+                    $version = CriteriaVersionModel::create([
+                        'id' => $versionId,
+                        'version_code' => $versionCode,
+                        'product_group_code' => $groupCode,
+                        'name' => mb_substr($set['suggested_name'], 0, 255),
+                        'effective_from' => $effectiveFrom,
+                        'effective_to' => $effectiveTo,
+                        'evidence_checklist_schema' => !empty($set['evidence_checklist_schema']) ? $set['evidence_checklist_schema'] : null,
+                        'source_reference' => [
+                            'import' => [
+                                'source_type' => 'DOCX_BATCH',
+                                'original_name' => $safeOriginalName,
+                                'set_index' => $set['index'],
+                                'disk' => $disk,
+                                'path' => $storedPath,
+                                'sha256' => $fileHash,
+                                'imported_at' => now()->toIso8601String(),
+                                'warnings' => $set['warnings'],
+                                'raw_rows' => $set['raw_rows'],
+                            ],
+                        ],
+                        'status' => 'DRAFT',
+                    ]);
+
+                    $this->persistTree($version, $set['groups']);
+                    $results[] = [
+                        'version' => $version->load(['groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']),
+                        'warnings' => $set['warnings'],
+                    ];
+                }
+
+                return $results;
+            });
+        } catch (\Throwable $e) {
+            foreach ($storedPaths as [$d, $p]) {
+                try {
+                    Storage::disk($d)->delete($p);
+                } catch (\Throwable) {
+                    // ignore cleanup failure
+                }
+            }
+            throw $e;
+        }
+
+        $this->auditService->log(
+            action: 'CRITERIA_VERSION_BATCH_IMPORTED',
+            entityType: 'CriteriaVersion',
+            entityId: $created[0]['version']->id,
+            after: [
+                'prefix' => $prefix,
+                'count' => count($created),
+                'version_codes' => array_map(fn ($r) => $r['version']->version_code, $created),
+            ]
+        );
+
+        return $created;
+    }
+
+    /**
+     * Tách tệp Word tổng (1 hoặc nhiều bộ sản phẩm OCOP) thành các tập dữ liệu độc lập theo bảng / tiêu đề bộ sản phẩm.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function parseMultiSets(string $path): array
+    {
+        try {
+            $phpWord = IOFactory::load($path, 'Word2007');
+        } catch (\Throwable $e) {
+            Log::warning('Failed to parse multi-set OCOP criteria DOCX file', [
+                'exception' => get_class($e),
+                'message' => $e->getMessage(),
+            ]);
+            throw new DomainException('Không đọc được nội dung tệp Word', 'INVALID_IMPORT_FILE', null, 422);
+        }
+
+        $orderedItems = [];
+        foreach ($phpWord->getSections() as $section) {
+            foreach ($section->getElements() as $element) {
+                if ($element instanceof Table) {
+                    $orderedItems[] = ['kind' => 'table', 'element' => $element];
+                } else {
+                    $text = $this->normalizeSpace($this->elementText($element));
+                    if ($text !== '') {
+                        $orderedItems[] = ['kind' => 'text', 'text' => $text];
+                    }
+                }
+            }
+        }
+
+        $setBuckets = [];
+        $currentBucketIndex = -1;
+        $pendingHeading = null;
+        $pendingGroupCode = null;
+        $sharedChecklist = [];
+
+        foreach ($orderedItems as $item) {
+            if ($item['kind'] === 'text') {
+                $txt = $item['text'];
+                if (preg_match('/^(?:BỘ\s+(?:TIÊU\s+CHÍ\s+)?SẢN\s+PHẨM|NHÓM\s+SẢN\s+PHẨM|BỘ\s+SỐ|PHỤ\s+LỤC)\s*(?:SỐ\s*)?(\d{1,2})?\s*[:.\-–]?\s*(.*)$/iu', $txt, $m)) {
+                    $num = isset($m[1]) && $m[1] !== '' ? str_pad($m[1], 2, '0', STR_PAD_LEFT) : null;
+                    $pendingGroupCode = $num ? "SP{$num}" : null;
+                    $pendingHeading = trim($txt);
+                }
+
+                continue;
+            }
+
+            /** @var Table $table */
+            $table = $item['element'];
+            $rows = [];
+            foreach ($table->getRows() as $row) {
+                $cells = [];
+                foreach ($row->getCells() as $cell) {
+                    $cells[] = $this->cellText($cell);
+                }
+                $rows[] = $cells;
+            }
+
+            [$columns, $headerAt] = $this->detectColumns($rows);
+            if ($columns === null) {
+                $checklist = $this->tryParseChecklistTable($rows);
+                if (!empty($checklist)) {
+                    if ($currentBucketIndex >= 0) {
+                        $setBuckets[$currentBucketIndex]['checklist'] = array_merge($setBuckets[$currentBucketIndex]['checklist'], $checklist);
+                    } else {
+                        $sharedChecklist = array_merge($sharedChecklist, $checklist);
+                    }
+                }
+
+                continue;
+            }
+
+            $startsNewSet = ($currentBucketIndex < 0) || ($pendingHeading !== null);
+            if (!$startsNewSet && $currentBucketIndex >= 0) {
+                // Nếu bảng hiện tại đã đạt ~90-100đ và bảng tiếp theo mở lại 1 nhóm mới, tách thành bộ sản phẩm kế tiếp
+                $currentSum = $this->estimateBucketScore($setBuckets[$currentBucketIndex]['tables']);
+                if ($currentSum >= 90.0 && $this->tableStartsWithGroup($rows, $columns, $headerAt)) {
+                    $startsNewSet = true;
+                }
+            }
+
+            if ($startsNewSet) {
+                $nextNum = count($setBuckets) + 1;
+                $setBuckets[] = [
+                    'index' => $nextNum,
+                    'suggested_product_group_code' => $pendingGroupCode ?: 'SP'.str_pad((string) $nextNum, 2, '0', STR_PAD_LEFT),
+                    'suggested_name' => $pendingHeading ?: "Bộ tiêu chí sản phẩm OCOP #{$nextNum}",
+                    'tables' => [],
+                    'checklist' => [],
+                ];
+                $currentBucketIndex = count($setBuckets) - 1;
+                $pendingHeading = null;
+                $pendingGroupCode = null;
+            }
+
+            $setBuckets[$currentBucketIndex]['tables'][] = [
+                'rows' => $rows,
+                'columns' => $columns,
+                'headerAt' => $headerAt,
+            ];
+        }
+
+        if (empty($setBuckets)) {
+            throw new DomainException(
+                'Không bóc được nhóm, tiêu chí hay chỉ tiêu nào từ tệp. Kiểm tra bảng có hàng tiêu đề Mã / Tên / Điểm tối đa.',
+                'CRITERIA_IMPORT_EMPTY',
+                null,
+                422
+            );
+        }
+
+        $parsedSets = [];
+        foreach ($setBuckets as $bucket) {
+            $parsed = $this->parseTableGroup($bucket['tables']);
+            $indicatorCount = 0;
+            $totalScore = 0.0;
+            foreach ($parsed['groups'] as $g) {
+                $totalScore += (float) ($g['sum'] ?? 0);
+                foreach ($g['criteria'] as $c) {
+                    $indicatorCount += count($c['indicators']);
+                }
+            }
+
+            $parsedSets[] = [
+                'index' => $bucket['index'],
+                'suggested_product_group_code' => $bucket['suggested_product_group_code'],
+                'suggested_name' => $bucket['suggested_name'],
+                'groups' => $parsed['groups'],
+                'warnings' => $parsed['warnings'],
+                'raw_rows' => $parsed['raw_rows'],
+                'evidence_checklist_schema' => !empty($bucket['checklist']) ? $bucket['checklist'] : $sharedChecklist,
+                'indicator_count' => $indicatorCount,
+                'total_score' => round($totalScore, 1),
+            ];
+        }
+
+        return $parsedSets;
+    }
+
+    /**
+     * @param  array<int, array{rows: array<int, array<int, string>>, columns: array<string, int>, headerAt: int}>  $tableEntries
+     * @return array{groups: array<int, array<string, mixed>>, warnings: array<int, array<string, mixed>>, raw_rows: array<int, array<string, mixed>>}
+     */
+    private function parseTableGroup(array $tableEntries): array
+    {
+        $warnings = [];
+        $rawRows = [];
+        $rowIndex = 0;
+        $groups = [];
+        $currentGroup = null;
+        $currentCriterion = null;
+        $currentIndicator = null;
+
+        foreach ($tableEntries as $entry) {
+            $rows = $entry['rows'];
+            $columns = $entry['columns'];
+            $headerAt = $entry['headerAt'];
+
+            foreach ($rows as $i => $cells) {
+                if ($i <= $headerAt) {
+                    continue;
+                }
+                $codeRaw = trim($cells[$columns['code']] ?? '');
+                $nameRaw = trim($cells[$columns['name']] ?? '');
+                $evidence = isset($columns['evidence']) ? trim($cells[$columns['evidence']] ?? '') : '';
+                $scoreRaw = isset($columns['score']) ? trim($cells[$columns['score']] ?? '') : '';
+                if ($codeRaw === '' && $nameRaw === '' && $scoreRaw === '' && $evidence === '') {
+                    continue;
+                }
+
+                $rowIndex++;
+                if ($rowIndex <= self::MAX_RAW_ROWS) {
+                    $rawRows[] = ['row' => $rowIndex, 'cells' => $cells];
+                }
+
+                $mandatory = (bool) preg_match('/\(\s*\*\s*\)/u', $codeRaw.' '.$nameRaw);
+                $code = $this->cleanCode($codeRaw);
+                $name = $this->cleanName($nameRaw);
+                $score = $this->parseScore($scoreRaw);
+                [$level, $code, $name] = $this->classify($code, $name);
+
+                if ($level === 'continuation') {
+                    $extra = trim($name.' '.$evidence);
+                    if ($currentIndicator !== null && $extra !== '') {
+                        $current = &$groups[$currentIndicator[0]]['criteria'][$currentIndicator[1]]['indicators'][$currentIndicator[2]];
+                        $current['evidence'] = trim($current['evidence'].' '.$extra);
+                        unset($current);
+                    }
+
+                    continue;
+                }
+
+                if ($level === 'group') {
+                    $groups[] = ['code' => $code, 'name' => $name, 'declared' => $score, 'row' => $rowIndex, 'criteria' => []];
+                    $currentGroup = count($groups) - 1;
+                    $currentCriterion = null;
+                    $currentIndicator = null;
+
+                    continue;
+                }
+
+                if ($currentGroup === null) {
+                    $groups[] = ['code' => 'NHOM-IMPORT', 'name' => 'Nhóm chưa xác định (tạo tự động khi nhập)', 'declared' => null, 'row' => $rowIndex, 'criteria' => []];
+                    $currentGroup = 0;
+                    $warnings[] = $this->warn($rowIndex, $code, 'Chưa có dòng Nhóm trước dòng này, hệ thống tạo nhóm tạm để giữ dữ liệu.');
+                }
+
+                if ($level === 'criterion') {
+                    $groups[$currentGroup]['criteria'][] = ['code' => $code, 'name' => $name, 'declared' => $score, 'row' => $rowIndex, 'indicators' => []];
+                    $currentCriterion = count($groups[$currentGroup]['criteria']) - 1;
+                    $currentIndicator = null;
+
+                    continue;
+                }
+
+                if ($currentCriterion === null) {
+                    $groups[$currentGroup]['criteria'][] = ['code' => 'TC-IMPORT', 'name' => 'Tiêu chí chưa xác định (tạo tự động khi nhập)', 'declared' => null, 'row' => $rowIndex, 'indicators' => []];
+                    $currentCriterion = count($groups[$currentGroup]['criteria']) - 1;
+                }
+                if ($score === null) {
+                    $warnings[] = $this->warn($rowIndex, $code, "Chỉ tiêu [{$code}] không đọc được điểm tối đa, tạm đặt 0.");
+                    $score = 0.0;
+                }
+                $groups[$currentGroup]['criteria'][$currentCriterion]['indicators'][] = [
+                    'code' => $code,
+                    'name' => $name,
+                    'max_score' => $score,
+                    'mandatory' => $mandatory,
+                    'evidence' => $evidence,
+                    'row' => $rowIndex,
+                ];
+                $currentIndicator = [$currentGroup, $currentCriterion, count($groups[$currentGroup]['criteria'][$currentCriterion]['indicators']) - 1];
+            }
+        }
+
+        $groups = $this->reconcile($groups, $warnings);
+
+        return ['groups' => $groups, 'warnings' => $warnings, 'raw_rows' => $rawRows];
+    }
+
+    /**
+     * @param  array<int, array{rows: array<int, array<int, string>>, columns: array<string, int>, headerAt: int}>  $tableEntries
+     */
+    private function estimateBucketScore(array $tableEntries): float
+    {
+        $parsed = $this->parseTableGroup($tableEntries);
+        $sum = 0.0;
+        foreach ($parsed['groups'] as $g) {
+            $sum += (float) ($g['sum'] ?? 0);
+        }
+
+        return $sum;
+    }
+
+    /**
+     * @param  array<int, array<int, string>>  $rows
+     * @param  array<string, int>  $columns
+     */
+    private function tableStartsWithGroup(array $rows, array $columns, int $headerAt): bool
+    {
+        foreach ($rows as $i => $cells) {
+            if ($i <= $headerAt) {
+                continue;
+            }
+            $codeRaw = trim($cells[$columns['code']] ?? '');
+            $nameRaw = trim($cells[$columns['name']] ?? '');
+            if ($codeRaw === '' && $nameRaw === '') {
+                continue;
+            }
+            [$level] = $this->classify($this->cleanCode($codeRaw), $this->cleanName($nameRaw));
+
+            return $level === 'group';
+        }
+
+        return false;
+    }
+
     // ------------------------------------------------------------------ validation
 
     private function assertValidDocx(UploadedFile $file, string $path): string

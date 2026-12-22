@@ -422,6 +422,12 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::post('/ocop/criteria-versions/import-document', [CriteriaVersionController::class, 'importDocument'])
         ->middleware('throttle:exports')
         ->name('api.ocop.criteria-versions.import-document');
+    Route::post('/ocop/criteria-versions/import-document/preview', [CriteriaVersionController::class, 'previewImportDocument'])
+        ->middleware('throttle:exports')
+        ->name('api.ocop.criteria-versions.import-document.preview');
+    Route::post('/ocop/criteria-versions/import-document/batch', [CriteriaVersionController::class, 'importBatchDocument'])
+        ->middleware('throttle:exports')
+        ->name('api.ocop.criteria-versions.import-document.batch');
     Route::get('/ocop/criteria-versions/{id}/source-document', [CriteriaVersionController::class, 'sourceDocument'])
         ->middleware('throttle:exports')
         ->name('api.ocop.criteria-versions.source-document');

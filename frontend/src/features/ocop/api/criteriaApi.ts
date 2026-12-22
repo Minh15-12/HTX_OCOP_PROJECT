@@ -150,6 +150,46 @@ export async function importCriteriaDocument(payload: ImportDocumentPayload): Pr
   return (res?.data?.data ?? res?.data ?? res) as ImportedVersion;
 }
 
+export interface DetectedWordCriteriaSet {
+  index: number;
+  suggested_product_group_code: string;
+  suggested_name: string;
+  group_count: number;
+  indicator_count: number;
+  total_score: number;
+  warning_count: number;
+}
+
+export interface PreviewMultiDocxResult {
+  is_multi_set: boolean;
+  set_count: number;
+  detected_sets: DetectedWordCriteriaSet[];
+}
+
+export async function previewCriteriaDocument(file: File): Promise<PreviewMultiDocxResult> {
+  const form = new FormData();
+  form.append('file', file);
+  const res: any = await apiClient.post('/ocop/criteria-versions/import-document/preview', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return (res?.data?.data ?? res?.data ?? res) as PreviewMultiDocxResult;
+}
+
+export async function importBatchCriteriaDocument(payload: {
+  file: File;
+  version_code_prefix: string;
+  selected_indexes: number[];
+}): Promise<Array<{ version: ImportedVersion; warnings: ImportWarning[] }>> {
+  const form = new FormData();
+  form.append('file', payload.file);
+  form.append('version_code_prefix', payload.version_code_prefix.trim());
+  payload.selected_indexes.forEach((idx) => form.append('selected_indexes[]', String(idx)));
+  const res: any = await apiClient.post('/ocop/criteria-versions/import-document/batch', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return (res?.data?.data ?? res?.data ?? res) as Array<{ version: ImportedVersion; warnings: ImportWarning[] }>;
+}
+
 /** Tải tệp gốc đã dùng để nhập, lưu về máy bằng tên tệp ban đầu. */
 export async function downloadCriteriaSource(versionId: string, fileName: string): Promise<void> {
   const res: any = await apiClient.get(`/ocop/criteria-versions/${versionId}/source-document`, {

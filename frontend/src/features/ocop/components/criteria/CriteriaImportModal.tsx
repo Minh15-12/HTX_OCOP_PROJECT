@@ -5,9 +5,12 @@ import { Modal } from '@/components/ui/Modal';
 import { cn } from '@/utils/cn';
 import {
   downloadCriteriaSource,
+  importBatchCriteriaDocument,
   importCriteriaDocument,
+  previewCriteriaDocument,
   saveNode,
   scoreState,
+  type DetectedWordCriteriaSet,
   type ImportedIndicator,
   type ImportedVersion,
 } from '../../api/criteriaApi';
@@ -42,6 +45,27 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
   });
   const [inlineSaving, setInlineSaving] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
+  const [detectedSets, setDetectedSets] = useState<DetectedWordCriteriaSet[]>([]);
+  const [selectedSetIndexes, setSelectedSetIndexes] = useState<number[]>([]);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [batchCreatedCount, setBatchCreatedCount] = useState<number | null>(null);
+
+  const batchMutation = useMutation({
+    mutationFn: () =>
+      importBatchCriteriaDocument({
+        file: file as File,
+        version_code_prefix: versionCode,
+        selected_indexes: selectedSetIndexes,
+      }),
+    onSuccess: (items) => {
+      setBatchCreatedCount(items.length);
+      if (items[0]?.version) {
+        setResult(items[0].version);
+      }
+      queryClient.invalidateQueries({ queryKey: ['criteria-versions'] });
+      queryClient.invalidateQueries({ queryKey: ['criteria-version-detail'] });
+    },
+  });
 
   const startInlineEdit = (ind: ImportedIndicator) => {
     setEditingIndicatorId(ind.id);
@@ -118,7 +142,12 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
     setResult(null);
     setEditingIndicatorId(null);
     setInlineError(null);
+    setDetectedSets([]);
+    setSelectedSetIndexes([]);
+    setPreviewLoading(false);
+    setBatchCreatedCount(null);
     mutation.reset();
+    batchMutation.reset();
   };
 
   const close = () => {
@@ -138,10 +167,28 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
       return setFileError('Tệp vượt quá 10 MB.');
     }
     setFile(f);
+    setDetectedSets([]);
+    setSelectedSetIndexes([]);
+    setBatchCreatedCount(null);
+    setPreviewLoading(true);
+    previewCriteriaDocument(f)
+      .then((preview) => {
+        if (preview?.is_multi_set && Array.isArray(preview.detected_sets) && preview.detected_sets.length > 1) {
+          setDetectedSets(preview.detected_sets);
+          setSelectedSetIndexes(preview.detected_sets.map((s) => s.index));
+        }
+      })
+      .catch(() => {
+        // Fallback an toàn về chế độ nhập 1 bộ tiêu chí
+      })
+      .finally(() => setPreviewLoading(false));
   };
 
   const view = useMemo(() => buildImportView(result), [result]);
-  const canSubmit = !!file && versionCode.trim() !== '' && name.trim() !== '' && !mutation.isPending;
+  const isMultiSet = detectedSets.length > 1;
+  const canSubmit = isMultiSet
+    ? !!file && versionCode.trim() !== '' && selectedSetIndexes.length > 0 && !batchMutation.isPending
+    : !!file && versionCode.trim() !== '' && name.trim() !== '' && !mutation.isPending;
   const state = scoreState(view.total);
   const importMeta = result?.source_reference?.import;
 
@@ -161,11 +208,11 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
             <button
               type="button"
               disabled={!canSubmit}
-              onClick={() => mutation.mutate()}
+              onClick={() => (isMultiSet ? batchMutation.mutate() : mutation.mutate())}
               className="px-4 py-2 rounded-xl text-sm font-bold bg-emerald-700 text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {mutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-              Bóc tách tệp
+              {mutation.isPending || batchMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+              {isMultiSet ? `Tách & Nhập ${selectedSetIndexes.length} bản nháp` : 'Bóc tách tệp'}
             </button>
           </>
         }
@@ -188,30 +235,82 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
             {fileError && <span role="alert" className="block text-xs text-rose-700 mt-1">{fileError}</span>}
           </label>
 
+          {previewLoading && (
+            <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center gap-2">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-700" />
+              Đang kiểm tra số lượng bộ sản phẩm trong tệp Word...
+            </div>
+          )}
+
+          {isMultiSet && (
+            <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 space-y-2 text-xs">
+              <div className="font-black text-sky-900">
+                Phát hiện tệp tổng chứa {detectedSets.length} bộ tiêu chí sản phẩm OCOP!
+              </div>
+              <p className="text-sky-800">
+                Hệ thống sẽ tách thành các bản nháp <strong>DRAFT</strong> riêng biệt gắn mã theo tiền tố{' '}
+                <code className="font-mono font-bold">{versionCode.trim() || 'PREFIX'}-SP01</code>,{' '}
+                <code className="font-mono font-bold">{versionCode.trim() || 'PREFIX'}-SP02</code>...
+              </p>
+              <div className="max-h-40 overflow-y-auto space-y-1 pr-1">
+                {detectedSets.map((s) => {
+                  const checked = selectedSetIndexes.includes(s.index);
+                  return (
+                    <label
+                      key={s.index}
+                      className="flex items-center justify-between gap-2 p-1.5 rounded-lg bg-white border border-sky-100 cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setSelectedSetIndexes((prev) =>
+                              e.target.checked ? [...prev, s.index] : prev.filter((x) => x !== s.index)
+                            )
+                          }
+                        />
+                        <span className="font-mono font-bold text-sky-800">{s.suggested_product_group_code}</span>
+                        <span className="truncate text-slate-700">{s.suggested_name}</span>
+                      </span>
+                      <span className="font-mono shrink-0 text-[11px] font-bold text-emerald-800">
+                        {s.group_count} nhóm · {s.indicator_count} CT · {s.total_score.toFixed(1)}đ
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="block">
-              <span className="block text-xs font-bold text-slate-700 mb-1">Mã phiên bản *</span>
+              <span className="block text-xs font-bold text-slate-700 mb-1">
+                {isMultiSet ? 'Tiền tố mã phiên bản (Prefix) *' : 'Mã phiên bản *'}
+              </span>
               <input
                 value={versionCode}
                 onChange={(e) => setVersionCode(e.target.value)}
-                placeholder="Ví dụ: QD1489-2026"
+                placeholder={isMultiSet ? 'Ví dụ: QD1489-2026' : 'Ví dụ: QD1489-2026'}
                 className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
               />
             </label>
-            <label className="block">
-              <span className="block text-xs font-bold text-slate-700 mb-1">Tên phiên bản *</span>
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Ví dụ: Bộ tiêu chí 4 nhóm (nhập từ Word)"
-                className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
-              />
-            </label>
+            {!isMultiSet && (
+              <label className="block">
+                <span className="block text-xs font-bold text-slate-700 mb-1">Tên phiên bản *</span>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Ví dụ: Bộ tiêu chí 4 nhóm (nhập từ Word)"
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+                />
+              </label>
+            )}
           </div>
 
-          {mutation.isError && (
+          {(mutation.isError || batchMutation.isError) && (
             <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
-              {errorText(mutation.error)}
+              {errorText(batchMutation.error || mutation.error)}
             </div>
           )}
         </div>
@@ -246,6 +345,11 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
       }
     >
       <div className="space-y-3 text-sm">
+        {batchCreatedCount !== null && batchCreatedCount > 1 && (
+          <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-xs font-bold">
+            Đã tách và tạo thành công {batchCreatedCount} bản nháp bộ sản phẩm riêng biệt từ tệp Word tổng! Dưới đây là bản nháp đầu tiên để đối chiếu nhanh.
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 font-bold">
             {view.groupCount} nhóm, {view.indicatorCount} chỉ tiêu
