@@ -1,0 +1,622 @@
+<?php
+
+namespace Modules\Ocop\Criteria\Application\Services;
+
+use App\Shared\Domain\Exceptions\DomainException;
+use App\Shared\Infrastructure\Security\MalwareScanGuard;
+use App\Shared\Infrastructure\Security\UploadedFileSecurityValidator;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Modules\Audit\Application\Services\AuditService;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriterionModel;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
+use PhpOffice\PhpWord\Element\AbstractElement;
+use PhpOffice\PhpWord\Element\Cell;
+use PhpOffice\PhpWord\Element\Table;
+use PhpOffice\PhpWord\IOFactory;
+
+/**
+ * BE-05: nhập bộ tiêu chí từ tệp Word (.docx) thành một phiên bản DRAFT.
+ *
+ * Quy tắc:
+ *  - Chỉ cộng điểm ở cấp chỉ tiêu (Indicator). Điểm ghi ở dòng Nhóm / Tiêu chí cha chỉ dùng để đối chiếu,
+ *    lệch thì ghi vào `warnings`, không tự cộng thêm.
+ *  - Dòng bất thường không làm hỏng dữ liệu: bỏ qua hoặc gắn cảnh báo để người dùng sửa ở màn hình Split-View.
+ *  - Tệp không bóc được nhóm nào thì từ chối, không tạo bản nháp rác.
+ */
+class CriteriaDocumentImportService
+{
+    public const MAX_BYTES = 10 * 1024 * 1024;
+
+    private const MAX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024;
+
+    private const MAX_RAW_ROWS = 800;
+
+    private const DOCX_MIMES = [
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/zip',
+        'application/x-zip-compressed',
+        'application/octet-stream',
+    ];
+
+    private readonly UploadedFileSecurityValidator $fileSecurityValidator;
+
+    public function __construct(
+        private readonly MalwareScanGuard $malwareGuard,
+        private readonly AuditService $auditService,
+        ?UploadedFileSecurityValidator $fileSecurityValidator = null
+    ) {
+        $this->fileSecurityValidator = $fileSecurityValidator ?? new UploadedFileSecurityValidator;
+    }
+
+    /**
+     * @return array{version: CriteriaVersionModel, warnings: array<int, array<string, mixed>>}
+     */
+    public function importDocx(
+        UploadedFile $file,
+        string $versionCode,
+        string $name,
+        ?string $effectiveFrom = null,
+        ?string $effectiveTo = null
+    ): array {
+        $versionCode = trim($versionCode);
+        if (CriteriaVersionModel::where('version_code', $versionCode)->exists()) {
+            throw new DomainException("Mã phiên bản tiêu chí [{$versionCode}] đã tồn tại trong hệ thống", 'DUPLICATE_VERSION_CODE', null, 409);
+        }
+
+        $path = $file->getRealPath();
+        $safeOriginalName = $this->assertValidDocx($file, (string) $path);
+        // Quét mã độc theo chính sách chung của hệ thống (fail-closed, có ghi audit). Bộ tiêu chí là dữ liệu hệ thống nên không gắn HTX.
+        $this->malwareGuard->assertUploadedFileClean($file, null, 'OCOP_CRITERIA_IMPORT');
+
+        $parsed = $this->parse((string) $path);
+
+        $versionId = (string) Str::uuid();
+        $disk = (string) config('filesystems.evidence_disk', 'local');
+        $storedPath = "criteria-imports/{$versionId}/source.docx";
+        try {
+            Storage::disk($disk)->putFileAs("criteria-imports/{$versionId}", $file, 'source.docx');
+        } catch (\Throwable $storageError) {
+            if ($disk === 'local') {
+                throw $storageError;
+            }
+            Log::warning('Primary evidence disk unavailable for OCOP criteria import, falling back to local disk', [
+                'disk' => $disk,
+                'error' => $storageError->getMessage(),
+            ]);
+            $disk = 'local';
+            Storage::disk('local')->putFileAs("criteria-imports/{$versionId}", $file, 'source.docx');
+        }
+
+        try {
+            $version = DB::transaction(function () use ($parsed, $versionId, $versionCode, $name, $effectiveFrom, $effectiveTo, $safeOriginalName, $disk, $storedPath, $path) {
+                $version = CriteriaVersionModel::create([
+                    'id' => $versionId,
+                    'version_code' => $versionCode,
+                    'name' => trim($name),
+                    'effective_from' => $effectiveFrom,
+                    'effective_to' => $effectiveTo,
+                    'source_reference' => [
+                        'import' => [
+                            'source_type' => 'DOCX',
+                            'original_name' => $safeOriginalName,
+                            'disk' => $disk,
+                            'path' => $storedPath,
+                            'sha256' => hash_file('sha256', (string) $path),
+                            'imported_at' => now()->toIso8601String(),
+                            'warnings' => $parsed['warnings'],
+                            'raw_rows' => $parsed['raw_rows'],
+                        ],
+                    ],
+                    'status' => 'DRAFT',
+                ]);
+
+                $this->persistTree($version, $parsed['groups']);
+
+                return $version;
+            });
+        } catch (\Throwable $e) {
+            Storage::disk($disk)->delete($storedPath);
+            throw $e;
+        }
+
+        $this->auditService->log(
+            action: 'CRITERIA_VERSION_IMPORTED',
+            entityType: 'CriteriaVersion',
+            entityId: $version->id,
+            after: ['version_code' => $version->version_code, 'source' => 'DOCX', 'warning_count' => count($parsed['warnings'])]
+        );
+
+        return [
+            'version' => $version->load(['groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']),
+            'warnings' => $parsed['warnings'],
+        ];
+    }
+
+    // ------------------------------------------------------------------ validation
+
+    private function assertValidDocx(UploadedFile $file, string $path): string
+    {
+        if (strtolower((string) $file->getClientOriginalExtension()) !== 'docx') {
+            throw new DomainException('Chỉ nhận tệp Word định dạng .docx', 'INVALID_IMPORT_FILE', null, 422);
+        }
+        if ($path === '' || !is_file($path) || filesize($path) === 0) {
+            throw new DomainException('Tệp tải lên bị rỗng hoặc không đọc được', 'INVALID_IMPORT_FILE', null, 422);
+        }
+        if (filesize($path) > self::MAX_BYTES) {
+            throw new DomainException('Tệp vượt quá giới hạn 10 MB', 'IMPORT_FILE_TOO_LARGE', null, 422);
+        }
+
+        // Kiểm tra bảo mật OWASP ASVS V12: chữ ký thực, XXE/DTD, VBA Macro, Zip Slip, Zip Bomb và làm sạch tên tệp.
+        $validated = $this->fileSecurityValidator->validateEvidenceFile($file, self::MAX_BYTES);
+        if ($validated['mime_type'] !== UploadedFileSecurityValidator::DOCX_MIME) {
+            throw new DomainException('Nội dung tệp không phải tài liệu Word (.docx) hợp lệ', 'INVALID_IMPORT_FILE', null, 422);
+        }
+
+        $zip = new \ZipArchive;
+        if ($zip->open($path, \ZipArchive::RDONLY) !== true) {
+            throw new DomainException('Không mở được tệp .docx (tệp hỏng hoặc không đúng định dạng)', 'INVALID_IMPORT_FILE', null, 422);
+        }
+        try {
+            $document = $zip->statName('word/document.xml');
+            if ($document === false || ($document['size'] ?? 0) > self::MAX_UNCOMPRESSED_BYTES) {
+                throw new DomainException('Nội dung tài liệu quá lớn để xử lý', 'IMPORT_FILE_TOO_LARGE', null, 422);
+            }
+        } finally {
+            $zip->close();
+        }
+
+        return $validated['safe_original_name'];
+    }
+
+    // ------------------------------------------------------------------ parsing
+
+    /**
+     * @return array{groups: array<int, array<string, mixed>>, warnings: array<int, array<string, mixed>>, raw_rows: array<int, array<string, mixed>>}
+     */
+    public function parse(string $path): array
+    {
+        try {
+            $phpWord = IOFactory::load($path, 'Word2007');
+        } catch (\Throwable $e) {
+            Log::warning('Failed to parse OCOP criteria DOCX file', [
+                'exception' => get_class($e),
+                'message' => $e->getMessage(),
+            ]);
+            throw new DomainException('Không đọc được nội dung tệp Word', 'INVALID_IMPORT_FILE', null, 422);
+        }
+
+        $tables = [];
+        foreach ($phpWord->getSections() as $section) {
+            foreach ($section->getElements() as $element) {
+                if ($element instanceof Table) {
+                    $tables[] = $element;
+                }
+            }
+        }
+
+        $warnings = [];
+        $rawRows = [];
+        $rowIndex = 0;
+        $groups = [];
+        $currentGroup = null;
+        $currentCriterion = null;
+        $currentIndicator = null;
+        $seenAny = false;
+
+        foreach ($tables as $tableNo => $table) {
+            $rows = [];
+            foreach ($table->getRows() as $row) {
+                $cells = [];
+                foreach ($row->getCells() as $cell) {
+                    $cells[] = $this->cellText($cell);
+                }
+                $rows[] = $cells;
+            }
+
+            [$columns, $headerAt] = $this->detectColumns($rows);
+            if ($columns === null) {
+                if (count($rows) > 1) {
+                    $warnings[] = $this->warn(null, null, 'Bảng '.($tableNo + 1).' không có hàng tiêu đề Mã / Tên / Điểm tối đa nên đã bỏ qua.');
+                }
+
+                continue;
+            }
+
+            foreach ($rows as $i => $cells) {
+                if ($i <= $headerAt) {
+                    continue;
+                }
+                $codeRaw = trim($cells[$columns['code']] ?? '');
+                $nameRaw = trim($cells[$columns['name']] ?? '');
+                $evidence = isset($columns['evidence']) ? trim($cells[$columns['evidence']] ?? '') : '';
+                $scoreRaw = isset($columns['score']) ? trim($cells[$columns['score']] ?? '') : '';
+                if ($codeRaw === '' && $nameRaw === '' && $scoreRaw === '' && $evidence === '') {
+                    continue;
+                }
+
+                $rowIndex++;
+                if ($rowIndex <= self::MAX_RAW_ROWS) {
+                    $rawRows[] = ['row' => $rowIndex, 'cells' => $cells];
+                }
+                $seenAny = true;
+
+                $mandatory = (bool) preg_match('/\(\s*\*\s*\)/u', $codeRaw.' '.$nameRaw);
+                $code = $this->cleanCode($codeRaw);
+                $name = $this->cleanName($nameRaw);
+                $score = $this->parseScore($scoreRaw);
+                [$level, $code, $name] = $this->classify($code, $name);
+
+                if ($level === 'continuation') {
+                    $extra = trim($name.' '.$evidence);
+                    if ($currentIndicator !== null && $extra !== '') {
+                        $current = &$groups[$currentIndicator[0]]['criteria'][$currentIndicator[1]]['indicators'][$currentIndicator[2]];
+                        $current['evidence'] = trim($current['evidence'].' '.$extra);
+                        unset($current);
+                    } else {
+                        $warnings[] = $this->warn($rowIndex, null, 'Dòng không có mã chỉ tiêu và không thuộc chỉ tiêu nào, đã bỏ qua.');
+                    }
+
+                    continue;
+                }
+
+                if ($level === 'group') {
+                    $groups[] = ['code' => $code, 'name' => $name, 'declared' => $score, 'row' => $rowIndex, 'criteria' => []];
+                    $currentGroup = count($groups) - 1;
+                    $currentCriterion = null;
+                    $currentIndicator = null;
+
+                    continue;
+                }
+
+                if ($currentGroup === null) {
+                    $groups[] = ['code' => 'NHOM-IMPORT', 'name' => 'Nhóm chưa xác định (tạo tự động khi nhập)', 'declared' => null, 'row' => $rowIndex, 'criteria' => []];
+                    $currentGroup = 0;
+                    $warnings[] = $this->warn($rowIndex, $code, 'Chưa có dòng Nhóm trước dòng này, hệ thống tạo nhóm tạm để giữ dữ liệu. Hãy đổi tên hoặc chuyển nhóm.');
+                }
+
+                if ($level === 'criterion') {
+                    $groups[$currentGroup]['criteria'][] = ['code' => $code, 'name' => $name, 'declared' => $score, 'row' => $rowIndex, 'indicators' => []];
+                    $currentCriterion = count($groups[$currentGroup]['criteria']) - 1;
+                    $currentIndicator = null;
+
+                    continue;
+                }
+
+                // indicator
+                if ($currentCriterion === null) {
+                    $groups[$currentGroup]['criteria'][] = ['code' => 'TC-IMPORT', 'name' => 'Tiêu chí chưa xác định (tạo tự động khi nhập)', 'declared' => null, 'row' => $rowIndex, 'indicators' => []];
+                    $currentCriterion = count($groups[$currentGroup]['criteria']) - 1;
+                    $warnings[] = $this->warn($rowIndex, $code, 'Chưa có dòng Tiêu chí trước chỉ tiêu này, hệ thống tạo tiêu chí tạm.');
+                }
+                if ($score === null) {
+                    $warnings[] = $this->warn($rowIndex, $code, "Chỉ tiêu [{$code}] không đọc được điểm tối đa, tạm đặt 0.");
+                    $score = 0.0;
+                }
+                $groups[$currentGroup]['criteria'][$currentCriterion]['indicators'][] = [
+                    'code' => $code,
+                    'name' => $name,
+                    'max_score' => $score,
+                    'mandatory' => $mandatory,
+                    'evidence' => $evidence,
+                    'row' => $rowIndex,
+                ];
+                $currentIndicator = [$currentGroup, $currentCriterion, count($groups[$currentGroup]['criteria'][$currentCriterion]['indicators']) - 1];
+            }
+        }
+
+        if (!$seenAny || $groups === []) {
+            throw new DomainException(
+                'Không bóc được nhóm, tiêu chí hay chỉ tiêu nào từ tệp. Kiểm tra bảng có hàng tiêu đề Mã / Tên / Điểm tối đa.',
+                'CRITERIA_IMPORT_EMPTY',
+                null,
+                422
+            );
+        }
+
+        $groups = $this->reconcile($groups, $warnings);
+
+        return ['groups' => $groups, 'warnings' => $warnings, 'raw_rows' => $rawRows];
+    }
+
+    /**
+     * Gộp điểm từ cấp chỉ tiêu, kiểm tra trùng mã và lệch điểm so với dòng cha.
+     *
+     * @param  array<int, array<string, mixed>>  $groups
+     * @param  array<int, array<string, mixed>>  $warnings
+     * @return array<int, array<string, mixed>>
+     */
+    private function reconcile(array $groups, array &$warnings): array
+    {
+        $total = 0.0;
+        $usedGroupCodes = [];
+
+        foreach ($groups as $gi => &$group) {
+            $group['code'] = $this->uniqueCode($group['code'], $usedGroupCodes, $group['row'], $warnings);
+            $groupSum = 0.0;
+            $usedCriterionCodes = [];
+
+            foreach ($group['criteria'] as $ci => &$criterion) {
+                $criterion['code'] = $this->uniqueCode($criterion['code'], $usedCriterionCodes, $criterion['row'], $warnings);
+                if ($criterion['indicators'] === []) {
+                    if (($criterion['declared'] ?? null) !== null && $criterion['declared'] > 0) {
+                        // Tiêu chí không có chỉ tiêu con: dùng chính tiêu chí làm một chỉ tiêu để không mất điểm.
+                        $criterion['indicators'][] = [
+                            'code' => $criterion['code'],
+                            'name' => $criterion['name'],
+                            'max_score' => (float) $criterion['declared'],
+                            'mandatory' => false,
+                            'evidence' => '',
+                            'row' => $criterion['row'],
+                        ];
+                        $warnings[] = $this->warn($criterion['row'], $criterion['code'], "Tiêu chí [{$criterion['code']}] không có chỉ tiêu con, hệ thống tạo 1 chỉ tiêu cùng mã với điểm của tiêu chí.");
+                    } else {
+                        $warnings[] = $this->warn($criterion['row'], $criterion['code'], "Tiêu chí [{$criterion['code']}] không có chỉ tiêu và không có điểm, sẽ không được tạo.");
+                    }
+                }
+
+                $usedIndicatorCodes = [];
+                $criterionSum = 0.0;
+                foreach ($criterion['indicators'] as $ii => &$indicator) {
+                    $indicator['code'] = $this->uniqueCode($indicator['code'], $usedIndicatorCodes, $indicator['row'], $warnings);
+                    if ($indicator['max_score'] > 100.0) {
+                        $warnings[] = $this->warn($indicator['row'], $indicator['code'], "Điểm của chỉ tiêu [{$indicator['code']}] lớn hơn 100, đã đặt lại 0 để bạn nhập lại.");
+                        $indicator['max_score'] = 0.0;
+                    }
+                    $criterionSum += $indicator['max_score'];
+                }
+                unset($indicator);
+
+                if (($criterion['declared'] ?? null) !== null && $criterion['indicators'] !== []
+                    && abs($criterion['declared'] - $criterionSum) > 0.001
+                    && !($criterion['indicators'][0]['code'] === $criterion['code'] && count($criterion['indicators']) === 1)) {
+                    $warnings[] = $this->warn($criterion['row'], $criterion['code'], sprintf(
+                        'Điểm ghi ở tiêu chí [%s] là %s nhưng tổng các chỉ tiêu là %s. Hệ thống chỉ tính theo chỉ tiêu.',
+                        $criterion['code'],
+                        $this->fmt((float) $criterion['declared']),
+                        $this->fmt($criterionSum)
+                    ));
+                }
+                $criterion['sum'] = $criterionSum;
+                $groupSum += $criterionSum;
+            }
+            unset($criterion);
+
+            if (($group['declared'] ?? null) !== null && abs($group['declared'] - $groupSum) > 0.001) {
+                $warnings[] = $this->warn($group['row'], $group['code'], sprintf(
+                    'Điểm ghi ở nhóm [%s] là %s nhưng tổng các chỉ tiêu là %s. Hệ thống chỉ tính theo chỉ tiêu.',
+                    $group['code'],
+                    $this->fmt((float) $group['declared']),
+                    $this->fmt($groupSum)
+                ));
+            }
+            $group['sum'] = $groupSum;
+            $total += $groupSum;
+        }
+        unset($group);
+
+        if (abs($total - 100.0) > 0.001) {
+            $warnings[] = $this->warn(null, null, sprintf('Tổng điểm bóc được là %s, khác 100.0đ. Cần chỉnh lại trước khi phát hành.', $this->fmt($total)));
+        }
+
+        return $groups;
+    }
+
+    // ------------------------------------------------------------------ persistence
+
+    /**
+     * @param  array<int, array<string, mixed>>  $groups
+     */
+    private function persistTree(CriteriaVersionModel $version, array $groups): void
+    {
+        foreach ($groups as $gi => $group) {
+            $groupModel = CriteriaGroupModel::create([
+                'id' => (string) Str::uuid(),
+                'criteria_version_id' => $version->id,
+                'code' => mb_substr($group['code'], 0, 100),
+                'name' => mb_substr($group['name'] !== '' ? $group['name'] : $group['code'], 0, 255),
+                'description' => null,
+                'display_order' => $gi + 1,
+            ]);
+
+            foreach ($group['criteria'] as $ci => $criterion) {
+                if ($criterion['indicators'] === []) {
+                    continue;
+                }
+                $criterionModel = CriterionModel::create([
+                    'id' => (string) Str::uuid(),
+                    'criteria_group_id' => $groupModel->id,
+                    'code' => mb_substr($criterion['code'], 0, 100),
+                    'name' => mb_substr($criterion['name'] !== '' ? $criterion['name'] : $criterion['code'], 0, 255),
+                    'description' => null,
+                    'max_score' => $criterion['sum'],
+                    'mandatory' => collect($criterion['indicators'])->contains(fn ($i) => $i['mandatory']),
+                    'display_order' => $ci + 1,
+                ]);
+
+                foreach ($criterion['indicators'] as $ii => $indicator) {
+                    IndicatorModel::create([
+                        'id' => (string) Str::uuid(),
+                        'criterion_id' => $criterionModel->id,
+                        'code' => mb_substr($indicator['code'], 0, 100),
+                        'name' => mb_substr($indicator['name'] !== '' ? $indicator['name'] : $indicator['code'], 0, 255),
+                        'description' => null,
+                        'max_score' => $indicator['max_score'],
+                        'mandatory' => $indicator['mandatory'],
+                        'evidence_requirement' => $indicator['evidence'] !== '' ? ['description' => $indicator['evidence']] : null,
+                        'display_order' => $ii + 1,
+                    ]);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    /**
+     * Tìm cột Mã / Tên / Mô tả minh chứng / Điểm tối đa trong 3 hàng đầu của bảng.
+     *
+     * @param  array<int, array<int, string>>  $rows
+     * @return array{0: array<string, int>|null, 1: int}
+     */
+    private function detectColumns(array $rows): array
+    {
+        foreach (array_slice($rows, 0, 3, true) as $i => $cells) {
+            $map = [];
+            foreach ($cells as $idx => $text) {
+                $t = mb_strtolower(trim($text));
+                if ($t === '') {
+                    continue;
+                }
+                if (!isset($map['score']) && str_contains($t, 'điểm')) {
+                    $map['score'] = $idx;
+                } elseif (!isset($map['evidence']) && (str_contains($t, 'minh chứng') || str_contains($t, 'mô tả'))) {
+                    $map['evidence'] = $idx;
+                } elseif (!isset($map['code']) && (str_starts_with($t, 'mã') || str_starts_with($t, 'stt') || str_starts_with($t, 'ký hiệu'))) {
+                    $map['code'] = $idx;
+                } elseif (!isset($map['name']) && (str_contains($t, 'tên') || str_contains($t, 'nội dung') || str_contains($t, 'chỉ tiêu') || str_contains($t, 'tiêu chí'))) {
+                    $map['name'] = $idx;
+                }
+            }
+            if (isset($map['code'], $map['name'], $map['score'])) {
+                return [$map, $i];
+            }
+        }
+
+        return [null, -1];
+    }
+
+    /** @return array{0: string, 1: string, 2: string} [level, code, name] */
+    private function classify(string $code, string $name): array
+    {
+        // Dòng Nhóm có thể ghi "PHẦN A" / "NHÓM A" / "I." ngay ở cột mã hoặc đầu cột tên.
+        $stripped = preg_replace('/^(PHẦN|PHAN|NHÓM|NHOM)\s+/iu', '', $code) ?? $code;
+        $hadGroupWord = $stripped !== $code;
+        $code = $stripped;
+
+        if ($code === '' && preg_match('/^(?:PHẦN|NHÓM)\s+([A-ZĐIVX0-9]+)\s*[.:\-–]?\s*(.*)$/iu', $name, $m)) {
+            return ['group', strtoupper($m[1]), trim($m[2]) !== '' ? trim($m[2]) : $name];
+        }
+        if ($code === '') {
+            return ['continuation', '', $name];
+        }
+
+        $normalized = preg_replace('/^TC[\s\-_.]*/iu', '', $code) ?? $code;
+        $normalized = trim($normalized, " .\t");
+        if ($normalized === '') {
+            return ['continuation', '', $name];
+        }
+        $depth = count(array_filter(explode('.', $normalized), fn ($s) => $s !== ''));
+
+        if ($hadGroupWord || $depth === 1) {
+            return ['group', $code, $name];
+        }
+
+        return [$depth === 2 ? 'criterion' : 'indicator', $code, $name];
+    }
+
+    private function cellText(Cell $cell): string
+    {
+        $parts = [];
+        foreach ($cell->getElements() as $element) {
+            $parts[] = $this->elementText($element);
+        }
+
+        return $this->normalizeSpace(implode(' ', $parts));
+    }
+
+    private function elementText(AbstractElement $element): string
+    {
+        if ($element instanceof Table) {
+            return '';
+        }
+        if (method_exists($element, 'getTextObject')) {
+            $textObject = $element->getTextObject();
+
+            return $textObject !== null && method_exists($textObject, 'getText') ? (string) $textObject->getText() : '';
+        }
+        if (method_exists($element, 'getElements')) {
+            $parts = [];
+            foreach ($element->getElements() as $child) {
+                if ($child instanceof AbstractElement) {
+                    $parts[] = $this->elementText($child);
+                }
+            }
+
+            return implode('', $parts);
+        }
+        if (method_exists($element, 'getText')) {
+            $text = $element->getText();
+
+            return is_string($text) ? $text : '';
+        }
+
+        return '';
+    }
+
+    private function normalizeSpace(string $text): string
+    {
+        $decoded = html_entity_decode($text, ENT_QUOTES | ENT_XML1, 'UTF-8');
+
+        return trim((string) preg_replace('/\s+/u', ' ', $decoded));
+    }
+
+    private function cleanCode(string $code): string
+    {
+        $code = (string) preg_replace('/\(\s*\*\s*\)/u', '', $code);
+
+        return trim($this->normalizeSpace($code), " :;,");
+    }
+
+    private function cleanName(string $name): string
+    {
+        $name = (string) preg_replace('/\(\s*\*\s*\)/u', '', $name);
+
+        return $this->normalizeSpace($name);
+    }
+
+    private function parseScore(string $raw): ?float
+    {
+        if ($raw === '' || !preg_match('/\d+(?:[.,]\d+)?/', $raw, $m)) {
+            return null;
+        }
+
+        return (float) str_replace(',', '.', $m[0]);
+    }
+
+    /**
+     * @param  array<int, string>  $used
+     * @param  array<int, array<string, mixed>>  $warnings
+     */
+    private function uniqueCode(string $code, array &$used, int $row, array &$warnings): string
+    {
+        $base = $code !== '' ? $code : 'MA-TAM';
+        $candidate = $base;
+        $n = 2;
+        while (in_array(mb_strtolower($candidate), $used, true)) {
+            $candidate = $base.'-'.$n++;
+        }
+        if ($candidate !== $base) {
+            $warnings[] = $this->warn($row, $candidate, "Mã [{$base}] bị trùng, đã đổi thành [{$candidate}].");
+        }
+        $used[] = mb_strtolower($candidate);
+
+        return $candidate;
+    }
+
+    /** @return array<string, mixed> */
+    private function warn(?int $row, ?string $code, string $message): array
+    {
+        return ['row' => $row, 'code' => $code, 'level' => 'WARNING', 'message' => $message];
+    }
+
+    private function fmt(float $n): string
+    {
+        return number_format($n, 1, '.', '');
+    }
+}

@@ -418,6 +418,12 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/ocop/council-levels', [CouncilLevelController::class, 'index'])->name('api.ocop.council-levels.index');
     Route::get('/ocop/criteria-versions', [CriteriaVersionController::class, 'index'])->name('api.ocop.criteria-versions.index');
     Route::post('/ocop/criteria-versions', [CriteriaVersionController::class, 'store'])->name('api.ocop.criteria-versions.store');
+    Route::post('/ocop/criteria-versions/import-document', [CriteriaVersionController::class, 'importDocument'])
+        ->middleware('throttle:exports')
+        ->name('api.ocop.criteria-versions.import-document');
+    Route::get('/ocop/criteria-versions/{id}/source-document', [CriteriaVersionController::class, 'sourceDocument'])
+        ->middleware('throttle:exports')
+        ->name('api.ocop.criteria-versions.source-document');
     Route::get('/ocop/criteria-versions/{id}', [CriteriaVersionController::class, 'show'])->name('api.ocop.criteria-versions.show');
     Route::patch('/ocop/criteria-versions/{id}', [CriteriaVersionController::class, 'update'])->name('api.ocop.criteria-versions.update');
     Route::post('/ocop/criteria-versions/{id}/publish', [CriteriaVersionController::class, 'publish'])->name('api.ocop.criteria-versions.publish');
@@ -436,6 +442,10 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::post('/ocop/criteria/{criterionId}/indicators', [IndicatorController::class, 'storeInCriterion'])->name('api.ocop.criteria.indicators.store');
     Route::patch('/ocop/indicators/{id}', [IndicatorController::class, 'update'])->name('api.ocop.indicators.update');
     Route::delete('/ocop/indicators/{id}', [IndicatorController::class, 'destroy'])->name('api.ocop.indicators.destroy');
+    Route::patch('/ocop/criteria-versions/{versionId}/groups/{groupId}', [CriteriaGroupController::class, 'updateInVersion'])->name('api.ocop.criteria-versions.groups.update');
+    Route::delete('/ocop/criteria-versions/{versionId}/groups/{groupId}', [CriteriaGroupController::class, 'destroyInVersion'])->name('api.ocop.criteria-versions.groups.destroy');
+    Route::patch('/ocop/criteria-groups/{groupId}/criteria/{criterionId}', [CriterionController::class, 'updateInGroup'])->name('api.ocop.criteria-groups.criteria.update');
+    Route::delete('/ocop/criteria-groups/{groupId}/criteria/{criterionId}', [CriterionController::class, 'destroyInGroup'])->name('api.ocop.criteria-groups.criteria.destroy');
 
     // Quy tắc chấm điểm & điều kiện bắt buộc của phiên bản tiêu chí (Version Builder)
     Route::get('/ocop/criteria-versions/{versionId}/scoring-rules', [ScoringRuleController::class, 'index'])->name('api.ocop.criteria-versions.scoring-rules.index');

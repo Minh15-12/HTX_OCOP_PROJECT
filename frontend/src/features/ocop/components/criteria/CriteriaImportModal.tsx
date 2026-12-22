@@ -1,0 +1,290 @@
+import React, { useMemo, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, CheckCircle2, Download, FileText, Loader2, Upload } from 'lucide-react';
+import { Modal } from '@/components/ui/Modal';
+import { cn } from '@/utils/cn';
+import {
+  downloadCriteriaSource,
+  importCriteriaDocument,
+  scoreState,
+  type ImportedVersion,
+} from '../../api/criteriaApi';
+import { buildImportView } from '../../utils/criteriaImportView';
+
+interface CriteriaImportModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  /** Mở bản nháp vừa nhập ở màn hình chính để chỉnh sửa tiếp. */
+  onOpenDraft: (versionId: string) => void;
+}
+
+const MAX_BYTES = 10 * 1024 * 1024;
+
+const errorText = (e: unknown): string => {
+  const err = e as { message?: string; response?: { data?: { message?: string } } };
+  return err?.response?.data?.message || err?.message || 'Không nhập được tệp, vui lòng thử lại.';
+};
+
+export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen, onClose, onOpenDraft }) => {
+  const queryClient = useQueryClient();
+  const [file, setFile] = useState<File | null>(null);
+  const [versionCode, setVersionCode] = useState('');
+  const [name, setName] = useState('');
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [result, setResult] = useState<ImportedVersion | null>(null);
+
+  const mutation = useMutation({
+    mutationFn: () => importCriteriaDocument({ file: file as File, version_code: versionCode, name }),
+    onSuccess: (version) => {
+      setResult(version);
+      queryClient.invalidateQueries({ queryKey: ['criteria-versions'] });
+      queryClient.invalidateQueries({ queryKey: ['criteria-version-detail'] });
+    },
+  });
+
+  const reset = () => {
+    setFile(null);
+    setVersionCode('');
+    setName('');
+    setFileError(null);
+    setResult(null);
+    mutation.reset();
+  };
+
+  const close = () => {
+    reset();
+    onClose();
+  };
+
+  const onPickFile = (f: File | null) => {
+    setFileError(null);
+    if (!f) return setFile(null);
+    if (!f.name.toLowerCase().endsWith('.docx')) {
+      setFile(null);
+      return setFileError('Hiện chỉ nhận tệp Word (.docx). Tệp PDF sẽ được hỗ trợ ở bản sau.');
+    }
+    if (f.size > MAX_BYTES) {
+      setFile(null);
+      return setFileError('Tệp vượt quá 10 MB.');
+    }
+    setFile(f);
+  };
+
+  const view = useMemo(() => buildImportView(result), [result]);
+  const canSubmit = !!file && versionCode.trim() !== '' && name.trim() !== '' && !mutation.isPending;
+  const state = scoreState(view.total);
+  const importMeta = result?.source_reference?.import;
+
+  // ------------------------------------------------------------------ bước 1: chọn tệp
+  if (!result) {
+    return (
+      <Modal
+        isOpen={isOpen}
+        onClose={close}
+        size="lg"
+        title="Nhập bộ tiêu chí từ tệp Word"
+        footer={
+          <>
+            <button type="button" onClick={close} className="px-4 py-2 rounded-xl border text-sm font-bold bg-white cursor-pointer">
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={!canSubmit}
+              onClick={() => mutation.mutate()}
+              className="px-4 py-2 rounded-xl text-sm font-bold bg-emerald-700 text-white inline-flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {mutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+              Bóc tách tệp
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-sm">
+          <p className="text-slate-600">
+            Hệ thống đọc bảng Mã / Tên / Mô tả minh chứng / Điểm tối đa trong tệp và tạo một <b>bản nháp</b>. Bản nháp chưa
+            được dùng cho hồ sơ cho tới khi bạn đối chiếu, chỉnh sửa và phát hành.
+          </p>
+
+          <label className="block">
+            <span className="block text-xs font-bold text-slate-700 mb-1">Tệp Word (.docx, tối đa 10 MB) *</span>
+            <input
+              type="file"
+              accept=".docx"
+              onChange={(e) => onPickFile(e.target.files?.[0] ?? null)}
+              className="block w-full text-sm border border-slate-200 rounded-xl p-2 bg-white"
+            />
+            <span className="block text-[11px] text-slate-500 mt-1">PDF: sắp có, chưa nhập được ở phiên bản này.</span>
+            {fileError && <span role="alert" className="block text-xs text-rose-700 mt-1">{fileError}</span>}
+          </label>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block">
+              <span className="block text-xs font-bold text-slate-700 mb-1">Mã phiên bản *</span>
+              <input
+                value={versionCode}
+                onChange={(e) => setVersionCode(e.target.value)}
+                placeholder="Ví dụ: QD1489-2026"
+                className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-xs font-bold text-slate-700 mb-1">Tên phiên bản *</span>
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Ví dụ: Bộ tiêu chí 4 nhóm (nhập từ Word)"
+                className="w-full border border-slate-200 rounded-xl px-3 py-2 text-sm"
+              />
+            </label>
+          </div>
+
+          {mutation.isError && (
+            <div role="alert" className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs">
+              {errorText(mutation.error)}
+            </div>
+          )}
+        </div>
+      </Modal>
+    );
+  }
+
+  // ------------------------------------------------------------------ bước 2: Split-View đối chiếu
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={close}
+      size="xl"
+      className="max-w-6xl"
+      title={`Đối chiếu bản nháp ${result.version_code}`}
+      footer={
+        <>
+          <button type="button" onClick={close} className="px-4 py-2 rounded-xl border text-sm font-bold bg-white cursor-pointer">
+            Đóng
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onOpenDraft(result.id);
+              close();
+            }}
+            className="px-4 py-2 rounded-xl text-sm font-bold bg-emerald-700 text-white cursor-pointer"
+          >
+            Mở bản nháp để chỉnh sửa
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-3 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 font-bold">
+            {view.groupCount} nhóm, {view.indicatorCount} chỉ tiêu
+          </span>
+          <span
+            className={cn(
+              'inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-bold border',
+              state.valid ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-900'
+            )}
+          >
+            {state.valid ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
+            Tổng {view.total.toFixed(1)}đ ({state.message})
+          </span>
+          <span className="text-slate-500">
+            Bản nháp chỉ phát hành được khi tổng đúng 100.0đ. Mọi chỉnh sửa làm ở màn hình chính sau khi bấm nút bên dưới.
+          </span>
+          {importMeta?.original_name && (
+            <button
+              type="button"
+              onClick={() => downloadCriteriaSource(result.id, importMeta.original_name || '').catch(() => undefined)}
+              className="ml-auto inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border bg-white font-bold cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" /> Tải tệp gốc
+            </button>
+          )}
+        </div>
+
+        {view.warnings.length > 0 ? (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+            <div className="font-bold mb-1">{view.warnings.length} điểm cần kiểm tra lại</div>
+            <ul className="list-disc pl-5 space-y-0.5 max-h-28 overflow-y-auto">
+              {view.warnings.map((w, i) => (
+                <li key={i}>
+                  {w.row ? <b>Dòng {w.row}: </b> : null}
+                  {w.message}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+            Không có cảnh báo, nhưng vẫn nên đối chiếu hai bên trước khi phát hành.
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <section className="border border-slate-200 rounded-xl overflow-hidden">
+            <h4 className="px-3 py-2 bg-slate-50 border-b text-xs font-black flex items-center gap-1.5">
+              <FileText className="w-3.5 h-3.5" /> Nội dung trong tệp gốc
+            </h4>
+            <div className="max-h-[48vh] overflow-auto">
+              <table className="w-full text-[11px]">
+                <tbody>
+                  {(importMeta?.raw_rows ?? []).map((r) => (
+                    <tr key={r.row} className={cn('border-b align-top', view.warnedRows.has(r.row) && 'bg-amber-50')}>
+                      <td className="px-2 py-1 text-slate-400 w-8">{r.row}</td>
+                      {r.cells.map((c, i) => (
+                        <td key={i} className="px-2 py-1 break-words whitespace-normal">
+                          {c}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                  {(importMeta?.raw_rows ?? []).length === 0 && (
+                    <tr>
+                      <td className="px-3 py-4 text-slate-500">Không có dòng nào để hiển thị.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="border border-slate-200 rounded-xl overflow-hidden">
+            <h4 className="px-3 py-2 bg-slate-50 border-b text-xs font-black">Bản nháp đã bóc tách</h4>
+            <div className="max-h-[48vh] overflow-auto p-2 space-y-2">
+              {(result.groups ?? []).map((g) => (
+                <div key={g.id} className={cn('rounded-lg border p-2', view.warnedCodes.has(g.code) && 'bg-amber-50 border-amber-300')}>
+                  <div className="text-xs font-black">
+                    {g.code}. {g.name}
+                  </div>
+                  {(g.criteria ?? []).map((c) => (
+                    <div key={c.id} className={cn('ml-3 mt-1', view.warnedCodes.has(c.code) && 'bg-amber-50 rounded')}>
+                      <div className="text-[11px] font-bold text-slate-700">
+                        {c.code} {c.name}
+                      </div>
+                      {(c.indicators ?? []).map((i) => (
+                        <div
+                          key={i.id}
+                          className={cn(
+                            'ml-3 flex justify-between gap-2 text-[11px] py-0.5',
+                            view.warnedCodes.has(i.code) && 'bg-amber-100 rounded px-1'
+                          )}
+                        >
+                          <span className="break-words whitespace-normal">
+                            {i.code} {i.name}
+                            {i.mandatory ? ' (*)' : ''}
+                          </span>
+                          <span className="font-mono shrink-0">{Number(i.max_score).toFixed(1)}đ</span>
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      </div>
+    </Modal>
+  );
+};

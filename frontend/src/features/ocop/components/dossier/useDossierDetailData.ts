@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ocopServiceFull, OcopDossierItem, EvidenceItem } from '../../../../services/ocopService';
-import { DEFAULT_SUGGESTED_SCORES } from '../../data/ocopQd148Data';
 import {
   buildCriteriaGroupsFromDossier,
   calculateDynamicOcopScores,
@@ -338,10 +337,8 @@ export function useDossierDetailData() {
           `Đã áp dụng ${Object.keys(suggestedMap).length} điểm gợi ý từ dữ liệu thật HTX (Tổng: ${Number(totalSuggested).toFixed(1)}đ — ${suggestionData?.predicted_star_label || ''}). Bấm "Lưu điểm & căn cứ" để đồng bộ!`
         );
       } else {
-        setCriteriaScores(DEFAULT_SUGGESTED_SCORES);
-        setToastMessage(
-          `Đã áp dụng bộ điểm gợi ý chuẩn QĐ 148 cho ${dossier.subjectName || 'HTX'}. Vui lòng rà soát lại trước khi lưu.`
-        );
+        // Không điền điểm giả khi API không có gợi ý nào (ví dụ bộ tiêu chí mới chưa có quy tắc)
+        setToastMessage('Chưa có gợi ý tự động từ CSDL cho các chỉ tiêu của hồ sơ này. Vui lòng tự chấm điểm.');
       }
     } catch (err: any) {
       setToastMessage(
@@ -367,7 +364,7 @@ export function useDossierDetailData() {
       'Điểm tối đa': ind.maxScore,
       'Điểm tự đánh giá': criteriaScores[ind.code] ?? 0,
       'Bắt buộc (*)': ind.isMandatory ? 'Có' : 'Không',
-      'Căn cứ giải trình': criteriaExplanations[ind.code] || ind.smartSuggestion.reason,
+      'Căn cứ giải trình': criteriaExplanations[ind.code] || ind.smartSuggestion?.reason || '',
     }));
     exportToExcel(exportData, `Bang_Diem_Tu_Danh_Gia_OCOP_${dossier?.code || 'OCOP'}`, 'Diem_OCOP');
   };

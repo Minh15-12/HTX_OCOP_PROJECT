@@ -19,6 +19,7 @@ class IndicatorResource extends JsonResource
             'max_score' => (float) $this->max_score,
             'mandatory' => (bool) $this->mandatory,
             'evidence_requirement' => $this->evidence_requirement,
+            'scoring_options' => $this->scoring_options,
             'required_evidence_tags' => $this->required_evidence_tags ?? [],
             'display_order' => (int) $this->display_order,
             'created_at' => $this->created_at?->toIso8601String(),

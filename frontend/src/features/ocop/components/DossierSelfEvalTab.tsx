@@ -19,7 +19,9 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip,
 import { RealtimeProgressBar } from './RealtimeProgressBar';
 import { FarmerCriterionCard } from './FarmerCriterionCard';
 import { LiveEvidenceDocumentViewer } from './evidences/LiveEvidenceDocumentViewer';
-import { CriteriaGroup, OCOP_QD148_CRITERIA_DATA } from '../data/ocopQd148Data';
+import { CriteriaGroup, OCOP_QD148_CRITERIA_DATA, ScoreCalculationResult } from '../data/ocopQd148Data';
+import { getGroupTheme, formatGroupTitle, formatPoints } from '../utils/groupTheme';
+import { safePercent } from '../utils/ocopScoring';
 import { EvidenceItem } from '@/services/ocopService';
 import {
   getEvidenceExpiryLabel,
@@ -30,7 +32,7 @@ import {
 } from '../utils/evidenceHelpers';
 
 interface DossierSelfEvalTabProps {
-  calculation: any;
+  calculation: ScoreCalculationResult;
   criteriaGroups?: CriteriaGroup[];
   criteriaScores: Record<string, number>;
   explanations?: Record<string, string>;
@@ -75,57 +77,25 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
   onSaveDraft,
   isReadOnly = false,
 }) => {
+  // 'ALL' | 'URGENT' | 'DISCREPANCY' | 'MANDATORY' hoặc mã của một nhóm tiêu chí bất kỳ
   const [activeGroupCode, setActiveGroupCode] = useState<string>('ALL');
   const [splitPreviewEvidence, setSplitPreviewEvidence] = useState<EvidenceItem | null>(null);
 
-  const dynamicGroupSummaries: Array<{
-    code: string;
-    name: string;
-    fullName: string;
-    actual: number;
-    max: number;
-  }> = useMemo(() => {
-    if (Array.isArray(calculation.groupSummaries) && calculation.groupSummaries.length > 0) {
-      return calculation.groupSummaries;
-    }
-    return criteriaGroups.map((g) => {
-      const actual = g.indicators.reduce((sum, ind) => sum + Number(criteriaScores[ind.code] ?? 0), 0);
-      return {
-        code: g.code,
-        name: g.name,
-        fullName: g.fullName,
-        actual: Math.round(actual * 10) / 10,
-        max: Math.round(g.maxScore * 10) / 10,
-      };
+  const groupSummaries = calculation.groupSummaries;
+  const groupSummaryByCode = useMemo(() => {
+    const map: Record<string, (typeof groupSummaries)[number]> = {};
+    groupSummaries.forEach((g) => {
+      map[g.code] = g;
     });
-  }, [calculation.groupSummaries, criteriaGroups, criteriaScores]);
+    return map;
+  }, [groupSummaries]);
 
-  const totalMaxScore = useMemo(
-    () => dynamicGroupSummaries.reduce((sum, g) => sum + (Number(g.max) || 0), 0) || 100,
-    [dynamicGroupSummaries]
-  );
-
-  const chartMaxDomain = useMemo(
-    () => Math.max(40, ...dynamicGroupSummaries.map((g) => Number(g.max) || 0)),
-    [dynamicGroupSummaries]
-  );
-
-  const pillarChartData = useMemo(
-    () =>
-      dynamicGroupSummaries.map((g) => ({
-        name: g.name || g.code,
-        actual: Number((g.actual ?? 0).toFixed(1)),
-        max: Number((g.max ?? 0).toFixed(1)),
-      })),
-    [dynamicGroupSummaries]
-  );
-
-  const GROUP_PALETTES = [
-    { card: 'bg-emerald-50/70 border-emerald-200', title: 'text-emerald-950', score: 'text-emerald-800', track: 'bg-emerald-200/60', bar: 'bg-emerald-700', btnActive: 'bg-emerald-700 text-white shadow-xs', btnIdle: 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100' },
-    { card: 'bg-blue-50/70 border-blue-200', title: 'text-blue-950', score: 'text-blue-800', track: 'bg-blue-200/60', bar: 'bg-blue-700', btnActive: 'bg-blue-700 text-white shadow-xs', btnIdle: 'bg-blue-50 text-blue-800 hover:bg-blue-100' },
-    { card: 'bg-purple-50/70 border-purple-200', title: 'text-purple-950', score: 'text-purple-800', track: 'bg-purple-200/60', bar: 'bg-purple-700', btnActive: 'bg-purple-700 text-white shadow-xs', btnIdle: 'bg-purple-50 text-purple-800 hover:bg-purple-100' },
-    { card: 'bg-amber-50/70 border-amber-200', title: 'text-amber-950', score: 'text-amber-800', track: 'bg-amber-200/60', bar: 'bg-amber-700', btnActive: 'bg-amber-700 text-white shadow-xs', btnIdle: 'bg-amber-50 text-amber-800 hover:bg-amber-100' },
-  ];
+  const pillarChartData = groupSummaries.map((g) => ({
+    name: g.name,
+    actual: Number(g.actual.toFixed(1)),
+    max: g.max,
+  }));
+  const chartYMax = Math.max(1, ...groupSummaries.map((g) => g.max));
 
   // Thống kê chỉ tiêu bắt buộc khống chế cứng (*) — chỉ tính đạt khi có điểm > 0 VÀ minh chứng hợp lệ (không bị REJECTED/hết hạn)
   const totalIndicatorsCount = criteriaGroups.reduce((sum, g) => sum + g.indicators.length, 0);
@@ -157,15 +127,16 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
           urgent.add(ind.code);
         }
 
-        const suggested = scoreSuggestionsMap[ind.code]?.suggestedScore ?? ind.smartSuggestion.suggestedScore;
-        if (score !== undefined && score > suggested) {
+        // Chỉ tiêu không có gợi ý (mã mới) thì không so sánh, tránh cảnh báo sai
+        const suggested = scoreSuggestionsMap[ind.code]?.suggestedScore ?? ind.smartSuggestion?.suggestedScore;
+        if (suggested !== undefined && score !== undefined && score > suggested) {
           discrepancy.add(ind.code);
         }
       });
     });
 
     return { urgentIndicatorCodes: urgent, discrepancyIndicatorCodes: discrepancy };
-  }, [evidences, criteriaScores, scoreSuggestionsMap]);
+  }, [criteriaGroups, evidences, criteriaScores, scoreSuggestionsMap]);
 
   return (
     <div className="space-y-5">
@@ -272,24 +243,26 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
       {/* Reactive Real-time Progress Bar */}
       <RealtimeProgressBar calculation={calculation} targetStar={4} />
 
-      {/* Dynamic Group Summary Cards + Visual Pillar Chart */}
+      {/* Thẻ tóm tắt theo từng nhóm của phiên bản tiêu chí + Biểu đồ đối chiếu */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div className="lg:col-span-5 grid grid-cols-1 gap-3">
-          {dynamicGroupSummaries.map((gs, idx) => {
-            const palette = GROUP_PALETTES[idx % GROUP_PALETTES.length];
-            const pct = gs.max > 0 ? Math.min((gs.actual / gs.max) * 100, 100) : 0;
+        <div className="lg:col-span-5 grid grid-cols-1 gap-3 content-start">
+          {groupSummaries.map((g, idx) => {
+            const theme = getGroupTheme(idx);
             return (
-              <div key={gs.code} className={`p-3.5 border rounded-xl space-y-1 flex flex-col justify-center ${palette.card}`}>
-                <div className={`flex items-center justify-between gap-2 text-xs font-bold ${palette.title}`}>
-                  <span className="break-words whitespace-normal">{gs.fullName || gs.name || gs.code}</span>
-                  <span className={`font-mono font-black shrink-0 ${palette.score}`}>
-                    {gs.actual.toFixed(1)} / {gs.max.toFixed(1)}đ
+              <div
+                key={g.code}
+                className={`p-3.5 ${theme.card} border rounded-xl space-y-1 flex flex-col justify-center`}
+              >
+                <div className={`flex items-start justify-between gap-2 text-xs font-bold ${theme.title}`}>
+                  <span className="break-words whitespace-normal min-w-0">{formatGroupTitle(g)}</span>
+                  <span className={`font-mono ${theme.value} font-black shrink-0`}>
+                    {g.actual.toFixed(1)} / {g.max.toFixed(1)}đ
                   </span>
                 </div>
-                <div className={`w-full rounded-full h-1.5 overflow-hidden ${palette.track}`}>
+                <div className={`w-full ${theme.track} rounded-full h-1.5 overflow-hidden`}>
                   <div
-                    className={`h-full rounded-full transition-all ${palette.bar}`}
-                    style={{ width: `${pct}%` }}
+                    className={`${theme.bar} h-full rounded-full transition-all`}
+                    style={{ width: `${Math.min(safePercent(g.actual, g.max), 100)}%` }}
                   />
                 </div>
               </div>
@@ -301,10 +274,10 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
           <div className="flex items-center justify-between mb-2">
             <h4 className="text-xs font-black text-slate-800 flex items-center gap-1.5">
               <BarChart3 className="w-4 h-4 text-emerald-600" />
-              Biểu đồ đối chiếu điểm các Nhóm tiêu chí (Thực tế / Tối đa)
+              Biểu đồ đối chiếu điểm {groupSummaries.length} nhóm tiêu chí (Thực tế / Tối đa)
             </h4>
             <span className="text-[11px] font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded-lg border border-emerald-200">
-              {calculation.totalScore.toFixed(1)} / {totalMaxScore.toFixed(1)}đ
+              {calculation.totalScore.toFixed(1)} / {formatPoints(calculation.totalMaxScore)}đ
             </span>
           </div>
           <div className="h-44 w-full">
@@ -312,7 +285,7 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
               <BarChart data={pillarChartData} margin={{ top: 6, right: 12, left: -12, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                 <XAxis dataKey="name" tick={{ fontSize: 10, fontWeight: 700 }} />
-                <YAxis domain={[0, chartMaxDomain]} tick={{ fontSize: 10 }} />
+                <YAxis domain={[0, chartYMax]} tick={{ fontSize: 10 }} />
                 <RechartsTooltip />
                 <Legend wrapperStyle={{ fontSize: '10px' }} />
                 <Bar dataKey="actual" name="Điểm tự chấm" fill="#059669" radius={[5, 5, 0, 0]} />
@@ -417,19 +390,18 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
           >
             <span>Chênh lệch gợi ý ({discrepancyIndicatorCodes.size})</span>
           </button>
-          {dynamicGroupSummaries.map((gs, idx) => {
-            const palette = GROUP_PALETTES[idx % GROUP_PALETTES.length];
-            const isSelected = activeGroupCode === gs.code;
+          {criteriaGroups.map((group, idx) => {
+            const theme = getGroupTheme(idx);
             return (
               <button
-                key={gs.code}
+                key={group.code}
                 type="button"
-                onClick={() => setActiveGroupCode(gs.code)}
-                className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer ${
-                  isSelected ? palette.btnActive : palette.btnIdle
+                onClick={() => setActiveGroupCode(group.code)}
+                className={`px-3 py-1.5 rounded-xl transition-all cursor-pointer text-left break-words whitespace-normal ${
+                  activeGroupCode === group.code ? theme.filterActive : theme.filterIdle
                 }`}
               >
-                {gs.name || gs.code} ({gs.max.toFixed(0)}đ)
+                {formatGroupTitle(group)} ({formatPoints(group.maxScore)}đ)
               </button>
             );
           })}
@@ -473,18 +445,16 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
 
             if (filteredIndicators.length === 0) return null;
 
+            const groupActual = groupSummaryByCode[group.code]?.actual ?? 0;
+
             return (
               <div key={group.code} className="space-y-3">
-                <div className="flex items-center justify-between bg-slate-100/90 px-4 py-2.5 rounded-xl border border-slate-200">
-                  <span className="font-black text-xs text-slate-900 uppercase tracking-wide">
-                    {group.name}: {group.fullName} (Tối đa {group.maxScore.toFixed(1)}đ)
+                <div className="flex items-center justify-between gap-3 bg-slate-100/90 px-4 py-2.5 rounded-xl border border-slate-200">
+                  <span className="font-black text-xs text-slate-900 uppercase tracking-wide break-words whitespace-normal min-w-0">
+                    {formatGroupTitle(group)} (Tối đa {group.maxScore.toFixed(1)}đ)
                   </span>
-                  <span className="text-xs font-mono font-black text-emerald-800">
-                    Thực đạt:{' '}
-                    {(
-                      dynamicGroupSummaries.find((gs) => gs.code === group.code)?.actual ?? 0
-                    ).toFixed(1)}{' '}
-                    / {group.maxScore.toFixed(1)}đ
+                  <span className="text-xs font-mono font-black text-emerald-800 shrink-0">
+                    Thực đạt: {groupActual.toFixed(1)} / {group.maxScore.toFixed(1)}đ
                   </span>
                 </div>
 

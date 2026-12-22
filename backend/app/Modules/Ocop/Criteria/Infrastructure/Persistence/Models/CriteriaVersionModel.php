@@ -20,6 +20,7 @@ class CriteriaVersionModel extends Model
         'effective_from',
         'effective_to',
         'source_reference',
+        'product_group_code',
         'star_thresholds',
         'evidence_checklist_schema',
         'status',

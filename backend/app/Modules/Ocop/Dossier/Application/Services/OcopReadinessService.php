@@ -2,6 +2,7 @@
 
 namespace Modules\Ocop\Dossier\Application\Services;
 
+use Modules\Ocop\Constants\StarThresholds;
 use Illuminate\Support\Facades\Storage;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 
@@ -124,9 +125,11 @@ class OcopReadinessService
                 $groupScores[$gCode] = round($gScore, 1);
             }
         }
-        // Giữ key nhóm mặc định để tương thích giao diện cũ (GA/GB/GC)
-        foreach (['GA', 'GB', 'GC'] as $legacyCode) {
-            $groupScores[$legacyCode] ??= 0.0;
+        // Chỉ fallback GA/GB/GC khi phiên bản chưa có nhóm nào (tránh chèn nhóm ảo vào bộ tiêu chí động)
+        if (empty($groupScores)) {
+            foreach (['GA', 'GB', 'GC'] as $legacyCode) {
+                $groupScores[$legacyCode] = 0.0;
+            }
         }
 
         // Ngưỡng phân sao đọc động từ phiên bản tiêu chí; fallback QĐ 148/QĐ 1489

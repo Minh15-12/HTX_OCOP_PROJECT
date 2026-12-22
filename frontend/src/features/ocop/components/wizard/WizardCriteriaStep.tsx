@@ -1,21 +1,26 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ShieldCheck, Sparkles, CheckCircle2, ChevronRight, ShieldAlert } from 'lucide-react';
-import { OCOP_QD148_CRITERIA_DATA, calculateOcopScores } from '../../data/ocopQd148Data';
+import { CriteriaGroup, OCOP_QD148_CRITERIA_DATA, ScoreCalculationResult } from '../../data/ocopQd148Data';
+import { formatGroupTitle, formatPoints, getGroupTheme } from '../../utils/groupTheme';
 import { RealtimeProgressBar } from '../RealtimeProgressBar';
 import { FarmerCriterionCard } from '../FarmerCriterionCard';
 
 interface WizardCriteriaStepProps {
+  criteriaGroups?: CriteriaGroup[];
+  versionCode?: string;
   scores: Record<string, number>;
   onSelectScore: (criterionCode: string, score: number) => void;
   onApplyAllSmartSuggestions: () => void;
   smartAppliedNotification: string | null;
-  calculation: ReturnType<typeof calculateOcopScores>;
+  calculation: ScoreCalculationResult;
   evidenceCountMap: Record<string, number>;
   onNext: () => void;
   onBack: () => void;
 }
 
 export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
+  criteriaGroups = OCOP_QD148_CRITERIA_DATA,
+  versionCode,
   scores,
   onSelectScore,
   onApplyAllSmartSuggestions,
@@ -25,9 +30,21 @@ export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
   onNext,
   onBack,
 }) => {
-  const [expandedGroup, setExpandedGroup] = useState<'ALL' | 'MANDATORY' | 'GA' | 'GB' | 'GC'>('ALL');
+  const [expandedGroup, setExpandedGroup] = useState<string>('ALL');
 
-  const allMandatoryIndicators = OCOP_QD148_CRITERIA_DATA.flatMap((g) => g.indicators).filter(
+  useEffect(() => {
+    if (
+      expandedGroup !== 'ALL' &&
+      expandedGroup !== 'MANDATORY' &&
+      !criteriaGroups.some((g) => g.code === expandedGroup)
+    ) {
+      setExpandedGroup('ALL');
+    }
+  }, [criteriaGroups, expandedGroup]);
+
+  const totalIndicatorsCount = criteriaGroups.reduce((sum, g) => sum + g.indicators.length, 0);
+  const totalMaxPoints = criteriaGroups.reduce((sum, g) => sum + g.maxScore, 0);
+  const allMandatoryIndicators = criteriaGroups.flatMap((g) => g.indicators).filter(
     (ind) => ind.isMandatory
   );
   const completedMandatoryCount = allMandatoryIndicators.filter(
@@ -40,7 +57,7 @@ export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-4">
         <div>
           <h3 className="font-black text-slate-900 text-sm flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" /> 4. Tự đánh giá &amp; Chấm điểm 11 Tiêu chí (QĐ 148/QĐ-TTg)
+            <ShieldCheck className="w-4 h-4 text-emerald-600" /> 4. Tự đánh giá &amp; Chấm điểm {totalIndicatorsCount} Chỉ tiêu ({versionCode || 'QĐ 148/QĐ-TTg'})
           </h3>
           <p className="text-[11.5px] text-slate-500 mt-0.5">
             Nông dân chủ động chạm chọn điểm từng tiêu chí hoặc áp dụng gợi ý tự động từ dữ liệu HTX.
@@ -79,7 +96,7 @@ export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
               : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
           }`}
         >
-          Tất cả 11 tiêu chí (100đ)
+          Tất cả {totalIndicatorsCount} chỉ tiêu ({formatPoints(totalMaxPoints)}đ)
         </button>
         <button
           type="button"
@@ -93,44 +110,27 @@ export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
           <ShieldAlert className="w-3.5 h-3.5" />
           <span>(*) Tiêu chí bắt buộc ({completedMandatoryCount}/{allMandatoryIndicators.length})</span>
         </button>
-        <button
-          type="button"
-          onClick={() => setExpandedGroup('GA')}
-          className={`px-3 py-1.5 rounded-xl transition-all whitespace-nowrap cursor-pointer ${
-            expandedGroup === 'GA'
-              ? 'bg-emerald-700 text-white shadow-xs'
-              : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-          }`}
-        >
-          Phần A: Sản phẩm &amp; Cộng đồng (40đ)
-        </button>
-        <button
-          type="button"
-          onClick={() => setExpandedGroup('GB')}
-          className={`px-3 py-1.5 rounded-xl transition-all whitespace-nowrap cursor-pointer ${
-            expandedGroup === 'GB'
-              ? 'bg-blue-700 text-white shadow-xs'
-              : 'bg-blue-50 text-blue-800 hover:bg-blue-100'
-          }`}
-        >
-          Phần B: Khả năng Tiếp thị (25đ)
-        </button>
-        <button
-          type="button"
-          onClick={() => setExpandedGroup('GC')}
-          className={`px-3 py-1.5 rounded-xl transition-all whitespace-nowrap cursor-pointer ${
-            expandedGroup === 'GC'
-              ? 'bg-purple-700 text-white shadow-xs'
-              : 'bg-purple-50 text-purple-800 hover:bg-purple-100'
-          }`}
-        >
-          Phần C: Chất lượng Sản phẩm (35đ)
-        </button>
+        {criteriaGroups.map((group, idx) => {
+          const theme = getGroupTheme(idx);
+          const isActive = expandedGroup === group.code;
+          return (
+            <button
+              key={group.code}
+              type="button"
+              onClick={() => setExpandedGroup(group.code)}
+              className={`px-3 py-1.5 rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+                isActive ? theme.filterActive : theme.filterIdle
+              }`}
+            >
+              {formatGroupTitle(group)} ({formatPoints(group.maxScore)}đ)
+            </button>
+          );
+        })}
       </div>
 
       {/* Interactive Farmer Criterion Cards List */}
       <div className="space-y-4">
-        {OCOP_QD148_CRITERIA_DATA.map((group) => {
+        {criteriaGroups.map((group) => {
           const filteredIndicators = group.indicators.filter((ind) => {
             if (expandedGroup === 'MANDATORY') return ind.isMandatory;
             if (expandedGroup === 'ALL') return true;
@@ -146,7 +146,7 @@ export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
                   {group.name}: {group.fullName} (Tối đa {group.maxScore.toFixed(1)}đ)
                 </span>
                 <span className="text-xs font-mono font-bold text-emerald-800">
-                  Đạt: {group.code === 'GA' ? calculation.partAScore.toFixed(1) : group.code === 'GB' ? calculation.partBScore.toFixed(1) : calculation.partCScore.toFixed(1)}đ
+                  Đạt: {(calculation.groupSummaries.find((g) => g.code === group.code)?.actual ?? 0).toFixed(1)}đ
                 </span>
               </div>
 

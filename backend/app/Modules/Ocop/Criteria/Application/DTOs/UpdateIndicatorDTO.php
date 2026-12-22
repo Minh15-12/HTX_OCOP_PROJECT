@@ -14,7 +14,9 @@ class UpdateIndicatorDTO extends BaseDTO
         public readonly ?array $evidenceRequirement = null,
         public readonly ?string $metricKey = null,
         public readonly ?array $requiredEvidenceTags = null,
-        public readonly ?int $displayOrder = null
+        public readonly ?int $displayOrder = null,
+        public readonly ?array $scoringOptions = null,
+        public readonly bool $hasScoringOptions = false
     ) {}
 
     public static function fromArray(array $data): self
@@ -27,7 +29,9 @@ class UpdateIndicatorDTO extends BaseDTO
             evidenceRequirement: isset($data['evidence_requirement']) && is_array($data['evidence_requirement']) ? $data['evidence_requirement'] : null,
             metricKey: isset($data['metric_key']) ? (string) $data['metric_key'] : null,
             requiredEvidenceTags: isset($data['required_evidence_tags']) && is_array($data['required_evidence_tags']) ? $data['required_evidence_tags'] : null,
-            displayOrder: isset($data['display_order']) ? (int) $data['display_order'] : null
+            displayOrder: isset($data['display_order']) ? (int) $data['display_order'] : null,
+            scoringOptions: $data['scoring_options'] ?? null,
+            hasScoringOptions: array_key_exists('scoring_options', $data)
         );
     }
 }

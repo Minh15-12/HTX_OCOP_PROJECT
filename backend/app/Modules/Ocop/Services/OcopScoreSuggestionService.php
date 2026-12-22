@@ -3,6 +3,7 @@
 namespace Modules\Ocop\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use Modules\Ocop\Constants\StarThresholds;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
@@ -112,7 +113,9 @@ class OcopScoreSuggestionService
             $maxPossibleScore += (float) $indicator->max_score;
             $entry = $this->buildSuggestionEntry($indicator, $htxContext, $scoringRules, $mandatoryConditions);
             $suggestions[$indicator->code] = $entry;
-            $totalScore += (float) $entry['suggested_score'];
+            if ($entry['suggested_score'] !== null) {
+                $totalScore += (float) $entry['suggested_score'];
+            }
         }
 
         $totalScore = round($totalScore, 1);
@@ -200,22 +203,26 @@ class OcopScoreSuggestionService
         };
 
         if ($entry === null) {
-            $entry = [
+            return [
                 'indicator_id' => $indicator->id,
                 'indicator_code' => $indicator->code,
                 'indicator_name' => $indicator->name,
                 'max_score' => (float) $indicator->max_score,
-                'suggested_score' => 0.0,
-                'reason' => 'Chưa cấu hình chỉ số dữ liệu (metric_key) cho chỉ tiêu này; hệ thống chưa thể gợi ý điểm tự động.',
+                'metric_key' => $metric,
+                'suggested_score' => null,
+                'has_auto_suggestion' => false,
+                'reason' => 'Chưa có gợi ý tự động từ CSDL',
                 'auto_evidence_type' => null,
                 'source_data' => ['metric_key' => $metric],
                 'scoring_steps' => $this->getScoringSteps($scoringRules, $indicator->code),
+                'mandatory_floor' => $this->indicatorMandatoryFloor($mandatoryConditions, $indicator->code),
             ];
         }
 
         // Điểm tối đa lấy từ DB; điểm gợi ý không vượt quá max_score của chỉ tiêu.
         $entry['max_score'] = (float) $indicator->max_score;
         $entry['metric_key'] = $metric;
+        $entry['has_auto_suggestion'] = true;
         $entry['suggested_score'] = min((float) $entry['suggested_score'], (float) $indicator->max_score);
 
         // Snap điểm gợi ý theo bậc thang điểm (tiers) cấu hình trong scoring_rules khi có.

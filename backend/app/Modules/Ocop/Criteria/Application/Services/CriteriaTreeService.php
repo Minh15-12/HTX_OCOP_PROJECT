@@ -60,13 +60,17 @@ class CriteriaTreeService
             throw new DomainException("Mã nhóm tiêu chí [{$dto->code}] đã tồn tại trong phiên bản này", 'DUPLICATE_GROUP_CODE', null, 409);
         }
 
+        $displayOrder = $dto->displayOrder ?? (
+            ((int) (CriteriaGroupModel::where('criteria_version_id', $versionModel->id)->max('display_order') ?? 0)) + 1
+        );
+
         $groupEntity = new CriteriaGroup(
             id: (string) Str::uuid(),
             criteriaVersionId: $versionModel->id,
             code: $dto->code,
             name: $dto->name,
             description: $dto->description,
-            displayOrder: $dto->displayOrder
+            displayOrder: $displayOrder
         );
 
         $group = CriteriaGroupModel::create([
@@ -88,11 +92,14 @@ class CriteriaTreeService
         return $group->load('criteria.indicators');
     }
 
-    public function updateGroup(string $id, UpdateCriteriaGroupDTO $dto): CriteriaGroupModel
+    public function updateGroup(string $id, UpdateCriteriaGroupDTO $dto, ?string $expectedVersionId = null): CriteriaGroupModel
     {
         $group = CriteriaGroupModel::with('version')->find($id);
         if (!$group || !$group->version) {
             throw new DomainException('Nhóm tiêu chí không tồn tại trong hệ thống', 'CRITERIA_GROUP_NOT_FOUND', null, 404);
+        }
+        if ($expectedVersionId !== null && $group->criteria_version_id !== $expectedVersionId) {
+            throw new DomainException('Nhóm tiêu chí không thuộc phiên bản này', 'CRITERIA_GROUP_NOT_IN_VERSION', null, 400);
         }
 
         (new CriteriaVersion(
@@ -139,11 +146,14 @@ class CriteriaTreeService
         return $group->fresh('criteria.indicators');
     }
 
-    public function deleteGroup(string $id): void
+    public function deleteGroup(string $id, ?string $expectedVersionId = null): void
     {
         $group = CriteriaGroupModel::with(['version', 'criteria.indicators'])->find($id);
         if (!$group || !$group->version) {
             throw new DomainException('Nhóm tiêu chí không tồn tại trong hệ thống', 'CRITERIA_GROUP_NOT_FOUND', null, 404);
+        }
+        if ($expectedVersionId !== null && $group->criteria_version_id !== $expectedVersionId) {
+            throw new DomainException('Nhóm tiêu chí không thuộc phiên bản này', 'CRITERIA_GROUP_NOT_IN_VERSION', null, 400);
         }
 
         (new CriteriaVersion(
@@ -201,6 +211,10 @@ class CriteriaTreeService
         );
         $versionEntity->assertEditable();
 
+        $displayOrder = $dto->displayOrder ?? (
+            ((int) (CriterionModel::where('criteria_group_id', $group->id)->max('display_order') ?? 0)) + 1
+        );
+
         $criterionEntity = new Criterion(
             id: (string) Str::uuid(),
             criteriaGroupId: $group->id,
@@ -209,7 +223,7 @@ class CriteriaTreeService
             description: $dto->description,
             maxScore: $dto->maxScore,
             mandatory: $dto->mandatory,
-            displayOrder: $dto->displayOrder
+            displayOrder: $displayOrder
         );
 
         $criterion = CriterionModel::create([
@@ -233,11 +247,14 @@ class CriteriaTreeService
         return $criterion->load('indicators');
     }
 
-    public function updateCriterion(string $id, UpdateCriterionDTO $dto): CriterionModel
+    public function updateCriterion(string $id, UpdateCriterionDTO $dto, ?string $expectedGroupId = null): CriterionModel
     {
         $criterion = CriterionModel::with('group.version')->find($id);
         if (!$criterion || !$criterion->group?->version) {
             throw new DomainException('Tiêu chí không tồn tại trong hệ thống', 'CRITERION_NOT_FOUND', null, 404);
+        }
+        if ($expectedGroupId !== null && $criterion->criteria_group_id !== $expectedGroupId) {
+            throw new DomainException('Tiêu chí không thuộc nhóm này', 'CRITERION_NOT_IN_GROUP', null, 400);
         }
 
         $version = $criterion->group->version;
@@ -287,11 +304,14 @@ class CriteriaTreeService
         return $criterion->fresh('indicators');
     }
 
-    public function deleteCriterion(string $id): void
+    public function deleteCriterion(string $id, ?string $expectedGroupId = null): void
     {
         $criterion = CriterionModel::with(['group.version', 'indicators'])->find($id);
         if (!$criterion || !$criterion->group?->version) {
             throw new DomainException('Tiêu chí không tồn tại trong hệ thống', 'CRITERION_NOT_FOUND', null, 404);
+        }
+        if ($expectedGroupId !== null && $criterion->criteria_group_id !== $expectedGroupId) {
+            throw new DomainException('Tiêu chí không thuộc nhóm này', 'CRITERION_NOT_IN_GROUP', null, 400);
         }
 
         $version = $criterion->group->version;
@@ -354,6 +374,10 @@ class CriteriaTreeService
             throw new DomainException("Mã chỉ tiêu [{$dto->code}] đã tồn tại trong tiêu chí này", 'DUPLICATE_INDICATOR_CODE', null, 409);
         }
 
+        $displayOrder = $dto->displayOrder ?? (
+            ((int) (IndicatorModel::where('criterion_id', $criterion->id)->max('display_order') ?? 0)) + 1
+        );
+
         $indicatorEntity = new Indicator(
             id: (string) Str::uuid(),
             criterionId: $criterion->id,
@@ -363,8 +387,10 @@ class CriteriaTreeService
             maxScore: $dto->maxScore,
             mandatory: $dto->mandatory,
             evidenceRequirement: $dto->evidenceRequirement,
-            displayOrder: $dto->displayOrder
+            displayOrder: $displayOrder
         );
+
+        $this->assertScoringOptions($dto->scoringOptions, $dto->maxScore);
 
         $indicator = IndicatorModel::create([
             'id' => $indicatorEntity->id,
@@ -376,9 +402,12 @@ class CriteriaTreeService
             'max_score' => $indicatorEntity->maxScore,
             'mandatory' => $indicatorEntity->mandatory,
             'evidence_requirement' => $indicatorEntity->evidenceRequirement,
+            'scoring_options' => $dto->scoringOptions,
             'required_evidence_tags' => $dto->requiredEvidenceTags,
             'display_order' => $indicatorEntity->displayOrder,
         ]);
+
+        $this->syncCriterionMaxScore($criterion);
 
         $this->auditService->log(
             action: 'INDICATOR_CREATED',
@@ -435,8 +464,18 @@ class CriteriaTreeService
             $updates['display_order'] = $dto->displayOrder;
         }
 
+        // Kiểm tra cả khi chỉ hạ điểm tối đa mà vẫn giữ mức điểm cũ
+        $options = $dto->hasScoringOptions ? $dto->scoringOptions : $indicator->scoring_options;
+        $this->assertScoringOptions($options, (float) ($dto->maxScore ?? $indicator->max_score));
+        if ($dto->hasScoringOptions) {
+            $updates['scoring_options'] = $dto->scoringOptions;
+        }
+
         if (!empty($updates)) {
             $indicator->update($updates);
+            if (array_key_exists('max_score', $updates)) {
+                $this->syncCriterionMaxScore($indicator->criterion);
+            }
 
             $this->auditService->log(
                 action: 'INDICATOR_UPDATED',
@@ -466,7 +505,9 @@ class CriteriaTreeService
         ))->assertEditable();
 
         $before = $indicator->toArray();
+        $criterion = $indicator->criterion;
         $indicator->delete();
+        $this->syncCriterionMaxScore($criterion);
 
         $this->auditService->log(
             action: 'INDICATOR_DELETED',
@@ -474,5 +515,23 @@ class CriteriaTreeService
             entityId: $id,
             before: $before
         );
+    }
+
+    private function assertScoringOptions(?array $options, float $maxScore): void
+    {
+        foreach ($options ?? [] as $option) {
+            if ((float) $option['score'] > $maxScore) {
+                throw new DomainException('Mức điểm lựa chọn không được vượt điểm tối đa của chỉ tiêu', 'INVALID_SCORING_OPTION', null, 400);
+            }
+        }
+    }
+
+    private function syncCriterionMaxScore(CriterionModel $criterion): void
+    {
+        $count = IndicatorModel::where('criterion_id', $criterion->id)->count();
+        if ($count > 0) {
+            $sum = round((float) IndicatorModel::where('criterion_id', $criterion->id)->sum('max_score'), 2);
+            $criterion->update(['max_score' => $sum]);
+        }
     }
 }

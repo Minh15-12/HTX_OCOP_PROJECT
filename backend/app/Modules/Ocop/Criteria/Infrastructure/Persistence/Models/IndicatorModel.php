@@ -23,6 +23,7 @@ class IndicatorModel extends Model
         'max_score',
         'mandatory',
         'evidence_requirement',
+        'scoring_options',
         'required_evidence_tags',
         'display_order',
     ];
@@ -31,6 +32,7 @@ class IndicatorModel extends Model
         'max_score' => 'float',
         'mandatory' => 'boolean',
         'evidence_requirement' => 'array',
+        'scoring_options' => 'array',
         'required_evidence_tags' => 'array',
         'display_order' => 'integer',
     ];

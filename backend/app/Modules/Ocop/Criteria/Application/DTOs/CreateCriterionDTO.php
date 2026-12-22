@@ -13,7 +13,7 @@ class CreateCriterionDTO extends BaseDTO
         public readonly ?string $description = null,
         public readonly float $maxScore = 0.0,
         public readonly bool $mandatory = false,
-        public readonly int $displayOrder = 0
+        public readonly ?int $displayOrder = null
     ) {}
 
     public static function fromArray(array $data): self
@@ -25,7 +25,9 @@ class CreateCriterionDTO extends BaseDTO
             description: isset($data['description']) ? (string) $data['description'] : null,
             maxScore: isset($data['max_score']) ? (float) $data['max_score'] : 0.0,
             mandatory: isset($data['mandatory']) ? (bool) $data['mandatory'] : false,
-            displayOrder: isset($data['display_order']) ? (int) $data['display_order'] : 0
+            displayOrder: array_key_exists('display_order', $data) && $data['display_order'] !== null
+                ? (int) $data['display_order']
+                : null
         );
     }
 }

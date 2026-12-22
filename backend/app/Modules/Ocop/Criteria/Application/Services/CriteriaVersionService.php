@@ -5,6 +5,8 @@ namespace Modules\Ocop\Criteria\Application\Services;
 use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Ocop\Criteria\Application\DTOs\CreateCriteriaVersionDTO;
@@ -141,6 +143,10 @@ class CriteriaVersionService
             $updates['star_thresholds'] = $dto->starThresholds;
         }
 
+        if ($dto->productGroupCode !== null) {
+            $updates['product_group_code'] = $dto->productGroupCode;
+        }
+
         if (!empty($updates)) {
             $version->update($updates);
 
@@ -222,6 +228,7 @@ class CriteriaVersionService
                 'star_thresholds' => $source->star_thresholds,
                 'evidence_checklist_schema' => $source->evidence_checklist_schema,
                 'status' => 'DRAFT',
+                'product_group_code' => $source->product_group_code,
             ]);
 
             foreach ($source->groups as $group) {
@@ -257,6 +264,7 @@ class CriteriaVersionService
                             'max_score' => $indicator->max_score,
                             'mandatory' => $indicator->mandatory,
                             'evidence_requirement' => $indicator->evidence_requirement,
+                            'scoring_options' => $indicator->scoring_options,
                             'required_evidence_tags' => $indicator->required_evidence_tags,
                             'display_order' => $indicator->display_order,
                         ]);
@@ -376,6 +384,24 @@ class CriteriaVersionService
             $version->mandatoryConditions()->delete();
             $version->delete();
         });
+
+        // Dọn tệp gốc đính kèm của bản nháp nhập từ Word (nếu có) để tránh rác lưu trữ
+        $importMeta = is_array($before['source_reference'] ?? null) ? ($before['source_reference']['import'] ?? null) : null;
+        if (is_array($importMeta)) {
+            $disk = (string) ($importMeta['disk'] ?? '');
+            $path = (string) ($importMeta['path'] ?? '');
+            if ($disk !== '' && $path !== '' && !str_contains($path, '..') && str_starts_with($path, 'criteria-imports/')) {
+                try {
+                    Storage::disk($disk)->delete($path);
+                } catch (\Throwable $e) {
+                    Log::warning('Failed to delete source DOCX for deleted criteria draft', [
+                        'version_id' => $id,
+                        'path' => $path,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
+        }
 
         $this->auditService->log(
             action: 'CRITERIA_VERSION_DELETED',

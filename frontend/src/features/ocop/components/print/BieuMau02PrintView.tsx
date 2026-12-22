@@ -4,6 +4,8 @@ import {
   buildCriteriaGroupsFromDossier,
   calculateDynamicOcopScores,
 } from '../../utils/dynamicCriteriaHelper';
+import { formatGroupTitle } from '../../utils/groupTheme';
+import { safePercent } from '../../utils/ocopScoring';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 
 interface BieuMau02PrintViewProps {
@@ -39,14 +41,15 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
     [criteriaGroups, scores]
   );
 
-  const partAScore = dynamicCalc.partAScore;
-  const partBScore = dynamicCalc.partBScore;
-  const partCScore = dynamicCalc.partCScore;
-  const partAMax = dynamicCalc.partAMax || 40;
-  const partBMax = dynamicCalc.partBMax || 25;
-  const partCMax = dynamicCalc.partCMax || 35;
+  const groupSummaries = dynamicCalc.groupSummaries;
   const totalScore = dynamicCalc.totalScore;
-  const totalMaxScore = Math.round((partAMax + partBMax + partCMax) * 10) / 10 || 100;
+  const totalMaxScore = dynamicCalc.totalMaxScore;
+
+  // Căn cứ tóm tắt của từng nhóm: lấy thuyết minh của chỉ tiêu đầu tiên trong nhóm có nội dung
+  const getGroupBasis = (group?: (typeof criteriaGroups)[number]) => {
+    const withText = group?.indicators.find((ind) => explanations[ind.code]?.trim());
+    return getExp(withText?.code ?? group?.indicators[0]?.code ?? '');
+  };
 
   // Verbatim 14 Evidence Requirements from Quyết định số 148/QĐ-TTg Phụ lục II Biểu số 02
   const standardEvidenceRequirements = [
@@ -413,33 +416,24 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
             </tr>
           </thead>
           <tbody>
-            {dynamicCalc.groupSummaries.map((gs, idx) => {
-              const groupObj = criteriaGroups.find((g) => g.code === gs.code) || criteriaGroups[idx];
-              const pct = gs.max > 0 ? ((gs.actual / gs.max) * 100).toFixed(1) : '0.0';
-              const firstCode = groupObj?.indicators?.[0]?.code || '';
-              return (
-                <tr key={gs.code} className="break-inside-avoid">
-                  <td className="border border-black p-1.5 font-bold break-words whitespace-normal">
-                    {gs.fullName || gs.name || gs.code}
-                  </td>
-                  <td className="border border-black p-1.5 text-center">{gs.max.toFixed(1)}</td>
-                  <td className="border border-black p-1.5 text-center font-bold">{gs.actual.toFixed(1)}</td>
-                  <td className="border border-black p-1.5 text-center">{pct}%</td>
-                  <td className="border border-black p-1.5 text-[11pt] break-words whitespace-normal">
-                    {firstCode
-                      ? getExp(firstCode, 'Hồ sơ minh chứng kèm theo đầy đủ theo bộ tiêu chí phiên bản áp dụng.')
-                      : 'Hồ sơ minh chứng kèm theo đầy đủ theo bộ tiêu chí phiên bản áp dụng.'}
-                  </td>
-                </tr>
-              );
-            })}
+            {groupSummaries.map((g, idx) => (
+              <tr key={g.code} className="break-inside-avoid">
+                <td className="border border-black p-1.5 font-bold break-words whitespace-normal">
+                  {formatGroupTitle(g)}
+                </td>
+                <td className="border border-black p-1.5 text-center">{g.max.toFixed(1)}</td>
+                <td className="border border-black p-1.5 text-center font-bold">{g.actual.toFixed(1)}</td>
+                <td className="border border-black p-1.5 text-center">{g.percent.toFixed(1)}%</td>
+                <td className="border border-black p-1.5 text-[11pt] break-words whitespace-normal">
+                  {getGroupBasis(criteriaGroups[idx])}
+                </td>
+              </tr>
+            ))}
             <tr className="bg-slate-50 font-bold break-inside-avoid">
               <td className="border border-black p-1.5 uppercase text-center">TỔNG ĐIỂM TỰ ĐÁNH GIÁ</td>
               <td className="border border-black p-1.5 text-center">{totalMaxScore.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center text-[13pt] font-black">{totalScore.toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-center">
-                {totalMaxScore > 0 ? ((totalScore / totalMaxScore) * 100).toFixed(1) : '0.0'}%
-              </td>
+              <td className="border border-black p-1.5 text-center">{safePercent(totalScore, totalMaxScore).toFixed(1)}%</td>
               <td className="border border-black p-1.5 text-center font-bold break-words whitespace-normal">
                 ĐỀ NGHỊ PHÂN HẠNG {dossier.targetStar || 4} SAO OCOP
               </td>

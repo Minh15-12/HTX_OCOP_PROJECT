@@ -64,6 +64,21 @@ class CriterionController extends BaseController
         );
     }
 
+    public function updateInGroup(string $groupId, string $criterionId, UpdateCriterionRequest $request): JsonResponse
+    {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền cập nhật tiêu chí OCOP', status: 403);
+        }
+
+        $dto = UpdateCriterionDTO::fromArray($request->validated());
+        $criterion = $this->treeService->updateCriterion($criterionId, $dto, $groupId);
+
+        return $this->success(
+            data: new CriterionResource($criterion),
+            message: 'Cập nhật tiêu chí thành công'
+        );
+    }
+
     public function destroy(string $id): JsonResponse
     {
         if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
@@ -71,6 +86,17 @@ class CriterionController extends BaseController
         }
 
         $this->treeService->deleteCriterion($id);
+
+        return $this->success(data: null, message: 'Xóa tiêu chí thành công');
+    }
+
+    public function destroyInGroup(string $groupId, string $criterionId): JsonResponse
+    {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xóa tiêu chí OCOP', status: 403);
+        }
+
+        $this->treeService->deleteCriterion($criterionId, $groupId);
 
         return $this->success(data: null, message: 'Xóa tiêu chí thành công');
     }

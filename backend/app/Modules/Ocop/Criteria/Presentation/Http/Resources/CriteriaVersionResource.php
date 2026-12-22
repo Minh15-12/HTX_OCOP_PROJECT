@@ -33,6 +33,7 @@ class CriteriaVersionResource extends JsonResource
             'effective_from' => $this->effective_from?->format('Y-m-d'),
             'effective_to' => $this->effective_to?->format('Y-m-d'),
             'source_reference' => $this->source_reference,
+            'product_group_code' => $this->product_group_code,
             'star_thresholds' => is_array($this->star_thresholds) ? (object) $this->star_thresholds : null,
             'status' => $this->status,
             'total_score' => $totalScore,

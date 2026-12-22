@@ -425,34 +425,7 @@ class DashboardReportService
                 ->groupBy('self_assessments.application_id', 'criteria_groups.code')
                 ->get();
 
-        // Calculate real average pillars across applications (0.0 when no assessments exist)
-        $gaSum = (float) ($groupScores->where('group_code', 'GA')->avg('score_sum') ?? 0.0);
-        $gbSum = (float) ($groupScores->where('group_code', 'GB')->avg('score_sum') ?? 0.0);
-        $gcSum = (float) ($groupScores->where('group_code', 'GC')->avg('score_sum') ?? 0.0);
-
-        $radarPillars = [
-            [
-                'subject' => 'Sản phẩm & Cộng đồng (Phần A)',
-                'score' => round($gaSum, 1),
-                'maxScore' => 40.0,
-                'fullMark' => 40,
-                'percent' => round(($gaSum / 40.0) * 100, 1),
-            ],
-            [
-                'subject' => 'Khả năng tiếp thị (Phần B)',
-                'score' => round($gbSum, 1),
-                'maxScore' => 25.0,
-                'fullMark' => 25,
-                'percent' => round(($gbSum / 25.0) * 100, 1),
-            ],
-            [
-                'subject' => 'Chất lượng sản phẩm (Phần C)',
-                'score' => round($gcSum, 1),
-                'maxScore' => 35.0,
-                'fullMark' => 35,
-                'percent' => round(($gcSum / 35.0) * 100, 1),
-            ],
-        ];
+        $radarPillars = $this->buildRadarPillars($appIds, $groupScores);
 
         // 5. Star Distribution computed from real final decisions
         $threeStarCount = $decisions->whereIn('final_classification', ['THREE_STAR', '3_STAR'])->count();
@@ -531,5 +504,45 @@ class DashboardReportService
             ],
             'generated_at' => $now->toIso8601String(),
         ];
+    }
+
+    /** Trụ radar theo nhóm thực tế của các phiên bản tiêu chí đang dùng (chưa có hồ sơ thì lấy bản phát hành mới nhất). */
+    private function buildRadarPillars(iterable $appIds, \Illuminate\Support\Collection $groupScores): array
+    {
+        $versionIds = DB::table('ocop_applications')->whereIn('id', collect($appIds)->all())->pluck('criteria_version_id')->filter()->unique();
+        if ($versionIds->isEmpty()) {
+            $versionIds = DB::table('criteria_versions')->where('status', 'PUBLISHED')->orderByDesc('effective_from')->limit(1)->pluck('id');
+        }
+
+        $rows = DB::table('criteria_groups')
+            ->leftJoin('criteria', 'criteria.criteria_group_id', '=', 'criteria_groups.id')
+            ->leftJoin('indicators', 'indicators.criterion_id', '=', 'criteria.id')
+            ->whereIn('criteria_groups.criteria_version_id', $versionIds->all())
+            ->select('criteria_groups.id', 'criteria_groups.code', 'criteria_groups.name', 'criteria_groups.display_order', DB::raw('COALESCE(SUM(indicators.max_score), 0) as max_sum'))
+            ->groupBy('criteria_groups.id', 'criteria_groups.code', 'criteria_groups.name', 'criteria_groups.display_order')
+            ->orderBy('criteria_groups.display_order')
+            ->orderBy('criteria_groups.code')
+            ->get();
+
+        // Giữ nguyên nhãn cũ cho cấu trúc QĐ 148 (40/25/35)
+        $legacy = [
+            'GA' => [40.0, 'Sản phẩm & Cộng đồng (Phần A)'],
+            'GB' => [25.0, 'Khả năng tiếp thị (Phần B)'],
+            'GC' => [35.0, 'Chất lượng sản phẩm (Phần C)'],
+        ];
+
+        return $rows->groupBy('code')->map(function ($sameCode, $code) use ($groupScores, $legacy) {
+            $score = (float) ($groupScores->where('group_code', $code)->avg('score_sum') ?? 0.0);
+            $max = round((float) $sameCode->avg('max_sum'), 1);
+            [$legacyMax, $legacyLabel] = $legacy[$code] ?? [null, null];
+
+            return [
+                'subject' => $legacyMax === $max ? $legacyLabel : $sameCode->first()->name,
+                'score' => round($score, 1),
+                'maxScore' => $max,
+                'fullMark' => $max,
+                'percent' => $max > 0 ? round(($score / $max) * 100, 1) : 0.0,
+            ];
+        })->values()->all();
     }
 }

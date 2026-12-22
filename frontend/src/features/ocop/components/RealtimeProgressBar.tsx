@@ -1,6 +1,7 @@
 import React from 'react';
 import { ScoreCalculationResult } from '../data/ocopQd148Data';
 import { Star, ShieldCheck, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { getGroupTheme, formatGroupTitle, formatPoints } from '../utils/groupTheme';
 
 interface RealtimeProgressBarProps {
   calculation: ScoreCalculationResult;
@@ -20,9 +21,8 @@ export const RealtimeProgressBar: React.FC<RealtimeProgressBarProps> = ({
     completionPercentage,
     isPassingMandatory,
     mandatoryIssues,
-    partAScore,
-    partBScore,
-    partCScore,
+    groupSummaries,
+    totalMaxScore,
     scoredCriteriaCount,
     validEvidenceCount,
     totalIndicatorsCount,
@@ -68,7 +68,7 @@ export const RealtimeProgressBar: React.FC<RealtimeProgressBarProps> = ({
           </div>
           <div className="text-right">
             <span className="block text-xs font-black text-slate-900">
-              {totalScore.toFixed(1)} / 100đ
+              {totalScore.toFixed(1)} / {formatPoints(totalMaxScore)}đ
             </span>
             <span className="block text-[11px] font-bold text-emerald-800">
               {starLabel}
@@ -100,26 +100,25 @@ export const RealtimeProgressBar: React.FC<RealtimeProgressBarProps> = ({
         </div>
       </div>
 
-      {/* Group Score Breakdown (Part A: 40đ, Part B: 25đ, Part C: 35đ) */}
-      <div className="grid grid-cols-3 gap-2 text-center text-xs pt-1">
-        <div className="bg-emerald-50/60 border border-emerald-100 rounded-xl p-2.5">
-          <span className="block text-[11px] font-bold text-slate-600">Phần A (Sản phẩm)</span>
-          <span className="block font-black text-emerald-900 text-sm mt-0.5">
-            {partAScore.toFixed(1)} <span className="text-slate-400 text-xs font-normal">/ 40đ</span>
-          </span>
-        </div>
-        <div className="bg-blue-50/60 border border-blue-100 rounded-xl p-2.5">
-          <span className="block text-[11px] font-bold text-slate-600">Phần B (Tiếp thị)</span>
-          <span className="block font-black text-blue-900 text-sm mt-0.5">
-            {partBScore.toFixed(1)} <span className="text-slate-400 text-xs font-normal">/ 25đ</span>
-          </span>
-        </div>
-        <div className="bg-purple-50/60 border border-purple-100 rounded-xl p-2.5">
-          <span className="block text-[11px] font-bold text-slate-600">Phần C (Chất lượng)</span>
-          <span className="block font-black text-purple-900 text-sm mt-0.5">
-            {partCScore.toFixed(1)} <span className="text-slate-400 text-xs font-normal">/ 35đ</span>
-          </span>
-        </div>
+      {/* Group Score Breakdown: render động theo các nhóm của phiên bản tiêu chí */}
+      <div
+        className="grid gap-2 text-center text-xs pt-1"
+        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(8rem, 1fr))' }}
+      >
+        {groupSummaries.map((g, idx) => {
+          const theme = getGroupTheme(idx);
+          return (
+            <div key={g.code} className={`${theme.summaryBox} border rounded-xl p-2.5 min-w-0`}>
+              <span className="block text-[11px] font-bold text-slate-600 break-words whitespace-normal">
+                {formatGroupTitle(g)}
+              </span>
+              <span className={`block font-black ${theme.summaryValue} text-sm mt-0.5`}>
+                {g.actual.toFixed(1)}{' '}
+                <span className="text-slate-400 text-xs font-normal">/ {formatPoints(g.max)}đ</span>
+              </span>
+            </div>
+          );
+        })}
       </div>
 
       {/* Mandatory Condition Alerts if any */}

@@ -11,6 +11,7 @@ class UpdateCriteriaVersionDTO extends BaseDTO
         public readonly ?string $effectiveFrom = null,
         public readonly ?string $effectiveTo = null,
         public readonly ?array $sourceReference = null,
+        public readonly ?string $productGroupCode = null,
         public readonly ?array $starThresholds = null
     ) {}
 
@@ -21,6 +22,7 @@ class UpdateCriteriaVersionDTO extends BaseDTO
             effectiveFrom: isset($data['effective_from']) ? (string) $data['effective_from'] : null,
             effectiveTo: isset($data['effective_to']) ? (string) $data['effective_to'] : null,
             sourceReference: isset($data['source_reference']) && is_array($data['source_reference']) ? $data['source_reference'] : null,
+            productGroupCode: isset($data['product_group_code']) ? (string) $data['product_group_code'] : null,
             starThresholds: isset($data['star_thresholds']) && is_array($data['star_thresholds']) ? $data['star_thresholds'] : null
         );
     }

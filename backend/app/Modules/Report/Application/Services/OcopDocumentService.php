@@ -638,13 +638,21 @@ HTML;
         $targetStar = (int) ($app->target_star ?? 4);
         $dateStr = date('d/m/Y');
 
-        $assessments = ($app->selfAssessments ?? collect())->keyBy(fn ($a) => $a->indicator?->code ?? $a->indicator_id);
+        $assessments = ($app->selfAssessments ?? collect())->keyBy('indicator_id');
 
         // Rows động đọc từ đúng phiên bản tiêu chí của hồ sơ; fallback bảng 11 chỉ tiêu legacy khi bộ tiêu chí trống.
         $criteriaRows = $this->buildDynamicForm02Rows($app);
         if (empty($criteriaRows)) {
             $criteriaRows = $this->legacyForm02Rows();
         }
+        $groupLetters = ($app->criteriaVersion?->groups ?? collect())
+            ->sortBy('display_order')
+            ->map(fn ($g) => htmlspecialchars((string) preg_replace('/^G(?=.)/', '', (string) $g->code), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'))
+            ->values()
+            ->all();
+        $partsLabel = count($groupLetters) > 0
+            ? implode(' + ', array_map(fn ($l, $i) => ($i === 0 ? 'PHẦN ' : '').$l, $groupLetters, array_keys($groupLetters)))
+            : 'PHẦN A + B + C';
 
         $tableRowsHtml = '';
         $totalSelfScore = 0.0;
@@ -653,7 +661,7 @@ HTML;
 
         foreach ($criteriaRows as $row) {
             $k = $row['key'];
-            $sa = $assessments->get($k);
+            $sa = $assessments->get($k) ?? $assessments->get($row['ind'] ?? '');
             $actualScore = $sa ? (float) $sa->score : 0.0;
             $actualExpl = ($sa && !empty($sa->explanation))
                 ? htmlspecialchars((string) $sa->explanation)
@@ -757,7 +765,7 @@ HTML;
     <div class="field-row"><span class="field-label">4. Doanh thu Sổ quỹ / Kế toán TT 71/2024:</span> <strong>{$ctx['revenue_display']}</strong>.</div>
 
     <!-- PHẦN III -->
-    <div class="part-header">Phần III: KẾT QUẢ TỰ ĐÁNH GIÁ THEO BỘ TIÊU CHÍ OCOP (100 ĐIỂM)</div>
+    <div class="part-header">Phần III: KẾT QUẢ TỰ ĐÁNH GIÁ THEO BỘ TIÊU CHÍ OCOP ({$totalMaxScore} ĐIỂM)</div>
     <p>Chủ thể tự chấm điểm theo Quyết định số 148/QĐ-TTg &amp; Quyết định số 1489/QĐ-TTg:</p>
 
     <table class="data-table">
@@ -775,7 +783,7 @@ HTML;
         <tbody>
             {$tableRowsHtml}
             <tr class="total-row">
-                <td colspan="4" style="text-align: right; text-transform: uppercase;">TỔNG CỘNG ĐIỂM TỰ ĐÁNH GIÁ (PHẦN A + B + C):</td>
+                <td colspan="4" style="text-align: right; text-transform: uppercase;">TỔNG CỘNG ĐIỂM TỰ ĐÁNH GIÁ ({$partsLabel}):</td>
                 <td style="text-align: center;">{$totalMaxScore}</td>
                 <td style="text-align: center; color: #b71c1c; font-size: 13pt;">{$totalSelfScore}</td>
                 <td style="color: #1b5e20;"><strong>ĐỦ ĐIỀU KIỆN ĐỀ NGHỊ CÔNG NHẬN {$targetStar} SAO OCOP</strong></td>
@@ -834,18 +842,19 @@ HTML;
         }
 
         $rows = [];
-        foreach ($version->groups as $group) {
+        foreach ($version->groups->sortBy('display_order') as $group) {
             $partLabel = 'PHẦN '.mb_strtoupper((string) ($group->code ?? ''), 'UTF-8');
-            foreach ($group->criteria as $criterion) {
-                foreach ($criterion->indicators as $indicator) {
+            foreach ($group->criteria->sortBy('display_order') as $criterion) {
+                $single = $criterion->indicators->count() === 1;
+                foreach ($criterion->indicators->sortBy('display_order') as $indicator) {
                     $rows[] = [
                         'group' => $partLabel,
-                        'code' => $criterion->code ?? $indicator->code,
+                        'code' => $single ? ($criterion->code ?? $indicator->code) : $indicator->code,
                         'ind' => $indicator->code,
-                        'name' => $indicator->name,
+                        'name' => $single && !empty($criterion->name) ? $criterion->name : $indicator->name,
                         'max' => (float) $indicator->max_score,
                         'mand' => $indicator->mandatory ? 'Có (*)' : 'Không',
-                        'key' => $indicator->code,
+                        'key' => $indicator->id,
                         'metric_key' => $indicator->metric_key,
                     ];
                 }

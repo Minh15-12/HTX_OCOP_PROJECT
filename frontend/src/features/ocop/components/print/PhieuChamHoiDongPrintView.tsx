@@ -1,17 +1,27 @@
 import React from 'react';
 import { OcopDossier } from '../../../../services/ocopService';
+import { OCOP_QD148_CRITERIA_DATA, type CriteriaGroup } from '../../data/ocopQd148Data';
+import { councilStarVerdict } from '../../utils/starRuleLabels';
 
 interface PhieuChamHoiDongPrintViewProps {
   dossier: OcopDossier;
   scores?: Record<string, number>;
+  /** Nhóm tiêu chí của phiên bản gắn với hồ sơ. Không truyền thì dùng bộ QĐ 148 mặc định. */
+  groups?: CriteriaGroup[];
 }
 
 export const PhieuChamHoiDongPrintView: React.FC<PhieuChamHoiDongPrintViewProps> = ({
   dossier,
   scores = {},
+  groups = OCOP_QD148_CRITERIA_DATA,
 }) => {
-  const getScore = (code: string) => scores[code] ?? 0;
-  const totalScore = Object.values(scores || {}).reduce((sum, val) => sum + Number(val || 0), 0);
+  const getScore = (code: string) => {
+    const n = Number(scores[code]);
+    return Number.isFinite(n) ? n : 0;
+  };
+  const allIndicators = groups.flatMap((g) => g.indicators);
+  const totalScore = allIndicators.reduce((sum, ind) => sum + getScore(ind.code), 0);
+  const totalMaxScore = allIndicators.reduce((sum, ind) => sum + ind.maxScore, 0);
 
   return (
     <div className="nd30-document nd30-a4-page text-[13pt] text-black">
@@ -77,49 +87,35 @@ export const PhieuChamHoiDongPrintView: React.FC<PhieuChamHoiDongPrintViewProps>
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td className="border border-black p-1.5 text-center font-bold">TC-A.1.1</td>
-              <td className="border border-black p-1.5">Sử dụng nguyên liệu địa phương ({'>'} 75%)</td>
-              <td className="border border-black p-1.5 text-center">10.0</td>
-              <td className="border border-black p-1.5 text-center font-bold">{getScore('TC-A.1.1').toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-[11pt]">Nguyên liệu địa phương, hồ sơ vùng trồng &amp; liên kết.</td>
-            </tr>
-            <tr>
-              <td className="border border-black p-1.5 text-center font-bold">TC-A.3.1</td>
-              <td className="border border-black p-1.5">Liên kết chuỗi giá trị và tiêu thụ sản phẩm</td>
-              <td className="border border-black p-1.5 text-center">10.0</td>
-              <td className="border border-black p-1.5 text-center font-bold">{getScore('TC-A.3.1').toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-[11pt]">Hợp đồng bao tiêu và hồ sơ tài chính TT 71/2024/TT-BTC.</td>
-            </tr>
-            <tr>
-              <td className="border border-black p-1.5 text-center font-bold">TC-A.4.1</td>
-              <td className="border border-black p-1.5">Bảo vệ môi trường trong sản xuất và sơ chế</td>
-              <td className="border border-black p-1.5 text-center">15.0</td>
-              <td className="border border-black p-1.5 text-center font-bold">{getScore('TC-A.4.1').toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-[11pt]">Hồ sơ BVMT &amp; thu gom bao gói thuốc BVTV theo quy định.</td>
-            </tr>
-            <tr>
-              <td className="border border-black p-1.5 text-center font-bold">TC-B.1.2</td>
-              <td className="border border-black p-1.5">Bao bì, ghi nhãn và tem truy xuất nguồn gốc QR</td>
-              <td className="border border-black p-1.5 text-center">7.0</td>
-              <td className="border border-black p-1.5 text-center font-bold">{getScore('TC-B.1.2').toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-[11pt]">Nhãn hàng hóa NĐ 43/2017 &amp; tem QR GS1 TCVN 12850:2019.</td>
-            </tr>
-            <tr>
-              <td className="border border-black p-1.5 text-center font-bold">TC-C.2.1</td>
-              <td className="border border-black p-1.5">Chứng nhận chất lượng tiên tiến (VietGAP/GlobalGAP)</td>
-              <td className="border border-black p-1.5 text-center">10.0</td>
-              <td className="border border-black p-1.5 text-center font-bold">{getScore('TC-C.2.1').toFixed(1)}</td>
-              <td className="border border-black p-1.5 text-[11pt]">Chứng nhận VietGAP/GlobalGAP/HACCP còn hiệu lực.</td>
-            </tr>
+            {groups.map((group) => (
+              <React.Fragment key={group.code}>
+                <tr className="font-bold bg-slate-50 break-inside-avoid">
+                  <td className="border border-black p-1.5" colSpan={5}>
+                    {group.fullName || group.name} (tối đa {group.maxScore.toFixed(1)}đ)
+                  </td>
+                </tr>
+                {group.indicators.map((ind) => (
+                  <tr key={ind.code} className="break-inside-avoid">
+                    <td className="border border-black p-1.5 text-center font-bold">{ind.code}</td>
+                    <td className="border border-black p-1.5 break-words whitespace-normal">
+                      {ind.name}
+                      {ind.isMandatory ? ' (*)' : ''}
+                    </td>
+                    <td className="border border-black p-1.5 text-center">{ind.maxScore.toFixed(1)}</td>
+                    <td className="border border-black p-1.5 text-center font-bold">{getScore(ind.code).toFixed(1)}</td>
+                    <td className="border border-black p-1.5 text-[11pt]"></td>
+                  </tr>
+                ))}
+              </React.Fragment>
+            ))}
             <tr className="font-bold bg-slate-50">
               <td className="border border-black p-1.5 text-center uppercase" colSpan={2}>
                 TỔNG ĐIỂM ĐÁNH GIÁ (QUY ĐỔI THANG 100)
               </td>
-              <td className="border border-black p-1.5 text-center">100.0</td>
+              <td className="border border-black p-1.5 text-center">{totalMaxScore.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center text-[13pt]">{totalScore.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center">
-                {totalScore >= 90 ? 'ĐẠT NGƯỠNG 5 SAO QUỐC GIA' : totalScore >= 70 ? 'ĐẠT CHUẨN 4 SAO OCOP' : totalScore >= 50 ? 'ĐẠT CHUẨN 3 SAO OCOP' : 'CHƯA ĐỦ ĐIỂM XẾP HẠNG'}
+                {councilStarVerdict(totalScore)}
               </td>
             </tr>
           </tbody>

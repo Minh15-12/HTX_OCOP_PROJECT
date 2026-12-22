@@ -14,6 +14,7 @@ class UpdateCriteriaVersionRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'product_group_code' => ['nullable', 'string', 'max:50'],
             'name' => ['sometimes', 'string', 'max:255'],
             'effective_from' => ['nullable', 'date'],
             'effective_to' => ['nullable', 'date', 'after_or_equal:effective_from'],

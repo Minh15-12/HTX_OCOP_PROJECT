@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { ArrowLeft, Star, Award, AlertCircle } from 'lucide-react';
+import { ArrowLeft, Star, Award, AlertCircle, Layers } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
-import { 
-  DEFAULT_SUGGESTED_SCORES, 
-  calculateOcopScores 
-} from '../data/ocopQd148Data';
+import { DEFAULT_SUGGESTED_SCORES } from '../data/ocopQd148Data';
+import {
+  buildCriteriaGroupsFromDossier,
+  calculateDynamicOcopScores,
+} from '../utils/dynamicCriteriaHelper';
 import { UploadedEvidence, WizardFormData } from '../components/wizard/wizardTypes';
 import { WizardStepper } from '../components/wizard/WizardStepper';
 import { WizardGeneralStep } from '../components/wizard/WizardGeneralStep';
@@ -18,6 +19,11 @@ import { WizardSuccessStep } from '../components/wizard/WizardSuccessStep';
 import { tokenStorage } from '@/services/tokenStorage';
 import { ocopServiceFull } from '@/services/ocopService';
 import { apiClient } from '@/services/apiClient';
+import {
+  extractVersionList,
+  pickDefaultVersionId,
+  selectIssuableVersions,
+} from '../utils/criteriaVersionSelection';
 
 export const CreateDossierWizardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -105,33 +111,77 @@ export const CreateDossierWizardPage: React.FC = () => {
     productStorySummary: incomingProduct?.product_story || '',
   });
 
-  // Empty Evidences & Scores State (Truthful Initial Data State)
-  const [evidences, setEvidences] = useState<UploadedEvidence[]>([]);
-  const [scores, setScores] = useState<Record<string, number>>({});
-  const [smartAppliedNotification, setSmartAppliedNotification] = useState<string | null>(null);
-
-  const { data: criteriaVersionsRes, isLoading: isLoadingCriteriaVersions } = useQuery({
-    queryKey: ['criteria-versions', 'published-only'],
+  // FE-03: chỉ cho chọn phiên bản bộ tiêu chí đang phát hành (loại DRAFT / ARCHIVED)
+  const [selectedVersionId, setSelectedVersionId] = useState<string>('');
+  const {
+    data: versionsRes,
+    isLoading: versionsLoading,
+    isError: versionsError,
+    refetch: refetchVersions,
+  } = useQuery({
+    queryKey: ['ocop-criteria-versions-issuable'],
     queryFn: async () => {
       const res: any = await apiClient.get('/ocop/criteria-versions', { params: { per_page: 50 } });
       return res;
     },
   });
-
-  const publishedVersions = useMemo(() => {
-    const raw = criteriaVersionsRes?.data?.data || criteriaVersionsRes?.data || [];
-    const list = Array.isArray(raw) ? raw : [];
-    return list.filter((v: any) => v.status === 'PUBLISHED' || v.status === 'ACTIVE');
-  }, [criteriaVersionsRes]);
+  const issuableVersions = useMemo(
+    () => selectIssuableVersions(extractVersionList(versionsRes)),
+    [versionsRes]
+  );
+  const noIssuableVersion = !versionsLoading && !versionsError && issuableVersions.length === 0;
+  const selectedVersion = issuableVersions.find((v) => v.id === selectedVersionId);
 
   useEffect(() => {
-    if (!formData.criteriaVersionId && publishedVersions.length > 0) {
-      const preferred =
-        publishedVersions.find((v: any) => String(v.version_code || '').includes('1489')) ||
-        publishedVersions[0];
-      setFormData((prev) => ({ ...prev, criteriaVersionId: preferred.id }));
+    setSelectedVersionId((prev) => pickDefaultVersionId(issuableVersions, prev));
+  }, [issuableVersions]);
+
+  useEffect(() => {
+    if (selectedVersionId && formData.criteriaVersionId !== selectedVersionId) {
+      setFormData((prev) => ({ ...prev, criteriaVersionId: selectedVersionId }));
     }
-  }, [publishedVersions, formData.criteriaVersionId]);
+  }, [selectedVersionId, formData.criteriaVersionId]);
+
+  const { data: selectedVersionDetail } = useQuery({
+    queryKey: ['criteria-version-detail', selectedVersionId],
+    enabled: Boolean(selectedVersionId),
+    queryFn: async () => {
+      const res: any = await apiClient.get(`/ocop/criteria-versions/${selectedVersionId}`);
+      return res?.data || res;
+    },
+  });
+
+  const criteriaGroups = useMemo(
+    () => buildCriteriaGroupsFromDossier(selectedVersionDetail),
+    [selectedVersionDetail]
+  );
+
+  // Empty Evidences & Scores State (Truthful Initial Data State)
+  const [evidences, setEvidences] = useState<UploadedEvidence[]>([]);
+  const [scores, setScores] = useState<Record<string, number>>({});
+  const [smartAppliedNotification, setSmartAppliedNotification] = useState<string | null>(null);
+
+  // Khi đổi phiên bản tiêu chí, loại bỏ mã không còn tồn tại và giới hạn điểm theo maxScore mới
+  useEffect(() => {
+    if (!selectedVersionDetail?.groups) return;
+    const maxMap = new Map<string, number>();
+    criteriaGroups.forEach((g) => g.indicators.forEach((ind) => maxMap.set(ind.code, ind.maxScore)));
+    setScores((prev) => {
+      const next: Record<string, number> = {};
+      let changed = false;
+      Object.entries(prev).forEach(([code, val]) => {
+        const max = maxMap.get(code);
+        if (max === undefined) {
+          changed = true;
+          return;
+        }
+        const clamped = Math.min(Math.max(val, 0), max);
+        if (clamped !== val) changed = true;
+        next[code] = clamped;
+      });
+      return changed ? next : prev;
+    });
+  }, [selectedVersionDetail, criteriaGroups]);
 
   // Evidence map for score calculator
   const evidenceCountMap: Record<string, number> = {};
@@ -139,8 +189,11 @@ export const CreateDossierWizardPage: React.FC = () => {
     evidenceCountMap[ev.criterionCode] = (evidenceCountMap[ev.criterionCode] || 0) + 1;
   });
 
-  // Real-time calculation
-  const calculation = calculateOcopScores(scores, evidenceCountMap);
+  // Real-time calculation theo cây tiêu chí thật của phiên bản đã chọn
+  const calculation = useMemo(
+    () => calculateDynamicOcopScores(criteriaGroups, scores, evidenceCountMap),
+    [criteriaGroups, scores, evidences]
+  );
 
   const steps = [
     { num: 1, title: 'Thông tin chung' },
@@ -152,11 +205,21 @@ export const CreateDossierWizardPage: React.FC = () => {
   ];
 
   const handleApplyAllSmartSuggestions = () => {
-    setScores(DEFAULT_SUGGESTED_SCORES);
+    const nextScores: Record<string, number> = {};
+    criteriaGroups.forEach((group) => {
+      group.indicators.forEach((ind) => {
+        const defaultSuggested = DEFAULT_SUGGESTED_SCORES[ind.code];
+        const rawScore =
+          defaultSuggested !== undefined ? Math.min(defaultSuggested, ind.maxScore) : ind.maxScore;
+        nextScores[ind.code] = Number(Math.max(0, rawScore).toFixed(1));
+      });
+    });
+    const nextCalc = calculateDynamicOcopScores(criteriaGroups, nextScores, evidenceCountMap);
+    setScores(nextScores);
     setSmartAppliedNotification(
-      `Đã áp dụng toàn bộ mức điểm gợi ý tối ưu từ dữ liệu vùng trồng, VietGAP và hồ sơ năng lực của ${
+      `Đã áp dụng mức điểm gợi ý theo phiên bản [${selectedVersion?.version_code || 'OCOP'}] cho ${
         activeCooperative?.legal_name || 'HTX'
-      } (Tổng: 98.5đ - 4 Sao OCOP)!`
+      } (Tổng: ${nextCalc.totalScore.toFixed(1)}đ - ${nextCalc.starLabel})!`
     );
     setTimeout(() => {
       setSmartAppliedNotification(null);
@@ -184,17 +247,10 @@ export const CreateDossierWizardPage: React.FC = () => {
         throw new Error('Vui lòng chọn một Sản phẩm OCOP có sẵn hoặc tạo mới sản phẩm ở Bước 2 trước khi lập hồ sơ.');
       }
 
-      // 2. Xác định Criteria Version ID (chỉ chấp nhận phiên bản PUBLISHED/ACTIVE, tuyệt đối không lấy DRAFT/ARCHIVED)
-      const selectedValidVersion = publishedVersions.find((v: any) => v.id === formData.criteriaVersionId);
-      let targetCriteriaVersionId = selectedValidVersion?.id || publishedVersions[0]?.id;
+      // 2. Phiên bản bộ tiêu chí do người dùng chọn (chỉ gồm bản đang phát hành)
+      const targetCriteriaVersionId = selectedVersion?.id;
       if (!targetCriteriaVersionId) {
-        const verRes: any = await apiClient.get('/ocop/criteria-versions', { params: { per_page: 50 } });
-        const verList = Array.isArray(verRes.data?.data) ? verRes.data.data : Array.isArray(verRes.data) ? verRes.data : [];
-        const activeVersion = verList.find((v: any) => v.status === 'PUBLISHED' || v.status === 'ACTIVE');
-        targetCriteriaVersionId = activeVersion?.id;
-      }
-      if (!targetCriteriaVersionId) {
-        throw new Error('Không có phiên bản bộ tiêu chí OCOP nào ở trạng thái phát hành (PUBLISHED). Vui lòng phát hành bộ tiêu chí trước khi lập hồ sơ.');
+        throw new Error('Chưa có phiên bản bộ tiêu chí đang phát hành để lập hồ sơ. Vui lòng liên hệ quản trị bộ tiêu chí.');
       }
 
       const targetStarNum = Number((formData as any).targetStar) || (calculation.starRating >= 3 ? calculation.starRating : 4);
@@ -270,13 +326,17 @@ export const CreateDossierWizardPage: React.FC = () => {
         }
       }
 
-      // 6. Lưu từng chỉ tiêu đã chấm vào self-assessments
-      const scoreEntries = Object.entries(scores);
+      // 6. Lưu từng chỉ tiêu đã chấm vào self-assessments (lọc và giới hạn theo đúng cây phiên bản đã chọn)
+      const indicatorMaxMap = new Map<string, number>();
+      criteriaGroups.forEach((g) => g.indicators.forEach((ind) => indicatorMaxMap.set(ind.code, ind.maxScore)));
+      const scoreEntries = Object.entries(scores).filter(([code]) => indicatorMaxMap.has(code));
       for (const [code, val] of scoreEntries) {
+        const maxScore = indicatorMaxMap.get(code) ?? 100;
+        const safeScore = Math.min(Math.max(Number(val) || 0, 0), maxScore);
         await ocopServiceFull.saveSelfAssessment(newDossier.id, {
           indicator_id: code,
-          score: val,
-          explanation: `HTX tự chấm điểm theo QĐ 148 cho chỉ tiêu ${code}`,
+          score: safeScore,
+          explanation: `HTX tự chấm điểm theo bộ tiêu chí ${selectedVersion?.version_code || 'OCOP'} cho chỉ tiêu ${code}`,
         });
       }
 
@@ -373,21 +433,92 @@ export const CreateDossierWizardPage: React.FC = () => {
         </div>
       )}
 
+      {/* FE-03: phiên bản bộ tiêu chí áp dụng cho hồ sơ mới */}
+      {versionsError && (
+        <div role="alert" className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-3">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            Không tải được danh sách phiên bản bộ tiêu chí từ máy chủ.
+          </span>
+          <button
+            type="button"
+            onClick={() => refetchVersions()}
+            className="px-3 py-1 rounded-lg border border-rose-300 bg-white font-bold text-rose-800 cursor-pointer"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
+
+      {noIssuableVersion && (
+        <div role="alert" className="p-4 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          <span>
+            Chưa có phiên bản bộ tiêu chí nào đang phát hành nên chưa thể lập hồ sơ mới. Bản nháp và bản đã lưu trữ
+            không dùng được cho hồ sơ mới. Vui lòng liên hệ quản trị bộ tiêu chí để phát hành một phiên bản.
+          </span>
+        </div>
+      )}
+
+      {issuableVersions.length > 0 && (
+        <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs">
+            <Layers className="w-4 h-4 text-slate-500 shrink-0" />
+            <span className="font-black text-slate-900">Phiên bản bộ tiêu chí áp dụng cho hồ sơ này</span>
+          </div>
+          {issuableVersions.length > 1 ? (
+            <select
+              aria-label="Chọn phiên bản bộ tiêu chí áp dụng cho hồ sơ mới"
+              value={selectedVersionId}
+              onChange={(e) => setSelectedVersionId(e.target.value)}
+              className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800 outline-none cursor-pointer"
+            >
+              {issuableVersions.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.version_code || v.name || v.id}
+                  {v.effective_from ? ` (hiệu lực từ ${v.effective_from})` : ''}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="text-xs font-bold text-slate-800 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
+              {issuableVersions[0].version_code || issuableVersions[0].name || issuableVersions[0].id}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Stepper Progress Bar Header */}
-      <WizardStepper
-        steps={steps}
-        currentStep={currentStep}
-        onSelectStep={setCurrentStep}
-      />
+      {!noIssuableVersion && (
+        <WizardStepper
+          steps={steps}
+          currentStep={currentStep}
+          onSelectStep={setCurrentStep}
+        />
+      )}
 
       {/* Main Form Content */}
-      <div className="space-y-6">
+      <div className="space-y-6" hidden={noIssuableVersion}>
         {currentStep === 1 && (
           <WizardGeneralStep
             formData={formData}
-            setFormData={setFormData}
-            publishedVersions={publishedVersions}
-            isLoadingVersions={isLoadingCriteriaVersions}
+            setFormData={(updater) => {
+              setFormData((prev) => {
+                const next = typeof updater === 'function' ? updater(prev) : updater;
+                if (next.criteriaVersionId && next.criteriaVersionId !== selectedVersionId) {
+                  setSelectedVersionId(next.criteriaVersionId);
+                }
+                return next;
+              });
+            }}
+            publishedVersions={issuableVersions.map((v) => ({
+              id: v.id,
+              version_code: v.version_code || v.id,
+              name: v.name || v.version_code || v.id,
+              status: v.status || 'PUBLISHED',
+              effective_from: v.effective_from ?? undefined,
+            }))}
+            isLoadingVersions={versionsLoading}
             onNext={() => setCurrentStep(2)}
           />
         )}
@@ -414,6 +545,8 @@ export const CreateDossierWizardPage: React.FC = () => {
 
         {currentStep === 4 && (
           <WizardCriteriaStep
+            criteriaGroups={criteriaGroups}
+            versionCode={selectedVersion?.version_code ?? undefined}
             scores={scores}
             onSelectScore={(code, score) => setScores({ ...scores, [code]: score })}
             onApplyAllSmartSuggestions={handleApplyAllSmartSuggestions}
