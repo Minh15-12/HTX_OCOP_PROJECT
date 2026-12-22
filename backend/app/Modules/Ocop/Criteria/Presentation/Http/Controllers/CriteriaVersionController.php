@@ -203,7 +203,7 @@ class CriteriaVersionController extends BaseController
     }
 
     /**
-     * GĐ 5: Quét trước tệp Word tổng (1 hoặc 20–28 bộ sản phẩm OCOP) để tách danh sách bộ sản phẩm.
+     * Quét trước tệp Word (1 hoặc nhiều bộ sản phẩm OCOP với số lượng bất kỳ) để tách danh sách bộ sản phẩm.
      */
     public function previewImportDocument(Request $request, CriteriaDocumentImportService $importService): JsonResponse
     {

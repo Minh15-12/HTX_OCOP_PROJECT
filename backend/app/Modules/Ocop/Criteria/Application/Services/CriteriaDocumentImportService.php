@@ -246,7 +246,7 @@ class CriteriaDocumentImportService
     }
 
     /**
-     * Xem trước danh sách các bộ tiêu chí sản phẩm (1 hoặc nhiều bộ 20–28 bộ) trong cùng 1 tệp Word (.docx).
+     * Xem trước danh sách các bộ tiêu chí sản phẩm (1 hoặc nhiều bộ với số lượng bất kỳ) trong cùng 1 tệp Word (.docx).
      *
      * @return array{is_multi_set: bool, set_count: int, detected_sets: array<int, array<string, mixed>>}
      */
@@ -557,8 +557,9 @@ class CriteriaDocumentImportService
         foreach ($orderedItems as $item) {
             if ($item['kind'] === 'text') {
                 $txt = $item['text'];
-                if (preg_match('/^(?:BỘ\s+(?:TIÊU\s+CHÍ\s+)?SẢN\s+PHẨM|NHÓM\s+SẢN\s+PHẨM|BỘ\s+SỐ|PHỤ\s+LỤC)\s*(?:SỐ\s*)?(\d{1,2})?\s*[:.\-–]?\s*(.*)$/iu', $txt, $m)) {
-                    $num = isset($m[1]) && $m[1] !== '' ? str_pad($m[1], 2, '0', STR_PAD_LEFT) : null;
+                if (preg_match('/^(?:BỘ\s+(?:TIÊU\s+CHÍ\s+)?SẢN\s+PHẨM|NHÓM\s+SẢN\s+PHẨM|BỘ\s+TIÊU\s+CHÍ\s+ĐÁNH\s+GIÁ|BỘ\s+SỐ|PHỤ\s+LỤC)\s*(?:SỐ\s*)?(\d+)?\s*[:.\-–]?\s*(.*)$/iu', $txt, $m)) {
+                    $numRaw = isset($m[1]) && $m[1] !== '' ? ltrim($m[1], '0') : '';
+                    $num = $numRaw !== '' ? (strlen($numRaw) < 2 ? str_pad($numRaw, 2, '0', STR_PAD_LEFT) : $numRaw) : null;
                     $pendingGroupCode = $num ? "SP{$num}" : null;
                     $pendingHeading = trim($txt);
                 }
@@ -602,9 +603,10 @@ class CriteriaDocumentImportService
 
             if ($startsNewSet) {
                 $nextNum = count($setBuckets) + 1;
+                $defaultCode = $nextNum < 10 ? 'SP'.str_pad((string) $nextNum, 2, '0', STR_PAD_LEFT) : "SP{$nextNum}";
                 $setBuckets[] = [
                     'index' => $nextNum,
-                    'suggested_product_group_code' => $pendingGroupCode ?: 'SP'.str_pad((string) $nextNum, 2, '0', STR_PAD_LEFT),
+                    'suggested_product_group_code' => $pendingGroupCode ?: $defaultCode,
                     'suggested_name' => $pendingHeading ?: "Bộ tiêu chí sản phẩm OCOP #{$nextNum}",
                     'tables' => [],
                     'checklist' => [],

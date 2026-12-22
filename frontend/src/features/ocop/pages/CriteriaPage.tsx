@@ -28,14 +28,13 @@ import {
   CriteriaGroupItem,
   CriteriaVersionItem,
   CRITERIA_TREES_BY_CATEGORY,
-  OCOP_26_SUB_PRODUCT_SETS,
 } from '../data/criteriaCatalogData';
 import {
   centralScoreRange,
   provinceScoreRange,
   starRangeSubtitle,
 } from '../utils/starRuleLabels';
-import { normalizeProductGroupCode, toSubSetId } from '../utils/productGroupCode';
+import { findSubProductSet, normalizeProductGroupCode } from '../utils/productGroupCode';
 import { SubProductSetSelector } from '../components/criteria/SubProductSetSelector';
 import { CriteriaImportModal } from '../components/criteria/CriteriaImportModal';
 import { CriteriaGroupCard } from '../components/criteria/CriteriaGroupCard';
@@ -103,7 +102,7 @@ export const CriteriaPage: React.FC = () => {
 
   const [selectedFrameworkId, setSelectedFrameworkId] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>('FOOD');
-  const [selectedSubSetId, setSelectedSubSetId] = useState<string>('sp-01');
+  const [selectedProductGroupCode, setSelectedProductGroupCode] = useState<string>('SP01');
   const [selectedVersionId, setSelectedVersionId] = useState<string>('');
   const [showReferenceFallback, setShowReferenceFallback] = useState<boolean>(false);
 
@@ -113,10 +112,8 @@ export const CriteriaPage: React.FC = () => {
   const [importDefaultProductGroup, setImportDefaultProductGroup] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const activeSubSet =
-    OCOP_26_SUB_PRODUCT_SETS.find((s) => s.id === selectedSubSetId) ||
-    OCOP_26_SUB_PRODUCT_SETS[0];
-  const activeProductGroupCode = normalizeProductGroupCode(activeSubSet.id) || 'SP01';
+  const activeProductGroupCode = normalizeProductGroupCode(selectedProductGroupCode) || 'SP01';
+  const activeSubSet = findSubProductSet(activeProductGroupCode);
 
   const { data: councilRes } = useQuery({
     queryKey: ['ocop-council-levels'],
@@ -232,7 +229,7 @@ export const CriteriaPage: React.FC = () => {
   // Reset cờ xem tham chiếu khi đổi Bộ sản phẩm hoặc Bộ tổng thể
   useEffect(() => {
     setShowReferenceFallback(false);
-  }, [selectedSubSetId, effectiveFrameworkId]);
+  }, [activeProductGroupCode, effectiveFrameworkId]);
 
   const refresh = () =>
     Promise.all([
@@ -290,10 +287,10 @@ export const CriteriaPage: React.FC = () => {
     onSuccess: async (data: any) => {
       await refresh();
       if (data?.product_group_code) {
-        const targetSubId = toSubSetId(data.product_group_code);
-        if (targetSubId) {
-          setSelectedSubSetId(targetSubId);
-          const found = OCOP_26_SUB_PRODUCT_SETS.find((s) => s.id === targetSubId);
+        const norm = normalizeProductGroupCode(data.product_group_code);
+        if (norm) {
+          setSelectedProductGroupCode(norm);
+          const found = findSubProductSet(norm);
           if (found) setSelectedCategory(found.categoryKey);
         }
       }
@@ -491,8 +488,13 @@ export const CriteriaPage: React.FC = () => {
         await refresh();
         showToast('Đã xóa bản nháp', 'success');
       } else if (action.kind === 'deleteFramework') {
+        if (effectiveVersionId) {
+          queryClient.removeQueries({ queryKey: ['criteria-version-detail', effectiveVersionId] });
+        }
         setSelectedFrameworkId('');
         setSelectedVersionId('');
+        setSelectedProductGroupCode('SP01');
+        setActionFeedback(null);
         await refresh();
         showToast('Đã xóa Bộ tiêu chí tổng thể nháp', 'success');
       } else if (action.kind === 'publishFramework') {
@@ -525,7 +527,7 @@ export const CriteriaPage: React.FC = () => {
   };
 
   const openImportForCurrentContext = (productGroupOverride?: string | null) => {
-    setImportDefaultProductGroup(productGroupOverride ?? activeProductGroupCode);
+    setImportDefaultProductGroup(productGroupOverride ?? null);
     setImportOpen(true);
   };
 
@@ -575,7 +577,7 @@ export const CriteriaPage: React.FC = () => {
     <div className="space-y-6">
       <PageHeader
         title="Bộ Tiêu Chí Quốc Gia OCOP"
-        subtitle={`Quản trị theo Bộ tiêu chí tổng thể (Quyết định Nhà nước) & 26 Bộ sản phẩm chi tiết (${starRangeSubtitle()})`}
+        subtitle={`Quản trị theo Bộ tiêu chí tổng thể (Quyết định Nhà nước) & các Bộ sản phẩm chi tiết động (${starRangeSubtitle()})`}
       />
 
       {/* Tầng 1: Thanh quản trị Bộ tiêu chí tổng thể (Criteria Frameworks) */}
@@ -597,7 +599,7 @@ export const CriteriaPage: React.FC = () => {
           setActionFeedback(null);
           setFrameworkModalMode('EDIT');
         }}
-        onOpenImport={() => openImportForCurrentContext(activeProductGroupCode)}
+        onOpenImport={() => openImportForCurrentContext(null)}
         onPublishFramework={() => setPending({ kind: 'publishFramework' })}
         onArchiveFramework={() => setPending({ kind: 'archiveFramework' })}
         onDeleteFramework={() => setPending({ kind: 'deleteFramework' })}
@@ -642,17 +644,16 @@ export const CriteriaPage: React.FC = () => {
           </div>
         )}
 
-        {/* Bộ chọn 26 Bộ Sản Phẩm (gắn trạng thái thực tế của Framework đang xem) */}
+        {/* Bộ chọn Bộ Sản Phẩm động (gắn trạng thái thực tế của Framework đang xem, không giới hạn số bộ) */}
         {effectiveFrameworkId !== UNASSIGNED_FRAMEWORK_KEY && (
           <SubProductSetSelector
             selectedCategory={selectedCategory}
             setSelectedCategory={setSelectedCategory}
-            selectedSubSetId={selectedSubSetId}
-            setSelectedSubSetId={(subId) => {
-              setSelectedSubSetId(subId);
+            selectedProductGroupCode={activeProductGroupCode}
+            onSelectProductGroupCode={(code) => {
+              setSelectedProductGroupCode(code);
               setSelectedVersionId('');
             }}
-            activeSubSet={activeSubSet}
             versionsByProductGroup={versionsByProductGroup}
             frameworkName={activeFramework?.code}
           />
@@ -810,7 +811,8 @@ export const CriteriaPage: React.FC = () => {
               <BookOpen className="w-8 h-8 text-slate-400 mx-auto" />
               <div className="space-y-1">
                 <h4 className="text-sm font-black text-slate-800">
-                  Bộ sản phẩm {activeProductGroupCode} ({activeSubSet.name.replace(/^Bộ sản phẩm:\s*/i, '')}) chưa được nhập
+                  Bộ sản phẩm {activeProductGroupCode}
+                  {activeSubSet ? ` (${activeSubSet.name.replace(/^Bộ sản phẩm:\s*/i, '')})` : ''} chưa được nhập
                   {activeFramework ? ` trong [${activeFramework.code}]` : ''}
                 </h4>
                 <p className="text-xs text-slate-600 max-w-xl mx-auto">
@@ -883,10 +885,10 @@ export const CriteriaPage: React.FC = () => {
           } else {
             setSelectedFrameworkId(UNASSIGNED_FRAMEWORK_KEY);
           }
-          const subId = toSubSetId(groupCode);
-          if (subId) {
-            setSelectedSubSetId(subId);
-            const found = OCOP_26_SUB_PRODUCT_SETS.find((s) => s.id === subId);
+          const normGroup = normalizeProductGroupCode(groupCode);
+          if (normGroup) {
+            setSelectedProductGroupCode(normGroup);
+            const found = findSubProductSet(normGroup);
             if (found) setSelectedCategory(found.categoryKey);
           }
           setSelectedVersionId(id);

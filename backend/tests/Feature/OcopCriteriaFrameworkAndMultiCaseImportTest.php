@@ -224,26 +224,28 @@ class OcopCriteriaFrameworkAndMultiCaseImportTest extends TestCase
 
         $multiDocx = $this->buildDocx([
             ['heading' => 'BỘ TIÊU CHÍ SẢN PHẨM SỐ 01: Rau, củ, quả, hạt tươi', 'rows' => $this->valid100Rows('A')],
-            ['heading' => 'BỘ TIÊU CHÍ SẢN PHẨM SỐ 02: Thịt, thủy sản, trứng, sữa', 'rows' => $this->partial80Rows()],
-            ['heading' => 'BỘ TIÊU CHÍ SẢN PHẨM SỐ 03: Gạo, ngũ cốc', 'rows' => $this->valid100Rows('E')],
+            ['heading' => 'BỘ TIÊU CHÍ SẢN PHẨM SỐ 27: Sản phẩm chế biến mới mở rộng', 'rows' => $this->partial80Rows()],
+            ['heading' => 'BỘ TIÊU CHÍ SẢN PHẨM SỐ 105: Dịch vụ số nông thôn', 'rows' => $this->valid100Rows('E')],
         ]);
 
-        // 1. Preview phát hiện đủ 3 bộ sản phẩm trong cùng 1 tệp Word
+        // 1. Preview phát hiện đủ 3 bộ sản phẩm (không bị giới hạn 26 bộ hay 2 chữ số)
         $previewFile = UploadedFile::fake()->createWithContent('tong-hop.docx', $multiDocx);
         $preview = $this->withHeaders($headers)->post('/api/v1/ocop/criteria-versions/import-document/preview', [
             'file' => $previewFile,
         ])->assertOk();
         $preview->assertJsonPath('data.is_multi_set', true);
         $preview->assertJsonPath('data.set_count', 3);
+        $preview->assertJsonPath('data.detected_sets.1.suggested_product_group_code', 'SP27');
+        $preview->assertJsonPath('data.detected_sets.2.suggested_product_group_code', 'SP105');
 
-        // 2. Nhập hàng loạt 2 bộ (index 1 & 2), tạo luôn Bộ tiêu chí tổng thể mới và override mục 2 thành SP07
+        // 2. Nhập hàng loạt 2 bộ (index 1 & 2), tạo luôn Bộ tiêu chí tổng thể mới và override mục 2 thành mã tùy biến
         $batchFile = UploadedFile::fake()->createWithContent('tong-hop.docx', $multiDocx);
         $batchResp = $this->withHeaders($headers)->post('/api/v1/ocop/criteria-versions/import-document/batch', [
             'file' => $batchFile,
             'version_code_prefix' => 'QD2027',
             'selected_indexes' => [1, 2],
             'product_group_overrides' => [
-                2 => 'sp-07',
+                2 => 'sp-28',
             ],
             'new_framework_code' => 'OCOP-QD2027-BATCH',
             'new_framework_name' => 'Bộ tiêu chí OCOP tổng hợp 2027',
@@ -252,20 +254,20 @@ class OcopCriteriaFrameworkAndMultiCaseImportTest extends TestCase
 
         $batchResp->assertJsonCount(2, 'data');
         $batchResp->assertJsonPath('data.0.version.product_group_code', 'SP01');
-        $batchResp->assertJsonPath('data.1.version.product_group_code', 'SP07');
-        $batchResp->assertJsonPath('data.1.version.version_code', 'QD2027-SP07');
+        $batchResp->assertJsonPath('data.1.version.product_group_code', 'SP28');
+        $batchResp->assertJsonPath('data.1.version.version_code', 'QD2027-SP28');
 
         $framework = CriteriaFrameworkModel::where('code', 'OCOP-QD2027-BATCH')->firstOrFail();
         $this->assertSame($framework->id, $batchResp->json('data.0.version.framework_id'));
         $this->assertSame($framework->id, $batchResp->json('data.1.version.framework_id'));
 
-        // 3. Publish Framework: SP01 (100đ) được phát hành, SP07 (80đ) giữ lại ở DRAFT và báo rõ trong skipped_drafts
+        // 3. Publish Framework: SP01 (100đ) được phát hành, SP28 (80đ) giữ lại ở DRAFT và báo rõ trong skipped_drafts
         $pubResp = $this->withHeaders($headers)->postJson("/api/v1/ocop/criteria-frameworks/{$framework->id}/publish")->assertOk();
         $pubResp->assertJsonPath('data.status', 'PUBLISHED');
         $pubResp->assertJsonPath('data.published_count', 1);
         $pubResp->assertJsonPath('data.draft_count', 1);
         $pubResp->assertJsonCount(1, 'meta.skipped_drafts');
-        $pubResp->assertJsonPath('meta.skipped_drafts.0.version_code', 'QD2027-SP07');
+        $pubResp->assertJsonPath('meta.skipped_drafts.0.version_code', 'QD2027-SP28');
     }
 
     public function test_framework_rbac_and_delete_draft_guard(): void

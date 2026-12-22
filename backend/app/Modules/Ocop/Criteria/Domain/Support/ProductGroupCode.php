@@ -3,7 +3,9 @@
 namespace Modules\Ocop\Criteria\Domain\Support;
 
 /**
- * Chuẩn hóa mã Bộ sản phẩm OCOP giữa Frontend (`sp-01`..`sp-26`) và Backend (`SP01`..`SP26`).
+ * Chuẩn hóa mã Bộ sản phẩm OCOP linh hoạt (không giới hạn số lượng bộ sản phẩm).
+ * Hỗ trợ cả mã số thứ tự (`sp-01`, `SP1`, `27`, `SP100` -> `SP01`, `SP27`, `SP100`)
+ * lẫn mã tùy biến do người dùng hoặc văn bản mới ban hành (VD: `DU-LICH-SO`, `SP-MOI-01`).
  */
 final class ProductGroupCode
 {
@@ -18,10 +20,12 @@ final class ProductGroupCode
             return null;
         }
 
-        if (preg_match('/^(?:SP[\-_]?)?0*(\d{1,2})$/i', $trimmed, $matches)) {
+        if (preg_match('/^(?:SP[\-_]?)?0*(\d+)$/i', $trimmed, $matches)) {
             $num = (int) $matches[1];
-            if ($num >= 1 && $num <= 99) {
-                return 'SP'.str_pad((string) $num, 2, '0', STR_PAD_LEFT);
+            if ($num >= 1) {
+                $padded = $num < 10 ? str_pad((string) $num, 2, '0', STR_PAD_LEFT) : (string) $num;
+
+                return mb_substr('SP'.$padded, 0, 50);
             }
         }
 
@@ -41,7 +45,7 @@ final class ProductGroupCode
         }
 
         $variants = [$normalized];
-        if (preg_match('/^SP(\d{2})$/', $normalized, $m)) {
+        if (preg_match('/^SP(\d+)$/', $normalized, $m)) {
             $num = $m[1];
             $variants[] = "sp-{$num}";
             $variants[] = "SP-{$num}";

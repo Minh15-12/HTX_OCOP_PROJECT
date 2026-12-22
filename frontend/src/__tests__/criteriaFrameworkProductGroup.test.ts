@@ -8,11 +8,14 @@ import {
 import { pickDefaultVersionId } from '@/features/ocop/utils/criteriaVersionSelection';
 
 describe('productGroupCode & criteria framework version matching', () => {
-  it('normalizes mixed product group formats into canonical SPxx', () => {
+  it('normalizes mixed product group formats into canonical SPxx without hardcoding 26-set limit', () => {
     expect(normalizeProductGroupCode('sp-01')).toBe('SP01');
     expect(normalizeProductGroupCode('SP1')).toBe('SP01');
     expect(normalizeProductGroupCode('11')).toBe('SP11');
     expect(normalizeProductGroupCode('SP26')).toBe('SP26');
+    expect(normalizeProductGroupCode('27')).toBe('SP27');
+    expect(normalizeProductGroupCode('sp-105')).toBe('SP105');
+    expect(normalizeProductGroupCode('du-lich-so')).toBe('DU-LICH-SO');
     expect(normalizeProductGroupCode('  ')).toBeNull();
   });
 

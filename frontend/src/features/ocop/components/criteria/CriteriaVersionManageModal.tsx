@@ -145,22 +145,25 @@ export const CriteriaVersionManageModal: React.FC<CriteriaVersionManageModalProp
           </div>
 
           <div className="space-y-1.5">
-            <label className="block font-bold text-slate-700">Bộ sản phẩm áp dụng (01 - 26)</label>
-            <select
+            <label className="block font-bold text-slate-700">Mã bộ sản phẩm áp dụng (tự do hoặc chọn từ gợi ý)</label>
+            <input
+              type="text"
+              list="ocop-manage-product-group-list"
               value={productGroupCode}
-              onChange={(e) => setProductGroupCode(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:ring-2 focus:ring-emerald-500 outline-none"
-            >
-              <option value="">-- Chưa gắn cố định bộ sản phẩm --</option>
+              onChange={(e) => setProductGroupCode(e.target.value.toUpperCase())}
+              placeholder="VD: SP01, SP11, SP27 hoặc mã nhóm sản phẩm mới"
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs bg-white focus:ring-2 focus:ring-emerald-500 outline-none"
+            />
+            <datalist id="ocop-manage-product-group-list">
               {OCOP_26_SUB_PRODUCT_SETS.map((sub) => {
                 const code = normalizeProductGroupCode(sub.id) || sub.id;
                 return (
                   <option key={sub.id} value={code}>
-                    {code} — {sub.name.replace(/^Bộ sản phẩm:\s*/i, '')}
+                    {sub.name.replace(/^Bộ sản phẩm:\s*/i, '')}
                   </option>
                 );
               })}
-            </select>
+            </datalist>
           </div>
 
           <div className="grid grid-cols-2 gap-3">

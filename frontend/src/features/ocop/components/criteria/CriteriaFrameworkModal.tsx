@@ -98,7 +98,7 @@ export const CriteriaFrameworkModal: React.FC<CriteriaFrameworkModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
           <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 leading-relaxed">
-            Một <b>Bộ tiêu chí tổng thể</b> đại diện cho 1 Quyết định của Nhà nước (VD: QĐ 148/QĐ-TTg, QĐ 1489/QĐ-TTg). Sau khi tạo, bạn có thể <b>nhập 1 lần file Word tổng</b> hoặc <b>nhập lẻ từng bộ sản phẩm (01–26) nhiều lần</b> vào chung bộ này.
+            Một <b>Bộ tiêu chí tổng thể</b> đại diện cho 1 Quyết định của Nhà nước (VD: QĐ 148/QĐ-TTg, QĐ 1489/QĐ-TTg). Sau khi tạo, bạn có thể <b>nhập 1 lần file Word tổng</b> hoặc <b>nhập lẻ từng bộ sản phẩm nhiều lần</b> (không giới hạn số bộ sản phẩm) vào chung bộ này.
           </div>
 
           {errorMessage && (

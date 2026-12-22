@@ -51,7 +51,9 @@ export const CriteriaFrameworkHeaderBar: React.FC<CriteriaFrameworkHeaderBarProp
 
   const isUnassigned = selectedFrameworkId === UNASSIGNED_FRAMEWORK_KEY;
   const coveredCount = activeFramework?.covered_product_groups.length ?? 0;
-  const progressPct = Math.min(100, Math.round((coveredCount / 26) * 100));
+  const totalVersions = activeFramework?.version_count ?? 0;
+  const publishedCount = activeFramework?.published_count ?? 0;
+  const progressPct = totalVersions > 0 ? Math.min(100, Math.round((publishedCount / totalVersions) * 100)) : 0;
   const canDeleteFw =
     activeFramework !== null &&
     activeFramework.status === 'DRAFT' &&
@@ -101,7 +103,7 @@ export const CriteriaFrameworkHeaderBar: React.FC<CriteriaFrameworkHeaderBarProp
               >
                 {frameworks.map((fw) => (
                   <option key={fw.id} value={fw.id}>
-                    [{fw.code}] {fw.name} ({fw.covered_product_groups.length}/26 bộ SP)
+                    [{fw.code}] {fw.name} ({fw.version_count} bộ SP)
                   </option>
                 ))}
                 {unassignedCount > 0 && (
@@ -127,21 +129,23 @@ export const CriteriaFrameworkHeaderBar: React.FC<CriteriaFrameworkHeaderBarProp
                   </b>
                 </span>
                 <span>
-                  Đã nhập: <b className="text-emerald-800">{coveredCount}/26 bộ SP</b>
+                  Đã nhập: <b className="text-emerald-800">{Math.max(coveredCount, totalVersions)} bộ SP</b>
                 </span>
                 <span>
-                  Đã phát hành: <b className="text-emerald-700">{activeFramework.published_count}</b>
+                  Đã phát hành: <b className="text-emerald-700">{publishedCount}</b>
                 </span>
                 <span>
                   Bản nháp: <b className="text-amber-700">{activeFramework.draft_count}</b>
                 </span>
               </div>
-              <div className="w-full max-w-md h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-emerald-600 transition-all"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
+              {totalVersions > 0 && (
+                <div className="w-full max-w-md h-1.5 bg-slate-100 rounded-full overflow-hidden" title={`Tỷ lệ phát hành: ${publishedCount}/${totalVersions} bộ SP`}>
+                  <div
+                    className="h-full bg-emerald-600 transition-all"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              )}
             </div>
           )}
 
