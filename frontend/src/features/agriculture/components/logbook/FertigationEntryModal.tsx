@@ -47,16 +47,24 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  const { data: materials = [] } = useQuery({
+  const {
+    data: materials = [],
+    isLoading: loadingMaterials,
+    isError: materialsError,
+    refetch: refetchMaterials,
+  } = useQuery({
     queryKey: ['materials', 'for-log-modals'],
     queryFn: () => inventoryApi.getMaterials(),
     enabled: isOpen,
   });
 
-  const fertilizerOptions = React.useMemo(
-    () => materials.filter((m) => m.category === 'Phân bón' || m.category === 'Vật tư đóng gói' || m.status === 'ACTIVE'),
-    [materials]
-  );
+  const fertilizerOptions = React.useMemo(() => {
+    const filtered = materials.filter((m) => {
+      const cat = String(m.rawCategory || m.category || '').toUpperCase();
+      return cat.includes('FERTILIZER') || cat.includes('PHÂN');
+    });
+    return filtered.length > 0 ? filtered : materials;
+  }, [materials]);
 
   const selectedMaterial = React.useMemo(
     () => materials.find((m) => m.id === materialId),
@@ -327,13 +335,32 @@ export const FertigationEntryModal: React.FC<FertigationEntryModalProps> = ({
             <label className="block text-xs font-semibold text-slate-700">
               Chọn phân bón / vật tư từ Danh mục Kho HTX *
             </label>
+            {materialsError && (
+              <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center justify-between gap-2">
+                <span>Không thể tải danh mục phân bón từ Kho HTX.</span>
+                <button
+                  type="button"
+                  onClick={() => void refetchMaterials()}
+                  className="px-2.5 py-1 rounded bg-rose-700 hover:bg-rose-800 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+                >
+                  Tải lại
+                </button>
+              </div>
+            )}
             <select
               value={materialId}
+              disabled={loadingMaterials}
               onChange={(e) => handleSelectMaterial(e.target.value)}
               required={!isExternalPurchase}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white focus:ring-2 focus:ring-emerald-500"
+              className="w-full px-3 py-2 border border-slate-200 rounded-lg text-xs font-semibold bg-white focus:ring-2 focus:ring-emerald-500 disabled:opacity-60"
             >
-              <option value="">-- Chọn phân bón trong kho HTX để tự động đối soát --</option>
+              <option value="">
+                {loadingMaterials
+                  ? '-- Đang tải danh mục phân bón Kho HTX... --'
+                  : materialsError
+                  ? '-- Không tải được danh mục Kho HTX (chọn tự mua ngoài bên dưới) --'
+                  : '-- Chọn phân bón trong kho HTX để tự động đối soát --'}
+              </option>
               {fertilizerOptions.map((m) => (
                 <option key={m.id} value={m.id}>
                   [{m.code}] {m.name} — ĐVT kho: {m.unit} (Tồn: {m.stockQty})

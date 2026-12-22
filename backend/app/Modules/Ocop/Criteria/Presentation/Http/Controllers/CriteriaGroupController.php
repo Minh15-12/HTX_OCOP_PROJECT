@@ -49,6 +49,21 @@ class CriteriaGroupController extends BaseController
         );
     }
 
+    public function update(string $id, UpdateCriteriaGroupRequest $request): JsonResponse
+    {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền cập nhật nhóm tiêu chí OCOP', status: 403);
+        }
+
+        $dto = UpdateCriteriaGroupDTO::fromArray($request->validated());
+        $group = $this->treeService->updateGroup($id, $dto);
+
+        return $this->success(
+            data: new CriteriaGroupResource($group),
+            message: 'Cập nhật nhóm tiêu chí thành công'
+        );
+    }
+
     public function updateInVersion(string $versionId, string $groupId, UpdateCriteriaGroupRequest $request): JsonResponse
     {
         if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
@@ -56,12 +71,23 @@ class CriteriaGroupController extends BaseController
         }
 
         $dto = UpdateCriteriaGroupDTO::fromArray($request->validated());
-        $group = $this->treeService->updateGroup($versionId, $groupId, $dto);
+        $group = $this->treeService->updateGroup($groupId, $dto, $versionId);
 
         return $this->success(
             data: new CriteriaGroupResource($group),
             message: 'Cập nhật nhóm tiêu chí thành công'
         );
+    }
+
+    public function destroy(string $id): JsonResponse
+    {
+        if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xóa nhóm tiêu chí OCOP', status: 403);
+        }
+
+        $this->treeService->deleteGroup($id);
+
+        return $this->success(data: null, message: 'Xóa nhóm tiêu chí thành công');
     }
 
     public function destroyInVersion(string $versionId, string $groupId): JsonResponse
@@ -70,10 +96,8 @@ class CriteriaGroupController extends BaseController
             return $this->error('FORBIDDEN', 'Bạn không có quyền xóa nhóm tiêu chí OCOP', status: 403);
         }
 
-        $this->treeService->deleteGroup($versionId, $groupId);
+        $this->treeService->deleteGroup($groupId, $versionId);
 
-        return $this->success(
-            message: 'Xóa nhóm tiêu chí thành công'
-        );
+        return $this->success(data: null, message: 'Xóa nhóm tiêu chí thành công');
     }
 }

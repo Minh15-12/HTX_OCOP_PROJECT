@@ -9,9 +9,10 @@ interface Props {
   onSelectRole: (roleId: string) => void;
   onAddRole: () => void;
   onEditRole?: (role: Role) => void;
+  canManage?: boolean;
 }
 
-export const RoleManagementCard: React.FC<Props> = ({ roles, selectedRoleId, onSelectRole, onAddRole, onEditRole }) => {
+export const RoleManagementCard: React.FC<Props> = ({ roles, selectedRoleId, onSelectRole, onAddRole, onEditRole, canManage = true }) => {
   const [searchTerm, setSearchTerm] = useState('');
 
   const filteredRoles = roles.filter(r => 
@@ -31,9 +32,15 @@ export const RoleManagementCard: React.FC<Props> = ({ roles, selectedRoleId, onS
             <p className="text-xs text-slate-500">Thiết lập quyền truy cập cho từng vai trò trong hệ thống</p>
           </div>
         </div>
-        <Button variant="primary" size="sm" leftIcon={<Plus className="w-4 h-4" />} onClick={onAddRole}>
-          Thêm vai trò
-        </Button>
+        {canManage ? (
+          <Button variant="primary" size="sm" leftIcon={<Plus className="w-4 h-4" />} onClick={onAddRole}>
+            Thêm vai trò
+          </Button>
+        ) : (
+          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+            Chỉ xem
+          </span>
+        )}
       </div>
 
       <div className="p-4 border-b border-slate-100">
@@ -103,9 +110,9 @@ export const RoleManagementCard: React.FC<Props> = ({ roles, selectedRoleId, onS
                         }`}
                       >
                         <Key className="w-3 h-3 inline mr-1" />
-                        Cài đặt quyền
+                        {canManage ? 'Cài đặt quyền' : 'Xem quyền'}
                       </button>
-                      {onEditRole && (
+                      {canManage && onEditRole && (
                         <button
                           type="button"
                           onClick={() => onEditRole(role)}

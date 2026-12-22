@@ -48,7 +48,7 @@ export const CapitalCharts: React.FC<CapitalChartsProps> = ({
       <div className="col-span-1 lg:col-span-2 bg-white border border-[#e7e9ec] rounded-xl shadow-subtle p-4">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-[15px] font-extrabold text-slate-900">
-            Biểu đồ tiến độ thu vốn góp 2025
+            Biểu đồ tiến độ thu vốn góp {new Date().getFullYear()}
           </h3>
           <div className="flex items-center gap-4 text-xs font-bold text-slate-900">
             <div className="flex items-center gap-1.5">

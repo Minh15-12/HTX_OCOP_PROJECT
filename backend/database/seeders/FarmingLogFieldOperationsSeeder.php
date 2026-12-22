@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use Database\Seeders\Support\IcsDemoMediaAndGeoHelper;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Str;
 use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel;
@@ -25,6 +26,7 @@ class FarmingLogFieldOperationsSeeder extends Seeder
             return;
         }
 
+        $coopId = $season->productionUnit?->cooperative_id;
         $plots = FarmPlotModel::where('production_unit_id', $season->production_unit_id)->get();
         if ($plots->isEmpty()) {
             $plots = FarmPlotModel::all();
@@ -68,6 +70,9 @@ class FarmingLogFieldOperationsSeeder extends Seeder
                 'prev_hash' => str_repeat('0', 64),
                 'hash_sha256' => hash('sha256', 'LOG-FERTIGATION-HIGH-TECH-'.$log1Id),
             ]);
+            if ($coopId) {
+                IcsDemoMediaAndGeoHelper::attachRealisticEvidenceForExistingLog($log1Id, $coopId, 'FERTILIZING', $log1->description, $log1->activity_date, 501);
+            }
         }
 
         // 2. Nhật ký Phun thuốc phối trộn Tank-Mix (Neem Oil + Trichoderma)
@@ -96,6 +101,9 @@ class FarmingLogFieldOperationsSeeder extends Seeder
                 'prev_hash' => hash('sha256', 'LOG-FERTIGATION-HIGH-TECH-'.($log1Id ?? '1')),
                 'hash_sha256' => hash('sha256', 'LOG-TANK-MIX-SPRAYING-'.$log2Id),
             ]);
+            if ($coopId) {
+                IcsDemoMediaAndGeoHelper::attachRealisticEvidenceForExistingLog($log2Id, $coopId, 'SPRAYING', $log2->description, $log2->activity_date, 502);
+            }
 
             // Item 1 trong Tank-Mix: Neem Oil sinh học
             FarmingLogItemModel::create([
@@ -171,6 +179,9 @@ class FarmingLogFieldOperationsSeeder extends Seeder
                 'prev_hash' => hash('sha256', 'LOG-TANK-MIX-SPRAYING-'.($log2Id ?? '2')),
                 'hash_sha256' => hash('sha256', 'LOG-BIOCONTROL-IPM-'.$log3Id),
             ]);
+            if ($coopId) {
+                IcsDemoMediaAndGeoHelper::attachRealisticEvidenceForExistingLog($log3Id, $coopId, 'BIOCONTROL', 'Orius', now()->subDays(8), 503);
+            }
         }
 
         // 4. Nhật ký Ghi lùi ngày chờ thẩm định ICS (Chờ duyệt - Maker-Checker workflow)
@@ -196,6 +207,9 @@ class FarmingLogFieldOperationsSeeder extends Seeder
                 'prev_hash' => hash('sha256', 'LOG-BIOCONTROL-IPM-'.($log3Id ?? '3')),
                 'hash_sha256' => hash('sha256', 'LOG-CARE-BACKDATED-'.$log4Id),
             ]);
+            if ($coopId) {
+                IcsDemoMediaAndGeoHelper::attachRealisticEvidenceForExistingLog($log4Id, $coopId, 'CARE', 'Tỉa cành tạo tán', now()->subDays(4), 504);
+            }
         }
 
         $this->command->info('Đã seed thành công 4 bản ghi nhật ký tác nghiệp ngoài đồng (Fertigation, Tank-Mix, Biocontrol, Backdated ICS).');

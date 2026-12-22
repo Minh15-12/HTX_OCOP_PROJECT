@@ -58,17 +58,19 @@ class FinancialStatementService
         $cumRevMinusExp = 0.0;
 
         foreach ($cumulativeRows as $row) {
-            $code = (string) $row->account_code;
+            $code = $this->resolveControlAccount((string) $row->account_code);
             $debit = (float) $row->total_debit;
             $credit = (float) $row->total_credit;
 
-            $cumDebit[$code] = $debit;
-            $cumCredit[$code] = $credit;
+            $cumDebit[$code] = ($cumDebit[$code] ?? 0.0) + $debit;
+            $cumCredit[$code] = ($cumCredit[$code] ?? 0.0) + $credit;
 
             if ($code === '511') {
                 $cumRevMinusExp += ($credit - $debit);
             } elseif (in_array($code, ['632', '642'], true)) {
                 $cumRevMinusExp -= ($debit - $credit);
+            } elseif ($code === '911') {
+                $cumRevMinusExp += ($credit - $debit);
             }
         }
 
@@ -83,10 +85,11 @@ class FinancialStatementService
             ->select(
                 'jl.account_code',
                 'jl.partner_scope',
+                'je.source_type',
                 DB::raw('SUM(jl.debit_amount) as total_debit'),
                 DB::raw('SUM(jl.credit_amount) as total_credit')
             )
-            ->groupBy('jl.account_code', 'jl.partner_scope')
+            ->groupBy('jl.account_code', 'jl.partner_scope', 'je.source_type')
             ->get();
 
         $periodDebit = [];
@@ -99,9 +102,11 @@ class FinancialStatementService
         $trialCredit = '0.00';
 
         foreach ($periodRows as $row) {
-            $code = (string) $row->account_code;
+            $code = $this->resolveControlAccount((string) $row->account_code);
             $debit = (float) $row->total_debit;
             $credit = (float) $row->total_credit;
+            $isYearEndClosing = strtoupper((string) ($row->source_type ?? '')) === 'YEAR_END_CLOSING';
+            $isExternal = $this->isExternalPartnerScope($row->partner_scope);
 
             $periodDebit[$code] = ($periodDebit[$code] ?? 0.0) + $debit;
             $periodCredit[$code] = ($periodCredit[$code] ?? 0.0) + $credit;
@@ -109,9 +114,13 @@ class FinancialStatementService
             $trialDebit = $this->addMoney($trialDebit, number_format($debit, 2, '.', ''));
             $trialCredit = $this->addMoney($trialCredit, number_format($credit, 2, '.', ''));
 
+            if ($isYearEndClosing) {
+                continue;
+            }
+
             if ($code === '511') {
                 $netRev = $credit - $debit;
-                if ($row->partner_scope === 'EXTERNAL_NON_MEMBER') {
+                if ($isExternal) {
                     $externalRevenue += $netRev;
                 } else {
                     $internalRevenue += $netRev;
@@ -120,7 +129,7 @@ class FinancialStatementService
 
             if (in_array($code, ['632', '642'], true)) {
                 $netExp = $debit - $credit;
-                if ($row->partner_scope === 'EXTERNAL_NON_MEMBER') {
+                if ($isExternal) {
                     $externalExpense += $netExp;
                 } else {
                     $internalExpense += $netExp;
@@ -304,6 +313,21 @@ class FinancialStatementService
                 'net_cashflow' => round(($cash111In + $bank112In) - ($cash111Out + $bank112Out), 2),
             ],
         ];
+    }
+
+    private function resolveControlAccount(string $accountCode): string
+    {
+        $normalized = preg_replace('/\s+/', '', trim($accountCode)) ?: '';
+        if (strlen($normalized) >= 3) {
+            return substr($normalized, 0, 3);
+        }
+
+        return $normalized;
+    }
+
+    private function isExternalPartnerScope(?string $partnerScope): bool
+    {
+        return in_array(strtoupper(trim((string) $partnerScope)), ['EXTERNAL_NON_MEMBER', 'EXTERNAL'], true);
     }
 
     private function addMoney(string $a, string $b): string

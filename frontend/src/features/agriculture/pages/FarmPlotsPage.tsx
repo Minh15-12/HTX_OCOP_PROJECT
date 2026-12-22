@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { MapPin, Plus, ChevronRight, Layers3, Layers, Compass, Printer } from 'lucide-react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
@@ -26,7 +26,9 @@ import { ProductionUnitsTable } from '../components/ProductionUnitsTable';
 import { CompactUnitSelectorBar } from '../components/CompactUnitSelectorBar';
 import { FarmPlotsFullTable } from '../components/FarmPlotsFullTable';
 import { FarmPlotModals } from '../components/FarmPlotModals';
-import { FarmPlotMapView } from '../components/FarmPlotMapView';
+const FarmPlotMapView = lazy(() =>
+  import('../components/FarmPlotMapView').then((m) => ({ default: m.FarmPlotMapView }))
+);
 import { FarmPlotKpiCards } from '../components/FarmPlotKpiCards';
 import { PrintPucMapModal } from '../components/PrintPucMapModal';
 
@@ -270,17 +272,25 @@ export const FarmPlotsPage: React.FC = () => {
 
       {/* Main Layout: GIS Map or 2 Tabs Content */}
       {viewMode === 'map' ? (
-        <FarmPlotMapView
-          units={units}
-          selectedUnit={selectedUnit}
-          plots={plots}
-          onSelectUnit={(u) => setSelectedUnitId(u ? u.id : 'ALL')}
-          onSelectPlot={(p) => setSelectedPlotForDrawer(p)}
-          selectedPlotId={selectedPlotForDrawer?.id}
-          onPlotUpdated={() => {
-            queryClient.invalidateQueries({ queryKey: ['farmPlots'] });
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="h-[540px] rounded-2xl border border-slate-200 bg-slate-50 animate-pulse flex items-center justify-center text-sm font-medium text-slate-500">
+              Đang tải bản đồ số GIS...
+            </div>
+          }
+        >
+          <FarmPlotMapView
+            units={units}
+            selectedUnit={selectedUnit}
+            plots={plots}
+            onSelectUnit={(u) => setSelectedUnitId(u ? u.id : 'ALL')}
+            onSelectPlot={(p) => setSelectedPlotForDrawer(p)}
+            selectedPlotId={selectedPlotForDrawer?.id}
+            onPlotUpdated={() => {
+              queryClient.invalidateQueries({ queryKey: ['farmPlots'] });
+            }}
+          />
+        </Suspense>
       ) : activeTab === 'units' ? (
         <ProductionUnitsTable
           units={units}

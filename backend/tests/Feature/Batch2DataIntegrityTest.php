@@ -622,7 +622,7 @@ class Batch2DataIntegrityTest extends TestCase
             'INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE',
         ]);
         $approver = $this->createUserWithRoleAndPerms($coop, 'INV_APPROVER_B2', [
-            'INVENTORY.READ', 'INVENTORY.UPDATE', 'INVENTORY.APPROVE',
+            'INVENTORY.READ', 'INVENTORY.UPDATE', 'INVENTORY.APPROVE', 'STOCK.APPROVE',
         ]);
         $warehouse = WarehouseModel::create([
             'id' => (string) Str::uuid(),

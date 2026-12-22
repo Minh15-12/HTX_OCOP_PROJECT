@@ -37,6 +37,31 @@ class OcopReadinessService
         ['code' => 'MC_14_AWARDS', 'stt' => 14, 'label' => 'Giải thưởng, bình chọn uy tín (nếu có)', 'group' => 'B', 'keywords' => ['giải thưởng', 'bằng khen', 'mc_14']],
     ];
 
+    private function evidenceFileExists(string $evidenceDisk, ?string $ref): bool
+    {
+        if (empty($ref)) {
+            return false;
+        }
+
+        try {
+            if (Storage::disk($evidenceDisk)->exists($ref)) {
+                return true;
+            }
+        } catch (\Throwable) {
+            // Remote object storage (MinIO/S3) unreachable — fall back to local storage check
+        }
+
+        if ($evidenceDisk !== 'local') {
+            try {
+                return Storage::disk('local')->exists($ref);
+            } catch (\Throwable) {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
     public static function defaultChecklistState(): array
     {
         $state = [];
@@ -51,12 +76,19 @@ class OcopReadinessService
         return $state;
     }
 
-    public function evaluate(OcopApplicationModel $app): array
+    public function evaluateSummary(OcopApplicationModel $app): array
+    {
+        return $this->evaluate($app, verifyStorage: false);
+    }
+
+    public function evaluate(OcopApplicationModel $app, bool $verifyStorage = true): array
     {
         $app->loadMissing([
             'cooperative',
             'product',
             'criteriaVersion.groups.criteria.indicators',
+            'criteriaVersion.mandatoryConditions',
+            'criteriaVersion.scoringRules',
             'selfAssessments.indicator',
             'evidences.currentVersion',
             'evidences.indicators',
@@ -93,13 +125,19 @@ class OcopReadinessService
                 $groupScores[$gCode] = round($gScore, 1);
             }
         }
+        // Giữ key nhóm mặc định để tương thích giao diện cũ (GA/GB/GC)
+        foreach (['GA', 'GB', 'GC'] as $legacyCode) {
+            $groupScores[$legacyCode] ??= 0.0;
+        }
 
+        // Ngưỡng phân sao đọc động từ phiên bản tiêu chí; fallback QĐ 148/QĐ 1489
+        $thresholds = $this->resolveStarThresholds($app->criteriaVersion?->star_thresholds);
         $estimatedStar = 0;
-        if ($totalScore >= StarThresholds::FIVE_STAR_MIN) {
+        if ($totalScore >= $thresholds['5']) {
             $estimatedStar = 5;
-        } elseif ($totalScore >= StarThresholds::FOUR_STAR_MIN) {
+        } elseif ($totalScore >= $thresholds['4']) {
             $estimatedStar = 4;
-        } elseif ($totalScore >= StarThresholds::THREE_STAR_MIN) {
+        } elseif ($totalScore >= $thresholds['3']) {
             $estimatedStar = 3;
         }
         $targetStar = (int) ($app->target_star ?? ($estimatedStar >= 3 ? $estimatedStar : 4));
@@ -123,6 +161,22 @@ class OcopReadinessService
         $now = now()->startOfDay();
         $soonThreshold = now()->addDays(30)->endOfDay();
 
+        // Memoize storage existence checks so each evidence file_reference is probed at most once per evaluate()
+        $fileExistsCache = [];
+        $checkFileExists = function (?string $ref) use ($verifyStorage, $evidenceDisk, &$fileExistsCache): bool {
+            if (empty($ref)) {
+                return false;
+            }
+            if (!$verifyStorage) {
+                return true;
+            }
+            if (!array_key_exists($ref, $fileExistsCache)) {
+                $fileExistsCache[$ref] = $this->evidenceFileExists($evidenceDisk, $ref);
+            }
+
+            return $fileExistsCache[$ref];
+        };
+
         foreach ($app->evidences as $ev) {
             if ($ev->status === 'REJECTED' || $ev->status === 'SUPERSEDED') {
                 continue;
@@ -134,37 +188,66 @@ class OcopReadinessService
                     $expiringSoonCount++;
                 }
             }
-            $ver = $ev->currentVersion;
-            $ref = $ver?->file_reference;
-            $fileExists = !empty($ref) && (
-                Storage::disk($evidenceDisk)->exists($ref)
-                || ($evidenceDisk !== 'local' && Storage::disk('local')->exists($ref))
-            );
-            if (!$fileExists) {
+            $ref = $ev->currentVersion?->file_reference;
+            if (!$checkFileExists($ref)) {
                 $missingFileCount++;
             }
         }
 
-        // Mandatory indicators check
+        // Mandatory indicators check: ngưỡng điểm tối thiểu đọc từ mandatory_conditions.configuration (indicator_code hoặc required_indicator)
+        $conditionMap = $app->criteriaVersion?->mandatoryConditions
+            ?->filter(fn ($c) => is_array($c->configuration) && !empty($c->configuration['indicator_code'] ?? $c->configuration['required_indicator'] ?? null))
+            ->keyBy(fn ($c) => $c->configuration['indicator_code'] ?? $c->configuration['required_indicator']);
+
         $mandatoryFailures = [];
         foreach ($allIndicators as $ind) {
-            if ($ind->mandatory) {
-                $sa = $assessmentsByInd->get($ind->id);
-                if (!$sa || (float) $sa->score <= 0.0) {
-                    $mandatoryFailures[] = "Chỉ tiêu bắt buộc [{$ind->code}] chưa đạt điểm (> 0)";
-                }
+            if (!$ind->mandatory) {
+                continue;
+            }
+            $sa = $assessmentsByInd->get($ind->id);
+            $actualScore = (float) ($sa?->score ?? 0.0);
+            $condition = $conditionMap?->get($ind->code);
+            $minScore = $condition
+                ? (float) ($condition->configuration['min_score'] ?? 0.0)
+                : 0.0;
+
+            $failed = !$sa || ($minScore > 0.0 ? $actualScore < $minScore : $actualScore <= 0.0);
+            if ($failed) {
+                $mandatoryFailures[] = $minScore > 0.0
+                    ? "Chỉ tiêu bắt buộc [{$ind->code}] cần đạt tối thiểu {$minScore}đ (hiện {$actualScore}đ)."
+                    : "Chỉ tiêu bắt buộc [{$ind->code}] chưa đạt điểm (> 0)";
             }
         }
 
-        // 3. Evaluate 14 Checklist Items (MC_01..MC_14) from explicit state + auto-matched valid evidences
+        // 3. Evaluate 14 Checklist Items (MC_01..MC_14) từ trạng thái tường minh + tự khớp minh chứng hợp lệ
         $rawChecklist = is_array($app->checklist_state) ? $app->checklist_state : self::defaultChecklistState();
+
+        // Cho phép bộ tiêu chí phiên bản mới tùy biến danh mục minh chứng (evidence_checklist_schema hoặc source_reference.checklist_definitions)
+        $checklistDefinitions = self::CHECKLIST_DEFINITIONS;
+        $customSchema = $app->criteriaVersion?->evidence_checklist_schema;
+        $sourceReference = is_array($app->criteriaVersion?->source_reference) ? $app->criteriaVersion->source_reference : [];
+        if (is_array($customSchema) && count($customSchema) > 0) {
+            $checklistDefinitions = array_values(array_map(fn ($item, $idx) => [
+                'code' => (string) ($item['code'] ?? 'MC_CUSTOM_'.($idx + 1)),
+                'stt' => (int) ($item['stt'] ?? ($idx + 1)),
+                'label' => (string) ($item['label'] ?? 'Đầu mục minh chứng '.($idx + 1)),
+                'group' => strtoupper((string) ($item['mandatory_level'] ?? 'REQUIRED')) === 'REQUIRED' ? 'A' : 'B',
+                'keywords' => array_merge(
+                    (array) ($item['keywords'] ?? []),
+                    (array) ($item['required_semantic_tags'] ?? [])
+                ),
+            ], $customSchema, array_keys($customSchema)));
+        } elseif (!empty($sourceReference['checklist_definitions']) && is_array($sourceReference['checklist_definitions'])) {
+            $checklistDefinitions = array_values($sourceReference['checklist_definitions']);
+        }
+
         $checklistItems = [];
         $completedChecklist = 0;
         $groupAMissing = [];
 
         $validEvidenceIds = $validEvidences->pluck('id')->all();
         $expiredOrMissingIds = $app->evidences
-            ->filter(function ($ev) use ($now, $evidenceDisk) {
+            ->filter(function ($ev) use ($now, $checkFileExists) {
                 if (in_array($ev->status, ['REJECTED', 'SUPERSEDED'], true)) {
                     return true;
                 }
@@ -172,17 +255,13 @@ class OcopReadinessService
                     return true;
                 }
                 $ref = $ev->currentVersion?->file_reference;
-                $fileExists = !empty($ref) && (
-                    Storage::disk($evidenceDisk)->exists($ref)
-                    || ($evidenceDisk !== 'local' && Storage::disk('local')->exists($ref))
-                );
 
-                return !$fileExists;
+                return !$checkFileExists($ref);
             })
             ->pluck('id')
             ->all();
 
-        foreach (self::CHECKLIST_DEFINITIONS as $def) {
+        foreach ($checklistDefinitions as $def) {
             $code = $def['code'];
             $entry = $rawChecklist[$code] ?? ['status' => $code === 'MC_14_AWARDS' ? 'NOT_APPLICABLE' : 'PENDING', 'linked_evidence_id' => null];
             $status = (string) ($entry['status'] ?? 'PENDING');
@@ -236,7 +315,7 @@ class OcopReadinessService
             ];
         }
 
-        $totalChecklist = count(self::CHECKLIST_DEFINITIONS);
+        $totalChecklist = count($checklistDefinitions);
         $checklistPercent = $totalChecklist > 0 ? round(($completedChecklist / $totalChecklist) * 100, 1) : 0.0;
         $overallPercentage = round(($criteriaPercent * 0.4) + ($evidencePercent * 0.4) + ($checklistPercent * 0.2), 1);
 
@@ -319,7 +398,11 @@ class OcopReadinessService
                 'message' => "Có {$rejectedCount} minh chứng bị từ chối và {$missingFileCount} minh chứng thiếu tệp vật lý.",
             ];
         }
-        $requiredScoreForTarget = $targetStar >= 5 ? StarThresholds::FIVE_STAR_MIN : ($targetStar >= 4 ? StarThresholds::FOUR_STAR_MIN : StarThresholds::THREE_STAR_MIN);
+        $requiredScoreForTarget = match (true) {
+            $targetStar >= 5 => (float) ($thresholds['5'] ?? 90.0),
+            $targetStar >= 4 => (float) ($thresholds['4'] ?? 70.0),
+            default => (float) ($thresholds['3'] ?? 50.0),
+        };
         if ($totalScore < $requiredScoreForTarget || !empty($mandatoryFailures)) {
             $alerts[] = [
                 'code' => 'STAR_TARGET_NOT_MET',
@@ -342,8 +425,9 @@ class OcopReadinessService
         if ($totalIndicators <= 0 || $assessedIndicators < $totalIndicators) {
             $blockers[] = "Chưa tự đánh giá đủ 100% chỉ tiêu ({$assessedIndicators}/{$totalIndicators}).";
         }
-        if ($totalScore < StarThresholds::THREE_STAR_MIN) {
-            $blockers[] = "Tổng điểm tự đánh giá ({$totalScore}đ) phải đạt tối thiểu 50.0đ.";
+        $threeStarFloor = (float) ($thresholds['3'] ?? 50.0);
+        if ($totalScore < $threeStarFloor) {
+            $blockers[] = "Tổng điểm tự đánh giá ({$totalScore}đ) phải đạt tối thiểu {$threeStarFloor}đ (ngưỡng 3 sao).";
         }
         foreach ($mandatoryFailures as $mf) {
             $blockers[] = $mf;
@@ -396,5 +480,22 @@ class OcopReadinessService
             'submission_blockers' => $blockers,
             'is_ready_for_submission' => empty($blockers),
         ];
+    }
+
+    /**
+     * Ngưỡng phân sao cấu hình theo phiên bản tiêu chí; fallback mặc định QĐ 148/QĐ 1489.
+     */
+    private function resolveStarThresholds(mixed $configured): array
+    {
+        $thresholds = ['1' => 1.0, '2' => 30.0, '3' => 50.0, '4' => 70.0, '5' => 90.0];
+        if (is_array($configured)) {
+            foreach (['2', '3', '4', '5'] as $level) {
+                if (isset($configured[$level]) && is_numeric($configured[$level])) {
+                    $thresholds[$level] = (float) $configured[$level];
+                }
+            }
+        }
+
+        return $thresholds;
     }
 }

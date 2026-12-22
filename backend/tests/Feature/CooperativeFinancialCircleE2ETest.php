@@ -51,7 +51,7 @@ class CooperativeFinancialCircleE2ETest extends TestCase
 
         $permissions = [
             'MEMBER.CREATE', 'MEMBER.READ', 'MEMBER.UPDATE',
-            'INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE',
+            'INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE', 'STOCK.APPROVE',
             'FINANCE.CREATE', 'FINANCE.READ', 'FINANCE.UPDATE', 'FINANCE.TRANSACTION.APPROVE',
             'OCOP.READ', 'OCOP.CREATE', 'OCOP.UPDATE',
         ];
@@ -383,27 +383,29 @@ class CooperativeFinancialCircleE2ETest extends TestCase
         $executePlanResp->assertJsonPath('data.status', 'EXECUTED');
 
         // Kiểm tra 6.1: Vốn góp bổ sung được tạo tự động với trạng thái PAID và cấp mã GCN
-        // 4 xã viên sáng lập mỗi người 3,461,538.46 = 13,846,153.84; Thành viên 1 hưởng 4,153,846.15 + 0.01 bù làm tròn + 27,000,000 = 31,153,846.16 VND
+        // Chia theo đơn vị đồng chẵn (Hamilton / Largest Remainder trong SurplusAllocationCalculator):
+        // Quỹ vốn 18M (60/260 cho TV1 = 4,153,846.15 -> floor 4,153,846; 4 TV sáng lập 50/260 = 3,461,538.46 nhận phần dư +1đ cho 2 TV có phần dư lớn hơn)
+        // TV1 hưởng 4,153,846 + 27,000,000 (quỹ dịch vụ) = 31,153,846 VND
         $totalAllocated = $executePlanResp->json('data.allocations')
             ? collect($executePlanResp->json('data.allocations'))->sum(fn ($a) => (float) $a['total_allocated_amount'])
             : 45000000.0;
-        $this->assertEquals(45000000.0, round($totalAllocated, 2), 'Chặng 6: Tổng phân chia phải khớp tuyệt đối 45,000,000 VND (không thất thoát xu làm tròn)');
+        $this->assertEquals(45000000.0, round($totalAllocated, 2), 'Chặng 6: Tổng phân chia phải khớp tuyệt đối 45,000,000 VND (không thất thoát đồng làm tròn)');
 
         $reinvestedCapital = CapitalContributionModel::where('member_id', $member->id)
             ->where('contribution_type', 'ADDITIONAL')
             ->first();
         $this->assertNotNull($reinvestedCapital, 'Chặng 6: Thặng dư phải tự động chuyển thành vốn góp bổ sung');
-        $this->assertEquals(31153846.16, (float) $reinvestedCapital->amount);
+        $this->assertEquals(31153846.0, (float) $reinvestedCapital->amount);
         $this->assertEquals('PAID', $reinvestedCapital->status);
         $this->assertNotEmpty($reinvestedCapital->certificate_code);
 
-        // Kiểm tra 6.2: Tổng vốn điều lệ của xã viên tăng từ 60M lên 91.15M (60M + 31,153,846.16)
+        // Kiểm tra 6.2: Tổng vốn điều lệ của xã viên tăng từ 60M lên 91,153,846 VND (60M + 31,153,846)
         $totalCapital = CapitalContributionModel::where('member_id', $member->id)->sum('amount');
-        $this->assertEquals(91153846.16, (float) $totalCapital, 'Chặng 6: Tổng vốn góp xã viên phải đạt 91,153,846.16 VND');
+        $this->assertEquals(91153846.0, (float) $totalCapital, 'Chặng 6: Tổng vốn góp xã viên phải đạt 91,153,846 VND');
 
-        // Kiểm tra 6.3: Hạn mức tín dụng của xã viên cho mùa vụ sau được tăng thêm 50% vốn tái đầu tư (15,576,923.08 VND)
-        // Ban đầu 30,000,000 + 15,576,923.08 = 45,576,923.08 VND
+        // Kiểm tra 6.3: Hạn mức tín dụng của xã viên cho mùa vụ sau được tăng thêm 50% vốn tái đầu tư (15,576,923 VND)
+        // Ban đầu 30,000,000 + 15,576,923 = 45,576,923 VND
         $memberFinal = MemberModel::find($member->id);
-        $this->assertEquals(45576923.08, (float) $memberFinal->credit_limit, 'Chặng 6: Hạn mức tín dụng mới được nâng lên 45,576,923.08 VND, khép kín và sẵn sàng ứng vật tư mùa sau!');
+        $this->assertEquals(45576923.0, (float) $memberFinal->credit_limit, 'Chặng 6: Hạn mức tín dụng mới được nâng lên 45,576,923 VND, khép kín và sẵn sàng ứng vật tư mùa sau!');
     }
 }

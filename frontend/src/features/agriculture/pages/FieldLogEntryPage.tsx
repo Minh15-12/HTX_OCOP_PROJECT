@@ -19,6 +19,7 @@ import {
 import { FieldPlotSelectorCard, FieldPlotItem } from '../components/field/FieldPlotSelectorCard';
 import { FieldLogQuickForm } from '../components/field/FieldLogQuickForm';
 import { CorrectRejectedLogModal } from '../components/field/CorrectRejectedLogModal';
+import type { CorrectionSectionKey } from '../components/field/farmerCorrectionGuides';
 import { FieldRejectedAndGuideSection } from '../components/field/FieldRejectedAndGuideSection';
 import { fetchAllPlots, FarmPlot } from '@/services/farmPlotApi';
 import { fetchCropSeasons, CropSeason } from '@/services/cropSeasonApi';
@@ -27,6 +28,11 @@ import { useAuthStore } from '@/stores/authStore';
 import { useToast } from '@/components/ui/ToastNotification';
 import type { FarmingLog, FarmingLogPayload } from '@/types/agriculture';
 import { ACTIVITY_TYPES_META } from '@/types/agriculture';
+import {
+  formatVietnamDate,
+  getActivityFriendlyLabel,
+  getActivityIcon,
+} from '../components/field/fieldActivityConfig';
 import { getOfflineQueueAsync, syncOfflineQueue } from '../utils/offlineLogStorage';
 import { Wifi, WifiOff, RefreshCw } from 'lucide-react';
 
@@ -44,6 +50,7 @@ export const FieldLogEntryPage: React.FC = () => {
   const [isSyncingOffline, setIsSyncingOffline] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
   const [editingLogForCorrection, setEditingLogForCorrection] = useState<FarmingLog | null>(null);
+  const [correctionFocusSection, setCorrectionFocusSection] = useState<CorrectionSectionKey | undefined>(undefined);
 
   // Monitor network status & IndexedDB offline queue
   useEffect(() => {
@@ -94,7 +101,7 @@ export const FieldLogEntryPage: React.FC = () => {
 
   const isFarmer = useMemo(() => {
     const hasAdminRole = userRoles.some((r) =>
-      ['SYSTEM_ADMIN', 'HTX_OWNER', 'AGRICULTURE_OFFICER', 'HTX_STAFF', 'STOREKEEPER', 'ACCOUNTANT'].includes(r)
+      ['SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'AGRICULTURE_OFFICER', 'HTX_STAFF', 'STOREKEEPER', 'ACCOUNTANT'].includes(r)
     );
     if (hasAdminRole) return false;
     return userRoles.includes('HTX_MEMBER') || userRoles.includes('MEMBER') || !!user?.member_id;
@@ -286,22 +293,52 @@ export const FieldLogEntryPage: React.FC = () => {
     return { plotGpsLat: lat, plotGpsLng: lng, plotBoundary: boundary };
   }, [activeRawPlot]);
 
+  // Tập hợp ID các thửa đất được phân công trực tiếp cho xã viên hiện tại (nếu có liên kết member_id/member_code)
+  const directlyAssignedPlotIds = useMemo(() => {
+    if (!isFarmer || (!user?.member_id && !user?.member_code)) {
+      return new Set<string>();
+    }
+    const ids = new Set<string>();
+    rawPlots.forEach((p) => {
+      const assigned = p.assignments?.some(
+        (a) =>
+          (user?.member_id && a.member_id === user.member_id) ||
+          (user?.member_code && a.member_code === user.member_code)
+      );
+      if (assigned) ids.add(p.id);
+    });
+    return ids;
+  }, [rawPlots, isFarmer, user]);
+
+  // Kiểm tra quyền sửa/hủy 1 bản ghi:
+  // - Ngoại lệ quản lý/kỹ sư: được xử lý hỗ trợ trên toàn HTX.
+  // - Nông dân: CHỈ bản ghi do chính mình tạo (performed_by === user.id) hoặc thuộc thửa được phân công trực tiếp.
+  const canCurrentUserEditLog = useMemo(() => {
+    return (log: FarmingLog): boolean => {
+      if (isManagerOrOfficer) return true;
+      if (user?.id && log.performed_by === user.id) return true;
+      if (directlyAssignedPlotIds.has(log.plot_id)) return true;
+      return false;
+    };
+  }, [isManagerOrOfficer, user?.id, directlyAssignedPlotIds]);
+
   // Filter recent logs for selected plot (newest created_at first so newly submitted logs appear immediately)
   const recentLogs = useMemo(() => {
+    const visiblePool = isFarmer ? allLogs.filter((l) => canCurrentUserEditLog(l)) : allLogs;
     const base = selectedPlot
-      ? allLogs.filter((l) => l.plot_id === selectedPlot.id || l.plot_code === selectedPlot.plot_code)
-      : allLogs;
-    const pool = base.length > 0 ? base : allLogs;
+      ? visiblePool.filter((l) => l.plot_id === selectedPlot.id || l.plot_code === selectedPlot.plot_code)
+      : visiblePool;
+    const pool = base.length > 0 ? base : visiblePool;
     return [...pool]
       .sort((a, b) => (b.created_at || b.activity_date || '').localeCompare(a.created_at || a.activity_date || ''))
       .slice(0, 5);
-  }, [allLogs, selectedPlot]);
+  }, [allLogs, selectedPlot, isFarmer, canCurrentUserEditLog]);
 
-  // Các nhật ký bị từ chối thẩm định ICS cần giải trình/sửa lại trên toàn bộ thửa phụ trách
+  // Các nhật ký bị từ chối thẩm định ICS cần giải trình/sửa lại:
+  // Nông dân CHỈ thấy đúng phiếu thuộc trách nhiệm của mình (không bao giờ lẫn phiếu người khác).
   const rejectedLogs = useMemo(() => {
-    const plotIds = new Set(plots.map((p) => p.id));
-    return allLogs.filter((l) => l.status === 'REJECTED' && (plotIds.size === 0 || plotIds.has(l.plot_id)));
-  }, [allLogs, plots]);
+    return allLogs.filter((l) => l.status === 'REJECTED' && canCurrentUserEditLog(l));
+  }, [allLogs, canCurrentUserEditLog]);
 
   const handleFormSubmit = async (payload: FarmingLogPayload) => {
     setIsSubmitting(true);
@@ -328,13 +365,13 @@ export const FieldLogEntryPage: React.FC = () => {
         <div>
           <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-black text-emerald-800 border border-emerald-200">
             <Smartphone className="w-3.5 h-3.5" />
-            <span>Chế độ Tác nghiệp Hiện trường (Field Mobile Mode)</span>
+            <span>Ghi sổ nhanh tại ruộng</span>
           </div>
           <h1 className="mt-2 text-2xl font-black tracking-tight text-slate-900">
             Nhật Ký Canh Tác Ngoài Đồng
           </h1>
           <p className="mt-0.5 text-xs text-slate-500 font-medium">
-            Dành cho xã viên thao tác nhanh tại thửa đất • Tiêu chuẩn VietGAP TCVN 11892-1:2017 &amp; TCVN 12850:2019
+            4 bước ghi nhanh cho xã viên • Chuẩn VietGAP TCVN 11892-1:2017 &amp; Truy xuất TCVN 12850:2019
           </p>
         </div>
 
@@ -403,11 +440,12 @@ export const FieldLogEntryPage: React.FC = () => {
       <FieldRejectedAndGuideSection
         rejectedLogs={rejectedLogs}
         isManagerOrOfficer={isManagerOrOfficer}
-        onStartCorrection={(rl) => {
+        onStartCorrection={(rl, focusSection) => {
           const matchedPlot = plots.find((p) => p.id === rl.plot_id);
           if (matchedPlot) {
             setSelectedPlot(matchedPlot);
           }
+          setCorrectionFocusSection(focusSection);
           setEditingLogForCorrection(rl);
         }}
         onNavigateLogbook={() => navigate('/agriculture/logs')}
@@ -419,7 +457,7 @@ export const FieldLogEntryPage: React.FC = () => {
           <div className="flex items-center gap-2">
             <Sprout className="w-4 h-4 text-emerald-600" />
             <h2 className="text-sm font-black uppercase tracking-wider text-slate-900">
-              {isFarmer ? 'Thửa đất được phân công cho bạn' : 'Thửa đất đang canh tác'} ({plots.length})
+              1. {isFarmer ? 'Chọn thửa đất của bạn' : 'Chọn thửa đất đang canh tác'} ({plots.length})
             </h2>
           </div>
 
@@ -494,7 +532,7 @@ export const FieldLogEntryPage: React.FC = () => {
               )}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Hệ thống tự động kích hoạt chốt chặn an toàn PHI Guard khi phun thuốc BVTV
+              Hệ thống tự kiểm tra thuốc cấm, xung đột pha chung và ngày cách ly an toàn
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -539,6 +577,8 @@ export const FieldLogEntryPage: React.FC = () => {
             selectedPlotId={selectedPlot.id}
             selectedPlotCode={selectedPlot.plot_code}
             selectedSeasonId={selectedSeasonId}
+            plotAreaM2={selectedPlot.area_m2}
+            cropName={(activeSeason as any)?.crop_name || selectedPlot.crop_name}
             plotGpsLat={plotGpsLat}
             plotGpsLng={plotGpsLng}
             plotBoundary={plotBoundary}
@@ -551,6 +591,7 @@ export const FieldLogEntryPage: React.FC = () => {
               void getOfflineQueueAsync().then((q) => setOfflineCount(q.length));
             }}
             onSubmit={handleFormSubmit}
+            onNavigateHarvests={() => navigate('/agriculture/harvests')}
             isSubmitting={isSubmitting}
           />
         ) : (
@@ -595,16 +636,12 @@ export const FieldLogEntryPage: React.FC = () => {
                 >
                   <div className="flex items-start gap-3">
                     <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center shrink-0 text-lg shadow-2xs">
-                      {log.activity_type === 'LAND_PREPARATION' && '🚜'}
-                      {log.activity_type === 'FERTILIZATION' && '🌱'}
-                      {log.activity_type === 'SPRAYING' && '🛡️'}
-                      {log.activity_type === 'CARE' && '✂️'}
-                      {log.activity_type === 'HARVEST' && '🧺'}
+                      {getActivityIcon(log.activity_type)}
                     </div>
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className={`px-2 py-0.5 rounded-full text-[10.5px] font-black border ${meta.badgeClass}`}>
-                          {meta.label}
+                          {getActivityFriendlyLabel(log.activity_type, meta.label)}
                         </span>
                         <span className="font-mono text-xs font-bold text-slate-800">
                           {log.plot_code}
@@ -634,11 +671,23 @@ export const FieldLogEntryPage: React.FC = () => {
                       </div>
                       {log.items && log.items.length > 0 && (
                         <p className="text-[11px] font-semibold text-rose-900 mt-1 break-words">
-                          Phối trộn: {log.items.map((it) => `${it.material_name || it.item_name} (${it.quantity_applied} ${it.unit})`).join(' + ')}
+                          Thuốc phun: {log.items.map((it) => `${it.material_name || it.item_name} (${it.quantity_applied} ${it.unit})`).join(' + ')}
+                        </p>
+                      )}
+                      {log.pest_target && (
+                        <p className="text-[11px] font-semibold text-purple-900 mt-1 break-words">
+                          Thăm vườn: {log.pest_target}
+                          {log.pest_density ? ` (${log.pest_density})` : ''}
+                        </p>
+                      )}
+                      {log.biocontrol_agent_name && (
+                        <p className="text-[11px] font-semibold text-teal-900 mt-1 break-words">
+                          Thả thiên địch: {log.biocontrol_agent_name}
+                          {log.biocontrol_release_rate ? ` — ${log.biocontrol_release_rate}` : ''}
                         </p>
                       )}
                       <p className="text-xs text-slate-600 font-medium mt-1 line-clamp-1">
-                        {log.description || log.material_name || (log.items?.length ? 'Phun phối trộn theo quy trình VietGAP' : 'Không có ghi chú thêm')}
+                        {log.description || log.material_name || (log.items?.length ? 'Phun thuốc theo quy trình VietGAP' : 'Không có ghi chú thêm')}
                       </p>
                       {log.status === 'REJECTED' && log.rejection_reason && (
                         <p className="text-[11px] font-bold text-rose-700 mt-0.5">
@@ -648,7 +697,7 @@ export const FieldLogEntryPage: React.FC = () => {
                       <div className="mt-1 flex items-center gap-3 text-[11px] text-slate-400 font-medium">
                         <span className="inline-flex items-center gap-1">
                           <Calendar className="w-3 h-3" />
-                          <span>{log.activity_date}</span>
+                          <span>{formatVietnamDate(log.activity_date)}</span>
                         </span>
                         {log.gps_latitude && log.gps_longitude && (
                           <span className="inline-flex items-center gap-1 text-emerald-700">
@@ -678,7 +727,7 @@ export const FieldLogEntryPage: React.FC = () => {
                       </div>
                     )}
 
-                    {(log.status === 'REJECTED' || log.status === 'SUBMITTED') && (
+                    {(log.status === 'REJECTED' || log.status === 'SUBMITTED') && canCurrentUserEditLog(log) && (
                       <button
                         type="button"
                         onClick={() => setEditingLogForCorrection(log)}
@@ -698,8 +747,12 @@ export const FieldLogEntryPage: React.FC = () => {
 
       <CorrectRejectedLogModal
         isOpen={Boolean(editingLogForCorrection)}
-        onClose={() => setEditingLogForCorrection(null)}
+        onClose={() => {
+          setEditingLogForCorrection(null);
+          setCorrectionFocusSection(undefined);
+        }}
         log={editingLogForCorrection}
+        initialFocusSection={correctionFocusSection}
         onSuccess={() => {
           void queryClient.invalidateQueries({ queryKey: ['farming-logs'] });
           void queryClient.invalidateQueries({ queryKey: ['farmingLogsPendingSummary'] });

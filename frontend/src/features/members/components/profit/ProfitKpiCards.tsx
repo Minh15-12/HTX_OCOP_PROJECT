@@ -12,6 +12,25 @@ interface ProfitKpiCardsProps {
   apiPlans: any[];
 }
 
+export const getSurplusPlanStatusLabel = (status?: string): string => {
+  switch (status) {
+    case 'EXECUTED':
+    case 'DISTRIBUTED':
+      return 'Đã thực thi';
+    case 'APPROVED':
+      return 'Đã phê duyệt';
+    case 'SUBMITTED':
+    case 'PENDING_APPROVAL':
+      return 'Chờ duyệt';
+    case 'REJECTED':
+      return 'Bị từ chối';
+    case 'CANCELLED':
+      return 'Đã hủy';
+    default:
+      return 'Bản nháp';
+  }
+};
+
 export const ProfitKpiCards: React.FC<ProfitKpiCardsProps> = ({
   totalNetProfit,
   unallocatedCommonFundAmount,
@@ -32,22 +51,22 @@ export const ProfitKpiCards: React.FC<ProfitKpiCardsProps> = ({
             <Wallet className="w-4 h-4" />
           </div>
         </div>
-        <div className="text-xl font-black text-slate-900">{totalNetProfit.toLocaleString('vi-VN')} ₫</div>
+        <div className="text-xl font-black text-slate-900">{Math.round(totalNetProfit).toLocaleString('vi-VN')} ₫</div>
         <div className="text-[11px] font-bold text-emerald-600 flex items-center gap-1">
-          <ShieldCheck className="w-3.5 h-3.5" /> Khả dụng chia: {(totalNetProfit - unallocatedCommonFundAmount).toLocaleString('vi-VN')} ₫
+          <ShieldCheck className="w-3.5 h-3.5" /> Khả dụng chia: {Math.round(Math.max(0, totalNetProfit - unallocatedCommonFundAmount)).toLocaleString('vi-VN')} ₫
         </div>
       </div>
 
-      {/* Card 2: Quỹ chung không chia */}
+      {/* Card 2: Tổng Quỹ giữ lại */}
       <div className="bg-white border border-[#e7e9ec] p-4 rounded-2xl shadow-xs space-y-1">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold text-slate-400 uppercase">Quỹ chung không chia</span>
+          <span className="text-[11px] font-bold text-slate-400 uppercase">Trích lập các Quỹ HTX</span>
           <div className="w-8 h-8 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center">
             <Percent className="w-4 h-4" />
           </div>
         </div>
-        <div className="text-xl font-black text-purple-900">{unallocatedCommonFundAmount.toLocaleString('vi-VN')} ₫</div>
-        <div className="text-[11px] text-slate-500 font-semibold">Tối thiểu 5% thu nhập bên ngoài</div>
+        <div className="text-xl font-black text-purple-900">{Math.round(unallocatedCommonFundAmount).toLocaleString('vi-VN')} ₫</div>
+        <div className="text-[11px] text-slate-500 font-semibold">Quỹ chung không chia ≥ 5% (Điều 84)</div>
       </div>
 
       {/* Card 3: Chia thưởng dịch vụ */}
@@ -58,23 +77,23 @@ export const ProfitKpiCards: React.FC<ProfitKpiCardsProps> = ({
             <TrendingUp className="w-4 h-4" />
           </div>
         </div>
-        <div className="text-xl font-black text-blue-900">{patronageAmount.toLocaleString('vi-VN')} ₫</div>
+        <div className="text-xl font-black text-blue-900">{Math.round(patronageAmount).toLocaleString('vi-VN')} ₫</div>
         <div className="text-[11px] text-blue-600 font-semibold">Patronage Rebate theo doanh số</div>
       </div>
 
-      {/* Card 4: Đã chi trả thực tế */}
+      {/* Card 4: Đã chi trả / tái đầu tư thực tế */}
       <div className="bg-white border border-[#e7e9ec] p-4 rounded-2xl shadow-xs space-y-1">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold text-slate-400 uppercase">Đã chi trả thực tế</span>
+          <span className="text-[11px] font-bold text-slate-400 uppercase">Đã thực thi phân phối</span>
           <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
             <CheckCircle2 className="w-4 h-4" />
           </div>
         </div>
-        <div className="text-xl font-black text-emerald-800">{distributedProfitAmount.toLocaleString('vi-VN')} ₫</div>
+        <div className="text-xl font-black text-emerald-800">{Math.round(distributedProfitAmount).toLocaleString('vi-VN')} ₫</div>
         <div className="w-full bg-slate-100 rounded-full h-1.5 mt-1 overflow-hidden">
           <div
             className="bg-emerald-600 h-1.5 rounded-full transition-all"
-            style={{ width: `${distributedProfitPct}%` }}
+            style={{ width: `${Math.min(100, Math.max(0, distributedProfitPct))}%` }}
           />
         </div>
       </div>
@@ -92,21 +111,11 @@ export const ProfitKpiCards: React.FC<ProfitKpiCardsProps> = ({
           onChange={(e) => setSelectedPlanId(e.target.value)}
           className="w-full mt-1 bg-slate-50 border border-slate-200 rounded-xl px-2 py-1 text-xs font-bold text-slate-800 outline-none cursor-pointer focus:ring-2 focus:ring-emerald-500"
         >
-          {apiPlans.map((p) => {
-            const statusLabel =
-              p.status === 'EXECUTED' || p.status === 'DISTRIBUTED'
-                ? 'Đã thực thi'
-                : p.status === 'APPROVED'
-                ? 'Đã phê duyệt'
-                : p.status === 'PENDING_APPROVAL'
-                ? 'Chờ duyệt'
-                : 'Bản nháp';
-            return (
-              <option key={p.id} value={p.id}>
-                Năm {p.financial_year} — {p.plan_code} ({statusLabel})
-              </option>
-            );
-          })}
+          {apiPlans.map((p) => (
+            <option key={p.id} value={p.id}>
+              Năm {p.financial_year} — {p.plan_code} ({getSurplusPlanStatusLabel(p.status)})
+            </option>
+          ))}
         </select>
         {apiPlans.length > 1 && (
           <div className="flex items-center gap-1 mt-1.5 overflow-x-auto pt-0.5">
@@ -122,9 +131,9 @@ export const ProfitKpiCards: React.FC<ProfitKpiCardsProps> = ({
                       ? 'bg-emerald-600 text-white shadow-xs'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
-                  title={`${p.plan_code} (Niên độ ${p.financial_year})`}
+                  title={`${p.plan_code} (Niên độ ${p.financial_year} — ${getSurplusPlanStatusLabel(p.status)})`}
                 >
-                  Năm {p.financial_year} {p.status === 'EXECUTED' ? '✓' : ''}
+                  Năm {p.financial_year} {p.status === 'EXECUTED' ? '✓' : p.status === 'CANCELLED' ? '✕' : ''}
                 </button>
               );
             })}

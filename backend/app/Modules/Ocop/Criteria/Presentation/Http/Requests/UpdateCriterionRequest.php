@@ -14,6 +14,7 @@ class UpdateCriterionRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'code' => ['sometimes', 'string', 'max:100'],
             'name' => ['sometimes', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'max_score' => ['sometimes', 'numeric', 'min:0', 'max:100'],

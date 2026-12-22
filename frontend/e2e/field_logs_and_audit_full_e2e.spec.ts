@@ -221,32 +221,34 @@ test.describe.serial(
       await seasonSelect.selectOption(seasonId);
 
       // 3. Invalid Case — Fertigation EC vượt ngưỡng (>10) & pH vượt ngưỡng (>14)
+      await page.getByRole('button', { name: /Tưới nhỏ giọt/i }).first().click();
       const ecInput = page.locator('input[placeholder="2.20"]');
       await ecInput.fill('15');
       await page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' }).click();
-      await expect(page.locator('[role="alert"]')).toContainText('EC dung dịch tưới phải nằm trong khoảng từ 0 đến 10');
+      await expect(page.locator('[role="alert"]')).toContainText('Chỉ số EC nước tưới phải nằm trong khoảng từ 0 đến 10');
 
       await ecInput.fill('2.1');
       await page.locator('input[placeholder="6.00"]').fill('18');
       await page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' }).click();
-      await expect(page.locator('[role="alert"]')).toContainText('pH dung dịch phải nằm trong khoảng chuẩn hóa học từ 0 đến 14');
+      await expect(page.locator('[role="alert"]')).toContainText('Độ pH phải nằm trong khoảng từ 0 đến 14');
       await page.locator('input[placeholder="6.00"]').fill('6.0');
 
-      // 4. Chuyển sang Phun Thuốc BVTV (Tank-Mix) & kiểm tra các trường hợp không hợp lệ
-      await page.getByRole('button', { name: /Thuốc BVTV/i }).first().click();
-      await expect(page.getByText(/Thành phần Phối trộn Bình phun \(Tank-Mix\)/i)).toBeVisible();
+      // 4. Chuyển sang Phun thuốc sâu bệnh & kiểm tra các trường hợp không hợp lệ
+      await page.getByRole('radio', { name: /Phun thuốc sâu bệnh/i }).click();
+      await expect(page.getByRole('heading', { name: /Thuốc trừ sâu \/ bệnh đã phun/i })).toBeVisible();
+      await page.getByRole('button', { name: /Tự mua ngoài tiệm \(Nhập tay\)/i }).first().click();
 
       // Invalid: Bấm lưu khi chưa có GPS -> phải báo lỗi BR-FARM-003 GPS
-      const firstDrugNameInput = page.locator('input[placeholder="Tên thuốc thương mại..."]').nth(0);
+      const firstDrugNameInput = page.locator('input[placeholder*="VD: Radiant 60SC"]').nth(0);
       await firstDrugNameInput.fill(tankMixDrug1);
       await page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' }).click();
-      await expect(page.locator('[role="alert"]')).toContainText('bắt buộc phải có tọa độ GPS tại ruộng');
+      await expect(page.locator('[role="alert"]')).toContainText('bắt buộc bấm "Lấy vị trí tại ruộng"');
 
       // Lấy GPS tâm thửa test -> Bấm lưu khi thiếu Ảnh -> phải báo lỗi BR-FARM-003 Ảnh hiện trường
       await page.getByRole('button', { name: new RegExp(`Dùng GPS thửa ${testPlotCode}`) }).click();
-      await expect(page.getByText(/Trong ranh giới/i)).toBeVisible();
+      await expect(page.getByText(/Đúng trong thửa/i)).toBeVisible();
       await page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' }).click();
-      await expect(page.locator('[role="alert"]')).toContainText('bắt buộc phải chụp ít nhất 1 ảnh hiện trường');
+      await expect(page.locator('[role="alert"]')).toContainText('bắt buộc chụp ít nhất 1 ảnh');
 
       // Upload ảnh minh chứng PNG duy nhất
       const photoInput = page.locator('input[type="file"][accept="image/*"]').first();
@@ -255,19 +257,19 @@ test.describe.serial(
         mimeType: 'image/png',
         buffer: makeUniquePngBuffer(Number(UID) + 111),
       });
-      await expect(page.getByText(/Ảnh minh chứng hiện trường \(1\)/)).toBeVisible({ timeout: 5000 });
+      await expect(page.getByText(/Ảnh chụp tại ruộng \(1\)/)).toBeVisible({ timeout: 5000 });
 
       // Invalid: Hoạt chất cấm Thông tư 75/2025/TT-BNNMT (Chlorpyrifos Ethyl) -> cảnh báo & khóa nút nộp
-      const firstActiveInput = page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').nth(0);
+      const firstActiveInput = page.locator('input[placeholder*="VD: Abamectin"]').nth(0);
       await firstActiveInput.fill('Chlorpyrifos Ethyl');
-      await expect(page.getByText(/CẤM SỬ DỤNG \/ HOẠT CHẤT BỊ ĐÌNH CHỈ/i)).toBeVisible({ timeout: 10000 });
-      await expect(page.getByRole('button', { name: /Không thể lưu \(Chứa hoạt chất CẤM/i })).toBeDisabled();
+      await expect(page.getByText(/ĐÈN ĐỎ KHÓA: THUỐC BỊ CẤM/i)).toBeVisible({ timeout: 10000 });
+      await expect(page.getByRole('button', { name: /Không thể lưu \(Đang có thuốc BỊ CẤM\)/i })).toBeDisabled();
 
-      // 5. Hợp lệ: Phối trộn ĐỒNG THỜI 2 loại thuốc (Tank-Mix) + Thể tích nước + Nhóm IRAC/FRAC
-      await page.locator('input[placeholder="VD: 200"]').fill('200');
+      // 5. Hợp lệ: Phối trộn ĐỒNG THỜI 2 loại thuốc + Thể tích nước + Nhóm kháng thuốc
+      await page.locator('input[placeholder="VD: 200 lít"]').fill('200');
       await firstActiveInput.fill('Spinetoram');
       await expect(page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' })).toBeEnabled({ timeout: 10000 });
-      await page.locator('input[placeholder*="Nhóm IRAC/FRAC (VD: IRAC 5)"]').nth(0).fill('IRAC 5');
+      await page.locator('input[placeholder*="VD: IRAC 5"]').nth(0).fill('IRAC 5');
       // Phi = 3, qty = 120ml, lot = LOT-TM1
       const itemCards = page.locator('.p-3\\.5.rounded-xl.bg-white');
       await itemCards.nth(0).locator('input[type="number"]').nth(0).fill('3');
@@ -275,30 +277,31 @@ test.describe.serial(
       await itemCards.nth(0).locator('select').last().selectOption('ml');
       await itemCards.nth(0).locator('input[type="text"]').last().fill('LOT-TM1');
 
-      // Bấm "Thêm thuốc phối trộn"
-      await page.getByRole('button', { name: 'Thêm thuốc phối trộn' }).click();
-      await expect(page.getByText('Thành phần #2')).toBeVisible();
+      // Bấm "Pha thêm thuốc khác vào chung bình"
+      await page.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i }).click();
+      await expect(page.getByText('Thuốc #2')).toBeVisible();
+      await page.getByRole('button', { name: /Tự mua ngoài tiệm \(Nhập tay\)/i }).nth(1).click();
 
       // Invalid: Để trống tên thuốc #2 -> phải chặn submit
-      await page.locator('input[placeholder="Tên thuốc thương mại..."]').nth(1).fill('');
+      await page.locator('input[placeholder*="VD: Radiant 60SC"]').nth(1).fill('');
       await page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' }).click();
-      await expect(page.locator('[role="alert"]')).toContainText('Thành phần phối trộn #2 chưa có tên thuốc');
+      await expect(page.locator('[role="alert"]')).toContainText('Thuốc #2 chưa có tên thuốc');
 
       // Nhập đủ thuốc #2 với PHI = 7 ngày -> MAX(3, 7) = 7 ngày
-      await page.locator('input[placeholder="Tên thuốc thương mại..."]').nth(1).fill(tankMixDrug2);
-      await page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').nth(1).fill('Azoxystrobin');
-      await page.locator('input[placeholder*="Nhóm IRAC/FRAC (VD: IRAC 5)"]').nth(1).fill('FRAC 11');
+      await page.locator('input[placeholder*="VD: Radiant 60SC"]').nth(1).fill(tankMixDrug2);
+      await page.locator('input[placeholder*="VD: Abamectin"]').nth(1).fill('Azoxystrobin');
+      await page.locator('input[placeholder*="VD: IRAC 5"]').nth(1).fill('FRAC 11');
       await itemCards.nth(1).locator('input[type="number"]').nth(0).fill('7');
       await itemCards.nth(1).locator('input[type="number"]').nth(1).fill('100');
       await itemCards.nth(1).locator('select').last().selectOption('ml');
       await itemCards.nth(1).locator('input[type="text"]').last().fill('LOT-TM2');
 
-      // Xác nhận hiển thị MAX(PHI) = 7 ngày cho 2 thành phần
-      await expect(page.getByText(/Thời gian cách ly bình phun \(2 thành phần • MAX PHI\):/)).toBeVisible();
-      await expect(page.getByText(/7 ngày • Thu hoạch an toàn:/)).toBeVisible();
+      // Xác nhận hiển thị MAX(PHI) = 7 ngày cho 2 loại thuốc
+      await expect(page.getByText(/Ngày được phép hái bán an toàn \(2 loại thuốc\):/)).toBeVisible();
+      await expect(page.getByText(/Đợi 7 ngày • Từ ngày/)).toBeVisible();
 
       // Ghi chú công việc
-      await page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(`Phun trộn 2 thuốc phòng trừ tổng hợp E2E ${UID}`);
+      await page.locator('input[placeholder*="Phun sáng sớm"]').fill(`Phun trộn 2 thuốc phòng trừ tổng hợp E2E ${UID}`);
 
       // Mở Modal xem lại -> Xác nhận gửi & bắt ID từ API response
       await page.getByRole('button', { name: 'Kiểm tra & Nộp Nhật Ký' }).click();
@@ -317,7 +320,7 @@ test.describe.serial(
 
       // Xác nhận xuất hiện trong Lịch sử ghi chép gần nhất ngoài đồng với Tank-Mix (2 thuốc) & Chờ thẩm định
       await expect(page.getByText('Tank-Mix (2 thuốc)').first()).toBeVisible({ timeout: 10000 });
-      await expect(page.getByText(`Phối trộn: ${tankMixDrug1}`).first()).toBeVisible();
+      await expect(page.getByText(`Thuốc phun: ${tankMixDrug1}`).first()).toBeVisible();
       await expect(page.getByText(tankMixDrug2).first()).toBeVisible();
     });
 
@@ -418,16 +421,18 @@ test.describe.serial(
         mimeType: 'image/png',
         buffer: makeUniquePngBuffer(Number(UID) + 222),
       });
-      await modalForm.locator('input[placeholder="Tên thuốc thương mại..."]').nth(0).fill(tankMixDrugOffice1);
-      await modalForm.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').nth(0).fill('Chitosan');
+      await modalForm.getByRole('button', { name: /Tự mua ngoài tiệm \(Nhập tay\)/i }).first().click();
+      await modalForm.locator('input[placeholder*="VD: Radiant 60SC"]').nth(0).fill(tankMixDrugOffice1);
+      await modalForm.locator('input[placeholder*="VD: Abamectin"]').nth(0).fill('Chitosan');
       await modalForm.locator('.p-3\\.5.rounded-xl.bg-white').nth(0).locator('input[type="number"]').nth(0).fill('2');
-      await modalForm.getByRole('button', { name: 'Thêm thuốc phối trộn' }).click();
-      await expect(modalForm.getByText('Thành phần #2')).toBeVisible();
-      await modalForm.locator('input[placeholder="Tên thuốc thương mại..."]').nth(1).fill(tankMixDrugOffice2);
-      await modalForm.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').nth(1).fill('Azoxystrobin');
-      await modalForm.locator('input[placeholder*="Nhóm IRAC/FRAC (VD: IRAC 5)"]').nth(1).fill('FRAC 11');
+      await modalForm.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i }).click();
+      await expect(modalForm.getByText('Thuốc #2')).toBeVisible();
+      await modalForm.getByRole('button', { name: /Tự mua ngoài tiệm \(Nhập tay\)/i }).nth(1).click();
+      await modalForm.locator('input[placeholder*="VD: Radiant 60SC"]').nth(1).fill(tankMixDrugOffice2);
+      await modalForm.locator('input[placeholder*="VD: Abamectin"]').nth(1).fill('Azoxystrobin');
+      await modalForm.locator('input[placeholder*="VD: IRAC 5"]').nth(1).fill('FRAC 11');
       await modalForm.locator('.p-3\\.5.rounded-xl.bg-white').nth(1).locator('input[type="number"]').nth(0).fill('5');
-      await expect(modalForm.getByText(/5 ngày • Thu hoạch an toàn:/)).toBeVisible();
+      await expect(modalForm.getByText(/Đợi 5 ngày • Từ ngày/)).toBeVisible();
       await modalForm.getByRole('button', { name: 'Lưu Bản Ghi IPM / BVTV' }).click();
       await expect(page.locator('table').getByText(tankMixDrugOffice2).first()).toBeVisible({ timeout: 10000 });
 
@@ -453,9 +458,9 @@ test.describe.serial(
       // Sửa bản ghi Tank-Mix: nâng PHI món #2 từ 7 -> 10 ngày
       await rowTank.locator('button[title="Chỉnh sửa"]').click();
       const editModal = page.locator('.fixed form');
-      await expect(editModal.getByText('Thành phần #2')).toBeVisible();
+      await expect(editModal.getByText('Thuốc #2')).toBeVisible();
       await editModal.locator('.p-3\\.5.rounded-xl.bg-white').nth(1).locator('input[type="number"]').nth(0).fill('10');
-      await expect(editModal.getByText(/10 ngày • Thu hoạch an toàn:/)).toBeVisible();
+      await expect(editModal.getByText(/Đợi 10 ngày • Từ ngày/)).toBeVisible();
       await editModal.getByRole('button', { name: 'Lưu Thay Đổi' }).click();
       await expect(rowTank.getByText(/10 ngày/)).toBeVisible({ timeout: 10000 });
 

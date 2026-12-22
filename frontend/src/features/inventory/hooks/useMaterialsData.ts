@@ -85,9 +85,8 @@ export function useMaterialsData() {
 
   const canApproveStock = useMemo(
     () =>
-      userRoles.some((r) =>
-        ['SYSTEM_ADMIN', 'ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'STOREKEEPER', 'ACCOUNTANT'].includes(r)
-      ),
+      !userRoles.includes('SYSTEM_ADMIN') &&
+      userRoles.some((r) => ['HTX_OWNER', 'HTX_DIRECTOR', 'STOREKEEPER'].includes(r)),
     [userRoles]
   );
 
@@ -112,43 +111,80 @@ export function useMaterialsData() {
     setTimeout(() => setToast(null), 4000);
   };
 
+  const coopKey = activeCooperative?.id || 'default';
+
   const {
     data: items = [],
     isLoading: loadingItems,
     isError: errorItems,
     refetch: refetchItems,
   } = useQuery({
-    queryKey: ['materials'],
+    queryKey: ['materials', coopKey],
     queryFn: () => inventoryApi.getMaterials(),
   });
 
   const { data: receipts = [], isLoading: loadingReceipts, isError: errorReceipts } = useQuery({
-    queryKey: ['stockReceipts'],
+    queryKey: ['stockReceipts', coopKey],
     queryFn: () => inventoryApi.getStockReceipts(),
   });
 
-  const { data: movements = [] } = useQuery({
-    queryKey: ['stockMovements'],
-    queryFn: () => inventoryApi.getStockMovements(),
-  });
-
   const { data: issues = [], isLoading: loadingIssues, isError: errorIssues } = useQuery({
-    queryKey: ['stockIssues'],
+    queryKey: ['stockIssues', coopKey],
     queryFn: () => inventoryApi.getStockIssues(),
   });
 
+  // Derive combined IN/OUT movements locally instead of firing duplicate GET /stock-receipts & /stock-issues
+  const movements = useMemo<StockReceipt[]>(() => {
+    const mappedIssues: StockReceipt[] = issues.map((issue) => {
+      const firstLine = issue.lines?.[0];
+      const totalQty = (issue.lines || []).reduce(
+        (sum: number, l: any) => sum + (Number(l?.quantity) || 0),
+        0
+      );
+      return {
+        id: issue.issueCode || issue.id,
+        rawId: issue.id,
+        status: issue.status,
+        type: 'OUT',
+        itemId: firstLine?.materialId || firstLine?.material_id || '',
+        itemName: firstLine?.materialName || firstLine?.material_name || issue.purpose || 'Vật tư xuất kho',
+        qty: totalQty || Number(firstLine?.quantity) || 0,
+        unit: firstLine?.unit || '',
+        unitPrice: Number(firstLine?.unitPrice ?? firstLine?.unit_price) || 0,
+        totalAmount: issue.totalAmount,
+        warehouseId: issue.warehouseId,
+        warehouseName: issue.warehouseName,
+        lines: issue.lines,
+        date: issue.issueDate || '',
+        note: issue.note || issue.purpose || '',
+        person: issue.memberName || issue.creatorName || 'Thủ kho',
+        createdBy: issue.createdBy,
+        approvedBy: issue.approvedBy,
+        approverName: issue.approverName,
+        seasonId: issue.cropSeasonId,
+        seasonName: issue.cropSeasonName,
+        memberName: issue.memberName,
+      };
+    });
+
+    return [
+      ...receipts.map((r) => ({ ...r, type: 'IN' as const })),
+      ...mappedIssues,
+    ].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  }, [receipts, issues]);
+
   const { data: batches = [], isLoading: loadingBatches } = useQuery({
-    queryKey: ['materialBatches'],
+    queryKey: ['materialBatches', coopKey],
     queryFn: () => inventoryApi.getMaterialBatches(),
   });
 
   const { data: counts = [], isLoading: loadingCounts } = useQuery({
-    queryKey: ['stockCounts'],
+    queryKey: ['stockCounts', coopKey],
     queryFn: () => inventoryApi.getStockCounts(),
   });
 
   const { data: pendingSummary } = useQuery({
-    queryKey: ['inventoryPendingSummary'],
+    queryKey: ['inventoryPendingSummary', coopKey],
     queryFn: () => inventoryApi.getPendingSummary(),
     staleTime: 20000,
   });
@@ -283,7 +319,7 @@ export function useMaterialsData() {
 
         showToast(
           payload.autoSubmit
-            ? `Đã lập & gửi duyệt phiếu xuất kho [${created?.id}]! Thông báo đã gửi cho Thủ kho phê duyệt.`
+            ? `Đã lập & gửi duyệt phiếu xuất kho [${created?.id}]! Thông báo đã gửi tới người có thẩm quyền duyệt khác.`
             : `Đã lưu nháp phiếu xuất kho [${created?.id}].`
         );
       }
@@ -407,7 +443,7 @@ export function useMaterialsData() {
     handleSaveMaterial,
     handleStockMove,
     handleSubmitReceipt: (id: string) =>
-      runAction(id, () => inventoryApi.submitStockReceipt(id), 'Đã gửi duyệt phiếu nhập kho!', 'Không thể gửi duyệt phiếu nhập kho'),
+      runAction(id, () => inventoryApi.submitStockReceipt(id), 'Đã gửi duyệt phiếu nhập kho & gửi thông báo tới người duyệt khác!', 'Không thể gửi duyệt phiếu nhập kho'),
     handleApproveReceipt: (id: string) =>
       runAction(id, () => inventoryApi.approveStockReceipt(id), 'Đã phê duyệt phiếu nhập kho, cộng lô FEFO & hạch toán thành công!', 'Không thể phê duyệt phiếu nhập kho', true),
     handleDeleteReceipt: (id: string) =>
@@ -415,7 +451,7 @@ export function useMaterialsData() {
     handleCancelReceipt: (id: string) =>
       runAction(id, () => inventoryApi.cancelStockReceipt(id), 'Đã hủy phiếu nhập kho!', 'Không thể hủy phiếu nhập kho'),
     handleSubmitIssue: (id: string) =>
-      runAction(id, () => inventoryApi.submitStockIssue(id), 'Đã gửi duyệt phiếu xuất kho tới Thủ kho & Kế toán!', 'Không thể gửi duyệt phiếu xuất kho'),
+      runAction(id, () => inventoryApi.submitStockIssue(id), 'Đã gửi duyệt phiếu xuất kho & gửi thông báo tới người có thẩm quyền duyệt khác!', 'Không thể gửi duyệt phiếu xuất kho'),
     handleApproveIssue: (id: string) =>
       runAction(id, () => inventoryApi.approveStockIssue(id), 'Đã phê duyệt xuất kho, trừ lô FEFO & đồng bộ Công nợ/Sổ quỹ/BOM!', 'Không thể phê duyệt phiếu xuất kho', true),
     handleDeleteIssue: (id: string) =>
@@ -423,7 +459,7 @@ export function useMaterialsData() {
     handleCancelIssue: (id: string) =>
       runAction(id, () => inventoryApi.cancelStockIssue(id), 'Đã hủy phiếu xuất kho!', 'Không thể hủy phiếu xuất kho'),
     handleCompleteStockCount: (id: string) =>
-      runAction(id, () => inventoryApi.completeStockCount(id), 'Đã hoàn tất kiểm đếm thực tế! Sẵn sàng phê duyệt chốt sổ.', 'Không thể hoàn tất kiểm kê'),
+      runAction(id, () => inventoryApi.completeStockCount(id), 'Đã hoàn tất kiểm đếm thực tế & gửi thông báo tới người duyệt khác!', 'Không thể hoàn tất kiểm kê'),
     handleApproveStockCount: (id: string) =>
       runAction(id, () => inventoryApi.approveStockCount(id), 'Đã phê duyệt phiếu kiểm kê & cân bằng tồn kho/GL!', 'Không thể phê duyệt kiểm kê', true),
     handleDeleteStockCount: (id: string) =>

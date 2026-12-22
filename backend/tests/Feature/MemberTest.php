@@ -178,7 +178,8 @@ class MemberTest extends TestCase
     public function test_approve_member_transitions_from_draft_to_active(): void
     {
         $coop = $this->createCooperative();
-        $user = $this->createUserWithPermissions($coop, ['MEMBER.READ', 'MEMBER.UPDATE']);
+        $staff = $this->createUserWithPermissions($coop, ['MEMBER.READ', 'MEMBER.UPDATE']);
+        $approver = $this->createUserWithPermissions($coop, ['MEMBER.READ', 'MEMBER.UPDATE', 'MEMBER.APPROVE']);
 
         $member = MemberModel::create([
             'id' => (string) Str::uuid(),
@@ -189,7 +190,11 @@ class MemberTest extends TestCase
             'status' => 'DRAFT',
         ]);
 
-        $response = $this->actingAs($user, 'sanctum')->postJson("/api/v1/members/{$member->id}/approve");
+        // Staff with only MEMBER.UPDATE cannot approve member (M1 RBAC)
+        $this->actingAs($staff, 'sanctum')->postJson("/api/v1/members/{$member->id}/approve")
+            ->assertStatus(403);
+
+        $response = $this->actingAs($approver, 'sanctum')->postJson("/api/v1/members/{$member->id}/approve");
 
         $response->assertStatus(200);
         $response->assertJsonPath('data.status', 'ACTIVE');

@@ -309,8 +309,18 @@ class OcopEvidenceTest extends TestCase
             ]);
         $evidenceId = $uploadResp->json('data.id');
 
-        // Verify Evidence -> Status becomes VERIFIED
-        $verifyResp = $this->withHeaders($auth['headers'])
+        // Uploader cannot self-verify their own evidence (M1 SoD)
+        $this->withHeaders($auth['headers'])
+            ->postJson("/api/v1/ocop/evidences/{$evidenceId}/verify", [
+                'status' => 'VERIFIED',
+            ])
+            ->assertStatus(403)
+            ->assertJsonPath('error.code', 'FORBIDDEN_SELF_VERIFICATION');
+
+        // Independent reviewer can verify and reject (reset cached Sanctum guard between requests)
+        $this->app['auth']->forgetGuards();
+        $reviewer = $this->createAuthUser($auth['cooperative'], 'EVIDENCE_REVIEWER');
+        $verifyResp = $this->withHeaders($reviewer['headers'])
             ->postJson("/api/v1/ocop/evidences/{$evidenceId}/verify", [
                 'status' => 'VERIFIED',
             ]);
@@ -319,7 +329,7 @@ class OcopEvidenceTest extends TestCase
         $verifyResp->assertJsonPath('data.status', 'VERIFIED');
 
         // Reject Evidence -> Status becomes REJECTED
-        $rejectResp = $this->withHeaders($auth['headers'])
+        $rejectResp = $this->withHeaders($reviewer['headers'])
             ->postJson("/api/v1/ocop/evidences/{$evidenceId}/verify", [
                 'status' => 'REJECTED',
                 'reason' => 'Hình ảnh mờ, không rõ thông tin thành phần',

@@ -43,6 +43,7 @@ class CreateFarmingLogDTO extends BaseDTO
         public readonly bool $isExternalPurchase = false,
         public readonly ?string $materialName = null,
         public readonly bool $conflictAcknowledged = false,
-        public readonly ?string $conflictAcknowledgementNote = null
+        public readonly ?string $conflictAcknowledgementNote = null,
+        public readonly ?string $clientCapturedAt = null
     ) {}
 }

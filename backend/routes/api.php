@@ -45,6 +45,8 @@ use Modules\Ocop\Criteria\Presentation\Http\Controllers\CriteriaGroupController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\CriteriaVersionController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\CriterionController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\IndicatorController;
+use Modules\Ocop\Criteria\Presentation\Http\Controllers\MandatoryConditionController;
+use Modules\Ocop\Criteria\Presentation\Http\Controllers\ScoringRuleController;
 use Modules\Ocop\Dossier\Presentation\Http\Controllers\OcopApplicationController;
 use Modules\Ocop\Dossier\Presentation\Http\Controllers\SelfAssessmentController;
 use Modules\Ocop\Evaluation\Presentation\Http\Controllers\ConsolidatedResultController;
@@ -74,10 +76,14 @@ Route::middleware('throttle:public-trace')->group(function () {
     Route::get('/crops', [CropController::class, 'index'])->name('api.crops.public-index');
 });
 
-// Cryptographically Signed Evidence File Streaming (Protected via HMAC signature and expiration timestamp)
+// Cryptographically Signed Evidence & Field Log Attachment Streaming (Protected via HMAC signature and expiration timestamp)
 Route::get('/ocop/evidences/{id}/file-stream', [EvidenceController::class, 'fileStream'])
     ->name('api.ocop.evidences.file-stream')
     ->middleware('signed');
+
+Route::get('/farming-logs/attachments/{id}/file-stream', [FarmingLogController::class, 'attachmentStream'])
+    ->name('api.farming-logs.attachments.stream')
+    ->middleware('signed:relative');
 
 // Authentication Routes (Public / Protected)
 Route::prefix('auth')->group(function () {
@@ -211,6 +217,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     // Farming Log APIs (Section 16 of 12_API_SPECIFICATION.md & Improvements)
     Route::get('/farming-logs', [FarmingLogController::class, 'index'])->name('api.farming-logs.index');
     Route::get('/farming-logs/pending-summary', [FarmingLogController::class, 'pendingSummary'])->name('api.farming-logs.pending-summary');
+    Route::get('/farming-logs/member-issued-materials', [FarmingLogController::class, 'memberIssuedMaterials'])->name('api.farming-logs.member-issued-materials');
     Route::post('/farming-logs', [FarmingLogController::class, 'store'])->name('api.farming-logs.store');
     Route::get('/farming-logs/banned-pesticides', [FarmingLogController::class, 'bannedPesticides'])->name('api.farming-logs.banned-pesticides');
     Route::post('/farming-logs/check-compatibility', [FarmingLogController::class, 'checkCompatibility'])->name('api.farming-logs.check-compatibility');
@@ -241,20 +248,33 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/agrochemical-catalog/versions', [AgrochemicalCatalogController::class, 'versions'])->name('api.agrochem.versions.index');
     Route::post('/agrochemical-catalog/versions/import-preview', [AgrochemicalCatalogController::class, 'previewImport'])->name('api.agrochem.versions.preview');
     Route::post('/agrochemical-catalog/versions', [AgrochemicalCatalogController::class, 'createVersion'])->name('api.agrochem.versions.store');
+    Route::patch('/agrochemical-catalog/versions/{id}', [AgrochemicalCatalogController::class, 'updateVersion'])->name('api.agrochem.versions.update');
+    Route::delete('/agrochemical-catalog/versions/{id}', [AgrochemicalCatalogController::class, 'deleteVersion'])->name('api.agrochem.versions.destroy');
+    Route::post('/agrochemical-catalog/versions/{id}/ingredients', [AgrochemicalCatalogController::class, 'upsertVersionIngredient'])->name('api.agrochem.versions.ingredients.upsert');
+    Route::delete('/agrochemical-catalog/versions/{id}/ingredients/{ingredientId}', [AgrochemicalCatalogController::class, 'deleteVersionIngredient'])->name('api.agrochem.versions.ingredients.destroy');
+    Route::post('/agrochemical-catalog/versions/{id}/document', [AgrochemicalCatalogController::class, 'uploadVersionDocument'])->name('api.agrochem.versions.document.upload');
+    Route::get('/agrochemical-catalog/versions/{id}/document', [AgrochemicalCatalogController::class, 'downloadVersionDocument'])->name('api.agrochem.versions.document.download');
     Route::post('/agrochemical-catalog/versions/{id}/publish', [AgrochemicalCatalogController::class, 'publishVersion'])->name('api.agrochem.versions.publish');
+    Route::get('/agrochemical-catalog/versions/{id}/diff', [AgrochemicalCatalogController::class, 'versionDiff'])->name('api.agrochem.versions.diff');
+    Route::get('/agrochemical-catalog/warehouse-audit', [AgrochemicalCatalogController::class, 'warehouseAudit'])->name('api.agrochem.warehouse-audit');
     Route::get('/agrochemical-catalog/ingredients', [AgrochemicalCatalogController::class, 'ingredients'])->name('api.agrochem.ingredients.index');
     Route::post('/agrochemical-catalog/ingredients/promote', [AgrochemicalCatalogController::class, 'promoteIngredient'])->name('api.agrochem.ingredients.promote');
+    Route::patch('/agrochemical-catalog/ingredients/{id}', [AgrochemicalCatalogController::class, 'updateIngredient'])->name('api.agrochem.ingredients.update');
+    Route::delete('/agrochemical-catalog/ingredients/{id}', [AgrochemicalCatalogController::class, 'deactivateIngredient'])->name('api.agrochem.ingredients.deactivate');
     Route::get('/agrochemical-catalog/rules', [AgrochemicalCatalogController::class, 'rules'])->name('api.agrochem.rules.index');
     Route::post('/agrochemical-catalog/rules', [AgrochemicalCatalogController::class, 'createRule'])->name('api.agrochem.rules.store');
     Route::patch('/agrochemical-catalog/rules/{id}', [AgrochemicalCatalogController::class, 'toggleRule'])->name('api.agrochem.rules.toggle');
     Route::get('/agriculture/ics-policy', [AgrochemicalCatalogController::class, 'showIcsPolicy'])->name('api.agriculture.ics-policy.show');
+    Route::get('/agriculture/ics-policy/history', [AgrochemicalCatalogController::class, 'icsPolicyHistory'])->name('api.agriculture.ics-policy.history');
     Route::put('/agriculture/ics-policy', [AgrochemicalCatalogController::class, 'updateIcsPolicy'])->name('api.agriculture.ics-policy.update');
+    Route::post('/agriculture/ics-policy/recalculate-pending', [AgrochemicalCatalogController::class, 'recalculatePendingIcs'])->name('api.agriculture.ics-policy.recalculate');
 
     // Harvest & Lot APIs (Section 19 of 12_API_SPECIFICATION.md)
     Route::get('/harvests', [HarvestController::class, 'index'])->name('api.harvests.index');
     Route::post('/harvests', [HarvestController::class, 'store'])->name('api.harvests.store');
     Route::get('/harvests/harvest-window', [HarvestController::class, 'harvestWindow'])->name('api.harvests.harvest-window');
     Route::post('/harvests/settle-season', [HarvestController::class, 'settleSeason'])->middleware('idempotency')->name('api.harvests.settle-season');
+    Route::post('/harvests/settle-season-batch', [HarvestController::class, 'settleSeasonBatch'])->middleware('idempotency')->name('api.harvests.settle-season-batch');
     Route::get('/harvests/settlements', [HarvestController::class, 'listSettlements'])->name('api.harvests.settlements.index');
     Route::get('/harvests/{id}', [HarvestController::class, 'show'])->name('api.harvests.show');
     Route::patch('/harvests/{id}', [HarvestController::class, 'update'])->name('api.harvests.update');
@@ -352,8 +372,19 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     // TT 71/2024 Accounting Periods & Double-Entry General Journal APIs
     Route::get('/accounting-periods', [AccountingController::class, 'listPeriods'])->name('api.accounting-periods.index');
     Route::post('/accounting-periods', [AccountingController::class, 'storePeriod'])->name('api.accounting-periods.store');
+    Route::post('/accounting-periods/year-end-close', [AccountingController::class, 'yearEndClose'])->middleware('idempotency')->name('api.accounting-periods.year-end-close');
+    Route::get('/accounting-periods/{id}/pre-close-check', [AccountingController::class, 'preCloseCheck'])->name('api.accounting-periods.pre-close-check');
+    Route::get('/accounting-periods/{id}/balances', [AccountingController::class, 'periodBalances'])->name('api.accounting-periods.balances');
     Route::post('/accounting-periods/{id}/close', [AccountingController::class, 'closePeriod'])->middleware('idempotency')->name('api.accounting-periods.close');
+    Route::post('/accounting-periods/{id}/reopen', [AccountingController::class, 'reopenPeriod'])->middleware('idempotency')->name('api.accounting-periods.reopen');
+    Route::post('/accounting-periods/{id}/archive', [AccountingController::class, 'archivePeriod'])->middleware('idempotency')->name('api.accounting-periods.archive');
+    Route::get('/accounting-periods/{id}/archive/download', [AccountingController::class, 'downloadArchive'])->name('api.accounting-periods.archive.download');
     Route::get('/journal-entries', [AccountingController::class, 'listJournalEntries'])->name('api.journal-entries.index');
+
+    // TT 71/2024 Accounting Books (S05/S07 Cash & Bank Book, Account Ledger) & Season Financial Report
+    Route::get('/accounting-books/cash-book', [AccountingController::class, 'cashBookLedger'])->name('api.accounting-books.cash-book');
+    Route::get('/accounting-books/account-ledger', [AccountingController::class, 'accountLedger'])->name('api.accounting-books.account-ledger');
+    Route::get('/accounting-books/season-financial', [AccountingController::class, 'seasonFinancialSummary'])->name('api.accounting-books.season-financial');
 
     // Receivable / Payable APIs (Section 26 of 12_API_SPECIFICATION.md)
     Route::get('/receivable-payables/summary', [ReceivablePayableController::class, 'summary'])->name('api.receivable-payables.summary');
@@ -369,12 +400,19 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
 
     // Surplus Distribution Plan APIs (Section 28 of 12_API_SPECIFICATION.md)
     Route::get('/surplus-distribution-plans/preview', [SurplusDistributionController::class, 'preview'])->name('api.surplus.plans.preview');
+    Route::get('/surplus-distribution-plans/my-allocations', [SurplusDistributionController::class, 'myAllocations'])->name('api.surplus.plans.my-allocations');
     Route::get('/surplus-distribution-plans', [SurplusDistributionController::class, 'index'])->name('api.surplus.plans.index');
     Route::post('/surplus-distribution-plans', [SurplusDistributionController::class, 'store'])->name('api.surplus.plans.store');
     Route::get('/surplus-distribution-plans/{id}', [SurplusDistributionController::class, 'show'])->name('api.surplus.plans.show');
+    Route::put('/surplus-distribution-plans/{id}', [SurplusDistributionController::class, 'update'])->name('api.surplus.plans.update');
+    Route::post('/surplus-distribution-plans/{id}/recalculate', [SurplusDistributionController::class, 'recalculate'])->name('api.surplus.plans.recalculate');
     Route::post('/surplus-distribution-plans/{id}/submit', [SurplusDistributionController::class, 'submit'])->name('api.surplus.plans.submit');
     Route::post('/surplus-distribution-plans/{id}/approve', [SurplusDistributionController::class, 'approve'])->middleware('idempotency')->name('api.surplus.plans.approve');
+    Route::post('/surplus-distribution-plans/{id}/reject', [SurplusDistributionController::class, 'reject'])->name('api.surplus.plans.reject');
+    Route::post('/surplus-distribution-plans/{id}/cancel', [SurplusDistributionController::class, 'cancel'])->name('api.surplus.plans.cancel');
     Route::post('/surplus-distribution-plans/{id}/execute', [SurplusDistributionController::class, 'execute'])->middleware('idempotency')->name('api.surplus.plans.execute');
+    Route::post('/surplus-distribution-plans/{id}/resolution-document', [SurplusDistributionController::class, 'uploadResolutionDocument'])->name('api.surplus.plans.resolution.upload');
+    Route::get('/surplus-distribution-plans/{id}/resolution-document', [SurplusDistributionController::class, 'downloadResolutionDocument'])->name('api.surplus.plans.resolution.download');
 
     // OCOP Criteria Engine APIs (Section 29 of 12_API_SPECIFICATION.md)
     Route::get('/ocop/council-levels', [CouncilLevelController::class, 'index'])->name('api.ocop.council-levels.index');
@@ -386,20 +424,34 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::patch('/ocop/criteria-versions/{id}', [CriteriaVersionController::class, 'update'])->name('api.ocop.criteria-versions.update');
     Route::post('/ocop/criteria-versions/{id}/publish', [CriteriaVersionController::class, 'publish'])->name('api.ocop.criteria-versions.publish');
     Route::post('/ocop/criteria-versions/{id}/clone', [CriteriaVersionController::class, 'clone'])->name('api.ocop.criteria-versions.clone');
+    Route::post('/ocop/criteria-versions/{id}/archive', [CriteriaVersionController::class, 'archive'])->name('api.ocop.criteria-versions.archive');
+    Route::delete('/ocop/criteria-versions/{id}', [CriteriaVersionController::class, 'destroy'])->name('api.ocop.criteria-versions.destroy');
     Route::get('/ocop/criteria-versions/{versionId}/groups', [CriteriaGroupController::class, 'indexByVersion'])->name('api.ocop.criteria-versions.groups.index');
     Route::post('/ocop/criteria-versions/{versionId}/groups', [CriteriaGroupController::class, 'storeInVersion'])->name('api.ocop.criteria-versions.groups.store');
+    Route::patch('/ocop/criteria-groups/{id}', [CriteriaGroupController::class, 'update'])->name('api.ocop.criteria-groups.update');
+    Route::delete('/ocop/criteria-groups/{id}', [CriteriaGroupController::class, 'destroy'])->name('api.ocop.criteria-groups.destroy');
     Route::get('/ocop/criteria-groups/{groupId}/criteria', [CriterionController::class, 'indexByGroup'])->name('api.ocop.criteria-groups.criteria.index');
     Route::post('/ocop/criteria-groups/{groupId}/criteria', [CriterionController::class, 'storeInGroup'])->name('api.ocop.criteria-groups.criteria.store');
+    Route::patch('/ocop/criteria/{id}', [CriterionController::class, 'update'])->name('api.ocop.criteria.update');
+    Route::delete('/ocop/criteria/{id}', [CriterionController::class, 'destroy'])->name('api.ocop.criteria.destroy');
     Route::get('/ocop/criteria/{criterionId}/indicators', [IndicatorController::class, 'indexByCriterion'])->name('api.ocop.criteria.indicators.index');
     Route::post('/ocop/criteria/{criterionId}/indicators', [IndicatorController::class, 'storeInCriterion'])->name('api.ocop.criteria.indicators.store');
     Route::patch('/ocop/indicators/{id}', [IndicatorController::class, 'update'])->name('api.ocop.indicators.update');
-    Route::post('/ocop/criteria-versions/{id}/archive', [CriteriaVersionController::class, 'archive'])->name('api.ocop.criteria-versions.archive');
-    Route::delete('/ocop/criteria-versions/{id}', [CriteriaVersionController::class, 'destroy'])->name('api.ocop.criteria-versions.destroy');
+    Route::delete('/ocop/indicators/{id}', [IndicatorController::class, 'destroy'])->name('api.ocop.indicators.destroy');
     Route::patch('/ocop/criteria-versions/{versionId}/groups/{groupId}', [CriteriaGroupController::class, 'updateInVersion'])->name('api.ocop.criteria-versions.groups.update');
     Route::delete('/ocop/criteria-versions/{versionId}/groups/{groupId}', [CriteriaGroupController::class, 'destroyInVersion'])->name('api.ocop.criteria-versions.groups.destroy');
     Route::patch('/ocop/criteria-groups/{groupId}/criteria/{criterionId}', [CriterionController::class, 'updateInGroup'])->name('api.ocop.criteria-groups.criteria.update');
     Route::delete('/ocop/criteria-groups/{groupId}/criteria/{criterionId}', [CriterionController::class, 'destroyInGroup'])->name('api.ocop.criteria-groups.criteria.destroy');
-    Route::delete('/ocop/indicators/{id}', [IndicatorController::class, 'destroy'])->name('api.ocop.indicators.destroy');
+
+    // Quy tắc chấm điểm & điều kiện bắt buộc của phiên bản tiêu chí (Version Builder)
+    Route::get('/ocop/criteria-versions/{versionId}/scoring-rules', [ScoringRuleController::class, 'index'])->name('api.ocop.criteria-versions.scoring-rules.index');
+    Route::post('/ocop/criteria-versions/{versionId}/scoring-rules', [ScoringRuleController::class, 'store'])->name('api.ocop.criteria-versions.scoring-rules.store');
+    Route::patch('/ocop/scoring-rules/{id}', [ScoringRuleController::class, 'update'])->name('api.ocop.scoring-rules.update');
+    Route::delete('/ocop/scoring-rules/{id}', [ScoringRuleController::class, 'destroy'])->name('api.ocop.scoring-rules.destroy');
+    Route::get('/ocop/criteria-versions/{versionId}/mandatory-conditions', [MandatoryConditionController::class, 'index'])->name('api.ocop.criteria-versions.mandatory-conditions.index');
+    Route::post('/ocop/criteria-versions/{versionId}/mandatory-conditions', [MandatoryConditionController::class, 'store'])->name('api.ocop.criteria-versions.mandatory-conditions.store');
+    Route::patch('/ocop/mandatory-conditions/{id}', [MandatoryConditionController::class, 'update'])->name('api.ocop.mandatory-conditions.update');
+    Route::delete('/ocop/mandatory-conditions/{id}', [MandatoryConditionController::class, 'destroy'])->name('api.ocop.mandatory-conditions.destroy');
 
     // OCOP Application & Self-Assessment APIs (Section 30 of 12_API_SPECIFICATION.md)
     Route::get('/ocop/applications', [OcopApplicationController::class, 'index'])->name('api.ocop.applications.index');
@@ -410,7 +462,9 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/ocop/applications/{id}/self-assessments', [SelfAssessmentController::class, 'index'])->name('api.ocop.applications.self-assessments.index');
     Route::post('/ocop/applications/{id}/self-assessments', [SelfAssessmentController::class, 'store'])->name('api.ocop.applications.self-assessments.store');
     Route::post('/ocop/applications/{id}/ready-for-submission', [OcopApplicationController::class, 'readyForSubmission'])->name('api.ocop.applications.ready-for-submission');
-    Route::post('/ocop/applications/{id}/submit', [OcopApplicationController::class, 'submit'])->name('api.ocop.applications.submit');
+    Route::post('/ocop/applications/{id}/submit', [OcopApplicationController::class, 'submit'])
+        ->middleware('idempotency')
+        ->name('api.ocop.applications.submit');
     Route::post('/ocop/applications/{id}/sync-snapshots', [OcopApplicationController::class, 'syncSnapshots'])->name('api.ocop.applications.sync-snapshots');
     Route::patch('/ocop/applications/{id}/checklist', [OcopApplicationController::class, 'updateChecklist'])->name('api.ocop.applications.checklist');
     Route::get('/ocop/applications/{applicationId}/documents/export', [DocumentController::class, 'exportDocument'])
@@ -420,7 +474,9 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
 
     // OCOP Evidence Management APIs (Section 31 of 12_API_SPECIFICATION.md)
     Route::get('/ocop/evidences', [EvidenceController::class, 'index'])->name('api.ocop.evidences.index');
+    Route::get('/ocop/evidences/summary', [EvidenceController::class, 'summary'])->name('api.ocop.evidences.summary');
     Route::post('/ocop/evidences', [EvidenceController::class, 'store'])->name('api.ocop.evidences.store');
+    Route::put('/ocop/criteria-versions/{versionId}/evidence-checklist-schema', [EvidenceController::class, 'updateChecklistSchema'])->name('api.ocop.criteria-versions.evidence-schema.update');
     Route::get('/ocop/applications/{applicationId}/evidences', [EvidenceController::class, 'indexByApplication'])->name('api.ocop.applications.evidences.index');
     Route::post('/ocop/applications/{applicationId}/evidences', [EvidenceController::class, 'storeInApplication'])->name('api.ocop.applications.evidences.store');
     Route::post('/ocop/applications/{applicationId}/evidences/attach', [EvidenceController::class, 'attachFromVault'])->name('api.ocop.applications.evidences.attach');
@@ -440,6 +496,7 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/ocop/evaluation-sessions/{id}', [EvaluationSessionController::class, 'show'])->name('api.ocop.evaluation-sessions.show');
     Route::patch('/ocop/evaluation-sessions/{id}', [EvaluationSessionController::class, 'update'])->name('api.ocop.evaluation-sessions.update');
     Route::post('/ocop/evaluation-sessions/{id}/assignments', [EvaluationSessionController::class, 'assignEvaluators'])->name('api.ocop.evaluation-sessions.assignments.store');
+    Route::get('/ocop/evaluation-sessions/{id}/assignments', [EvaluationSessionController::class, 'listAssignments'])->name('api.ocop.evaluation-sessions.assignments.index');
     Route::get('/ocop/evaluation-sessions/{sessionId}/scores', [EvaluatorScoreController::class, 'index'])->name('api.ocop.evaluation-sessions.scores.index');
     Route::post('/ocop/evaluation-sessions/{sessionId}/scores', [EvaluatorScoreController::class, 'store'])->name('api.ocop.evaluation-sessions.scores.store');
     Route::post('/ocop/evaluation-scores/{id}/lock', [EvaluatorScoreController::class, 'lock'])->name('api.ocop.evaluation-scores.lock');
@@ -447,15 +504,21 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/ocop/evaluation-sessions/{id}/consolidation', [ConsolidatedResultController::class, 'show'])->name('api.ocop.evaluation-sessions.consolidation');
     Route::get('/ocop/decisions', [FinalDecisionController::class, 'index'])->name('api.ocop.decisions.index');
     Route::get('/ocop/applications/{applicationId}/decision', [FinalDecisionController::class, 'show'])->name('api.ocop.applications.decision.show');
-    Route::post('/ocop/applications/{applicationId}/approve', [FinalDecisionController::class, 'approve'])->name('api.ocop.applications.approve');
-    Route::post('/ocop/applications/{applicationId}/reject', [FinalDecisionController::class, 'reject'])->name('api.ocop.applications.reject');
+    Route::post('/ocop/applications/{applicationId}/approve', [FinalDecisionController::class, 'approve'])
+        ->middleware('idempotency')
+        ->name('api.ocop.applications.approve');
+    Route::post('/ocop/applications/{applicationId}/reject', [FinalDecisionController::class, 'reject'])
+        ->middleware('idempotency')
+        ->name('api.ocop.applications.reject');
 
     // Audit Query & Traceability APIs (Section 33 of 12_API_SPECIFICATION.md)
     Route::get('/audit-logs', [AuditLogController::class, 'index'])->name('api.audit-logs.index');
+    Route::get('/audit-logs/summary', [AuditLogController::class, 'summary'])->name('api.audit-logs.summary');
     Route::get('/audit-logs/verify/hash-chain', [AuditLogController::class, 'verifyHashChain'])->name('api.audit-logs.verify.hash-chain');
-    Route::get('/audit-logs/{id}', [AuditLogController::class, 'show'])->name('api.audit-logs.show');
+    Route::get('/audit-logs/trace/entity', [AuditLogController::class, 'traceEntity'])->name('api.audit-logs.trace.entity');
     Route::get('/audit-logs/trace/ocop/{applicationId}', [AuditLogController::class, 'traceOcop'])->name('api.audit-logs.trace.ocop');
     Route::get('/audit-logs/trace/member/{id}', [AuditLogController::class, 'traceMember'])->name('api.audit-logs.trace.member');
+    Route::get('/audit-logs/{id}', [AuditLogController::class, 'show'])->name('api.audit-logs.show');
 
     // Reports & Dashboard APIs (Section 34 of 12_API_SPECIFICATION.md)
     Route::get('/reports/dashboard', [ReportController::class, 'dashboard'])->name('api.reports.dashboard');

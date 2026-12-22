@@ -60,6 +60,9 @@ function buildFarmingLogBackendPayload(payload: Partial<FarmingLogPayload>): Rec
     ...(payload.conflict_acknowledgement_note !== undefined && {
       conflict_acknowledgement_note: payload.conflict_acknowledgement_note,
     }),
+    ...(payload.client_captured_at !== undefined && {
+      client_captured_at: payload.client_captured_at,
+    }),
   };
 
   return body;
@@ -85,6 +88,47 @@ function normalizeFarmingLogItem(log: any): FarmingLog {
     safe_harvest_date: log.safe_harvest_date || calculateSafeHarvestDate(log.activity_date, log.phi_days || 0),
     performer_name: log.performer_name || log.performed_by_name || 'Xã viên / Kỹ thuật viên',
   };
+}
+
+/**
+ * Resolve usable image URLs for a farming log from structured attachments first,
+ * falling back cleanly to normalized attachment_reference arrays or legacy { photo_url } objects.
+ */
+export function resolveFarmingLogPhotoUrls(
+  log?: Pick<FarmingLog, 'attachments' | 'attachment_reference'> | null
+): string[] {
+  if (!log) return [];
+
+  const fromAttachments = Array.isArray(log.attachments)
+    ? log.attachments.map((a) => a?.url).filter((u): u is string => typeof u === 'string' && u.trim() !== '')
+    : [];
+  if (fromAttachments.length > 0) {
+    return fromAttachments;
+  }
+
+  const raw = log.attachment_reference as any;
+  if (!raw) return [];
+  if (typeof raw === 'string') {
+    const val = raw.trim();
+    return val && (val.startsWith('http') || val.startsWith('/') || val.startsWith('data:')) ? [val] : [];
+  }
+  if (!Array.isArray(raw) && typeof raw === 'object' && typeof raw.photo_url === 'string') {
+    const val = raw.photo_url.trim();
+    return val ? [val] : [];
+  }
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item: any) =>
+        typeof item === 'string'
+          ? item.trim()
+          : typeof item === 'object' && item !== null
+            ? String(item.url || item.photo_url || item.data || '').trim()
+            : ''
+      )
+      .filter((u) => u !== '' && (u.startsWith('http') || u.startsWith('/') || u.startsWith('data:')));
+  }
+
+  return [];
 }
 
 function extractPagedRows(res: any): { rows: any[]; lastPage: number } {
@@ -137,6 +181,46 @@ export async function fetchFarmingLogs(params?: {
   }
 
   return combined.map(normalizeFarmingLogItem);
+}
+
+export interface MemberIssuedMaterial {
+  issue_id: string;
+  issue_code: string;
+  issue_date?: string | null;
+  member_id?: string | null;
+  crop_season_id?: string | null;
+  material_id: string;
+  material_sku: string;
+  material_name: string;
+  material_category: string;
+  unit: string;
+  usage_unit: string;
+  conversion_factor: number;
+  batch_id?: string | null;
+  batch_number?: string | null;
+  expired_at?: string | null;
+  days_until_expiry?: number | null;
+  is_expired: boolean;
+  issued_quantity: number;
+  issued_usage_quantity: number;
+  used_usage_quantity: number;
+  remaining_usage_quantity: number;
+  active_ingredient_id?: string | null;
+  active_ingredient?: string | null;
+  phi_days: number;
+  formulation?: string | null;
+  dosage?: string | null;
+  regulatory_status: string;
+  is_biocontrol_agent: boolean;
+}
+
+export async function fetchMemberIssuedMaterials(params?: {
+  crop_season_id?: string;
+  plot_id?: string;
+}): Promise<MemberIssuedMaterial[]> {
+  const res: any = await apiClient.get('/farming-logs/member-issued-materials', { params });
+  const data = res?.data?.data ?? res?.data ?? [];
+  return Array.isArray(data) ? data : [];
 }
 
 /**
@@ -206,7 +290,7 @@ export async function deleteFarmingLog(id: string): Promise<boolean> {
  */
 export async function verifyFarmingLog(
   id: string,
-  params?: { is_compliant?: boolean; notes?: string } | string
+  params?: { is_compliant?: boolean; notes?: string; dismissed_checks?: string[] } | string
 ): Promise<FarmingLog> {
   const payload = typeof params === 'string' ? { notes: params } : params || {};
   const response = await apiClient.post<{ data: FarmingLog }>(`/farming-logs/${id}/verify`, payload);
@@ -264,6 +348,11 @@ export interface FarmingLogsPendingSummary {
   latest_pending_id?: string | null;
   latest_plot_code?: string | null;
   latest_pending_at?: string | null;
+  pending_by_season?: Array<{
+    crop_season_id: string;
+    crop_season_name: string;
+    pending_count: number;
+  }>;
 }
 
 export async function fetchFarmingLogsPendingSummary(): Promise<FarmingLogsPendingSummary> {

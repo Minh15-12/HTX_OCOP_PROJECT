@@ -235,7 +235,7 @@ test.describe.serial(
       await expect(guideBtn).toBeVisible();
       await guideBtn.click();
       await expect(page.getByText('Bước 1: Chọn đúng thửa đất')).toBeVisible();
-      await expect(page.getByText('Bước 2: Chọn thuốc & kiểm tra bình pha')).toBeVisible();
+      await expect(page.getByText(/Bước 2: Chọn việc & xem đèn an toàn/i)).toBeVisible();
       await expect(page.getByText('Bước 3: Chụp ảnh nhãn & Bấm Gửi')).toBeVisible();
 
       // 3. Chọn thửa đang cách ly PHI (PLOT-TT-XV001-01) -> kiểm tra cảnh báo PHI cam hiện ra rõ ràng
@@ -244,6 +244,30 @@ test.describe.serial(
       await quarantinePlotBtn.click();
       await expect(page.getByText(/Cảnh báo cách ly PHI trên thửa PLOT-TT-XV001-01/i)).toBeVisible();
       await expect(page.getByText(/khóa ghi nhận Thu hoạch/i)).toBeVisible();
+
+      // 3b. Xác minh đúng 9 công việc chuẩn (không trùng lặp) & form đổi động theo từng việc
+      const activityRadios = page.getByRole('radiogroup', { name: 'Chọn hoạt động ngoài ruộng' }).getByRole('radio');
+      expect(await activityRadios.count()).toBe(9);
+
+      // Chuyển sang Bón phân: mặc định ẩn EC/pH khi chọn Bón gốc, mở ra khi chọn Tưới nhỏ giọt
+      await page.getByRole('radio', { name: /Bón phân/i }).click();
+      await expect(page.getByRole('heading', { name: 'Thông tin bón phân' })).toBeVisible();
+      await expect(page.getByText('Độ dinh dưỡng nước tưới (EC)')).toBeHidden();
+      await page.getByRole('button', { name: /Tưới nhỏ giọt/i }).first().click();
+      await expect(page.getByText('Độ dinh dưỡng nước tưới (EC)')).toBeVisible();
+
+      // Chuyển sang Thăm vườn & Sâu bệnh -> hiện form chọn sâu bệnh nhanh
+      await page.getByRole('radio', { name: /Thăm vườn & Sâu bệnh/i }).click();
+      await expect(page.getByRole('button', { name: /Vườn khỏe, chưa thấy sâu bệnh/i })).toBeVisible();
+
+      // Chuyển sang Thả thiên địch -> gọi check-compatibility (200) không báo lỗi 422 và hiện khung kiểm tra 21 ngày
+      const bioCompatPromise = page.waitForResponse(
+        (r) => r.url().includes('/farming-logs/check-compatibility') && r.request().method() === 'POST'
+      );
+      await page.getByRole('radio', { name: /Thả thiên địch/i }).click();
+      const bioCompatRes = await bioCompatPromise;
+      expect(bioCompatRes.status()).toBe(200);
+      await expect(page.getByRole('heading', { name: /Thông tin thả thiên địch/i })).toBeVisible();
 
       // 4. Mở Modal Sửa & Gửi lại từ banner đầu trang -> kiểm tra chip lý do nhanh ở cả 2 tab CORRECT & VOID
       await rejectedBanner.getByRole('button', { name: /Sửa & Gửi lại ngay/i }).first().click();
@@ -261,24 +285,28 @@ test.describe.serial(
       await page.getByRole('button', { name: 'Đóng' }).first().click();
       await expect(page.getByText(/Nguyên tắc VietGAP/i)).toBeHidden();
 
-      // 5. Form Tank-Mix ngoài đồng: kiểm tra ĐỎ (CRITICAL_CONFLICT), VÀNG (CAUTION + W-A-L-E-S), CẤM (PROHIBITED)
-      await page.getByRole('button', { name: /Thuốc BVTV/i }).first().click();
-      await expect(page.getByText(/Thành phần Phối trộn Bình phun \(Tank-Mix\) • Tự kiểm tra thuốc cấm & xung đột/i)).toBeVisible();
+      // 5. Form Phun thuốc ngoài đồng: kiểm tra bảng đèn giao thông (chờ, ĐỎ, VÀNG + thứ tự 1-2-3, CẤM)
+      await page.getByRole('radio', { name: /Phun thuốc sâu bệnh/i }).click();
+      await expect(page.getByText(/Kiểm tra An toàn Bình thuốc/i)).toBeVisible();
 
-      // Thêm dòng thứ 2 để phối trộn 2 hoạt chất
-      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
-      const activeIngredientInputs = page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]');
+      // Thêm dòng thứ 2 để pha chung 2 thuốc và chuyển sang chế độ Tự mua ngoài tiệm (Nhập tay)
+      await page.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i }).click();
+      const externalTabBtns = page.getByRole('button', { name: /Tự mua ngoài tiệm \(Nhập tay\)/i });
+      await externalTabBtns.nth(0).click();
+      await externalTabBtns.nth(1).click();
+
+      const activeIngredientInputs = page.locator('input[placeholder*="VD: Abamectin"]');
       expect(await activeIngredientInputs.count()).toBeGreaterThanOrEqual(2);
 
       // 5a: Xung đột MỨC ĐỎ (Copper Hydroxide + Trichoderma) + kiểm tra mở TankMixConflictModal
-      const materialNameInputs = page.locator('input[placeholder*="Tên thuốc thương mại"]');
+      const materialNameInputs = page.locator('input[placeholder*="VD: Radiant 60SC"]');
       await materialNameInputs.nth(0).fill('Norshield 86.2WG');
       await materialNameInputs.nth(1).fill('Trichoderma Bio-VT');
       await activeIngredientInputs.nth(0).fill('Copper Hydroxide');
       await activeIngredientInputs.nth(1).fill('Trichoderma');
-      await expect(page.getByText(/XUNG ĐỘT NGHIÊM TRỌNG \(MỨC ĐỎ\)/i)).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText(/ĐÈN ĐỎ NGUY HIỂM: KHÔNG ĐƯỢC PHA CHUNG BÌNH/i)).toBeVisible({ timeout: 10000 });
       await expect(page.getByText('Hướng dẫn xử lý cho bà con:')).toBeVisible();
-      await expect(page.getByText(/tách ra phun làm 2 lần\/2 ngày riêng/i)).toBeVisible();
+      await expect(page.getByRole('button', { name: /Chưa pha — Tách làm 2 bình riêng/i })).toBeVisible();
 
       await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
       await page.locator('input[type="file"]').first().setInputFiles({
@@ -293,28 +321,27 @@ test.describe.serial(
       await expect(page.getByRole('button', { name: /Xác nhận Đã Phun & Mở Test KCS/i })).toBeVisible();
       await page.getByRole('button', { name: 'Đóng', exact: true }).first().click();
 
-      // 5b: Lưu ý MỨC VÀNG + Thứ tự W-A-L-E-S (Emamectin benzoate WG + Petroleum Oil EC)
+      // 5b: Lưu ý MỨC VÀNG + Thứ tự đổ thuốc vào bình đánh số 1 -> 2
       await activeIngredientInputs.nth(0).fill('Emamectin benzoate');
       await activeIngredientInputs.nth(1).fill('Petroleum Oil');
-      await expect(page.getByText(/LƯU Ý PHỐI TRỘN \(MỨC VÀNG\)/i)).toBeVisible({ timeout: 10000 });
-      await expect(page.getByText(/Jar Test/i).first()).toBeVisible();
-      await expect(page.getByText(/Thứ tự hòa thuốc chuẩn W-A-L-E-S/i)).toBeVisible();
-      await expect(page.getByText(/W: Cốm hòa nước • A: Bột thấm nước • L: Sữa\/Lỏng • E: Nhũ dầu • S: Bám dính/)).toBeVisible();
+      await expect(page.getByText(/ĐÈN VÀNG LƯU Ý: CẦN PHA THỬ TRƯỚC/i)).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText(/pha thử 1 ít trong ca nước sạch/i)).toBeVisible();
+      await expect(page.getByText(/Thứ tự đổ thuốc vào bình/i)).toBeVisible();
 
-      // 5c: Thuốc CẤM SỬ DỤNG (Chlorpyrifos Ethyl) -> hiện cảnh báo CẤM + nút hướng dẫn + khóa submit
+      // 5c: Thuốc CẤM SỬ DỤNG (Chlorpyrifos Ethyl) -> hiện đèn đỏ khóa + nút xóa nhanh + khóa submit
       await activeIngredientInputs.nth(0).fill('Chlorpyrifos Ethyl');
-      await expect(page.getByText(/CẤM SỬ DỤNG \/ HOẠT CHẤT BỊ ĐÌNH CHỈ/i)).toBeVisible({ timeout: 10000 });
-      await expect(page.getByText(/Bấm nút xóa \(×\) ở dòng thuốc bị cấm/i)).toBeVisible();
-      const disabledSubmitBtn = page.getByRole('button', { name: /Không thể lưu \(Chứa hoạt chất CẤM/i });
+      await expect(page.getByText(/ĐÈN ĐỎ KHÓA: THUỐC BỊ CẤM/i)).toBeVisible({ timeout: 10000 });
+      await expect(page.getByRole('button', { name: /Xóa thuốc bị cấm khỏi bình ngay/i })).toBeVisible();
+      const disabledSubmitBtn = page.getByRole('button', { name: /Không thể lưu \(Đang có thuốc BỊ CẤM\)/i });
       await expect(disabledSubmitBtn).toBeDisabled();
 
       // 6. Test tạo mới + Hủy mềm thực tế bằng tài khoản xavien01 rồi kiểm tra cache tự refresh (không chạm 12 demo logs)
       const activePlotBtnC2 = page.getByRole('button', { name: /PLOT-TT-XV003-01/i }).first();
       await activePlotBtnC2.click();
-      await page.getByRole('button', { name: /Dinh dưỡng & Tưới Fertigation/i }).first().click();
+      await page.getByRole('radio', { name: /Bón phân/i }).click();
       await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
       const uniqueDesc = `E2E Kiểm thử tạo & hủy nhanh ${Date.now()}`;
-      await page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(uniqueDesc);
+      await page.locator('input[placeholder*="Bón lót phân hữu cơ"]').fill(uniqueDesc);
 
       // Attach unique valid image via file input
       const fileInput = page.locator('input[type="file"]').first();
@@ -437,12 +464,13 @@ test.describe.serial(
       await page.getByRole('button', { name: /Luồng Vàng \(Cần rà soát\)/i }).click();
       await expect(page.getByLabel('Lọc theo trạng thái ICS')).toHaveValue('SUBMITTED');
       await expect(page.getByText(new RegExp(`Đang hiển thị\\s*${mainSeasonTierCounts.yellowPending}\\s*/\\s*${mainActiveSeasonLogsCount}`, 'i'))).toBeVisible();
-      expect(await page.locator('tbody tr').count()).toBe(mainSeasonTierCounts.yellowPending);
+      expect(await page.locator('tbody tr').count()).toBe(Math.min(10, mainSeasonTierCounts.yellowPending));
 
-      // 5. Click 🟢 Luồng Xanh inside IcsRiskLaneBar -> count matches 100%!
-      await page.getByRole('button', { name: /Luồng Xanh \(Chuẩn duyệt lô\)/i }).click();
+      // 5. Click 🟢 Luồng Xanh inside IcsRiskLaneBar -> count matches 100%, và KHÔNG còn nút duyệt lô tắt 15%
+      await page.getByRole('button', { name: /Luồng Xanh \(Ưu tiên thấp\)/i }).click();
       await expect(page.getByLabel('Lọc theo trạng thái ICS')).toHaveValue('SUBMITTED');
       await expect(page.getByText(new RegExp(`Đang hiển thị\\s*${mainSeasonTierCounts.greenPending}\\s*/\\s*${mainActiveSeasonLogsCount}`, 'i'))).toBeVisible();
+      await expect(page.getByRole('button', { name: /Duyệt Lô Luồng Xanh|Duyệt nhanh Luồng Xanh/i })).toHaveCount(0);
 
       // 6. Click ❌ Đã trả về in HeaderBar -> shows ALL REJECTED rows with full non-truncated text!
       await rejectedHeaderPill.click();
@@ -451,7 +479,7 @@ test.describe.serial(
 
       // 7. Click "Mở Soát Nhanh 2 Cột (Đỏ → Vàng)" -> inspect Red & Yellow cases in Split-View
       await page.getByRole('button', { name: /Mở Soát Nhanh 2 Cột/i }).click();
-      await expect(page.getByText(new RegExp(`Hàng đợi Hậu kiểm \\(${mainSeasonTierCounts.pending}\\)`))).toBeVisible();
+      await expect(page.getByText(new RegExp(`Hàng đợi Hậu kiểm \\(${mainSeasonTierCounts.pending}(/${mainSeasonTierCounts.pending})?\\)`))).toBeVisible();
 
       // Verify first queue item is RED (priority sorting: RED -> YELLOW -> GREEN)
       const firstQueueBadge = page.locator('button', { hasText: 'RED' }).first();
@@ -473,12 +501,12 @@ test.describe.serial(
       expect(foundDupPhotoWarning).toBeTruthy();
 
       // Inspect queue item with unknown external pesticide GoldMancozeb 80WP (seeded on plotB: PLOT-TT-XV001-02 or similar YELLOW)
-      const extQueueItem = page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i }).first();
+      const extQueueItem = page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Phun thuốc sâu bệnh|Thuốc BVTV/i }).first();
       await expect(extQueueItem).toBeVisible();
-      const extCount = await page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i }).count();
+      const extCount = await page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Phun thuốc sâu bệnh|Thuốc BVTV/i }).count();
       let foundUnknownPromo = false;
       for (let idx = 0; idx < extCount; idx += 1) {
-        await page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i }).nth(idx).click();
+        await page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Phun thuốc sâu bệnh|Thuốc BVTV/i }).nth(idx).click();
         await page.waitForTimeout(400);
         if ((await page.getByText(/GoldMancozeb 80WP/i).count()) > 0) {
           foundUnknownPromo = true;
@@ -488,12 +516,10 @@ test.describe.serial(
       }
       expect(foundUnknownPromo).toBeTruthy();
 
-      // 8. Click "Duyệt Lô Luồng Xanh" in HeaderBar -> verify Batch Verify modal opens cleanly with eligible Green logs
-      await page.getByRole('button', { name: new RegExp(`Duyệt Lô Luồng Xanh \\(${mainSeasonTierCounts.greenPending}\\)`, 'i') }).click();
-      await expect(page.getByText(/Duyệt Nhanh Có Kiểm Soát \(Luồng Xanh\)/i)).toBeVisible({ timeout: 10000 });
-      await expect(page.getByRole('button', { name: /Ký Duyệt Lô \(\d+ bản ghi\)/i })).toBeVisible();
-      await page.getByRole('button', { name: 'Hủy', exact: true }).click();
-      await expect(page.getByText(/Duyệt Nhanh Có Kiểm Soát \(Luồng Xanh\)/i)).toBeHidden();
+      // 8. Chuyển sang tab Xanh ngay trong Split-View -> Phiếu Luồng Xanh vẫn phải hiển thị ĐẦY ĐỦ 4 phần không rút gọn!
+      await page.getByRole('button', { name: new RegExp(`^Xanh \\(${mainSeasonTierCounts.greenPending}\\)$`) }).click();
+      await expect(page.getByText(/4\. Ghi chú nông dân đã viết ngoài đồng/i)).toBeVisible({ timeout: 8000 });
+      await expect(page.getByText(/Kỹ sư vẫn cần đọc trực tiếp nội dung & ảnh bên dưới trước khi bấm Phê chuẩn/i)).toBeVisible();
     });
 
     test('C4: Vòng đời Thực chiến khép kín (SoD admin_htx → Nông dân gửi Xanh + Thuốc ngoài DM Vàng → ICS Từ chối → Nông dân Sửa & Gửi lại v1 → ICS Duyệt đơn + Duyệt Lô khóa Spot-Check)', async ({
@@ -532,9 +558,9 @@ test.describe.serial(
         }
 
         // 1a. Phiếu A (CARE - Luồng Xanh)
-        await s1.page.getByRole('button', { name: /Chăm sóc & Tỉa cành/i }).first().click();
+        await s1.page.getByRole('radio', { name: /Chăm sóc & Tỉa cành/i }).click();
         await s1.page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
-        await s1.page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(descGreen);
+        await s1.page.locator('input[placeholder*="Tỉa nhánh phụ"]').fill(descGreen);
         await s1.page.locator('input[type="file"]').first().setInputFiles({
           name: `c4_green_${uid}.png`,
           mimeType: 'image/png',
@@ -555,12 +581,12 @@ test.describe.serial(
         if ((await seasonDropdown.count()) > 0) {
           await seasonDropdown.selectOption(mainActiveSeasonId).catch(() => {});
         }
-        await s1.page.getByRole('button', { name: /Thuốc BVTV/i }).first().click();
-        await s1.page.locator('input[placeholder*="Tên thuốc thương mại"]').first().fill(extDrugName);
-        await s1.page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').first().fill(`HoatChatLa_${uid}`);
-        await s1.page.getByLabel(/Thuốc tự mua ngoài HTX/i).check();
+        await s1.page.getByRole('radio', { name: /Phun thuốc sâu bệnh/i }).click();
+        await s1.page.getByRole('button', { name: /Tự mua ngoài tiệm \(Nhập tay\)/i }).first().click();
+        await s1.page.locator('input[placeholder*="VD: Radiant 60SC"]').first().fill(extDrugName);
+        await s1.page.locator('input[placeholder*="VD: Abamectin"]').first().fill(`HoatChatLa_${uid}`);
         await s1.page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
-        await s1.page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(descYellow);
+        await s1.page.locator('input[placeholder*="Phun sáng sớm"]').fill(descYellow);
         await s1.page.locator('input[type="file"]').first().setInputFiles({
           name: `c4_yellow_${uid}.png`,
           mimeType: 'image/png',
@@ -577,20 +603,17 @@ test.describe.serial(
         await s1.context.close();
       }
 
-      // Step 2: admin_htx kiểm tra SoD trong Duyệt Lô Luồng Xanh (không hiện phiếu do chính Nguyễn Văn Phú tự tạo!)
+      // Step 2: admin_htx xác nhận KHÔNG còn nút duyệt tắt lô 15% và Phiếu A (Luồng Xanh) hiện đủ 4 phần trong Soát Nhanh 2 Cột
       const s2 = await openAs('admin_htx');
       try {
         await s2.page.goto('/agriculture/logs');
         await expect(s2.page.locator('main select').first()).toHaveValue(mainActiveSeasonId, { timeout: 15000 });
-        await s2.page.getByRole('button', { name: /Duyệt Lô Luồng Xanh/i }).click();
-        const modal = s2.page
-          .locator('div.fixed.inset-0')
-          .filter({ hasText: 'Duyệt Nhanh Có Kiểm Soát (Luồng Xanh)' })
-          .first();
-        await expect(modal).toBeVisible({ timeout: 10000 });
-        await expect(modal.getByText(descGreen)).toBeVisible();
-        await expect(modal.getByText('Nguyễn Văn Phú')).toHaveCount(0);
-        await s2.page.getByRole('button', { name: 'Hủy', exact: true }).click();
+        await expect(s2.page.getByRole('button', { name: /Duyệt Lô Luồng Xanh|Duyệt nhanh Luồng Xanh/i })).toHaveCount(0);
+        await s2.page.getByRole('button', { name: /Mở Soát Nhanh 2 Cột/i }).click();
+        const cardGreen = s2.page.locator('button', { hasText: descGreen }).first();
+        await expect(cardGreen).toBeVisible({ timeout: 10000 });
+        await cardGreen.click();
+        await expect(s2.page.getByText(/4\. Ghi chú nông dân đã viết ngoài đồng/i)).toBeVisible();
       } finally {
         await s2.context.close();
       }
@@ -602,7 +625,7 @@ test.describe.serial(
         await expect(s3.page.locator('main select').first()).toHaveValue(mainActiveSeasonId, { timeout: 15000 });
         await s3.page.getByRole('button', { name: /Mở Soát Nhanh 2 Cột/i }).click();
 
-        const yellowBtns = s3.page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i });
+        const yellowBtns = s3.page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Phun thuốc sâu bệnh|Thuốc BVTV/i });
         const countY = await yellowBtns.count();
         let foundB = false;
         for (let i = 0; i < countY; i += 1) {
@@ -657,7 +680,7 @@ test.describe.serial(
 
         // 5a. Split-view duyệt Phiếu B (có Sửa lại v1 & lịch sử giải trình)
         await s5.page.getByRole('button', { name: /Mở Soát Nhanh 2 Cột/i }).click();
-        const yellowBtns = s5.page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i });
+        const yellowBtns = s5.page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Phun thuốc sâu bệnh|Thuốc BVTV/i });
         const countY = await yellowBtns.count();
         let foundResubmittedB = false;
         for (let i = 0; i < countY; i += 1) {
@@ -676,48 +699,20 @@ test.describe.serial(
         await s5.page.getByRole('button', { name: /Phê chuẩn & Chuyển tiếp/i }).click();
         expect((await verifyBResp).ok()).toBeTruthy();
 
-        // 5b. Duyệt Lô Luồng Xanh: Test Spot-Check guard + duyệt đúng 1 Phiếu A
-        await s5.page.getByRole('button', { name: /Duyệt Lô Luồng Xanh/i }).click();
-        const batchModal = s5.page
-          .locator('div.fixed.inset-0')
-          .filter({ hasText: 'Duyệt Nhanh Có Kiểm Soát (Luồng Xanh)' })
-          .first();
-        await expect(batchModal).toBeVisible({ timeout: 10000 });
-        await expect(batchModal.getByText(descGreen)).toBeVisible();
+        // 5b. Kiểm duyệt thủ công 100% Phiếu A ngay trên Split-View (bỏ duyệt tắt lô 15%)
+        await expect(s5.page.getByRole('button', { name: /Duyệt Lô Luồng Xanh|Duyệt nhanh Luồng Xanh/i })).toHaveCount(0);
+        const greenQueueBtn = s5.page.locator('button', { hasText: descGreen }).first();
+        await expect(greenQueueBtn).toBeVisible({ timeout: 10000 });
+        await greenQueueBtn.click();
+        await expect(s5.page.getByText(/4\. Ghi chú nông dân đã viết ngoài đồng/i)).toBeVisible();
+        await expect(s5.page.getByText(descGreen).last()).toBeVisible();
 
-        // Bỏ tick toàn bộ checkbox trừ dòng descGreen (chú ý keep descGreen checked!)
-        const rowItems = batchModal.locator('div.p-3.rounded-2xl');
-        const itemCount = await rowItems.count();
-        for (let i = 0; i < itemCount; i += 1) {
-          const row = rowItems.nth(i);
-          const isTarget = (await row.getByText(descGreen).count()) > 0;
-          const cb = row.locator('input[type="checkbox"]');
-          if (!isTarget && (await cb.isChecked())) {
-            await cb.uncheck();
-          }
-        }
-        // Tắt hết nút Đã kiểm mẫu đang enabled để chứng minh nút Ký Duyệt Lô bị khóa khi chưa đủ spot-check!
-        const spotActiveBtn = batchModal.locator('button:not([disabled]):has-text("Đã kiểm mẫu")');
-        while ((await spotActiveBtn.count()) > 0) {
-          await spotActiveBtn.first().click();
-        }
-        const batchSubmitBtn = batchModal.getByRole('button', { name: /Ký Duyệt Lô \(1 bản ghi\)/i });
-        await expect(batchSubmitBtn).toBeDisabled();
-
-        // Bật kiểm mẫu lại cho đúng dòng Phiếu A -> nút mở khóa và duyệt 1 bản ghi thành công!
-        const targetRow = rowItems.filter({ hasText: descGreen }).first();
-        await targetRow.getByRole('button', { name: 'Chọn kiểm mẫu' }).click();
-        await expect(batchSubmitBtn).toBeEnabled();
-
-        const batchResp = s5.page.waitForResponse(
-          (r) => r.url().includes('/farming-logs/batch-verify') && r.request().method() === 'POST'
+        const verifyGreenResp = s5.page.waitForResponse(
+          (r) => r.url().includes('/verify') && r.request().method() === 'POST'
         );
-        await batchSubmitBtn.click();
-        const batchRes = await batchResp;
-        expect(batchRes.ok()).toBeTruthy();
-        await expect(s5.page.getByText(/Đã ký duyệt hàng loạt 1 nhật ký Luồng Xanh thành công/i)).toBeVisible({
-          timeout: 10000,
-        });
+        await s5.page.getByRole('button', { name: /Phê chuẩn & Chuyển tiếp/i }).click();
+        expect((await verifyGreenResp).ok()).toBeTruthy();
+        await expect(s5.page.getByText(/Đã thẩm định hợp chuẩn nhật ký/i).first()).toBeVisible({ timeout: 10000 });
       } finally {
         await s5.context.close();
       }
@@ -739,11 +734,11 @@ test.describe.serial(
       const qPlotBtn = page.getByRole('button', { name: /PLOT-TT-XV001-01/i }).first();
       await expect(qPlotBtn).toBeVisible();
       await qPlotBtn.click();
-      await page.getByRole('button', { name: /Thu hoạch quả rải vụ/i }).first().click();
-      await expect(page.getByText('🔒 Đang cách ly PHI').first()).toBeVisible();
-      await expect(page.getByText(/KHÓA THU HOẠCH DO ĐANG CÁCH LY PHI/i)).toBeVisible();
+      await page.getByRole('radio', { name: /Thu hoạch/i }).click();
+      await expect(page.getByText('🔒 Đang cách ly thuốc').first()).toBeVisible();
+      await expect(page.getByText(/KHÓA THU HOẠCH DO ĐANG CÁCH LY THUỐC/i)).toBeVisible();
       await page.getByRole('button', { name: /Kiểm tra & Nộp Nhật Ký/i }).click();
-      await expect(page.locator('[role="alert"]')).toContainText(/Hệ thống khóa ghi nhận Thu hoạch/i);
+      await expect(page.locator('[role="alert"]')).toContainText(/Chưa được phép thu hoạch trước ngày an toàn/i);
 
       // Probe API HARVEST khi đang cách ly PHI -> 422 ERR_HARVEST_PHI_VIOLATION
       const todayIso = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
@@ -770,7 +765,7 @@ test.describe.serial(
       if ((await seasonSel.count()) > 0) {
         await seasonSel.selectOption(mainActiveSeasonId).catch(() => {});
       }
-      await page.getByRole('button', { name: /Thuốc BVTV/i }).first().click();
+      await page.getByRole('radio', { name: /Phun thuốc sâu bệnh/i }).click();
 
       const firstCard = page.locator('.p-3\\.5.rounded-xl.bg-white').first();
       const matDropdown = firstCard.locator('select').first();
@@ -780,40 +775,43 @@ test.describe.serial(
       });
       if (selectableOptVal) {
         await matDropdown.selectOption(selectableOptVal);
-        await expect(firstCard.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]')).toHaveAttribute('readonly', '');
+        await expect(firstCard.getByText('Tự điền theo Kho HTX')).toBeVisible();
+        await expect(firstCard.getByText(/Gợi ý cách ly từ Kho HTX|Chế phẩm sinh học \/ không cần cách ly/i)).toBeVisible();
         await expect(firstCard.locator('input[type="number"]').first()).toHaveAttribute('readonly', '');
       }
 
       // Tính theo bình: 25 x 4 = 100
-      await firstCard.getByRole('button', { name: /Tính theo bình/i }).click();
+      await firstCard.getByRole('button', { name: /Tính theo số bình/i }).click();
       await firstCard.locator('input[placeholder="VD: 25"]').fill('25');
       await firstCard.locator('input[placeholder="VD: 4"]').fill('4');
-      const totalQtyInput = firstCard.locator('div:has(> span:has-text("Tổng lượng dùng")) input[type="number"]');
+      const totalQtyInput = firstCard.locator('div:has(> label:has-text("Tổng lượng thuốc đã dùng")) input[type="number"]');
       await expect(totalQtyInput).toHaveValue('100');
 
-      // Thêm tối đa 4 thành phần -> lần 5 hiện toast giới hạn
-      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
-      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
-      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
-      await expect(page.getByText('Thành phần #4')).toBeVisible();
-      await page.getByRole('button', { name: /Thêm thuốc phối trộn/i }).click();
-      await expect(page.getByText(/Tối đa phối trộn 4 loại vật tư trong 1 lần phun/i)).toBeVisible({ timeout: 5000 });
+      // Thêm tối đa 4 thành phần -> khi đủ 4 nút thêm sẽ ẩn gọn
+      await page.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i }).click();
+      await page.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i }).click();
+      await page.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i }).click();
+      await expect(page.getByText('Thuốc #4')).toBeVisible();
+      await expect(page.getByRole('button', { name: /Pha thêm thuốc khác vào chung bình/i })).toBeHidden();
 
       // Xóa bớt về 2 thành phần để gửi thật sự cố Mức ĐỎ (Copper Hydroxide + Trichoderma)
-      await page.getByRole('button', { name: 'Xóa thành phần thứ 4' }).click();
-      await page.getByRole('button', { name: 'Xóa thành phần thứ 3' }).click();
-      await expect(page.getByText('Thành phần #3')).toBeHidden();
+      await page.getByRole('button', { name: 'Xóa thuốc thứ 4' }).click();
+      await page.getByRole('button', { name: 'Xóa thuốc thứ 3' }).click();
+      await expect(page.getByText('Thuốc #3')).toBeHidden();
 
-      // Mở khóa bằng cách gõ tay thành phần #1 & #2 với xung đột Mức ĐỎ
-      await page.locator('input[placeholder="Tên thuốc thương mại..."]').nth(0).fill(`Norshield Red ${uid}`);
-      await page.locator('input[placeholder="Tên thuốc thương mại..."]').nth(1).fill(`Tricho Red ${uid}`);
-      await page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').nth(0).fill('Copper Hydroxide');
-      await page.locator('input[placeholder*="Hoạt chất (VD: Spinetoram)"]').nth(1).fill('Trichoderma');
-      await expect(page.getByText(/XUNG ĐỘT NGHIÊM TRỌNG \(MỨC ĐỎ\)/i)).toBeVisible({ timeout: 10000 });
+      // Chuyển sang Tự mua ngoài tiệm (Nhập tay) cho thuốc #1 & #2 với xung đột Mức ĐỎ
+      const c5ExternalBtns = page.getByRole('button', { name: /Tự mua ngoài tiệm \(Nhập tay\)/i });
+      await c5ExternalBtns.nth(0).click();
+      await c5ExternalBtns.nth(1).click();
+      await page.locator('input[placeholder*="VD: Radiant 60SC"]').nth(0).fill(`Norshield Red ${uid}`);
+      await page.locator('input[placeholder*="VD: Radiant 60SC"]').nth(1).fill(`Tricho Red ${uid}`);
+      await page.locator('input[placeholder*="VD: Abamectin"]').nth(0).fill('Copper Hydroxide');
+      await page.locator('input[placeholder*="VD: Abamectin"]').nth(1).fill('Trichoderma');
+      await expect(page.getByText(/ĐÈN ĐỎ NGUY HIỂM: KHÔNG ĐƯỢC PHA CHUNG BÌNH/i)).toBeVisible({ timeout: 10000 });
 
       await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
       const redDesc = `E2E-C5-RED Sự cố pha chung thực địa ${uid}`;
-      await page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(redDesc);
+      await page.locator('input[placeholder*="Phun sáng sớm"]').fill(redDesc);
       await page.locator('input[type="file"]').first().setInputFiles({
         name: `c5_red_${uid}.png`,
         mimeType: 'image/png',
@@ -845,10 +843,10 @@ test.describe.serial(
       await expect(page.getByText(redDesc)).toBeVisible({ timeout: 10000 });
 
       // 3. Test thêm hoạt động khác: Làm đất & Giá thể (LAND_PREPARATION)
-      await page.getByRole('button', { name: /Làm đất & Giá thể/i }).first().click();
+      await page.getByRole('radio', { name: /Làm đất & Giá thể/i }).click();
       await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
       const landDesc = `E2E-C5-LAND Làm đất xử lý giá thể ${uid}`;
-      await page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(landDesc);
+      await page.locator('input[placeholder*="Xới đất lên luống"]').fill(landDesc);
       await page.locator('input[type="file"]').first().setInputFiles({
         name: `c5_land_${uid}.png`,
         mimeType: 'image/png',
@@ -865,9 +863,9 @@ test.describe.serial(
       // 4. Test Offline IndexedDB -> Online -> Đồng bộ /batch-sync
       const offlineDesc = `E2E-C5-OFFLINE Ghi nhận lúc mất sóng ${uid}`;
       try {
-        await page.getByRole('button', { name: /Chăm sóc & Tỉa cành/i }).first().click();
+        await page.getByRole('radio', { name: /Chăm sóc & Tỉa cành/i }).click();
         await page.getByRole('button', { name: /Dùng GPS thửa/i }).click();
-        await page.locator('input[placeholder*="Tưới phân đợt 2"]').fill(offlineDesc);
+        await page.locator('input[placeholder*="Tỉa nhánh phụ"]').fill(offlineDesc);
         await page.locator('input[type="file"]').first().setInputFiles({
           name: `c5_offline_${uid}.png`,
           mimeType: 'image/png',
@@ -1052,7 +1050,7 @@ test.describe.serial(
 
         // 1. Split-View: bấm thực thi nút "Chuẩn hóa vào Từ điển HTX"
         await page.getByRole('button', { name: /Mở Soát Nhanh 2 Cột/i }).click();
-        const yellowBtns = page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Thuốc BVTV/i });
+        const yellowBtns = page.locator('button', { hasText: 'YELLOW' }).filter({ hasText: /Phun thuốc sâu bệnh|Thuốc BVTV/i });
         const yCount = await yellowBtns.count();
         let foundPromote = false;
         for (let i = 0; i < yCount; i += 1) {
@@ -1101,11 +1099,14 @@ test.describe.serial(
         await page.getByLabel('Đến ngày').fill(todayIso);
         await page.getByRole('button', { name: 'Xóa lọc' }).click();
 
-        // 3. Duyệt AMEND row -> Mở Xem chi tiết -> Lập Đính chính Bất biến (LogAmendmentModal) -> Xem lại trong DetailModal
+        // 3. Mở xem đầy đủ phiếu AMEND qua nút "Kiểm duyệt" (không duyệt mù ngoài bảng) -> Phê chuẩn -> Lập Đính chính Bất biến
         await searchInput.fill(amendDesc);
         const amendRow = page.locator('tbody tr', { hasText: amendDesc }).first();
         await expect(amendRow).toBeVisible();
-        await amendRow.locator('button[title*="Duyệt hợp chuẩn"]').click();
+        await expect(amendRow.locator('button[title*="Duyệt hợp chuẩn"]')).toHaveCount(0);
+        await amendRow.getByRole('button', { name: /Kiểm duyệt/i }).click();
+        await expect(page.getByText(/4\. Ghi chú nông dân đã viết ngoài đồng/i)).toBeVisible({ timeout: 8000 });
+        await page.getByRole('button', { name: /Phê chuẩn VietGAP/i }).click();
         await expect(amendRow.getByText('Đã thẩm định')).toBeVisible({ timeout: 10000 });
 
         await amendRow.locator('button[title="Xem chi tiết"]').click();
@@ -1123,11 +1124,13 @@ test.describe.serial(
         await expect(page.getByText(/Bút toán đính chính bổ sung bất biến \(1\)/i)).toBeVisible({ timeout: 10000 });
         await page.getByRole('button', { name: 'Đóng' }).last().click();
 
-        // 4. Duyệt UNVERIFY row -> Thu hồi thẩm định có lý do -> Nút Chỉnh sửa mở khóa lại
+        // 4. Mở xem đầy đủ phiếu UNVERIFY qua nút "Kiểm duyệt" -> Phê chuẩn -> Thu hồi thẩm định có lý do
         await searchInput.fill(unverifyDesc);
         const unvRow = page.locator('tbody tr', { hasText: unverifyDesc }).first();
         await expect(unvRow).toBeVisible();
-        await unvRow.locator('button[title*="Duyệt hợp chuẩn"]').click();
+        await unvRow.getByRole('button', { name: /Kiểm duyệt/i }).click();
+        await expect(page.getByText(/4\. Ghi chú nông dân đã viết ngoài đồng/i)).toBeVisible({ timeout: 8000 });
+        await page.getByRole('button', { name: /Phê chuẩn VietGAP/i }).click();
         await expect(unvRow.getByText('Đã thẩm định')).toBeVisible({ timeout: 10000 });
 
         await unvRow.locator('button[title*="Thu hồi thẩm định"]').click();

@@ -78,34 +78,49 @@ export function DataTable<T extends Record<string, any>>({
         <table className="w-full text-left text-sm text-slate-600">
           <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500 border-b border-slate-200">
             <tr>
-              {columns.map((col) => (
-                <th
-                  key={col.key}
-                  className={cn(
-                    'px-4 py-3 select-none',
-                    col.sortable ? 'cursor-pointer hover:bg-slate-100 transition-colors' : '',
-                    col.className
-                  )}
-                  onClick={() => handleSort(col.key, col.sortable)}
-                >
-                  <div className="flex items-center gap-1.5">
-                    <span>{col.header}</span>
-                    {col.sortable && (
-                      <span className="text-slate-400">
-                        {sortKey === col.key ? (
-                          sortDirection === 'asc' ? (
-                            <ChevronUp className="w-3.5 h-3.5 text-emerald-600" />
+              {columns.map((col) => {
+                const isSorted = sortKey === col.key;
+                const ariaSort = col.sortable
+                  ? isSorted
+                    ? sortDirection === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : 'none'
+                  : undefined;
+                return (
+                  <th
+                    key={col.key}
+                    scope="col"
+                    aria-sort={ariaSort}
+                    className={cn('px-4 py-3 select-none', col.className)}
+                  >
+                    {col.sortable ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSort(col.key, col.sortable)}
+                        className="flex items-center gap-1.5 uppercase tracking-wider font-semibold text-left hover:text-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded cursor-pointer transition-colors"
+                      >
+                        <span>{col.header}</span>
+                        <span className="text-slate-400" aria-hidden="true">
+                          {isSorted ? (
+                            sortDirection === 'asc' ? (
+                              <ChevronUp className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5 text-emerald-600" />
+                            )
                           ) : (
-                            <ChevronDown className="w-3.5 h-3.5 text-emerald-600" />
-                          )
-                        ) : (
-                          <ChevronsUpDown className="w-3.5 h-3.5" />
-                        )}
-                      </span>
+                            <ChevronsUpDown className="w-3.5 h-3.5" />
+                          )}
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <span>{col.header}</span>
+                      </div>
                     )}
-                  </div>
-                </th>
-              ))}
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">

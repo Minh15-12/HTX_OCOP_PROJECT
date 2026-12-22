@@ -19,18 +19,48 @@ use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceModel;
 use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 
+/**
+ * Gợi ý điểm tự chấm OCOP theo cơ chế động:
+ * - Duyệt toàn bộ chỉ tiêu thuộc đúng phiên bản tiêu chí của hồ sơ (criteria_version_id).
+ * - Mỗi chỉ tiêu được điều phối theo metric_key (registry chỉ số dữ liệu); fallback về
+ *   evidence_requirement.type và cuối cùng là bản đồ mã TC-* mặc định để tương thích dữ liệu cũ.
+ * - Ngưỡng sao, điểm tối thiểu điều kiện bắt buộc và bậc thang điểm (tiers) đọc từ scoring_rules /
+ *   mandatory_conditions / criteria_versions.star_thresholds; chỉ dùng giá trị mặc định khi cấu hình trống.
+ */
 class OcopScoreSuggestionService
 {
-    /**
-     * Analyze HTX real data and criteria scoring rules to provide
-     * intelligent score suggestions with clear rationale for an OCOP application.
-     */
+    /** Ngưỡng sao mặc định QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg (dùng khi phiên bản chưa cấu hình star_thresholds). */
+    public const DEFAULT_STAR_THRESHOLDS = [
+        '1' => 1.0,
+        '2' => 30.0,
+        '3' => 50.0,
+        '4' => 70.0,
+        '5' => 90.0,
+    ];
+
+    /** Bản đồ mã TC-* mặc định → metric key (chỉ là fallback khi DB chưa khai báo metric_key). */
+    private const LEGACY_METRIC_MAP = [
+        'TC-A.1.1' => 'FARM_PLOT_OR_LAND_USE',
+        'TC-A.2.1' => 'MEMBER_LIST_OR_LABOR_CONTRACT',
+        'TC-A.3.1' => 'SUPPLY_CONTRACT',
+        'TC-A.4.1' => 'ENVIRONMENTAL_COMMITMENT',
+        'TC-B.1.1' => 'DISTRIBUTION_CHANNEL',
+        'TC-B.1.2' => 'PACKAGING_AND_QR_LABEL',
+        'TC-B.2.1' => 'PRODUCT_STORY',
+        'TC-C.1.1' => 'TEST_RESULT_CERTIFICATE',
+        'TC-C.2.1' => 'VIETGAP_CERTIFICATE',
+        'TC-C.2.2' => 'PHI_LOG',
+        'TC-C.3.1' => 'IP_TRADEMARK_CERTIFICATE',
+    ];
+
     public function getScoreSuggestions(string $applicationId): array
     {
         $application = OcopApplicationModel::withoutTenantScope()->with([
             'cooperative',
             'product',
             'criteriaVersion.groups.criteria.indicators',
+            'criteriaVersion.scoringRules',
+            'criteriaVersion.mandatoryConditions',
             'selfAssessments',
             'evidences.versions',
         ])->find($applicationId);
@@ -58,100 +88,68 @@ class OcopScoreSuggestionService
         $product = $application->product;
         $version = $application->criteriaVersion;
 
-        // Fetch scoring rules for the criteria version
-        $scoringRules = ScoringRuleModel::where('criteria_version_id', $application->criteria_version_id)
-            ->get()
-            ->keyBy(fn ($r) => $r->configuration['indicator_code'] ?? $r->rule_code);
+        $scoringRules = ScoringRuleModel::where('criteria_version_id', $application->criteria_version_id)->get();
+        $mandatoryConditions = $version?->mandatoryConditions ?? collect();
 
         $htxContext = $this->gatherHtxContext($coop?->id, $product?->id, $application);
 
-        $indicators = [];
+        // Duyệt mọi chỉ tiêu của đúng phiên bản tiêu chí gắn hồ sơ
+        $suggestions = [];
+        $totalScore = 0.0;
+        $maxPossibleScore = 0.0;
+        $indicators = collect();
+
         if ($version && $version->groups) {
             foreach ($version->groups as $group) {
                 foreach ($group->criteria as $criterion) {
                     foreach ($criterion->indicators as $indicator) {
-                        $indicators[$indicator->code] = $indicator;
+                        $indicators->push($indicator);
                     }
                 }
             }
         }
 
-        // Mã chỉ tiêu chuẩn (QĐ 148/1489) đã có quy tắc gợi ý trong code → hàm đánh giá tương ứng
-        $evaluators = [
-            'TC-A.1.1' => 'evaluateLocalRawMaterials',
-            'TC-A.2.1' => 'evaluateLocalLabor',
-            'TC-A.3.1' => 'evaluateSupplyChainLinkage',
-            'TC-A.4.1' => 'evaluateEnvironmentProtection',
-            'TC-B.1.1' => 'evaluateDistributionChannels',
-            'TC-B.1.2' => 'evaluatePackagingAndQr',
-            'TC-B.2.1' => 'evaluateProductStory',
-            'TC-C.1.1' => 'evaluateSensoryAndBrix',
-            'TC-C.2.1' => 'evaluateVietGapCertification',
-            'TC-C.2.2' => 'evaluatePhiQuarantine',
-            'TC-C.3.1' => 'evaluateTrademarkAndIp',
-        ];
-
-        // Điểm gợi ý thô của 11 mã chuẩn (quy tắc giữ nguyên), cũng dùng cho điều kiện bắt buộc
-        $raw = [];
-        foreach ($evaluators as $code => $method) {
-            $raw[$code] = $this->{$method}($indicators[$code] ?? null, $htxContext, $scoringRules);
-        }
-
-        $suggestions = [];
-        $totalScore = 0.0;
-        $maxPossibleScore = 0.0;
-
-        foreach ($indicators as $code => $indicator) {
-            $maxScore = (float) $indicator->max_score;
-            $maxPossibleScore += $maxScore;
-
-            if (isset($raw[$code])) {
-                $suggestion = $raw[$code];
-                $suggestion['max_score'] = $maxScore;
-                $suggestion['suggested_score'] = min((float) $suggestion['suggested_score'], $maxScore);
-                $suggestion['has_auto_suggestion'] = true;
-                $totalScore += $suggestion['suggested_score'];
-            } else {
-                // Chỉ tiêu mã mới, chưa có quy tắc gợi ý: không bịa số, không trả 0
-                $suggestion = [
-                    'indicator_id' => $indicator->id,
-                    'indicator_code' => $code,
-                    'indicator_name' => $indicator->name,
-                    'max_score' => $maxScore,
-                    'suggested_score' => null,
-                    'has_auto_suggestion' => false,
-                    'reason' => 'Chưa có gợi ý tự động từ CSDL',
-                    'auto_evidence_type' => null,
-                    'source_data' => [],
-                    'scoring_steps' => $this->getScoringSteps($scoringRules, $code),
-                ];
+        foreach ($indicators as $indicator) {
+            $maxPossibleScore += (float) $indicator->max_score;
+            $entry = $this->buildSuggestionEntry($indicator, $htxContext, $scoringRules, $mandatoryConditions);
+            $suggestions[$indicator->code] = $entry;
+            if ($entry['suggested_score'] !== null) {
+                $totalScore += (float) $entry['suggested_score'];
             }
-
-            $suggestions[$code] = $suggestion;
         }
 
         $totalScore = round($totalScore, 1);
-        $maxPossibleScore = round($maxPossibleScore, 1);
+        $maxPossibleScore = $maxPossibleScore > 0 ? round($maxPossibleScore, 1) : 100.0;
 
-        // Star classification prediction & mandatory condition checks per QĐ 148 & QĐ 1489
-        $hasVietgap = $raw['TC-C.2.1']['suggested_score'] >= StarThresholds::VIETGAP_MIN_SCORE;
-        $hasEnvironment = $raw['TC-A.4.1']['suggested_score'] >= StarThresholds::ENVIRONMENT_MIN_SCORE;
-        $hasLocalRawMaterial = $raw['TC-A.1.1']['suggested_score'] >= StarThresholds::LOCAL_RAW_MATERIAL_MIN_SCORE;
-        $hasPackagingQr = $raw['TC-B.1.2']['suggested_score'] >= StarThresholds::PACKAGING_QR_MIN_SCORE;
-        $hasPhiSafety = $raw['TC-C.2.2']['suggested_score'] >= StarThresholds::PHI_SAFETY_MIN_SCORE;
+        $thresholds = $this->resolveStarThresholds($version?->star_thresholds);
+
+        // Điều kiện bắt buộc đọc động từ mandatory_conditions, fallback công thức mặc định cũ
+        $mandatoryEval = $this->evaluateMandatoryConditions(
+            $mandatoryConditions,
+            $suggestions,
+            $htxContext,
+            $thresholds,
+            (int) ($application->target_star ?? 4)
+        );
+
+        $hasVietgap = $mandatoryEval['vietgap_valid_for_4_star']['satisfied'];
+        $hasEnvironment = $mandatoryEval['environmental_commitment_for_submit']['satisfied'];
+        $hasLocalRawMaterial = $mandatoryEval['local_raw_material_ratio']['satisfied'];
+        $hasPackagingQr = $mandatoryEval['packaging_qr_label']['satisfied'];
+        $hasPhiSafety = $mandatoryEval['phi_safety_compliance']['satisfied'];
 
         $isCentralTier = ((int) ($application->target_star ?? 4) >= 5) || ($application->eval_level === 'CENTRAL');
 
-        if ($totalScore >= StarThresholds::FIVE_STAR_MIN && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr) {
+        if ($totalScore >= $thresholds['5'] && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr) {
             $predictedStar = $isCentralTier ? '5_STAR' : '4_STAR';
             $predictedStarLabel = $isCentralTier ? '5 Sao OCOP Quốc gia' : '4 Sao OCOP (Tiềm năng 5 Sao Quốc gia)';
-        } elseif ($totalScore >= StarThresholds::FOUR_STAR_MIN && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr) {
+        } elseif ($totalScore >= $thresholds['4'] && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr) {
             $predictedStar = '4_STAR';
             $predictedStarLabel = '4 Sao OCOP';
-        } elseif ($totalScore >= StarThresholds::THREE_STAR_MIN && $hasEnvironment && $hasPhiSafety && $hasPackagingQr && $hasLocalRawMaterial) {
+        } elseif ($totalScore >= $thresholds['3'] && $hasEnvironment && $hasPhiSafety && $hasPackagingQr && $hasLocalRawMaterial) {
             $predictedStar = '3_STAR';
             $predictedStarLabel = '3 Sao OCOP';
-        } elseif ($totalScore >= StarThresholds::TWO_STAR_MIN) {
+        } elseif ($totalScore >= $thresholds['2']) {
             $predictedStar = '2_STAR';
             $predictedStarLabel = '2 Sao OCOP (Chưa đạt 3 Sao cấp tỉnh)';
         } elseif ($totalScore > 0.0) {
@@ -165,48 +163,273 @@ class OcopScoreSuggestionService
         return [
             'application_id' => $application->id,
             'application_number' => $application->application_number,
-            'criteria_version_code' => $version?->version_code ?? 'OCOP-QD1489-2025-FRESH',
+            'criteria_version_code' => $version?->version_code ?? 'UNVERSIONED',
             'product_name' => $product?->product_name ?? 'Chưa cập nhật sản phẩm',
             'cooperative_name' => $coop?->legal_name ?? 'Chưa cập nhật Hợp tác xã',
             'total_suggested_score' => $totalScore,
             'max_possible_score' => $maxPossibleScore,
+            'star_thresholds' => $thresholds,
             'predicted_star' => $predictedStar,
             'predicted_star_label' => $predictedStarLabel,
-            'mandatory_conditions_evaluation' => [
-                'all_conditions_satisfied' => $hasVietgap && $hasEnvironment && $hasLocalRawMaterial && $hasPackagingQr && $hasPhiSafety,
-                'vietgap_valid_for_4_star' => [
-                    'satisfied' => $hasVietgap,
-                    'note' => $hasVietgap
-                        ? "Đã xác nhận chứng nhận chất lượng ({$htxContext['vietgap_cert_number']}, hạn {$htxContext['vietgap_valid_until']})."
-                        : 'Chưa có chứng nhận VietGAP/GlobalGAP/HACCP còn hiệu lực (điều kiện bắt buộc 4 sao).',
-                ],
-                'environmental_commitment_for_submit' => [
-                    'satisfied' => $hasEnvironment,
-                    'note' => $hasEnvironment
-                        ? 'Đã có hồ sơ/cam kết bảo vệ môi trường trong kho minh chứng hoặc vùng trồng.'
-                        : 'Thiếu minh chứng Bảo vệ môi trường (MC_08_ENVIRONMENT).',
-                ],
-                'local_raw_material_ratio' => [
-                    'satisfied' => $hasLocalRawMaterial,
-                    'note' => $htxContext['plot_count'] > 0
-                        ? "Ghi nhận {$htxContext['plot_count']} thửa đất ({$htxContext['total_area_ha']} ha) tại vùng nguyên liệu địa phương."
-                        : 'Chưa ghi nhận thửa đất vùng nguyên liệu thuộc HTX.',
-                ],
-                'packaging_qr_label' => [
-                    'satisfied' => $hasPackagingQr,
-                    'note' => $hasPackagingQr
-                        ? 'Đã đáp ứng mã số mã vạch GTIN / tem QR truy xuất lô hàng (TCVN 12850:2019).'
-                        : 'Chưa có thông tin bao bì đạt chuẩn / mã QR GS1 hoặc lô truy xuất.',
-                ],
-                'phi_safety_compliance' => [
-                    'satisfied' => $hasPhiSafety,
-                    'note' => $htxContext['phi_count'] > 0 || $htxContext['farming_log_count'] > 0
-                        ? "Tỷ lệ tuân thủ thời gian cách ly PHI đạt {$htxContext['phi_compliant_rate']}% ({$htxContext['farming_log_count']} nhật ký)."
-                        : 'Chưa phát sinh dữ liệu nhật ký canh tác & kiểm soát PHI.',
-                ],
-            ],
+            'mandatory_conditions_evaluation' => $mandatoryEval,
             'suggestions' => $suggestions,
         ];
+    }
+
+    /**
+     * Điều phối 1 chỉ tiêu theo metric_key → evidence_requirement.type → mã TC-* mặc định.
+     */
+    private function buildSuggestionEntry(
+        IndicatorModel $indicator,
+        array $ctx,
+        $scoringRules,
+        $mandatoryConditions
+    ): array {
+        $metric = $this->resolveMetricKey($indicator);
+
+        $entry = match ($metric) {
+            'FARM_PLOT_OR_LAND_USE' => $this->evaluateLocalRawMaterials($indicator, $ctx, $scoringRules),
+            'MEMBER_LIST_OR_LABOR_CONTRACT' => $this->evaluateLocalLabor($indicator, $ctx, $scoringRules),
+            'SUPPLY_CONTRACT' => $this->evaluateSupplyChainLinkage($indicator, $ctx, $scoringRules),
+            'ENVIRONMENTAL_COMMITMENT' => $this->evaluateEnvironmentProtection($indicator, $ctx, $scoringRules),
+            'DISTRIBUTION_CHANNEL' => $this->evaluateDistributionChannels($indicator, $ctx, $scoringRules),
+            'PACKAGING_AND_QR_LABEL' => $this->evaluatePackagingAndQr($indicator, $ctx, $scoringRules),
+            'PRODUCT_STORY' => $this->evaluateProductStory($indicator, $ctx, $scoringRules),
+            'TEST_RESULT_CERTIFICATE' => $this->evaluateSensoryAndBrix($indicator, $ctx, $scoringRules),
+            'VIETGAP_CERTIFICATE' => $this->evaluateVietGapCertification($indicator, $ctx, $scoringRules),
+            'PHI_LOG', 'PHI_LOG_OR_RESIDUE_TEST' => $this->evaluatePhiQuarantine($indicator, $ctx, $scoringRules),
+            'IP_TRADEMARK_CERTIFICATE' => $this->evaluateTrademarkAndIp($indicator, $ctx, $scoringRules),
+            default => null,
+        };
+
+        if ($entry === null) {
+            return [
+                'indicator_id' => $indicator->id,
+                'indicator_code' => $indicator->code,
+                'indicator_name' => $indicator->name,
+                'max_score' => (float) $indicator->max_score,
+                'metric_key' => $metric,
+                'suggested_score' => null,
+                'has_auto_suggestion' => false,
+                'reason' => 'Chưa có gợi ý tự động từ CSDL',
+                'auto_evidence_type' => null,
+                'source_data' => ['metric_key' => $metric],
+                'scoring_steps' => $this->getScoringSteps($scoringRules, $indicator->code),
+                'mandatory_floor' => $this->indicatorMandatoryFloor($mandatoryConditions, $indicator->code),
+            ];
+        }
+
+        // Điểm tối đa lấy từ DB; điểm gợi ý không vượt quá max_score của chỉ tiêu.
+        $entry['max_score'] = (float) $indicator->max_score;
+        $entry['metric_key'] = $metric;
+        $entry['has_auto_suggestion'] = true;
+        $entry['suggested_score'] = min((float) $entry['suggested_score'], (float) $indicator->max_score);
+
+        // Snap điểm gợi ý theo bậc thang điểm (tiers) cấu hình trong scoring_rules khi có.
+        $entry['suggested_score'] = $this->snapToTier($entry['suggested_score'], $entry['scoring_steps'] ?? []);
+
+        // Điều kiện bắt buộc gắn với chỉ tiêu (nếu cấu hình min_score trong mandatory_conditions).
+        $entry['mandatory_floor'] = $this->indicatorMandatoryFloor($mandatoryConditions, $indicator->code);
+
+        return $entry;
+    }
+
+    private function resolveMetricKey(IndicatorModel $indicator): ?string
+    {
+        if (!empty($indicator->metric_key)) {
+            return (string) $indicator->metric_key;
+        }
+
+        $req = is_array($indicator->evidence_requirement) ? $indicator->evidence_requirement : [];
+        if (!empty($req['type'])) {
+            return (string) $req['type'];
+        }
+
+        return self::LEGACY_METRIC_MAP[$indicator->code] ?? null;
+    }
+
+    private function snapToTier(float $score, array $steps): float
+    {
+        if (empty($steps)) {
+            return $score;
+        }
+
+        $available = collect($steps)
+            ->map(fn ($s) => (float) ($s['score'] ?? 0))
+            ->filter(fn ($v) => $v <= $score + 0.0001)
+            ->sortDesc()
+            ->values();
+
+        if ($available->isEmpty()) {
+            return 0.0;
+        }
+
+        return round((float) $available->first(), 2);
+    }
+
+    private function resolveStarThresholds(mixed $configured): array
+    {
+        $thresholds = self::DEFAULT_STAR_THRESHOLDS;
+        if (is_array($configured)) {
+            foreach (['2', '3', '4', '5'] as $level) {
+                if (isset($configured[$level]) && is_numeric($configured[$level])) {
+                    $thresholds[$level] = (float) $configured[$level];
+                }
+            }
+        }
+
+        return $thresholds;
+    }
+
+    /**
+     * Đọc động mandatory_conditions: mỗi điều kiện có configuration.min_score / indicator_code / metric_key.
+     * Vẫn trả về năm key legacy để giao diện và test hiện tại tương thích.
+     */
+    private function evaluateMandatoryConditions(
+        $conditions,
+        array $suggestions,
+        array $ctx,
+        array $thresholds,
+        int $targetStar
+    ): array {
+        $dynamicDetails = [];
+        $map = [
+            'COND-VIETGAP-MANDATORY' => 'vietgap_valid_for_4_star',
+            'COND-ENVIRONMENT-MANDATORY' => 'environmental_commitment_for_submit',
+            'COND-RAW-MATERIAL-MINIMUM' => 'local_raw_material_ratio',
+            'COND-PACKAGING-QR-MANDATORY' => 'packaging_qr_label',
+            'COND-FOOD-SAFETY-PHI' => 'phi_safety_compliance',
+        ];
+        $legacy = [];
+
+        foreach ($conditions as $condition) {
+            $config = is_array($condition->configuration) ? $condition->configuration : [];
+            $indicatorCode = $config['indicator_code'] ?? $config['required_indicator'] ?? null;
+            $metricKey = $config['metric_key'] ?? null;
+
+            // Bỏ qua điều kiện kiểm tra tỷ lệ hoàn thành chung (không gắn 1 chỉ tiêu đơn lẻ) khỏi đối chiếu điểm chỉ tiêu
+            if (!$indicatorCode && !$metricKey && isset($config['min_completion_rate'])) {
+                $dynamicDetails[] = [
+                    'condition_code' => $condition->condition_code,
+                    'name' => $condition->name,
+                    'indicator_code' => null,
+                    'metric_key' => null,
+                    'min_score' => null,
+                    'actual_score' => null,
+                    'satisfied' => !empty($suggestions),
+                    'blocking' => (bool) $condition->blocking,
+                    'note' => $condition->description ?: ($condition->name ?? ''),
+                ];
+                continue;
+            }
+
+            $entry = null;
+            if ($indicatorCode && isset($suggestions[$indicatorCode])) {
+                $entry = $suggestions[$indicatorCode];
+            } elseif ($metricKey) {
+                $entry = collect($suggestions)->first(fn ($s) => ($s['metric_key'] ?? null) === $metricKey);
+            }
+
+            $minScore = (float) ($config['min_score'] ?? 0.0);
+            if ($targetStar >= 4 && isset($config['min_score_4_star'])) {
+                $minScore = (float) $config['min_score_4_star'];
+            } elseif ($targetStar === 3 && isset($config['min_score_3_star'])) {
+                $minScore = (float) $config['min_score_3_star'];
+            }
+
+            $actualScore = $entry ? (float) $entry['suggested_score'] : null;
+            $satisfied = $actualScore !== null
+                && ($minScore > 0.0 ? $actualScore >= $minScore : $actualScore > 0.0);
+            $note = $condition->description ?: ($condition->name ?? '');
+
+            $dynamicDetails[] = [
+                'condition_code' => $condition->condition_code,
+                'name' => $condition->name,
+                'indicator_code' => $indicatorCode,
+                'metric_key' => $metricKey,
+                'min_score' => $minScore,
+                'actual_score' => $actualScore,
+                'satisfied' => $satisfied,
+                'blocking' => (bool) $condition->blocking,
+                'note' => $note,
+            ];
+
+            if (isset($map[$condition->condition_code])) {
+                $legacy[$map[$condition->condition_code]] = [
+                    'satisfied' => $satisfied,
+                    'note' => trim(($note ?: '').' (ngưỡng tối thiểu: '.$minScore.'đ)'),
+                    'min_score' => $minScore,
+                    'actual_score' => $actualScore,
+                ];
+            }
+        }
+
+        // Fallback công thức mặc định khi điều kiện chưa được khai báo trong DB
+        $hasVietgap = $ctx['has_valid_vietgap'];
+        $hasEnvironment = $ctx['has_env_evidence'];
+        $hasLocalRawMaterial = ($ctx['plot_count'] > 0 && $ctx['total_area_ha'] > 0);
+        $hasPackagingQr = ($ctx['has_gtin_or_lot'] || $ctx['has_packaging_evidence']);
+        $hasPhiSafety = ($ctx['phi_count'] > 0 || $ctx['farming_log_count'] > 0) && $ctx['phi_compliant_rate'] >= 80.0;
+
+        $legacy += [
+            'vietgap_valid_for_4_star' => [
+                'satisfied' => $hasVietgap,
+                'note' => $hasVietgap
+                    ? "Đã xác nhận chứng nhận chất lượng ({$ctx['vietgap_cert_number']}, hạn {$ctx['vietgap_valid_until']})."
+                    : 'Chưa có chứng nhận VietGAP/GlobalGAP/HACCP còn hiệu lực (điều kiện bắt buộc 4 sao).',
+            ],
+            'environmental_commitment_for_submit' => [
+                'satisfied' => $hasEnvironment,
+                'note' => $hasEnvironment
+                    ? 'Đã có hồ sơ/cam kết bảo vệ môi trường trong kho minh chứng hoặc vùng trồng.'
+                    : 'Thiếu minh chứng Bảo vệ môi trường (MC_08_ENVIRONMENT).',
+            ],
+            'local_raw_material_ratio' => [
+                'satisfied' => $hasLocalRawMaterial,
+                'note' => $ctx['plot_count'] > 0
+                    ? "Ghi nhận {$ctx['plot_count']} thửa đất ({$ctx['total_area_ha']} ha) tại vùng nguyên liệu địa phương."
+                    : 'Chưa ghi nhận thửa đất vùng nguyên liệu thuộc HTX.',
+            ],
+            'packaging_qr_label' => [
+                'satisfied' => $hasPackagingQr,
+                'note' => $hasPackagingQr
+                    ? 'Đã đáp ứng mã số mã vạch GTIN / tem QR truy xuất lô hàng (TCVN 12850:2019).'
+                    : 'Chưa có thông tin bao bì đạt chuẩn / mã QR GS1 hoặc lô truy xuất.',
+            ],
+            'phi_safety_compliance' => [
+                'satisfied' => $hasPhiSafety,
+                'note' => $ctx['phi_count'] > 0 || $ctx['farming_log_count'] > 0
+                    ? "Tỷ lệ tuân thủ thời gian cách ly PHI đạt {$ctx['phi_compliant_rate']}% ({$ctx['farming_log_count']} nhật ký)."
+                    : 'Chưa phát sinh dữ liệu nhật ký canh tác & kiểm soát PHI.',
+            ],
+        ];
+
+        $allSatisfied = collect($legacy)->every(fn ($item) => $item['satisfied'] === true)
+            && collect($dynamicDetails)->where('blocking', true)->every(fn ($d) => $d['satisfied']);
+
+        return array_merge($legacy, [
+            'all_conditions_satisfied' => $allSatisfied,
+            'details' => $dynamicDetails,
+            'thresholds' => $thresholds,
+        ]);
+    }
+
+    private function indicatorMandatoryFloor($conditions, string $indicatorCode): ?float
+    {
+        foreach ($conditions as $condition) {
+            $config = is_array($condition->configuration) ? $condition->configuration : [];
+            $condCode = $config['indicator_code'] ?? $config['required_indicator'] ?? null;
+            if ($condCode === $indicatorCode) {
+                if (isset($config['min_score'])) {
+                    return (float) $config['min_score'];
+                }
+                if (isset($config['min_score_3_star'])) {
+                    return (float) $config['min_score_3_star'];
+                }
+            }
+        }
+
+        return null;
     }
 
     private function gatherHtxContext(?string $coopId, ?string $productId, ?OcopApplicationModel $application = null): array
@@ -342,6 +565,9 @@ class OcopScoreSuggestionService
                 if (in_array(strtoupper((string) $ev->evidence_type), $types, true)) {
                     return true;
                 }
+                if (!empty($ev->semantic_tag) && in_array(strtoupper((string) $ev->semantic_tag), $types, true)) {
+                    return true;
+                }
                 $title = mb_strtolower((string) ($ev->title ?? ''));
                 foreach ($keywords as $kw) {
                     if (str_contains($title, $kw)) {
@@ -357,13 +583,13 @@ class OcopScoreSuggestionService
         $specInfo = is_array($product?->specification) ? $product->specification : [];
         $qualInfo = is_array($product?->quality_information) ? $product->quality_information : [];
 
-        $hasEnvEvidence = $hasEvidenceMatching(['ENVIRONMENTAL', 'MC_08_ENVIRONMENT'], ['môi trường', 'bvmt']);
+        $hasEnvEvidence = $hasEvidenceMatching(['ENVIRONMENTAL', 'MC_08_ENVIRONMENT', 'ENVIRONMENTAL_COMMITMENT'], ['môi trường', 'bvmt']);
         $hasMarketEvidence = $hasEvidenceMatching(['MARKET_CONTRACT', 'SUPPLY_CONTRACT', 'MC_11_MARKET_PROMOTION'], ['bao tiêu', 'siêu thị', 'phân phối', 'xúc tiến']);
-        $hasPackagingEvidence = $hasEvidenceMatching(['PACKAGING_LABEL', 'MC_06_BARCODE_QR'], ['bao bì', 'nhãn', 'qr', 'gs1', 'mã vạch']);
+        $hasPackagingEvidence = $hasEvidenceMatching(['PACKAGING_LABEL', 'MC_06_BARCODE_QR', 'PACKAGING_AND_QR_LABEL'], ['bao bì', 'nhãn', 'qr', 'gs1', 'mã vạch']);
         $hasStoryEvidence = $hasEvidenceMatching(['PRODUCT_STORY', 'MC_12_PRODUCT_STORY'], ['câu chuyện', 'story', 'thuyết minh']);
-        $hasLabEvidence = $hasEvidenceMatching(['LAB_TEST', 'TEST_RESULT', 'MC_05_LAB_TEST'], ['kiểm nghiệm', 'attp', 'brix', 'quatest', 'iso 17025']);
-        $hasVietgapEvidence = $hasEvidenceMatching(['CERTIFICATE', 'MC_09_QUALITY_SYSTEM'], ['vietgap', 'globalgap', 'haccp', 'iso 22000']);
-        $hasIpEvidence = $hasEvidenceMatching(['IP_CERTIFICATE', 'MC_07_IP_PROTECTION'], ['sở hữu trí tuệ', 'nhãn hiệu', 'chỉ dẫn địa lý', 'shtt']);
+        $hasLabEvidence = $hasEvidenceMatching(['LAB_TEST', 'TEST_RESULT', 'MC_05_LAB_TEST', 'TEST_RESULT_CERTIFICATE'], ['kiểm nghiệm', 'attp', 'brix', 'quatest', 'iso 17025']);
+        $hasVietgapEvidence = $hasEvidenceMatching(['CERTIFICATE', 'MC_09_QUALITY_SYSTEM', 'VIETGAP_CERTIFICATE'], ['vietgap', 'globalgap', 'haccp', 'iso 22000']);
+        $hasIpEvidence = $hasEvidenceMatching(['IP_CERTIFICATE', 'MC_07_IP_PROTECTION', 'IP_TRADEMARK_CERTIFICATE'], ['sở hữu trí tuệ', 'nhãn hiệu', 'chỉ dẫn địa lý', 'shtt']);
 
         $vietgapValidUntil = $vietgapInfo['valid_until'] ?? null;
         $vietgapNotExpired = empty($vietgapValidUntil) || $vietgapValidUntil >= now()->format('Y-m-d');
@@ -412,9 +638,9 @@ class OcopScoreSuggestionService
 
         return [
             'indicator_id' => $indicator?->id,
-            'indicator_code' => 'TC-A.1.1',
+            'indicator_code' => $indicator?->code ?? 'TC-A.1.1',
             'indicator_name' => $indicator?->name ?? 'Tỷ lệ sử dụng nguyên liệu địa phương trong tỉnh',
-            'max_score' => 10.0,
+            'max_score' => (float) ($indicator?->max_score ?? 10.0),
             'suggested_score' => $score,
             'reason' => $reason,
             'auto_evidence_type' => 'FARM_PLOT',
@@ -424,7 +650,7 @@ class OcopScoreSuggestionService
                 'local_ratio' => $ctx['local_plot_ratio'].'%',
                 'locations' => $ctx['coop_address'],
             ],
-            'scoring_steps' => $this->getScoringSteps($rules, 'TC-A.1.1'),
+            'scoring_steps' => $this->getScoringSteps($rules, $indicator?->code ?? 'TC-A.1.1'),
         ];
     }
 
@@ -441,9 +667,9 @@ class OcopScoreSuggestionService
 
         return [
             'indicator_id' => $indicator?->id,
-            'indicator_code' => 'TC-A.2.1',
+            'indicator_code' => $indicator?->code ?? 'TC-A.2.1',
             'indicator_name' => $indicator?->name ?? 'Tỷ lệ lao động địa phương có hợp đồng hoặc thành viên HTX',
-            'max_score' => 5.0,
+            'max_score' => (float) ($indicator?->max_score ?? 5.0),
             'suggested_score' => $score,
             'reason' => $reason,
             'auto_evidence_type' => 'MEMBER_LIST',
@@ -452,7 +678,7 @@ class OcopScoreSuggestionService
                 'local_ratio' => $ctx['local_member_ratio'].'%',
                 'contract_type' => 'Hợp đồng liên kết sản xuất & thành viên HTX',
             ],
-            'scoring_steps' => $this->getScoringSteps($rules, 'TC-A.2.1'),
+            'scoring_steps' => $this->getScoringSteps($rules, $indicator?->code ?? 'TC-A.2.1'),
         ];
     }
 
@@ -473,9 +699,9 @@ class OcopScoreSuggestionService
 
         return [
             'indicator_id' => $indicator?->id,
-            'indicator_code' => 'TC-A.3.1',
+            'indicator_code' => $indicator?->code ?? 'TC-A.3.1',
             'indicator_name' => $indicator?->name ?? 'Năng lực liên kết chuỗi giá trị tiêu thụ sản phẩm',
-            'max_score' => 10.0,
+            'max_score' => (float) ($indicator?->max_score ?? 10.0),
             'suggested_score' => $score,
             'reason' => $reason,
             'auto_evidence_type' => 'SUPPLY_CONTRACT',
@@ -483,7 +709,7 @@ class OcopScoreSuggestionService
                 'volume_tons_per_year' => $ctx['contract_volume_tons'],
                 'has_supply_contract' => $ctx['has_market_evidence'],
             ],
-            'scoring_steps' => $this->getScoringSteps($rules, 'TC-A.3.1'),
+            'scoring_steps' => $this->getScoringSteps($rules, $indicator?->code ?? 'TC-A.3.1'),
         ];
     }
 
@@ -498,9 +724,9 @@ class OcopScoreSuggestionService
 
         return [
             'indicator_id' => $indicator?->id,
-            'indicator_code' => 'TC-A.4.1',
+            'indicator_code' => $indicator?->code ?? 'TC-A.4.1',
             'indicator_name' => $indicator?->name ?? 'Cam kết BVMT, thu gom bao gói BVTV và xử lý phụ phẩm hữu cơ',
-            'max_score' => 15.0,
+            'max_score' => (float) ($indicator?->max_score ?? 15.0),
             'suggested_score' => $score,
             'reason' => $reason,
             'auto_evidence_type' => 'ENVIRONMENTAL_COMMITMENT',
@@ -508,7 +734,7 @@ class OcopScoreSuggestionService
                 'has_environment_evidence' => $ctx['has_env_evidence'],
                 'plot_count' => $ctx['plot_count'],
             ],
-            'scoring_steps' => $this->getScoringSteps($rules, 'TC-A.4.1'),
+            'scoring_steps' => $this->getScoringSteps($rules, $indicator?->code ?? 'TC-A.4.1'),
         ];
     }
 
@@ -521,9 +747,9 @@ class OcopScoreSuggestionService
 
         return [
             'indicator_id' => $indicator?->id,
-            'indicator_code' => 'TC-B.1.1',
+            'indicator_code' => $indicator?->code ?? 'TC-B.1.1',
             'indicator_name' => $indicator?->name ?? 'Thị trường và hệ thống kênh phân phối bán lẻ / sàn TMĐT',
-            'max_score' => 8.0,
+            'max_score' => (float) ($indicator?->max_score ?? 8.0),
             'suggested_score' => $score,
             'reason' => $reason,
             'auto_evidence_type' => 'DISTRIBUTION_CHANNEL',
@@ -531,7 +757,7 @@ class OcopScoreSuggestionService
                 'has_market_evidence' => $ctx['has_market_evidence'],
                 'lot_count' => $ctx['lot_count'],
             ],
-            'scoring_steps' => $this->getScoringSteps($rules, 'TC-B.1.1'),
+            'scoring_steps' => $this->getScoringSteps($rules, $indicator?->code ?? 'TC-B.1.1'),
         ];
     }
 
@@ -547,9 +773,9 @@ class OcopScoreSuggestionService
 
         return [
             'indicator_id' => $indicator?->id,
-            'indicator_code' => 'TC-B.1.2',
+            'indicator_code' => $indicator?->code ?? 'TC-B.1.2',
             'indicator_name' => $indicator?->name ?? 'Bao bì đạt chuẩn ghi nhãn và có mã QR truy xuất nguồn gốc lô hàng',
-            'max_score' => 7.0,
+            'max_score' => (float) ($indicator?->max_score ?? 7.0),
             'suggested_score' => $score,
             'reason' => $reason,
             'auto_evidence_type' => 'PACKAGING_AND_QR_LABEL',
@@ -558,7 +784,7 @@ class OcopScoreSuggestionService
                 'lot_count' => $ctx['lot_count'],
                 'has_packaging_evidence' => $ctx['has_packaging_evidence'],
             ],
-            'scoring_steps' => $this->getScoringSteps($rules, 'TC-B.1.2'),
+            'scoring_steps' => $this->getScoringSteps($rules, $indicator?->code ?? 'TC-B.1.2'),
         ];
     }
 
@@ -571,9 +797,9 @@ class OcopScoreSuggestionService
 
         return [
             'indicator_id' => $indicator?->id,
-            'indicator_code' => 'TC-B.2.1',
+            'indicator_code' => $indicator?->code ?? 'TC-B.2.1',
             'indicator_name' => $indicator?->name ?? 'Nội dung & Hình thức thể hiện câu chuyện sản phẩm văn hóa nông sản',
-            'max_score' => 10.0,
+            'max_score' => (float) ($indicator?->max_score ?? 10.0),
             'suggested_score' => $score,
             'reason' => $reason,
             'auto_evidence_type' => 'PRODUCT_STORY',
@@ -581,7 +807,7 @@ class OcopScoreSuggestionService
                 'has_story_evidence' => $ctx['has_story_evidence'],
                 'has_product_description' => $ctx['has_product_description'],
             ],
-            'scoring_steps' => $this->getScoringSteps($rules, 'TC-B.2.1'),
+            'scoring_steps' => $this->getScoringSteps($rules, $indicator?->code ?? 'TC-B.2.1'),
         ];
     }
 
@@ -599,9 +825,9 @@ class OcopScoreSuggestionService
 
         return [
             'indicator_id' => $indicator?->id,
-            'indicator_code' => 'TC-C.1.1',
+            'indicator_code' => $indicator?->code ?? 'TC-C.1.1',
             'indicator_name' => $indicator?->name ?? 'Chỉ tiêu cảm quan, độ ngọt Brix & kiểm nghiệm dinh dưỡng ISO 17025',
-            'max_score' => 10.0,
+            'max_score' => (float) ($indicator?->max_score ?? 10.0),
             'suggested_score' => $score,
             'reason' => $reason,
             'auto_evidence_type' => 'TEST_RESULT_CERTIFICATE',
@@ -609,7 +835,7 @@ class OcopScoreSuggestionService
                 'brix_degree' => $brixDisplay,
                 'has_lab_evidence' => $ctx['has_lab_evidence'],
             ],
-            'scoring_steps' => $this->getScoringSteps($rules, 'TC-C.1.1'),
+            'scoring_steps' => $this->getScoringSteps($rules, $indicator?->code ?? 'TC-C.1.1'),
         ];
     }
 
@@ -622,9 +848,9 @@ class OcopScoreSuggestionService
 
         return [
             'indicator_id' => $indicator?->id,
-            'indicator_code' => 'TC-C.2.1',
+            'indicator_code' => $indicator?->code ?? 'TC-C.2.1',
             'indicator_name' => $indicator?->name ?? 'Giấy chứng nhận VietGAP hoặc tương đương còn hiệu lực',
-            'max_score' => 10.0,
+            'max_score' => (float) ($indicator?->max_score ?? 10.0),
             'suggested_score' => $score,
             'reason' => $reason,
             'auto_evidence_type' => 'VIETGAP_CERTIFICATE',
@@ -633,7 +859,7 @@ class OcopScoreSuggestionService
                 'valid_until' => $ctx['vietgap_valid_until'],
                 'valid' => $ctx['has_valid_vietgap'],
             ],
-            'scoring_steps' => $this->getScoringSteps($rules, 'TC-C.2.1'),
+            'scoring_steps' => $this->getScoringSteps($rules, $indicator?->code ?? 'TC-C.2.1'),
         ];
     }
 
@@ -648,9 +874,9 @@ class OcopScoreSuggestionService
 
         return [
             'indicator_id' => $indicator?->id,
-            'indicator_code' => 'TC-C.2.2',
+            'indicator_code' => $indicator?->code ?? 'TC-C.2.2',
             'indicator_name' => $indicator?->name ?? 'Tuân thủ thời gian cách ly PHI và kiểm soát an toàn tồn dư BVTV',
-            'max_score' => 5.0,
+            'max_score' => (float) ($indicator?->max_score ?? 5.0),
             'suggested_score' => $score,
             'reason' => $reason,
             'auto_evidence_type' => 'PHI_LOG',
@@ -659,7 +885,7 @@ class OcopScoreSuggestionService
                 'phi_records' => $ctx['phi_count'],
                 'farming_logs' => $ctx['farming_log_count'],
             ],
-            'scoring_steps' => $this->getScoringSteps($rules, 'TC-C.2.2'),
+            'scoring_steps' => $this->getScoringSteps($rules, $indicator?->code ?? 'TC-C.2.2'),
         ];
     }
 
@@ -673,9 +899,9 @@ class OcopScoreSuggestionService
 
         return [
             'indicator_id' => $indicator?->id,
-            'indicator_code' => 'TC-C.3.1',
+            'indicator_code' => $indicator?->code ?? 'TC-C.3.1',
             'indicator_name' => $indicator?->name ?? 'Văn bằng bảo hộ sở hữu trí tuệ / Quyền sử dụng nhãn hiệu chứng nhận',
-            'max_score' => 10.0,
+            'max_score' => (float) ($indicator?->max_score ?? 10.0),
             'suggested_score' => $score,
             'reason' => $reason,
             'auto_evidence_type' => 'IP_TRADEMARK_CERTIFICATE',
@@ -683,15 +909,24 @@ class OcopScoreSuggestionService
                 'certified_trademark' => $ctx['trademark_registered'] ?? 'Chưa cập nhật',
                 'has_ip_evidence' => $ctx['has_ip_evidence'],
             ],
-            'scoring_steps' => $this->getScoringSteps($rules, 'TC-C.3.1'),
+            'scoring_steps' => $this->getScoringSteps($rules, $indicator?->code ?? 'TC-C.3.1'),
         ];
     }
 
     private function getScoringSteps($rules, string $indicatorCode): array
     {
-        $rule = $rules->get($indicatorCode) ?? $rules->get("RULE-{$indicatorCode}");
-        if ($rule && !empty($rule->configuration['steps'])) {
-            return $rule->configuration['steps'];
+        foreach ($rules as $rule) {
+            $cfg = is_array($rule->configuration) ? $rule->configuration : [];
+            $linkedCode = $cfg['indicator_code'] ?? null;
+            if (
+                $rule->rule_code === "RULE-{$indicatorCode}"
+                || $linkedCode === $indicatorCode
+                || $rule->rule_code === $indicatorCode
+            ) {
+                if (!empty($cfg['steps']) && is_array($cfg['steps'])) {
+                    return $cfg['steps'];
+                }
+            }
         }
 
         return [];

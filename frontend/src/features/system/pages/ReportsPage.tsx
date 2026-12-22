@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { RefreshCw, Users, Receipt, Sprout, Award } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { reportApi } from '@/services/reportApi';
@@ -7,6 +7,7 @@ import { financeApi } from '@/services/financeApi';
 import { fetchCropSeasons } from '@/services/cropSeasonApi';
 import { useToast } from '@/components/ui/ToastNotification';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { useAuthStore } from '@/stores/authStore';
 
 import { MembersEquityReportTab } from '../components/MembersEquityReportTab';
 import { FinanceCashbookReportTab } from '../components/FinanceCashbookReportTab';
@@ -19,7 +20,31 @@ type ReportTab = 'members' | 'finance' | 'bctc' | 'agriculture' | 'ocop';
 export const ReportsPage: React.FC = () => {
   const { showToast } = useToast();
   const { activeCooperative } = useTenantContextStore();
-  const [activeTab, setActiveTab] = useState<ReportTab>('members');
+  const { hasPermission } = useAuthStore();
+
+  const canReadReport = hasPermission('REPORT.READ');
+  const canReadMembers = hasPermission('MEMBER.READ');
+  const canReadFinance = hasPermission('FINANCE.READ');
+  const canReadAgriculture = hasPermission('AGRICULTURE.READ');
+  const canReadOcop = hasPermission(['OCOP_APPLICATION.READ', 'REPORT.READ']);
+
+  const allowedTabs = useMemo<ReportTab[]>(() => {
+    const tabs: ReportTab[] = [];
+    if (canReadMembers) tabs.push('members');
+    if (canReadFinance) tabs.push('finance');
+    if (canReadFinance || canReadReport) tabs.push('bctc');
+    if (canReadAgriculture) tabs.push('agriculture');
+    if (canReadOcop) tabs.push('ocop');
+    return tabs.length > 0 ? tabs : ['ocop'];
+  }, [canReadMembers, canReadFinance, canReadReport, canReadAgriculture, canReadOcop]);
+
+  const [activeTab, setActiveTab] = useState<ReportTab>(() => allowedTabs[0]);
+
+  useEffect(() => {
+    if (!allowedTabs.includes(activeTab)) {
+      setActiveTab(allowedTabs[0]);
+    }
+  }, [allowedTabs, activeTab]);
   const [isExportingMembers, setIsExportingMembers] = useState(false);
   const [isExportingCashBook, setIsExportingCashBook] = useState(false);
   const [isExportingDebts, setIsExportingDebts] = useState(false);
@@ -39,20 +64,23 @@ export const ReportsPage: React.FC = () => {
     date_to: '',
   });
 
-  // Queries
+  // Queries (scoped strictly to permissions the user holds)
   const { data: metrics, isLoading: loadingMetrics, refetch: refetchMetrics } = useQuery({
     queryKey: ['reportMetrics'],
     queryFn: () => reportApi.getDashboardMetrics(),
+    enabled: canReadReport,
   });
 
   const { data: members = [], isLoading: loadingMembers, refetch: refetchMembers } = useQuery({
     queryKey: ['members'],
     queryFn: () => getMembersFromApi(),
+    enabled: canReadMembers,
   });
 
   const { data: cashResult, isLoading: loadingCash, refetch: refetchCash } = useQuery({
     queryKey: ['reportCashTransactions', cashReportFilters],
     queryFn: () => financeApi.getCashTransactionsWithMeta({ per_page: 200, ...cashReportFilters }),
+    enabled: canReadFinance,
   });
   const cashList = cashResult?.items || [];
   const cashPeriodSummary = cashResult?.periodSummary || null;
@@ -60,13 +88,14 @@ export const ReportsPage: React.FC = () => {
   const { data: seasons = [], isLoading: loadingSeasons, refetch: refetchSeasons } = useQuery({
     queryKey: ['cropSeasons'],
     queryFn: () => fetchCropSeasons().catch(() => []),
+    enabled: canReadAgriculture,
   });
 
   const handleRefreshAll = () => {
-    refetchMetrics();
-    refetchMembers();
-    refetchCash();
-    refetchSeasons();
+    if (canReadReport) refetchMetrics();
+    if (canReadMembers) refetchMembers();
+    if (canReadFinance) refetchCash();
+    if (canReadAgriculture) refetchSeasons();
     showToast('Đã làm mới dữ liệu báo cáo thống kê', 'success');
   };
 
@@ -148,84 +177,94 @@ export const ReportsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Navigation Tabs Bar */}
+      {/* Navigation Tabs Bar (filtered by role permissions) */}
       <div className="flex border-b border-slate-200 bg-white rounded-t-2xl px-4 pt-2 overflow-x-auto scrollbar-none">
-        <button
-          type="button"
-          onClick={() => setActiveTab('members')}
-          className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'members'
-              ? 'border-emerald-700 text-emerald-800'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Users className="w-4 h-4 text-emerald-600" />
-          <span>Báo Cáo Xã Viên & Vốn Góp</span>
-          <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
-            {members.length}
-          </span>
-        </button>
+        {canReadMembers && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('members')}
+            className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'members'
+                ? 'border-emerald-700 text-emerald-800'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Users className="w-4 h-4 text-emerald-600" />
+            <span>Báo Cáo Xã Viên & Vốn Góp</span>
+            <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
+              {members.length}
+            </span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('finance')}
-          className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'finance'
-              ? 'border-emerald-700 text-emerald-800'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Receipt className="w-4 h-4 text-blue-600" />
-          <span>Sổ Quỹ Tiền Mặt & Dòng Tiền</span>
-          <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
-            {cashList.length}
-          </span>
-        </button>
+        {canReadFinance && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('finance')}
+            className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'finance'
+                ? 'border-emerald-700 text-emerald-800'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Receipt className="w-4 h-4 text-blue-600" />
+            <span>Sổ Quỹ Tiền Mặt & Dòng Tiền</span>
+            <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
+              {cashList.length}
+            </span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('bctc')}
-          className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'bctc'
-              ? 'border-emerald-700 text-emerald-800'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Receipt className="w-4 h-4 text-emerald-600" />
-          <span>BCTC (TT 71/2024)</span>
-        </button>
+        {(canReadFinance || canReadReport) && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('bctc')}
+            className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'bctc'
+                ? 'border-emerald-700 text-emerald-800'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Receipt className="w-4 h-4 text-emerald-600" />
+            <span>BCTC (TT 71/2024)</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('agriculture')}
-          className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'agriculture'
-              ? 'border-emerald-700 text-emerald-800'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Sprout className="w-4 h-4 text-emerald-600" />
-          <span>Mùa Vụ & An Toàn Canh Tác</span>
-          <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
-            {seasons.length}
-          </span>
-        </button>
+        {canReadAgriculture && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('agriculture')}
+            className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'agriculture'
+                ? 'border-emerald-700 text-emerald-800'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Sprout className="w-4 h-4 text-emerald-600" />
+            <span>Mùa Vụ & An Toàn Canh Tác</span>
+            <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
+              {seasons.length}
+            </span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={() => setActiveTab('ocop')}
-          className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
-            activeTab === 'ocop'
-              ? 'border-emerald-700 text-emerald-800'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Award className="w-4 h-4 text-amber-500" />
-          <span>Tiến Độ Đánh Giá & Xếp Hạng OCOP</span>
-          <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
-            {metrics?.products?.total_products ?? metrics?.totalOcopProducts ?? 0}
-          </span>
-        </button>
+        {canReadOcop && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('ocop')}
+            className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'ocop'
+                ? 'border-emerald-700 text-emerald-800'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Award className="w-4 h-4 text-amber-500" />
+            <span>Tiến Độ Đánh Giá & Xếp Hạng OCOP</span>
+            <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
+              {metrics?.products?.total_products ?? metrics?.totalOcopProducts ?? 0}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Tab Contents */}

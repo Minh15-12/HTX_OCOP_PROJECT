@@ -252,30 +252,38 @@ class StockIssueService
         }
 
         $approverId = auth()->check() ? auth()->id() : null;
-        if ($approverId && $issue->created_by && $approverId === $issue->created_by) {
-            throw new DomainException(
-                'Vi phạm nguyên tắc Bất kiêm nhiệm (SoD): Người lập phiếu xuất kho không được tự phê duyệt phiếu của chính mình!',
-                'SEPARATION_OF_DUTIES_VIOLATION',
-                null,
-                403
-            );
-        }
 
-        $domainEntity = new StockIssue(
-            id: $issue->id,
-            cooperativeId: $issue->cooperative_id,
-            issueNumber: $issue->issue_number,
-            issueDate: $issue->issue_date->format('Y-m-d'),
-            status: $issue->status
-        );
-
-        $domainEntity->approve($approverId ?: 'SYSTEM');
-
-        return DB::transaction(function () use ($issue, $domainEntity, $approverId) {
-            $lockedIssue = StockIssueModel::with(['lines.material', 'member', 'cropSeason', 'warehouse'])->where('id', $issue->id)->lockForUpdate()->first();
-            if (!$lockedIssue || $lockedIssue->status === 'APPROVED') {
-                return $lockedIssue ?: $issue;
+        return DB::transaction(function () use ($issue, $approverId) {
+            $lockedIssue = StockIssueModel::with(['lines.material', 'member', 'cropSeason', 'warehouse'])
+                ->where('id', $issue->id)
+                ->where('cooperative_id', $issue->cooperative_id)
+                ->lockForUpdate()
+                ->first();
+            if (!$lockedIssue) {
+                throw new DomainException('Phiếu xuất kho không tồn tại', 'STOCK_ISSUE_NOT_FOUND', null, 404);
             }
+            if ($lockedIssue->status === 'APPROVED') {
+                return $lockedIssue;
+            }
+
+            if ($approverId && $lockedIssue->created_by && $approverId === $lockedIssue->created_by) {
+                throw new DomainException(
+                    'Vi phạm nguyên tắc Bất kiêm nhiệm (SoD): Người lập phiếu xuất kho không được tự phê duyệt phiếu của chính mình!',
+                    'SEPARATION_OF_DUTIES_VIOLATION',
+                    null,
+                    403
+                );
+            }
+
+            $domainEntity = new StockIssue(
+                id: $lockedIssue->id,
+                cooperativeId: $lockedIssue->cooperative_id,
+                issueNumber: $lockedIssue->issue_number,
+                issueDate: $lockedIssue->issue_date->format('Y-m-d'),
+                status: $lockedIssue->status
+            );
+
+            $domainEntity->approve($approverId ?: 'SYSTEM');
 
             // INV-RULE-005: Block approval while an unapproved StockCount session is open on the cooperative/warehouse
             $hasOpenStockCount = StockCountModel::where('cooperative_id', $lockedIssue->cooperative_id)
@@ -345,6 +353,8 @@ class StockIssueService
             foreach ($lockedIssue->lines as $line) {
                 $requestedTotalsByMaterial[$line->material_id] = ($requestedTotalsByMaterial[$line->material_id] ?? 0.0) + (float) $line->quantity;
             }
+            // Sort by material_id before acquiring row locks to prevent deadlocks across concurrent multi-line issues
+            ksort($requestedTotalsByMaterial);
 
             $postingDateCarbon = Carbon::parse($postingDate);
             $lockedMaterials = [];
@@ -584,30 +594,51 @@ class StockIssueService
             throw new DomainException('Số lượng vỏ bao bì thu hồi phải lớn hơn 0', 'INVALID_RETURN_QUANTITY', null, 400);
         }
 
-        $newReturned = (int) $issue->empty_bottles_returned + $returnedCount;
-        $expected = (int) $issue->empty_bottles_expected;
+        return DB::transaction(function () use ($issue, $returnedCount, $proofPhotoUrl) {
+            $lockedIssue = StockIssueModel::where('id', $issue->id)
+                ->where('cooperative_id', $issue->cooperative_id)
+                ->lockForUpdate()
+                ->first();
+            if (!$lockedIssue) {
+                throw new DomainException('Phiếu xuất kho không tồn tại', 'STOCK_ISSUE_NOT_FOUND', null, 404);
+            }
+            if ($lockedIssue->status !== 'APPROVED') {
+                throw new DomainException('Chỉ có thể ghi nhận thu hồi bao bì cho phiếu xuất kho đã duyệt (APPROVED)', 'INVALID_ISSUE_STATE', null, 422);
+            }
 
-        $newStatus = ($newReturned >= $expected && $expected > 0)
-            ? 'COMPLETED'
-            : 'PARTIALLY_RETURNED';
+            $newReturned = (int) $lockedIssue->empty_bottles_returned + $returnedCount;
+            $expected = (int) $lockedIssue->empty_bottles_expected;
+            if ($expected > 0 && $newReturned > $expected) {
+                throw new DomainException(
+                    "Số lượng vỏ bao bì thu hồi ({$newReturned}) vượt quá số lượng cần thu hồi ({$expected}).",
+                    'PACKAGING_RETURN_EXCEEDS_EXPECTED',
+                    null,
+                    422
+                );
+            }
 
-        $issue->update([
-            'empty_bottles_returned' => $newReturned,
-            'packaging_returned_status' => $newStatus,
-            'packaging_proof_url' => $proofPhotoUrl ?: $issue->packaging_proof_url,
-            'packaging_returned_at' => now(),
-            'packaging_returned_by' => auth()->check() ? auth()->id() : null,
-        ]);
+            $newStatus = ($newReturned >= $expected && $expected > 0)
+                ? 'COMPLETED'
+                : 'PARTIALLY_RETURNED';
 
-        $this->auditService->log(
-            action: 'PACKAGING_RETURN_RECORDED',
-            entityType: 'StockIssue',
-            entityId: $issue->id,
-            after: $issue->toArray(),
-            cooperativeId: $issue->cooperative_id
-        );
+            $lockedIssue->update([
+                'empty_bottles_returned' => $newReturned,
+                'packaging_returned_status' => $newStatus,
+                'packaging_proof_url' => $proofPhotoUrl ?: $lockedIssue->packaging_proof_url,
+                'packaging_returned_at' => now(),
+                'packaging_returned_by' => auth()->check() ? auth()->id() : null,
+            ]);
 
-        return $issue->fresh(['lines.material', 'creator', 'approver', 'member']);
+            $this->auditService->log(
+                action: 'PACKAGING_RETURN_RECORDED',
+                entityType: 'StockIssue',
+                entityId: $lockedIssue->id,
+                after: $lockedIssue->toArray(),
+                cooperativeId: $lockedIssue->cooperative_id
+            );
+
+            return $lockedIssue->fresh(['lines.material', 'creator', 'approver', 'member']);
+        });
     }
 
     public function getVoucher02Data(string $id): array
@@ -695,27 +726,38 @@ class StockIssueService
         );
 
         return DB::transaction(function () use ($issue, $dto) {
-            $before = $issue->toArray();
+            $lockedIssue = StockIssueModel::where('id', $issue->id)
+                ->where('cooperative_id', $issue->cooperative_id)
+                ->lockForUpdate()
+                ->first();
+            if (!$lockedIssue) {
+                throw new DomainException('Phiếu xuất kho không tồn tại', 'STOCK_ISSUE_NOT_FOUND', null, 404);
+            }
+            if ($lockedIssue->status !== 'DRAFT') {
+                throw new DomainException('Chỉ được chỉnh sửa phiếu xuất kho ở trạng thái DRAFT', 'INVALID_ISSUE_STATE', null, 422);
+            }
+
+            $before = $lockedIssue->toArray();
             $totalAmount = 0.0;
-            $issue->lines()->delete();
+            $lockedIssue->lines()->delete();
 
             foreach ($dto->lines as $lineDto) {
                 if ($lineDto->quantity <= 0) {
                     throw new DomainException('Số lượng xuất phải lớn hơn 0', 'INVALID_LINE_QUANTITY', null, 400);
                 }
-                $material = MaterialModel::where('cooperative_id', $issue->cooperative_id)
+                $material = MaterialModel::where('cooperative_id', $lockedIssue->cooperative_id)
                     ->where('id', $lineDto->materialId)
                     ->first();
                 if (!$material) {
                     throw new DomainException("Vật tư [{$lineDto->materialId}] không tồn tại trong HTX", 'MATERIAL_NOT_FOUND', null, 404);
                 }
                 $issueDateCarbon = Carbon::parse($dto->issueDate);
-                $this->assertMaterialAllowedForIssue($material, $issueDateCarbon, $issue->cooperative_id);
+                $this->assertMaterialAllowedForIssue($material, $issueDateCarbon, $lockedIssue->cooperative_id);
                 $lineAmount = $lineDto->quantity * $lineDto->unitPrice;
                 $totalAmount += $lineAmount;
                 StockIssueLineModel::create([
                     'id' => (string) Str::uuid(),
-                    'stock_issue_id' => $issue->id,
+                    'stock_issue_id' => $lockedIssue->id,
                     'material_id' => $material->id,
                     'quantity' => $lineDto->quantity,
                     'unit_price' => $lineDto->unitPrice,
@@ -727,8 +769,8 @@ class StockIssueService
             $resolvedIssueType = $dto->issueType ?: ($dto->isCredit ? 'CREDIT_ADVANCE' : 'SALE_CASH');
             $resolvedFundChannel = $resolvedIssueType === 'SALE_BANK' ? 'BANK_112' : ($dto->fundChannel ?: 'CASH_111');
 
-            $issue->update([
-                'warehouse_id' => $dto->warehouseId ?? $issue->warehouse_id,
+            $lockedIssue->update([
+                'warehouse_id' => $dto->warehouseId ?? $lockedIssue->warehouse_id,
                 'issue_date' => $dto->issueDate,
                 'member_id' => $dto->memberId,
                 'crop_season_id' => $dto->cropSeasonId,
@@ -742,13 +784,13 @@ class StockIssueService
             $this->auditService->log(
                 action: 'STOCK_ISSUE_UPDATED',
                 entityType: 'StockIssue',
-                entityId: $issue->id,
+                entityId: $lockedIssue->id,
                 before: $before,
-                after: $issue->toArray(),
-                cooperativeId: $issue->cooperative_id
+                after: $lockedIssue->toArray(),
+                cooperativeId: $lockedIssue->cooperative_id
             );
 
-            return $issue->fresh(['lines.material', 'warehouse', 'creator', 'member', 'cropSeason']);
+            return $lockedIssue->fresh(['lines.material', 'warehouse', 'creator', 'member', 'cropSeason']);
         });
     }
 
@@ -760,16 +802,27 @@ class StockIssueService
         }
 
         DB::transaction(function () use ($issue) {
-            $before = $issue->toArray();
-            $issue->lines()->delete();
-            $issue->delete();
+            $lockedIssue = StockIssueModel::where('id', $issue->id)
+                ->where('cooperative_id', $issue->cooperative_id)
+                ->lockForUpdate()
+                ->first();
+            if (!$lockedIssue) {
+                throw new DomainException('Phiếu xuất kho không tồn tại', 'STOCK_ISSUE_NOT_FOUND', null, 404);
+            }
+            if ($lockedIssue->status !== 'DRAFT') {
+                throw new DomainException('Chỉ có thể xóa phiếu xuất kho nháp (DRAFT)', 'INVALID_ISSUE_STATE', null, 422);
+            }
+
+            $before = $lockedIssue->toArray();
+            $lockedIssue->lines()->delete();
+            $lockedIssue->delete();
 
             $this->auditService->log(
                 action: 'STOCK_ISSUE_DELETED',
                 entityType: 'StockIssue',
-                entityId: $issue->id,
+                entityId: $lockedIssue->id,
                 before: $before,
-                cooperativeId: $issue->cooperative_id
+                cooperativeId: $lockedIssue->cooperative_id
             );
         });
     }

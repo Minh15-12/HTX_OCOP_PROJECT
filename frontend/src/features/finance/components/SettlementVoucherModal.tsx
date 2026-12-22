@@ -52,7 +52,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
 
   if (!isOpen || !settlement) return null;
 
-  // Four-tier financial balance breakdown (Article 74 Law on Coops 2023)
+  // Four-tier financial balance breakdown (Coop Internal Policy & Circular 71/2024/TT-BTC)
   const netPayout = settlement.net_payout ?? settlement.amount;
   const debtOffset = settlement.debt_offset ?? 0;
   const serviceFee = settlement.service_fee ?? 0;
@@ -127,7 +127,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
       ['ĐỊA CHỈ', activeCooperative?.address || ''],
       [],
       ['PHIẾU CHI THANH TOÁN QUYẾT TOÁN NÔNG SẢN', `Số: ${settlement.voucher_number || 'PC-QT-001'}`],
-      ['Căn cứ pháp lý', 'Biên bản bù trừ công nợ cung ứng vật tư theo Điều 74 Luật HTX 2023 & Thông tư 71/2024/TT-BTC'],
+      ['Căn cứ nghiệp vụ', 'Quy chế nội bộ HTX & Hợp đồng cung ứng vật tư (hạch toán theo Luật HTX 17/2023/QH15 & Thông tư 71/2024/TT-BTC)'],
       ['Mã quyết toán', settlement.id],
       ['Ngày quyết toán', settlement.settlement_date],
       [],
@@ -141,7 +141,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
       ['Khoản mục nội dung', 'Giá trị hạch toán (VNĐ)'],
       ['1. Tổng giá trị nông sản thô quy đổi', grossAmount],
       [`2. Phí dịch vụ hỗ trợ kỹ thuật HTX (${effectiveFeeRatePct}%)`, -serviceFee],
-      ['3. Bù trừ nợ cung ứng giống/vật tư đầu vụ (Điều 74 Luật HTX)', -debtOffset],
+      ['3. Bù trừ nợ cung ứng giống/vật tư đầu vụ (Theo quy chế HTX & TK 136)', -debtOffset],
       ['4. Tổng số tiền thanh toán thực nhận cho xã viên', netPayout],
       ['5. Số tiền viết bằng chữ', numberToVietnameseWords(netPayout)],
       ['6. Ghi chú / Căn cứ nghiệm thu KCS', settlement.note || 'Quyết toán mùa vụ hoàn tất nghiệm thu KCS 3 cấp'],
@@ -164,7 +164,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-fade-in text-[13px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-fade-in text-[13px] print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -182,7 +182,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
           }
         }
       `}</style>
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto print:shadow-none print:border-none">
+      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto print:max-h-none print:max-w-none print:w-full print:overflow-visible print:shadow-none print:border-none print:rounded-none print:p-0">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between border-b pb-3 border-slate-200 gap-2 print:hidden">
           <div className="flex items-center gap-2 text-emerald-800">
@@ -248,7 +248,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
                 {activeCooperative?.legal_name || 'HỢP TÁC XÃ NÔNG NGHIỆP CÔNG NGHỆ CAO'}
               </div>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Mã số thuế: {activeCooperative?.tax_code || '5801452291'} • Hotline: {activeCooperative?.phone || activeCooperative?.phone_number || '0263 3822 555'}
+                Mã số thuế: {activeCooperative?.tax_code || '—'} • Hotline: {activeCooperative?.phone || activeCooperative?.phone_number || '—'}
               </p>
             </div>
             <div className="text-right font-mono text-xs">
@@ -264,7 +264,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
               PHIẾU CHI THANH TOÁN QUYẾT TOÁN NÔNG SẢN
             </h2>
             <p className="text-[11px] text-slate-500 italic">
-              (Kiêm biên bản bù trừ công nợ cung ứng vật tư theo Điều 74 Luật HTX 2023)
+              (Kiêm biên bản bù trừ công nợ cung ứng vật tư theo Quy chế HTX &amp; Thông tư 71/2024/TT-BTC)
             </p>
             <p className="text-xs text-slate-600 mt-1">
               Ngày quyết toán: <strong>{settlement.settlement_date}</strong>
@@ -299,7 +299,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
             </div>
           </div>
 
-          {/* Financial summary breakdown (4-tier Article 74 Law on Coops 2023) */}
+          {/* Financial summary breakdown (4-tier Coop Policy & Circular 71/2024/TT-BTC) */}
           <div className="border border-slate-200 rounded-xl overflow-hidden print:overflow-visible bg-white text-xs">
             <table className="w-full text-left">
               <thead className="bg-slate-100 text-slate-700 font-bold border-b border-slate-200 text-[11px]">
@@ -327,7 +327,7 @@ export const SettlementVoucherModal: React.FC<SettlementVoucherModalProps> = ({
                 </tr>
                 <tr>
                   <td className="py-2 px-3 text-amber-800 font-medium">
-                    3. Bù trừ nợ cung ứng giống &amp; vật tư đầu vụ (Căn cứ Điều 74 Luật HTX 2023)
+                    3. Bù trừ nợ cung ứng giống &amp; vật tư đầu vụ (Quy chế HTX • Ghi Có TK 136)
                   </td>
                   <td className="py-2 px-3 text-right font-mono font-bold text-amber-700 bg-amber-50/40">
                     -{money(debtOffset)}

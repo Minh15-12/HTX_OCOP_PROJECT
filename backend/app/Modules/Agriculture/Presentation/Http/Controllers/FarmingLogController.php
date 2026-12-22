@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Modules\Agriculture\Application\DTOs\CreateFarmingLogDTO;
 use Modules\Agriculture\Application\DTOs\UpdateFarmingLogDTO;
+use Modules\Agriculture\Application\Services\FarmingLogAttachmentService;
 use Modules\Agriculture\Application\Services\FarmingLogCorrectionService;
 use Modules\Agriculture\Application\Services\FarmingLogService;
 use Modules\Agriculture\Application\Services\TankMixCompatibilityService;
@@ -23,13 +24,15 @@ use Modules\Agriculture\Presentation\Http\Requests\VerifyFarmingLogRequest;
 use Modules\Agriculture\Presentation\Http\Requests\VoidFarmingLogRequest;
 use Modules\Agriculture\Presentation\Http\Resources\FarmingLogAmendmentResource;
 use Modules\Agriculture\Presentation\Http\Resources\FarmingLogResource;
+use Modules\Cooperative\Application\Services\TenantContext;
 
 class FarmingLogController extends BaseController
 {
     public function __construct(
         private readonly FarmingLogService $logService,
         private readonly TankMixCompatibilityService $compatibilityService,
-        private readonly FarmingLogCorrectionService $correctionService
+        private readonly FarmingLogCorrectionService $correctionService,
+        private readonly FarmingLogAttachmentService $attachmentService
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -39,6 +42,7 @@ class FarmingLogController extends BaseController
         }
 
         $filters = $request->only([
+            'search',
             'crop_season_id',
             'plot_id',
             'activity_type',
@@ -95,6 +99,21 @@ class FarmingLogController extends BaseController
         );
     }
 
+    public function memberIssuedMaterials(Request $request): JsonResponse
+    {
+        if (!Gate::allows('AGRICULTURE.READ') && !Gate::allows('FARMING_LOG.CREATE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem danh sách vật tư đã xuất kho', status: 403);
+        }
+
+        $cropSeasonId = $request->filled('crop_season_id') ? (string) $request->input('crop_season_id') : null;
+        $plotId = $request->filled('plot_id') ? (string) $request->input('plot_id') : null;
+
+        return ApiResponse::success(
+            data: $this->logService->getMemberIssuedMaterials($cropSeasonId, $plotId),
+            message: 'Lấy danh sách vật tư HTX đã xuất kho cho xã viên thành công'
+        );
+    }
+
     public function store(CreateFarmingLogRequest $request): JsonResponse
     {
         if (!Gate::allows('AGRICULTURE.CREATE') && !Gate::allows('FARMING_LOG.CREATE')) {
@@ -138,7 +157,8 @@ class FarmingLogController extends BaseController
             isExternalPurchase: $request->boolean('is_external_purchase', false),
             materialName: $request->input('material_name'),
             conflictAcknowledged: $request->boolean('conflict_acknowledged', false),
-            conflictAcknowledgementNote: $request->input('conflict_acknowledgement_note')
+            conflictAcknowledgementNote: $request->input('conflict_acknowledgement_note'),
+            clientCapturedAt: $request->input('client_captured_at')
         );
 
         $log = $this->logService->createLog($dto);
@@ -175,7 +195,16 @@ class FarmingLogController extends BaseController
             materialLotNumber: $request->input('material_lot_number'),
             materialExportSlipCode: $request->input('material_export_slip_code'),
             waterVolumeLiters: $request->filled('water_volume_liters') ? (float) $request->input('water_volume_liters') : null,
-            isExternalPurchase: $request->has('is_external_purchase') ? $request->boolean('is_external_purchase') : null
+            isExternalPurchase: $request->has('is_external_purchase') ? $request->boolean('is_external_purchase') : null,
+            fertigationMethod: $request->input('fertigation_method'),
+            ecSolution: $request->filled('ec_solution') ? (float) $request->input('ec_solution') : null,
+            ecDrain: $request->filled('ec_drain') ? (float) $request->input('ec_drain') : null,
+            phSolution: $request->filled('ph_solution') ? (float) $request->input('ph_solution') : null,
+            tankComposition: $request->has('tank_composition') ? $request->input('tank_composition') : null,
+            pestTarget: $request->input('pest_target'),
+            pestDensity: $request->input('pest_density'),
+            biocontrolAgentName: $request->input('biocontrol_agent_name'),
+            biocontrolReleaseRate: $request->input('biocontrol_release_rate')
         );
 
         $log = $this->logService->updateLog($id, $dto);
@@ -209,7 +238,12 @@ class FarmingLogController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền thẩm định nhật ký canh tác', status: 403);
         }
 
-        $log = $this->logService->verifyLog($id, auth()->id(), $request->input('notes'));
+        $log = $this->logService->verifyLog(
+            id: $id,
+            verifierId: auth()->id(),
+            notes: $request->input('notes'),
+            dismissedChecks: $request->input('dismissed_checks')
+        );
 
         return ApiResponse::success(
             data: new FarmingLogResource($log),
@@ -295,11 +329,18 @@ class FarmingLogController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền kiểm tra tương thích phối trộn thuốc BVTV', status: 403);
         }
 
+        $rawItems = $request->input('items', []);
+
+        $tenantContext = app(TenantContext::class);
+        $cooperativeId = $tenantContext->hasTenant()
+            ? $tenantContext->getCooperativeId()
+            : auth()->user()?->cooperative_id;
+
         $result = $this->compatibilityService->evaluate(
-            items: $request->input('items', []),
+            items: is_array($rawItems) ? $rawItems : [],
             plotId: $request->input('plot_id'),
             activityDate: $request->input('activity_date'),
-            cooperativeId: auth()->user()?->cooperative_id,
+            cooperativeId: $cooperativeId,
             activityType: (string) $request->input('activity_type', 'SPRAYING')
         );
 
@@ -382,6 +423,18 @@ class FarmingLogController extends BaseController
                 ? 'Đã ghi nhận Bút toán Đính chính và phát hiện CẢNH BÁO PHI ảnh hưởng lô thu hoạch!'
                 : 'Đã ghi nhận Bút toán Đính chính bất biến thành công',
             status: 201
+        );
+    }
+
+    /**
+     * Stream ảnh hiện trường đã ký HMAC (tách chuỗi Base64 khỏi JSON danh sách).
+     */
+    public function attachmentStream(string $id, Request $request)
+    {
+        return $this->attachmentService->streamAttachmentFile(
+            attachmentId: $id,
+            expectedCoopId: $request->query('coop') ? (string) $request->query('coop') : null,
+            expectedLogId: $request->query('log') ? (string) $request->query('log') : null
         );
     }
 }

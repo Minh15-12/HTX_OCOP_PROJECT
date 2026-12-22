@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   fetchFarmingLogs,
   deleteFarmingLog,
@@ -30,6 +30,7 @@ import type {
 import { exportToExcel } from '@/utils/exportUtils';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { useCropSeasonContextStore } from '@/stores/cropSeasonContextStore';
 import { useToast } from '@/components/ui/ToastNotification';
 import { useAuthStore } from '@/stores/authStore';
 import type { LogbookTabKey } from '../../pages/FarmingLogsPage';
@@ -40,8 +41,26 @@ export type AnomalyFilter = 'ALL' | 'ALL_FLAGS' | 'BACKDATED' | 'GPS_UNVERIFIED'
 export function useFarmingLogsPageData() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
-  const { user } = useAuthStore();
+  const { user, hasRole } = useAuthStore();
+  const canReviewIcs = hasRole([
+    'SYSTEM_ADMIN',
+    'ADMIN',
+    'CRITERIA_ADMIN',
+    'HTX_OWNER',
+    'HTX_DIRECTOR',
+    'AGRICULTURE_OFFICER',
+    'HTX_STAFF',
+  ]);
+  const canEditIcsPolicy = hasRole([
+    'SYSTEM_ADMIN',
+    'ADMIN',
+    'CRITERIA_ADMIN',
+    'HTX_OWNER',
+    'HTX_DIRECTOR',
+    'AGRICULTURE_OFFICER',
+  ]);
   const { activeCooperative } = useTenantContextStore();
+  const { selectedSeasonId: globalSeasonId, setSelectedSeasonId: setGlobalSeasonId } = useCropSeasonContextStore();
   const [isExportingCoverPdf, setIsExportingCoverPdf] = useState<boolean>(false);
   const [searchParams] = useSearchParams();
   const paramSeasonId = searchParams.get('season_id') || searchParams.get('seasonId');
@@ -56,13 +75,22 @@ export function useFarmingLogsPageData() {
   const [activeTab, setActiveTab] = useState<LogbookTabKey>(
     paramTab && validTabs.includes(paramTab) ? paramTab : 'cover'
   );
+  const coopKey = activeCooperative?.id || 'default';
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
   const [selectedActivity, setSelectedActivity] = useState<string>('ALL');
-  const [selectedSeasonId, setSelectedSeasonId] = useState<string>(paramSeasonId || 'ALL');
+  const [selectedSeasonId, setSelectedSeasonId] = useState<string>(
+    paramSeasonId || (globalSeasonId && globalSeasonId !== 'all' ? globalSeasonId : 'ALL')
+  );
   const [hasUserPickedSeason, setHasUserPickedSeason] = useState<boolean>(false);
   const handleUserSelectSeasonId = (id: string) => {
     setHasUserPickedSeason(true);
     setSelectedSeasonId(id);
+    setGlobalSeasonId(id === 'ALL' ? 'all' : id);
   };
   const [selectedPlotId, setSelectedPlotId] = useState<string>('');
   const [icsStatusFilter, setIcsStatusFilter] = useState<IcsStatusFilter>(
@@ -96,15 +124,21 @@ export function useFarmingLogsPageData() {
   const [isSavingReconciliation, setIsSavingReconciliation] = useState<boolean>(false);
   const [isFreezingLogbook, setIsFreezingLogbook] = useState<boolean>(false);
 
-  // Modals, Triage Split View & Dossier
-  const [splitViewEnabled, setSplitViewEnabled] = useState<boolean>(false);
-  const [batchVerifyOpen, setBatchVerifyOpen] = useState<boolean>(false);
+  // Modals & Dossier
   const [amendmentModalLog, setAmendmentModalLog] = useState<FarmingLog | null>(null);
   const [correctModalLog, setCorrectModalLog] = useState<FarmingLog | null>(null);
+  const [correctModalTab, setCorrectModalTab] = useState<'CORRECT' | 'VOID'>('CORRECT');
+  const openCorrectOrVoidModal = (log: FarmingLog, initialTab: 'CORRECT' | 'VOID' = 'CORRECT') => {
+    setCorrectModalTab(initialTab);
+    setCorrectModalLog(log);
+  };
   const [isDossierModalOpen, setIsDossierModalOpen] = useState<boolean>(false);
   const [rejectionModalLog, setRejectionModalLog] = useState<FarmingLog | null>(null);
   const [rejectionReason, setRejectionReason] = useState<string>('');
   const [isRejecting, setIsRejecting] = useState<boolean>(false);
+  const [redVerifyModalLog, setRedVerifyModalLog] = useState<FarmingLog | null>(null);
+  const [redVerifyReason, setRedVerifyReason] = useState<string>('');
+  const [isRedVerifying, setIsRedVerifying] = useState<boolean>(false);
   const [unverifyModalLog, setUnverifyModalLog] = useState<FarmingLog | null>(null);
   const [unverifyReason, setUnverifyReason] = useState<string>('');
   const [isUnverifying, setIsUnverifying] = useState<boolean>(false);
@@ -136,51 +170,55 @@ export function useFarmingLogsPageData() {
     }
   }, [plots, selectedPlotId]);
 
-  // Query Nhật Ký Canh Tác
-  const { data: rawLogsList = [], isLoading } = useQuery<FarmingLog[]>({
-    queryKey: ['farming-logs', search, selectedActivity],
-    queryFn: async () =>
-      fetchFarmingLogs({
-        search: search.trim() || undefined,
-        activity_type: selectedActivity !== 'ALL' ? selectedActivity : undefined,
-      }),
-  });
-
+  // Đồng bộ lựa chọn mùa vụ với URL hoặc thanh Header toàn cục (mặc định giữ "Tất cả mùa vụ" để khớp badge hậu kiểm ICS)
   useEffect(() => {
     if (paramSeasonId) {
       setSelectedSeasonId(paramSeasonId);
       return;
     }
-    if (seasons.length === 0 || hasUserPickedSeason) return;
+    if (hasUserPickedSeason) return;
 
-    const activeSeasons = seasons.filter((s) => s.status === 'ACTIVE');
-    const pool = activeSeasons.length > 0 ? activeSeasons : seasons;
-
-    if (!isLoading && rawLogsList.length > 0) {
-      let bestSeason = pool[0];
-      let bestScore = -1;
-      for (const season of pool) {
-        const seasonLogs = rawLogsList.filter((l) => l.crop_season_id === season.id);
-        const actionCount = seasonLogs.filter((l) => {
-          const st = (l.status || 'SUBMITTED').toUpperCase();
-          return st === 'SUBMITTED' || st === 'REJECTED';
-        }).length;
-        const score = actionCount * 10000 + seasonLogs.length;
-        if (score > bestScore) {
-          bestScore = score;
-          bestSeason = season;
-        }
-      }
-      if (bestSeason && bestSeason.id !== selectedSeasonId) {
-        setSelectedSeasonId(bestSeason.id);
-      }
-    } else if (selectedSeasonId === 'ALL' && pool[0]) {
-      setSelectedSeasonId(pool[0].id);
+    const synced = !globalSeasonId || globalSeasonId === 'all' ? 'ALL' : globalSeasonId;
+    if (synced !== selectedSeasonId) {
+      setSelectedSeasonId(synced);
     }
-  }, [paramSeasonId, seasons, rawLogsList, isLoading, hasUserPickedSeason, selectedSeasonId]);
+  }, [paramSeasonId, globalSeasonId, hasUserPickedSeason, selectedSeasonId]);
 
-  const currentSeason =
-    seasons.find((s) => s.id === selectedSeasonId) || seasons.find((s) => s.status === 'ACTIVE') || seasons[0];
+  // Query Nhật Ký Canh Tác (lọc đúng theo mùa vụ đang chọn + giữ dữ liệu mượt không nháy trắng)
+  const {
+    data: rawLogsList = [],
+    isLoading,
+    error: logsError,
+    refetch: refetchLogs,
+  } = useQuery<FarmingLog[]>({
+    queryKey: ['farming-logs', coopKey, selectedSeasonId, debouncedSearch, selectedActivity],
+    queryFn: async () =>
+      fetchFarmingLogs({
+        crop_season_id: selectedSeasonId !== 'ALL' ? selectedSeasonId : undefined,
+        search: debouncedSearch.trim() || undefined,
+        activity_type: selectedActivity !== 'ALL' ? selectedActivity : undefined,
+      }),
+    enabled: seasons.length > 0 || selectedSeasonId !== 'ALL',
+    placeholderData: keepPreviousData,
+  });
+
+  const currentSeason = useMemo(() => {
+    if (selectedSeasonId !== 'ALL') {
+      const exact = seasons.find((s) => s.id === selectedSeasonId);
+      if (exact) return exact;
+    }
+    if (rawLogsList.length > 0) {
+      const counts = new Map<string, number>();
+      for (const l of rawLogsList) {
+        if (l.crop_season_id) counts.set(l.crop_season_id, (counts.get(l.crop_season_id) || 0) + 1);
+      }
+      const bestActive = seasons
+        .filter((s) => s.status === 'ACTIVE')
+        .sort((a, b) => (counts.get(b.id) || 0) - (counts.get(a.id) || 0))[0];
+      if (bestActive && (counts.get(bestActive.id) || 0) > 0) return bestActive;
+    }
+    return seasons.find((s) => s.status === 'ACTIVE') || seasons[0];
+  }, [seasons, selectedSeasonId, rawLogsList]);
   const isSeasonReadOnly = currentSeason?.status === 'COMPLETED' || currentSeason?.logbook_status === 'FROZEN_ARCHIVED';
 
   const logsList = useMemo(() => {
@@ -192,6 +230,7 @@ export function useFarmingLogsPageData() {
   const icsSummary = useMemo(() => {
     const activeLogs = logsList.filter((l) => (l.status || 'SUBMITTED').toUpperCase() !== 'VOIDED');
     const pendingLogs = activeLogs.filter((l) => (l.status || 'SUBMITTED').toUpperCase() === 'SUBMITTED');
+    const verifiedCount = activeLogs.filter((l) => (l.status || '').toUpperCase() === 'VERIFIED').length;
     const pendingCount = pendingLogs.length;
     const greenPending = pendingLogs.filter((l) => (l.ics_risk_tier || 'GREEN') === 'GREEN').length;
     const yellowPending = pendingLogs.filter((l) => l.ics_risk_tier === 'YELLOW').length;
@@ -199,8 +238,24 @@ export function useFarmingLogsPageData() {
     const rejectedCount = activeLogs.filter((l) => (l.status || '').toUpperCase() === 'REJECTED').length;
     const backdatedCount = activeLogs.filter((l) => l.is_backdated).length;
     const gpsUnverifiedCount = activeLogs.filter((l) => l.is_gps_verified === false).length;
-    const anomalyCount = activeLogs.filter((l) => l.is_backdated || l.is_gps_verified === false).length;
+    const duplicatePhotoCount = activeLogs.filter(
+      (l) => Array.isArray(l.attachments) && l.attachments.some((a) => a.is_duplicate_hash)
+    ).length;
+    const conflictCount = activeLogs.filter(
+      (l) => l.compatibility_status === 'CRITICAL_CONFLICT' || l.compatibility_status === 'PROHIBITED'
+    ).length;
+    const anomalyCount = activeLogs.filter(
+      (l) =>
+        l.is_backdated ||
+        l.is_gps_verified === false ||
+        (Array.isArray(l.attachments) && l.attachments.some((a) => a.is_duplicate_hash)) ||
+        l.compatibility_status === 'CRITICAL_CONFLICT' ||
+        l.compatibility_status === 'PROHIBITED' ||
+        l.ics_risk_tier === 'RED'
+    ).length;
     return {
+      totalActiveCount: activeLogs.length,
+      verifiedCount,
       pendingCount,
       greenPending,
       yellowPending,
@@ -208,6 +263,8 @@ export function useFarmingLogsPageData() {
       rejectedCount,
       backdatedCount,
       gpsUnverifiedCount,
+      duplicatePhotoCount,
+      conflictCount,
       anomalyCount,
     };
   }, [logsList]);
@@ -235,7 +292,17 @@ export function useFarmingLogsPageData() {
 
       if (anomalyFilter === 'BACKDATED' && !l.is_backdated) return false;
       if (anomalyFilter === 'GPS_UNVERIFIED' && l.is_gps_verified !== false) return false;
-      if (anomalyFilter === 'ALL_FLAGS' && !l.is_backdated && l.is_gps_verified !== false) return false;
+      if (
+        anomalyFilter === 'ALL_FLAGS' &&
+        !l.is_backdated &&
+        l.is_gps_verified !== false &&
+        !(Array.isArray(l.attachments) && l.attachments.some((a) => a.is_duplicate_hash)) &&
+        l.compatibility_status !== 'CRITICAL_CONFLICT' &&
+        l.compatibility_status !== 'PROHIBITED' &&
+        l.ics_risk_tier !== 'RED'
+      ) {
+        return false;
+      }
 
       const actDate = (l.activity_date || '').slice(0, 10);
       if (dateFrom && actDate && actDate < dateFrom) return false;
@@ -483,16 +550,48 @@ export function useFarmingLogsPageData() {
     }
   };
 
-  const handleVerifyLog = async (log: FarmingLog) => {
+  const handleVerifyLog = async (log: FarmingLog, customNotes?: string) => {
+    // Chặn duyệt mù 1 bấm đối với phiếu Luồng Đỏ từ mọi cửa vào (Bảng / Detail / Split-View)
+    if (log.ics_risk_tier === 'RED' && !customNotes?.trim()) {
+      setRedVerifyModalLog(log);
+      setRedVerifyReason('');
+      return;
+    }
     try {
       await verifyFarmingLog(log.id, {
         is_compliant: true,
-        notes: 'Thẩm định hợp chuẩn VietGAP TCVN 11892-1:2017',
+        notes: customNotes?.trim() || 'Thẩm định hợp chuẩn VietGAP TCVN 11892-1:2017',
       });
-      showToast(`Đã thẩm định hợp chuẩn nhật ký ${log.log_code || log.id} thành công!`, 'success');
+      showToast(`Đã thẩm định hợp chuẩn nhật ký ${log.log_code || log.plot_code || log.id} thành công!`, 'success');
       invalidateLogQueries();
     } catch (err: any) {
       showToast(err?.message || 'Lỗi khi thẩm định nhật ký!', 'error');
+    }
+  };
+
+  const handleConfirmRedVerify = async () => {
+    if (!redVerifyModalLog) return;
+    if (redVerifyReason.trim().length < 8) {
+      showToast('Vui lòng nhập lý do xác nhận duyệt ngoại lệ Luồng Đỏ (tối thiểu 8 ký tự).', 'warning');
+      return;
+    }
+    setIsRedVerifying(true);
+    try {
+      await verifyFarmingLog(redVerifyModalLog.id, {
+        is_compliant: true,
+        notes: `[Duyệt ngoại lệ Luồng Đỏ] ${redVerifyReason.trim()}`,
+      });
+      showToast(
+        `Đã phê chuẩn ngoại lệ phiếu Luồng Đỏ ${redVerifyModalLog.plot_code || redVerifyModalLog.id} thành công!`,
+        'success'
+      );
+      setRedVerifyModalLog(null);
+      setRedVerifyReason('');
+      invalidateLogQueries();
+    } catch (err: any) {
+      showToast(err?.message || 'Lỗi khi duyệt ngoại lệ phiếu Luồng Đỏ!', 'error');
+    } finally {
+      setIsRedVerifying(false);
     }
   };
 
@@ -577,7 +676,6 @@ export function useFarmingLogsPageData() {
     setRiskTierFilter(tier);
     setIcsStatusFilter('SUBMITTED');
     setAnomalyFilter('ALL');
-    setSplitViewEnabled(false);
     setCurrentPage(1);
   };
 
@@ -586,25 +684,6 @@ export function useFarmingLogsPageData() {
     setRiskTierFilter('ALL');
     setIcsStatusFilter('REJECTED');
     setAnomalyFilter('ALL');
-    setSplitViewEnabled(false);
-    setCurrentPage(1);
-  };
-
-  const handleOpenIcsSplitView = () => {
-    setActiveTab('all_logs');
-    setRiskTierFilter('ALL');
-    setIcsStatusFilter('SUBMITTED');
-    setAnomalyFilter('ALL');
-    setSplitViewEnabled(true);
-    setCurrentPage(1);
-  };
-
-  const handleOpenGreenBatchFromHeader = () => {
-    setActiveTab('all_logs');
-    setRiskTierFilter('GREEN');
-    setIcsStatusFilter('SUBMITTED');
-    setAnomalyFilter('ALL');
-    setBatchVerifyOpen(true);
     setCurrentPage(1);
   };
 
@@ -615,6 +694,8 @@ export function useFarmingLogsPageData() {
 
   return {
     currentUserId: user?.id,
+    canReviewIcs,
+    canEditIcsPolicy,
     queryClient,
     showToast,
     activeTab,
@@ -639,15 +720,12 @@ export function useFarmingLogsPageData() {
     setDateFrom,
     dateTo,
     setDateTo,
-    splitViewEnabled,
-    setSplitViewEnabled,
-    batchVerifyOpen,
-    setBatchVerifyOpen,
     amendmentModalLog,
     setAmendmentModalLog,
     correctModalLog,
     setCorrectModalLog,
-    greenPendingLogs,
+    correctModalTab,
+    openCorrectOrVoidModal,
     invalidateLogQueries,
     isExporting,
     isSavingReconciliation,
@@ -659,6 +737,12 @@ export function useFarmingLogsPageData() {
     rejectionReason,
     setRejectionReason,
     isRejecting,
+    redVerifyModalLog,
+    setRedVerifyModalLog,
+    redVerifyReason,
+    setRedVerifyReason,
+    isRedVerifying,
+    handleConfirmRedVerify,
     unverifyModalLog,
     setUnverifyModalLog,
     unverifyReason,
@@ -685,6 +769,8 @@ export function useFarmingLogsPageData() {
     plots,
     logsList,
     isLoading,
+    logsError,
+    refetchLogs,
     icsSummary,
     filteredAllLogs,
     seasonHarvests,
@@ -715,7 +801,5 @@ export function useFarmingLogsPageData() {
     handleSelectRiskTier,
     handleQuickFilterTier,
     handleQuickFilterRejected,
-    handleOpenIcsSplitView,
-    handleOpenGreenBatchFromHeader,
   };
 }

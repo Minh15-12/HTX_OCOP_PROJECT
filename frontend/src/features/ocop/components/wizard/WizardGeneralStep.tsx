@@ -15,15 +15,26 @@ import {
 } from 'lucide-react';
 import { WizardFormData } from './wizardTypes';
 
+interface PublishedCriteriaVersionOption {
+  id: string;
+  version_code: string;
+  name: string;
+  effective_from?: string | null;
+}
+
 interface WizardGeneralStepProps {
   formData: WizardFormData;
   setFormData: React.Dispatch<React.SetStateAction<WizardFormData>>;
+  publishedVersions?: PublishedCriteriaVersionOption[];
+  isLoadingVersions?: boolean;
   onNext: () => void;
 }
 
 export const WizardGeneralStep: React.FC<WizardGeneralStepProps> = ({
   formData,
   setFormData,
+  publishedVersions = [],
+  isLoadingVersions = false,
   onNext,
 }) => {
   return (
@@ -93,6 +104,33 @@ export const WizardGeneralStep: React.FC<WizardGeneralStepProps> = ({
               <option value="Cấp tỉnh">Cấp tỉnh (Đánh giá &amp; Công nhận 3–4 sao | QĐ 1489/QĐ-TTg)</option>
               <option value="Trung ương">Trung ương (Bộ NN&amp;MT — Công nhận 5 sao Quốc gia)</option>
             </select>
+          </div>
+          <div className="sm:col-span-2 md:col-span-4">
+            <label className="block text-slate-700 font-bold mb-1">
+              Phiên bản Bộ tiêu chí OCOP áp dụng (chỉ hiển thị bản đã phát hành PUBLISHED) *
+            </label>
+            {isLoadingVersions ? (
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-500">
+                Đang tải danh sách phiên bản bộ tiêu chí…
+              </div>
+            ) : publishedVersions.length === 0 ? (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 font-bold">
+                Chưa có phiên bản bộ tiêu chí nào ở trạng thái phát hành (PUBLISHED). Vui lòng phát hành một bộ tiêu chí trước khi tạo hồ sơ mới.
+              </div>
+            ) : (
+              <select
+                value={formData.criteriaVersionId || publishedVersions[0]?.id || ''}
+                onChange={(e) => setFormData({ ...formData, criteriaVersionId: e.target.value })}
+                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-emerald-900 font-bold focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+              >
+                {publishedVersions.map((ver) => (
+                  <option key={ver.id} value={ver.id}>
+                    {ver.version_code} — {ver.name}
+                    {ver.effective_from ? ` (Hiệu lực từ ${ver.effective_from})` : ''}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
       </div>

@@ -1,5 +1,4 @@
 import React from 'react';
-import { Download, FileText } from 'lucide-react';
 import { VietgapCertDocument } from '../documents/VietgapCertDocument';
 import { Quatest3ReportDocument } from '../documents/Quatest3ReportDocument';
 import { PasteurReportDocument } from '../documents/PasteurReportDocument';
@@ -16,6 +15,8 @@ import { CoopRegistrationDocument } from '../documents/CoopRegistrationDocument'
 import { ProductSelfDeclarationDocument } from '../documents/ProductSelfDeclarationDocument';
 import { AccountingReportDocument } from '../documents/AccountingReportDocument';
 import { CapitalEquitySection } from './CapitalEquitySection';
+import { PhysicalFilePreviewPane } from './PhysicalFilePreviewPane';
+import { SnapshotTableSection } from './SnapshotTableSection';
 import { LiveEvidenceInput } from './useLiveEvidenceData';
 
 interface LiveEvidenceContentProps {
@@ -43,6 +44,7 @@ interface LiveEvidenceContentProps {
   setChainTab: (tab: 'COMBINED' | 'CONTRACTS' | 'PAYMENTS') => void;
   isDownloadingPdf: boolean;
   onSignedDownload: () => void;
+  forcePhysicalPdf?: boolean;
   flags: {
     isCapital: boolean;
     isFarmPlot: boolean;
@@ -60,6 +62,8 @@ interface LiveEvidenceContentProps {
     isCoopReg: boolean;
     isSelfDecl: boolean;
     isAccounting: boolean;
+    isAccountingSnapshot?: boolean;
+    isBarcodeQrSnapshot?: boolean;
     isImage: boolean;
   };
 }
@@ -89,6 +93,7 @@ export const LiveEvidenceContent: React.FC<LiveEvidenceContentProps> = ({
   setChainTab,
   isDownloadingPdf,
   onSignedDownload,
+  forcePhysicalPdf = false,
   flags,
 }) => {
   const isFallbackFile =
@@ -97,6 +102,8 @@ export const LiveEvidenceContent: React.FC<LiveEvidenceContentProps> = ({
     !flags.isLabor &&
     !flags.isPhi &&
     !flags.isCapital &&
+    !flags.isAccountingSnapshot &&
+    !flags.isBarcodeQrSnapshot &&
     !flags.isVietgapCert &&
     !flags.isQuatest &&
     !flags.isPasteur &&
@@ -110,8 +117,36 @@ export const LiveEvidenceContent: React.FC<LiveEvidenceContentProps> = ({
     !flags.isAccounting &&
     !flags.isImage;
 
+  if (forcePhysicalPdf || isFallbackFile) {
+    return (
+      <div className="p-4 sm:p-6 overflow-y-auto max-h-[78vh] print:max-h-none print:overflow-visible print:p-0 text-slate-800">
+        <PhysicalFilePreviewPane
+          evidence={evidence}
+          title={title}
+          isDownloadingPdf={isDownloadingPdf}
+          onSignedDownload={onSignedDownload}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="p-6 md:p-8 overflow-y-auto max-h-[75vh] print:max-h-none print:overflow-visible print:p-0 space-y-6 text-slate-800">
+      {flags.isAccountingSnapshot && (
+        <SnapshotTableSection
+          snapType="MC_10_ACCOUNTING"
+          snapshot={snapshot}
+          cooperativeName={activeCooperative?.legal_name}
+        />
+      )}
+
+      {flags.isBarcodeQrSnapshot && (
+        <SnapshotTableSection
+          snapType="MC_06_BARCODE_QR"
+          snapshot={snapshot}
+          cooperativeName={activeCooperative?.legal_name}
+        />
+      )}
       {flags.isFarmPlot && (
         <FarmPlotPucDocument
           activeCooperative={activeCooperative}
@@ -215,27 +250,6 @@ export const LiveEvidenceContent: React.FC<LiveEvidenceContentProps> = ({
           <p className="text-xs text-slate-500 italic">
             Ảnh hiện trường chụp thực tế từ vùng trồng hoặc giấy phép scan số hóa.
           </p>
-        </div>
-      )}
-
-      {isFallbackFile && (
-        <div className="p-8 border-2 border-dashed border-slate-300 rounded-2xl text-center space-y-4 bg-slate-50">
-          <FileText className="w-12 h-12 text-slate-400 mx-auto" />
-          <div className="font-bold text-slate-800 text-sm">{evidence.fileName || title}</div>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Tài liệu minh chứng số được lưu trữ bảo mật với chữ ký liên kết tạm thời (Signed URL). Bấm nút bên dưới để mở hoặc tải tệp gốc.
-          </p>
-          {evidence.id && !evidence.id.startsWith('PENDING-') && (
-            <button
-              type="button"
-              onClick={onSignedDownload}
-              disabled={isDownloadingPdf}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-xl shadow-xs transition cursor-pointer disabled:opacity-60"
-            >
-              <Download className="w-4 h-4" />
-              <span>{isDownloadingPdf ? 'Đang tạo liên kết...' : 'Mở / Tải xuống tài liệu bảo mật'}</span>
-            </button>
-          )}
         </div>
       )}
     </div>

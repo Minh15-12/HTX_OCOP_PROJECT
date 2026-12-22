@@ -12,6 +12,36 @@ use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 
 class UserSeeder extends Seeder
 {
+    /**
+     * Canonical default username => role_code mapping used by DatabaseDoctorCommand
+     * to safely restore missing role assignments without touching passwords or profiles.
+     *
+     * @return array<string, string>
+     */
+    public static function canonicalDefaultUserRoles(): array
+    {
+        return [
+            'sys_admin' => 'SYSTEM_ADMIN',
+            'admin_htx' => 'HTX_OWNER',
+            'admin' => 'HTX_OWNER',
+            'giamdoc01' => 'HTX_DIRECTOR',
+            'kiemsoat01' => 'HTX_SUPERVISOR',
+            'ketoan01' => 'ACCOUNTANT',
+            'thukho01' => 'STOREKEEPER',
+            'canbo_nongnghiep01' => 'AGRICULTURE_OFFICER',
+            'chuyenvien_ocop01' => 'OCOP_PREPARER',
+            'danhgia01' => 'EVALUATOR',
+            'danhgia02' => 'EVALUATOR',
+            'danhgia03' => 'EVALUATOR',
+            'chutich_hoidong01' => 'COUNCIL_CHAIR',
+            'xavien01' => 'HTX_MEMBER',
+            'thanhvien01' => 'HTX_MEMBER',
+            'nvhtx01' => 'HTX_STAFF',
+            'admin_melinh' => 'HTX_OWNER',
+            'ketoan_melinh' => 'ACCOUNTANT',
+        ];
+    }
+
     public function run(): void
     {
         // 1. Tenant 1 (Golden Dataset): HTX Nông nghiệp Tân Tiến - Đà Lạt

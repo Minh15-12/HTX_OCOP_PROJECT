@@ -3,6 +3,7 @@
 namespace Modules\Ocop\Evidence\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
+use Illuminate\Support\Facades\Gate;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Ocop\Evidence\Application\DTOs\VerifyEvidenceDTO;
 use Modules\Ocop\Evidence\Domain\Entities\Evidence;
@@ -36,23 +37,36 @@ class EvidenceVerificationService
         $verifierId = $user?->id ?: 'SYSTEM';
 
         if ($user) {
-            $allowedVerifyRoles = [
-                'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR',
-                'RECEIVING_REVIEWER', 'EVIDENCE_REVIEWER',
-                'COUNCIL_MEMBER', 'COUNCIL_SECRETARY',
-                'COOP_ADMIN', 'SYSTEM_ADMIN',
-            ];
-            $hasVerifyRole = false;
-            foreach ($allowedVerifyRoles as $role) {
-                if ($user->hasRole($role)) {
-                    $hasVerifyRole = true;
-                    break;
+            if (!Gate::allows('OCOP_EVIDENCE.VERIFY') && !$user->hasRole('SYSTEM_ADMIN')) {
+                $allowedVerifyRoles = [
+                    'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR',
+                    'RECEIVING_REVIEWER', 'EVIDENCE_REVIEWER',
+                    'COUNCIL_MEMBER', 'COUNCIL_SECRETARY',
+                    'COOP_ADMIN',
+                ];
+                $hasVerifyRole = false;
+                foreach ($allowedVerifyRoles as $role) {
+                    if ($user->hasRole($role)) {
+                        $hasVerifyRole = true;
+                        break;
+                    }
+                }
+                if (!$hasVerifyRole) {
+                    throw new DomainException(
+                        'Vai trò của bạn không có thẩm quyền xác minh hoặc từ chối minh chứng',
+                        'FORBIDDEN_ROLE',
+                        null,
+                        403
+                    );
                 }
             }
-            if (!$hasVerifyRole) {
+
+            // Separation of Duties: uploader cannot self-verify their own evidence
+            $uploaderId = $evidence->uploaded_by ?: $evidence->currentVersion?->uploaded_by;
+            if ($dto->status === 'VERIFIED' && !empty($uploaderId) && (string) $uploaderId === (string) $user->id) {
                 throw new DomainException(
-                    'Vai trò của bạn không có thẩm quyền xác minh hoặc từ chối minh chứng',
-                    'FORBIDDEN_ROLE',
+                    'Người tải lên minh chứng không được tự xác minh chính minh chứng đó (vi phạm phân tách trách nhiệm)',
+                    'FORBIDDEN_SELF_VERIFICATION',
                     null,
                     403
                 );

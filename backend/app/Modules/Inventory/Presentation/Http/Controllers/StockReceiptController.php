@@ -57,7 +57,7 @@ class StockReceiptController extends BaseController
 
     public function store(CreateStockReceiptRequest $request): JsonResponse
     {
-        if (!Gate::allows('INVENTORY.CREATE')) {
+        if (!Gate::allows('INVENTORY.CREATE') && !Gate::allows('INVENTORY.RECEIPT.CREATE')) {
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền lập phiếu nhập kho mới', status: 403);
         }
 
@@ -73,7 +73,7 @@ class StockReceiptController extends BaseController
 
     public function update(CreateStockReceiptRequest $request, string $id): JsonResponse
     {
-        if (!Gate::allows('INVENTORY.UPDATE')) {
+        if (!Gate::allows('INVENTORY.UPDATE') && !Gate::allows('INVENTORY.RECEIPT.CREATE')) {
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền chỉnh sửa phiếu nhập kho', status: 403);
         }
 
@@ -88,7 +88,7 @@ class StockReceiptController extends BaseController
 
     public function destroy(string $id): JsonResponse
     {
-        if (!Gate::allows('INVENTORY.DELETE') && !Gate::allows('INVENTORY.UPDATE')) {
+        if (!Gate::allows('INVENTORY.DELETE') && !Gate::allows('INVENTORY.UPDATE') && !Gate::allows('INVENTORY.RECEIPT.CREATE')) {
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xóa phiếu nhập kho nháp', status: 403);
         }
 
@@ -102,7 +102,7 @@ class StockReceiptController extends BaseController
 
     public function cancel(string $id): JsonResponse
     {
-        if (!Gate::allows('INVENTORY.UPDATE')) {
+        if (!Gate::allows('INVENTORY.UPDATE') && !Gate::allows('INVENTORY.RECEIPT.CREATE')) {
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền hủy phiếu nhập kho', status: 403);
         }
 
@@ -116,7 +116,7 @@ class StockReceiptController extends BaseController
 
     public function submit(string $id): JsonResponse
     {
-        if (!Gate::allows('INVENTORY.UPDATE')) {
+        if (!Gate::allows('INVENTORY.UPDATE') && !Gate::allows('INVENTORY.RECEIPT.CREATE')) {
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền gửi duyệt phiếu nhập kho', status: 403);
         }
 
@@ -130,8 +130,8 @@ class StockReceiptController extends BaseController
 
     public function approve(string $id): JsonResponse
     {
-        if (!Gate::allows('INVENTORY.UPDATE')) {
-            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền phê duyệt phiếu nhập kho', status: 403);
+        if (!Gate::allows('STOCK.APPROVE')) {
+            return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền phê duyệt phiếu nhập kho (yêu cầu quyền STOCK.APPROVE)', status: 403);
         }
 
         $receipt = $this->receiptService->approveReceipt($id);

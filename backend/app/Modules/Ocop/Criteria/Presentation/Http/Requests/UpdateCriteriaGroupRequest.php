@@ -14,6 +14,7 @@ class UpdateCriteriaGroupRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'code' => ['sometimes', 'string', 'max:100'],
             'name' => ['sometimes', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'display_order' => ['sometimes', 'integer', 'min:0'],

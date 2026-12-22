@@ -1,43 +1,56 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   getMembersFromApi,
+  getCapitalContributionsApi,
   createMemberApi,
   updateMemberApi,
   deleteMemberApi,
   approveMemberApi,
   transitionMemberStatusApi,
 } from '@/services/memberService';
-import {
-  getStoredCapitalTransactions,
-  saveCapitalTransactionsToStorage,
-} from '@/services/dbStorage';
 import { financeApi } from '@/services/financeApi';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { addDaysVietnamDateString } from '@/utils/formatters';
 import { Member, CapitalTransaction } from '@/types/memberTypes';
 
 export function useMembersData() {
   const queryClient = useQueryClient();
+  const { activeCooperative } = useTenantContextStore();
+  const coopKey = activeCooperative?.id || 'default';
 
-  // TanStack React Query v5 Data Fetching
-  const { data: members = [], isLoading: loadingMembers } = useQuery<Member[]>({
-    queryKey: ['members'],
-    queryFn: async () => {
-      const apiData = await getMembersFromApi();
-      return apiData;
-    },
+  // TanStack React Query v5 Data Fetching (tenant-scoped)
+  const {
+    data: members = [],
+    isLoading: loadingMembers,
+    isError: membersError,
+    error: membersErrorDetail,
+    refetch: refetchMembers,
+  } = useQuery<Member[]>({
+    queryKey: ['members', coopKey],
+    queryFn: () => getMembersFromApi(),
     staleTime: 0,
   });
 
-  const [transactions, setTransactions] = useState<CapitalTransaction[]>(
-    () => getStoredCapitalTransactions() || []
-  );
+  const {
+    data: transactions = [],
+    isError: transactionsError,
+    refetch: refetchTransactions,
+  } = useQuery<CapitalTransaction[]>({
+    queryKey: ['capital-contributions', coopKey],
+    queryFn: () => getCapitalContributionsApi(),
+    staleTime: 30000,
+  });
 
-  useEffect(() => {
-    if (transactions && transactions.length > 0) {
-      saveCapitalTransactionsToStorage(transactions);
-    }
-  }, [transactions]);
+  const setTransactions = useCallback(
+    (updater: React.SetStateAction<CapitalTransaction[]>) => {
+      queryClient.setQueryData<CapitalTransaction[]>(
+        ['capital-contributions', coopKey],
+        (prev = []) => (typeof updater === 'function' ? (updater as (p: CapitalTransaction[]) => CapitalTransaction[])(prev) : updater)
+      );
+    },
+    [queryClient, coopKey]
+  );
 
   // Toast State
   const [toast, setToast] = useState<{
@@ -261,8 +274,15 @@ export function useMembersData() {
               queryClient.invalidateQueries({ queryKey: ['receivablesDashboard'] });
               queryClient.invalidateQueries({ queryKey: ['debtAgingSummary'] });
               queryClient.invalidateQueries({ queryKey: ['cashTransactionsDashboard'] });
-            } catch (debtErr) {
+            } catch (debtErr: any) {
               console.warn('Auto create capital refund payable warning:', debtErr);
+              triggerToast(
+                `Đã chấm dứt tư cách ${terminatingMember.full_name}, nhưng chưa tự động lập khoản nợ hoàn vốn (${debtErr?.message || 'Lỗi máy chủ'}). Vui lòng kiểm tra Sổ công nợ!`,
+                'warning'
+              );
+              setShowTerminationCheckModal(false);
+              setTerminatingMember(null);
+              return;
             }
           }
 
@@ -298,6 +318,12 @@ export function useMembersData() {
         setShowApproveModal(false);
         setApprovingMember(null);
       },
+      onError: (err: any) => {
+        triggerToast(
+          err?.message || err?.response?.data?.message || 'Không thể phê duyệt xã viên!',
+          'danger'
+        );
+      },
     });
   };
 
@@ -318,6 +344,12 @@ export function useMembersData() {
             triggerToast(`Đã từ chối kết nạp xã viên ${rejectedMem.full_name}.`, 'warning');
           }
         },
+        onError: (err: any) => {
+          triggerToast(
+            err?.message || err?.response?.data?.message || 'Không thể từ chối hồ sơ xã viên!',
+            'danger'
+          );
+        },
       }
     );
   };
@@ -333,7 +365,12 @@ export function useMembersData() {
   return {
     members,
     loadingMembers,
+    membersError,
+    membersErrorDetail,
+    refetchMembers,
     transactions,
+    transactionsError,
+    refetchTransactions,
     setTransactions,
     toast,
     triggerToast,

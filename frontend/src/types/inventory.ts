@@ -19,6 +19,23 @@ export interface Material {
   description?: string;
   phiDays?: number;
   activeIngredient?: string;
+  resistanceGroup?: string;
+  formulation?: string;
+  dosage?: string;
+  recommendedDoseMin?: number | null;
+  recommendedDoseMax?: number | null;
+  doseUnit?: string;
+  compatibilityTags?: string[];
+  isBiocontrolAgent?: boolean;
+  batches?: Array<{
+    id: string;
+    warehouse_id?: string;
+    warehouse_name?: string;
+    batch_code: string;
+    quantity: number;
+    expired_at?: string | null;
+    status?: string;
+  }>;
   rawCategory?: string;
   regulatoryStatus?: 'ALLOWED' | 'REGULATORY_RESTRICTED' | 'DISCONTINUED' | string;
   restrictedReason?: string | null;
@@ -130,6 +147,7 @@ export interface StockCount {
   lines?: any[];
   scope?: Record<string, any>;
   note?: string;
+  createdBy?: string;
   creatorName?: string;
   approverName?: string;
 }

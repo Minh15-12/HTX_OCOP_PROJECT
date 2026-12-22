@@ -9,6 +9,23 @@ class CriteriaVersionResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $totalScore = null;
+        if ($this->relationLoaded('groups')) {
+            $sum = 0.0;
+            foreach ($this->groups as $group) {
+                if ($group->relationLoaded('criteria')) {
+                    foreach ($group->criteria as $criterion) {
+                        if ($criterion->relationLoaded('indicators')) {
+                            foreach ($criterion->indicators as $indicator) {
+                                $sum += (float) $indicator->max_score;
+                            }
+                        }
+                    }
+                }
+            }
+            $totalScore = round($sum, 2);
+        }
+
         return [
             'id' => $this->id,
             'version_code' => $this->version_code,
@@ -17,19 +34,12 @@ class CriteriaVersionResource extends JsonResource
             'effective_to' => $this->effective_to?->format('Y-m-d'),
             'source_reference' => $this->source_reference,
             'product_group_code' => $this->product_group_code,
+            'star_thresholds' => is_array($this->star_thresholds) ? (object) $this->star_thresholds : null,
             'status' => $this->status,
-            'total_score' => (float) $this->whenLoaded('groups', function () {
-                return $this->groups->sum(function ($group) {
-                    return $group->criteria->sum(function ($criterion) {
-                        return $criterion->indicators->sum(function ($indicator) {
-                            return (float) $indicator->max_score;
-                        });
-                    });
-                });
-            }, 0.0),
+            'total_score' => $totalScore,
             'groups' => CriteriaGroupResource::collection($this->whenLoaded('groups')),
-            'scoring_rules' => $this->whenLoaded('scoringRules'),
-            'mandatory_conditions' => $this->whenLoaded('mandatoryConditions'),
+            'scoring_rules' => ScoringRuleResource::collection($this->whenLoaded('scoringRules')),
+            'mandatory_conditions' => MandatoryConditionResource::collection($this->whenLoaded('mandatoryConditions')),
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];

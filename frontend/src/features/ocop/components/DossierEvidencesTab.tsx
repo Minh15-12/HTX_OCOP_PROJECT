@@ -291,6 +291,7 @@ export const DossierEvidencesTab: React.FC<DossierEvidencesTabProps> = ({
                   downloadUrl: selectedEvidence.downloadUrl,
                   sourceType: selectedEvidence.sourceType,
                   extractedSnapshot: selectedEvidence.extractedSnapshot,
+                  rawModel: selectedEvidence.rawModel,
                   uploader: 'Quản trị viên HTX',
                 }}
                 onClose={() => setSelectedEvidence(null)}

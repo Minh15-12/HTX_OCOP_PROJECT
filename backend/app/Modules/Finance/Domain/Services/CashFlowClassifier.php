@@ -29,7 +29,7 @@ class CashFlowClassifier
         $combined = $catLower.' '.$descLower;
 
         if (
-            in_array($catUpper, ['GOP_VON', 'CAPITAL_CONTRIBUTION', 'THU_GOP_VON'], true)
+            in_array($catUpper, ['GOP_VON', 'GOP_VON_DIEU_LE', 'CAPITAL_CONTRIBUTION', 'THU_GOP_VON'], true)
             || str_contains($combined, 'góp vốn')
             || str_contains($combined, 'vốn điều lệ')
         ) {
@@ -37,7 +37,7 @@ class CashFlowClassifier
         }
 
         if (
-            in_array($catUpper, ['PROFIT_DISTRIBUTION', 'CHIA_THANG_DU'], true)
+            in_array($catUpper, ['PROFIT_DISTRIBUTION', 'CHIA_THANG_DU', 'PHAN_PHOI_THANG_DU'], true)
             || str_contains($combined, 'thặng dư')
             || str_contains($combined, 'chia lợi nhuận')
         ) {
@@ -59,16 +59,16 @@ class CashFlowClassifier
     public static function categoryLabel(string $category): string
     {
         return match (strtoupper(trim($category))) {
-            'BAN_NONG_SAN', 'SALES_REVENUE' => 'Bán nông sản & sản phẩm OCOP',
+            'BAN_NONG_SAN', 'BAN_HANG_NONG_SAN', 'SALES_REVENUE' => 'Bán nông sản & sản phẩm OCOP',
             'NONG_SAN' => 'Thu bán nông sản / cửa hàng OCOP',
             'PHI_DICH_VU_HTX', 'FEE_SERVICE' => 'Phí dịch vụ hỗ trợ tiêu thụ HTX',
-            'CHI_PHI_VAN_HANH' => 'Chi phí vận hành & kiểm nghiệm',
+            'CHI_PHI_VAN_HANH', 'CHI_PHI_QUAN_LY' => 'Chi phí quản lý, vận hành & kiểm nghiệm',
             'QUYET_TOAN_MUA_VU' => 'Quyết toán thu mua nông sản xã viên',
-            'MUA_VAT_TU', 'CHI_MUA_VAT_TU' => 'Chi mua vật tư nông nghiệp',
+            'MUA_VAT_TU', 'CHI_MUA_VAT_TU', 'NHAP_VAT_TU' => 'Chi mua vật tư nông nghiệp',
             'VAT_TU' => 'Chi vật tư, bao bì & công thu hoạch',
             'THANH_TOAN_CONG_NO' => 'Thu / Chi thanh toán công nợ',
-            'GOP_VON', 'CAPITAL_CONTRIBUTION' => 'Thu góp vốn điều lệ (Loại trừ)',
-            'PROFIT_DISTRIBUTION' => 'Chi trả phân phối thặng dư (Loại trừ)',
+            'GOP_VON', 'GOP_VON_DIEU_LE', 'CAPITAL_CONTRIBUTION' => 'Thu góp vốn điều lệ (Loại trừ)',
+            'PROFIT_DISTRIBUTION', 'PHAN_PHOI_THANG_DU', 'CHIA_THANG_DU' => 'Chi trả phân phối thặng dư (Loại trừ)',
             default => $category !== '' ? $category : 'Thu / Chi nghiệp vụ khác',
         };
     }

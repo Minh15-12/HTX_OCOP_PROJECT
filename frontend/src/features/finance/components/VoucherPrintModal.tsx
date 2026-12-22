@@ -5,6 +5,7 @@ import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportPdfFromElement } from '@/utils/pdfExportUtils';
 import { exportSheetsToExcel } from '@/utils/exportUtils';
 import { getVietnamDateString, numberToVietnameseWords } from '@/utils/formatters';
+import { resolveTransactionDoubleEntry } from '../utils/accountingEntryHelper';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -19,12 +20,13 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   useEffect(() => {
+    if (!voucher) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, [voucher, onClose]);
 
   if (!voucher) return null;
 
@@ -34,29 +36,10 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
   const day = dateParts[2] || '...';
   const isIncome = voucher.transactionType === 'INCOME';
 
-  // Hạch toán kế toán HTX theo TT 71/2024/TT-BTC
-  const catLower = (voucher.category || '').toLowerCase();
-  const debitAccount = isIncome
-    ? voucher.paymentMethod === 'BANK_TRANSFER'
-      ? 'TK 1121'
-      : 'TK 1111'
-    : catLower.includes('vật tư')
-    ? 'TK 152'
-    : catLower.includes('thu mua') || catLower.includes('nông sản')
-    ? 'TK 156 / 331'
-    : catLower.includes('vốn')
-    ? 'TK 411'
-    : 'TK 642';
-
-  const creditAccount = isIncome
-    ? catLower.includes('vốn')
-      ? 'TK 411'
-      : catLower.includes('bán') || catLower.includes('doanh thu')
-      ? 'TK 511 / 512'
-      : 'TK 131 / 138'
-    : voucher.paymentMethod === 'BANK_TRANSFER'
-    ? 'TK 1121'
-    : 'TK 1111';
+  // Định khoản thật đã ghi Sổ cái (TT 71/2024/TT-BTC), fallback dự kiến cho phiếu Nháp/Đã duyệt
+  const doubleEntry = resolveTransactionDoubleEntry(voucher);
+  const debitAccount = doubleEntry.debitSummary;
+  const creditAccount = doubleEntry.creditSummary;
 
   const handleExportPdf = async () => {
     if (!printRef.current) return;
@@ -107,7 +90,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in print:p-0 print:bg-white">
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible">
       <style>{`
         @media print {
           body * { visibility: hidden; }
@@ -121,7 +104,7 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
           }
         }
       `}</style>
-      <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl border border-slate-200 text-slate-800 print:shadow-none print:border-none">
+      <div className="bg-white rounded-2xl max-w-2xl w-full p-6 space-y-4 shadow-2xl border border-slate-200 text-slate-800 max-h-[92vh] overflow-y-auto print:max-h-none print:max-w-none print:overflow-visible print:shadow-none print:border-none print:rounded-none print:p-0">
         {/* Action Bar (Top) */}
         <div className="flex flex-wrap items-center justify-between border-b pb-3 border-slate-200 gap-2 print:hidden">
           <div className="flex items-center gap-2">
@@ -207,6 +190,11 @@ export const VoucherPrintModal: React.FC<VoucherPrintModalProps> = ({ voucher, o
               <div className="mt-1 text-left font-mono text-[10.5px] text-slate-700 border border-slate-300 rounded px-2 py-0.5 inline-block bg-white shadow-2xs">
                 <div>Nợ: <strong>{debitAccount}</strong></div>
                 <div>Có: <strong>{creditAccount}</strong></div>
+                {doubleEntry.entryNumber && (
+                  <div className="text-[9.5px] text-emerald-700 border-t border-slate-200 mt-0.5 pt-0.5">
+                    Bút toán: {doubleEntry.entryNumber}
+                  </div>
+                )}
               </div>
             </div>
           </div>

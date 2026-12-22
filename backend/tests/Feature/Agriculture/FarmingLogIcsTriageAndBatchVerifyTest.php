@@ -6,6 +6,7 @@ use Database\Seeders\AgrochemicalCatalogSeeder;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Modules\Agriculture\Infrastructure\Persistence\Models\CropSeasonModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogItemModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
@@ -276,11 +277,11 @@ class FarmingLogIcsTriageAndBatchVerifyTest extends TestCase
             ])
             ->assertStatus(403);
 
-        // 2. Insufficient spot-checks denied (422)
+        // 2. Partial spot-check (< 100%) denied (422 ERR_SPOT_CHECK_INSUFFICIENT — mọi phiếu kể cả Luồng Xanh phải kiểm 100%)
         $this->actingAs($ctx['officerA'], 'sanctum')
             ->postJson('/api/v1/farming-logs/batch-verify', [
                 'log_ids' => [$g1->id, $g2->id],
-                'spot_checked_ids' => [],
+                'spot_checked_ids' => [$g1->id],
             ])
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'ERR_SPOT_CHECK_INSUFFICIENT');
@@ -289,7 +290,7 @@ class FarmingLogIcsTriageAndBatchVerifyTest extends TestCase
         $this->actingAs($ctx['officerA'], 'sanctum')
             ->postJson('/api/v1/farming-logs/batch-verify', [
                 'log_ids' => [$g1->id, $y1->id],
-                'spot_checked_ids' => [$g1->id],
+                'spot_checked_ids' => [$g1->id, $y1->id],
             ])
             ->assertStatus(422)
             ->assertJsonPath('error.code', 'ERR_BATCH_VERIFY_RISK_VIOLATION');
@@ -312,12 +313,12 @@ class FarmingLogIcsTriageAndBatchVerifyTest extends TestCase
             ])
             ->assertStatus(403);
 
-        // 6. Clean GREEN batch succeeds & writes batch_verify_id + audit event
+        // 6. Clean GREEN batch succeeds ONLY when 100% logs are reviewed & writes batch_verify_id + audit event
         $ok = $this->actingAs($ctx['officerA'], 'sanctum')
             ->postJson('/api/v1/farming-logs/batch-verify', [
                 'log_ids' => [$g1->id, $g2->id],
-                'spot_checked_ids' => [$g1->id],
-                'notes' => 'Kiểm tra ngẫu nhiên đạt chuẩn',
+                'spot_checked_ids' => [$g1->id, $g2->id],
+                'notes' => 'Đã kiểm tra trực tiếp 100% từng phiếu Luồng Xanh đạt chuẩn',
             ]);
         $ok->assertStatus(200);
         $ok->assertJsonPath('data.verified_count', 2);
@@ -334,5 +335,133 @@ class FarmingLogIcsTriageAndBatchVerifyTest extends TestCase
             'entity_id' => $batchId,
             'cooperative_id' => $ctx['coopA']->id,
         ]);
+    }
+
+    public function test_biocontrol_check_compatibility_allows_empty_items_and_enforces_tenant_and_spraying_validation(): void
+    {
+        $ctx = $this->setupTenantFixture();
+
+        // Create a recent chemical insecticide spraying log (5 days ago) on plotA
+        $recentSpray = FarmingLogModel::create([
+            'id' => (string) Str::uuid(),
+            'crop_season_id' => $ctx['seasonA']->id,
+            'plot_id' => $ctx['plotA']->id,
+            'activity_type' => 'SPRAYING',
+            'activity_date' => now()->subDays(5)->toDateString(),
+            'active_ingredient' => 'Abamectin',
+            'status' => 'VERIFIED',
+        ]);
+        FarmingLogItemModel::create([
+            'id' => (string) Str::uuid(),
+            'farming_log_id' => $recentSpray->id,
+            'material_name' => 'Abamectin 1.8EC',
+            'active_ingredient' => 'Abamectin',
+            'compatibility_tags_snapshot' => ['CHEM_INSECTICIDE'],
+            'quantity_applied' => 100,
+            'unit' => 'ml',
+            'phi_days' => 7,
+        ]);
+
+        // 1. BIOCONTROL with empty items succeeds (200) and warns about recent chemical spray within 21d
+        $bioRes = $this->actingAs($ctx['farmerA'], 'sanctum')
+            ->postJson('/api/v1/farming-logs/check-compatibility', [
+                'plot_id' => $ctx['plotA']->id,
+                'activity_date' => now()->toDateString(),
+                'activity_type' => 'BIOCONTROL',
+                'items' => [],
+            ]);
+        $bioRes->assertStatus(200);
+        $bioRes->assertJsonPath('data.overall_severity', 'CAUTION');
+        $this->assertNotEmpty($bioRes->json('data.warnings'));
+
+        // 2. SPRAYING with empty items is still rejected (422)
+        $this->actingAs($ctx['farmerA'], 'sanctum')
+            ->postJson('/api/v1/farming-logs/check-compatibility', [
+                'plot_id' => $ctx['plotA']->id,
+                'activity_date' => now()->toDateString(),
+                'activity_type' => 'SPRAYING',
+                'items' => [],
+            ])
+            ->assertStatus(422);
+
+        // 3. Cross-tenant plot on BIOCONTROL is blocked (403)
+        $this->actingAs($ctx['farmerA'], 'sanctum')
+            ->postJson('/api/v1/farming-logs/check-compatibility', [
+                'plot_id' => $ctx['plotB']->id,
+                'activity_date' => now()->toDateString(),
+                'activity_type' => 'BIOCONTROL',
+                'items' => [],
+            ])
+            ->assertStatus(403);
+    }
+
+    public function test_rejected_logs_and_notifications_are_scoped_strictly_to_responsible_farmer_except_officers(): void
+    {
+        $ctx = $this->setupTenantFixture();
+        $farmerRole = RoleModel::where('code', 'HTX_MEMBER')->firstOrFail();
+
+        // Create a second farmer inside the SAME cooperative (coopA)
+        $farmerA2 = UserModel::create([
+            'id' => (string) Str::uuid(),
+            'username' => 'farmer_ics_other_'.Str::random(5),
+            'email' => Str::random(5).'@ics.vn',
+            'password' => Hash::make('password123'),
+            'full_name' => 'Xã viên A2 (Khác thửa)',
+            'cooperative_id' => $ctx['coopA']->id,
+            'status' => 'ACTIVE',
+        ]);
+        $farmerA2->roles()->attach($farmerRole->id);
+
+        // Farmer A1 submits a log; Officer A rejects it
+        $logByA1 = FarmingLogModel::create([
+            'id' => (string) Str::uuid(),
+            'crop_season_id' => $ctx['seasonA']->id,
+            'plot_id' => $ctx['plotA']->id,
+            'activity_type' => 'FERTILIZATION',
+            'activity_date' => now()->toDateString(),
+            'description' => 'Bón phân đợt 1 bởi Xã viên A1',
+            'performed_by' => $ctx['farmerA']->id,
+            'status' => 'SUBMITTED',
+        ]);
+
+        $rejectRes = $this->actingAs($ctx['officerA'], 'sanctum')
+            ->postJson("/api/v1/farming-logs/{$logByA1->id}/reject", [
+                'rejection_reason' => 'Ảnh chụp bao phân bị mờ, vui lòng chụp lại rõ nét.',
+            ]);
+        $rejectRes->assertStatus(200);
+
+        // 1. Notification goes ONLY to farmerA (owner), NOT to farmerA2
+        $this->assertEquals(1, $ctx['farmerA']->notifications()->get()->where('data.type', 'FIELD_LOG_REJECTED')->count());
+        $this->assertEquals(0, $farmerA2->notifications()->get()->where('data.type', 'FIELD_LOG_REJECTED')->count());
+
+        // 2. GET /api/v1/farming-logs?status=REJECTED returns the rejected log for farmerA, EMPTY for farmerA2
+        $listA1 = $this->actingAs($ctx['farmerA'], 'sanctum')
+            ->getJson('/api/v1/farming-logs?status=REJECTED')
+            ->assertStatus(200);
+        $this->assertCount(1, $listA1->json('data'));
+        $this->assertSame($logByA1->id, $listA1->json('data.0.id'));
+
+        $listA2 = $this->actingAs($farmerA2, 'sanctum')
+            ->getJson('/api/v1/farming-logs?status=REJECTED')
+            ->assertStatus(200);
+        $this->assertCount(0, $listA2->json('data'));
+
+        // 3. Direct read (GET /{id}) & mutation (POST /{id}/correct) by farmerA2 are both blocked (403)
+        $this->actingAs($farmerA2, 'sanctum')
+            ->getJson("/api/v1/farming-logs/{$logByA1->id}")
+            ->assertStatus(403);
+
+        $this->actingAs($farmerA2, 'sanctum')
+            ->postJson("/api/v1/farming-logs/{$logByA1->id}/correct", [
+                'description' => 'Cố tình sửa phiếu người khác',
+                'correction_reason' => 'Thử truy cập trái phép',
+            ])
+            ->assertStatus(403);
+
+        // 4. Authorized exception: Officer A still sees all rejected logs in the cooperative
+        $listOfficer = $this->actingAs($ctx['officerA'], 'sanctum')
+            ->getJson('/api/v1/farming-logs?status=REJECTED')
+            ->assertStatus(200);
+        $this->assertCount(1, $listOfficer->json('data'));
     }
 }

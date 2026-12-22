@@ -6,12 +6,14 @@ use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Finance\Domain\Services\CashFlowClassifier;
 use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
 use Modules\Finance\Infrastructure\Persistence\Models\ReceivablePayableModel;
+use Modules\Report\Application\Services\FinancialStatementService;
 
 class SurplusReconciliationService
 {
     public function __construct(
         private readonly TenantContext $tenantContext,
-        private readonly CashTransactionService $cashTransactionService
+        private readonly CashTransactionService $cashTransactionService,
+        private readonly FinancialStatementService $financialStatementService
     ) {}
 
     public function buildPreview(int $financialYear, ?string $cooperativeId = null): array
@@ -127,7 +129,46 @@ class SurplusReconciliationService
             ->whereYear('created_at', $financialYear)
             ->sum('outstanding_amount');
 
-        $currentCashBalance = $this->cashTransactionService->calculateCashBalance($coopId);
+        // Member open receivables eligible for auto-deduction
+        $memberOpenReceivablesQuery = ReceivablePayableModel::query()
+            ->when($coopId, fn ($q) => $q->where('cooperative_id', $coopId))
+            ->where('debt_type', 'RECEIVABLE')
+            ->whereIn('status', ['OPEN', 'PARTIALLY_SETTLED', 'OVERDUE'])
+            ->where('outstanding_amount', '>', 0)
+            ->where(function ($q) {
+                $q->where('counterparty_type', 'MEMBER')->orWhereNotNull('member_id');
+            });
+
+        $memberOpenReceivablesTotal = round((float) (clone $memberOpenReceivablesQuery)->sum('outstanding_amount'), 2);
+        $memberOpenReceivablesCount = (int) (clone $memberOpenReceivablesQuery)->count();
+
+        $cashBreakdown = $this->cashTransactionService->calculateCashBalanceBreakdown($coopId);
+        $currentCashBalance = $cashBreakdown['total'];
+
+        // Accrual-basis ledger reconciliation from TT 71/2024 B01-HTX & B02-HTX
+        $statements = $this->financialStatementService->generateStatements(
+            year: $financialYear,
+            cooperativeId: $coopId,
+            asOfDate: sprintf('%04d-12-31', $financialYear)
+        );
+        $b02 = $statements['b02_htx'] ?? [];
+        $b01 = $statements['b01_htx'] ?? [];
+        $hasLedgerEntries = ($statements['accounting_mode'] ?? '') === 'DOUBLE_ENTRY_LEDGER';
+
+        $internalRevenue = round((float) ($b02['internal']['revenue'] ?? 0.0), 2);
+        $internalExpense = round((float) ($b02['internal']['expense'] ?? 0.0), 2);
+        $internalSurplus = round((float) ($b02['internal']['surplus'] ?? 0.0), 2);
+        $externalRevenue = round((float) ($b02['external']['revenue'] ?? 0.0), 2);
+        $externalExpense = round((float) ($b02['external']['expense'] ?? 0.0), 2);
+        $externalSurplus = round((float) ($b02['external']['surplus'] ?? 0.0), 2);
+
+        $corporateTaxRate = (float) config('htx.legal.external_corporate_tax_rate', 20.0);
+        $estimatedCorporateTax = $externalSurplus > 0
+            ? round($externalSurplus * ($corporateTaxRate / 100.0), 2)
+            : 0.0;
+        $ledgerNetBeforeTax = round($internalSurplus + $externalSurplus, 2);
+        $ledgerNetAfterTax = round(max(0.0, $ledgerNetBeforeTax - $estimatedCorporateTax), 2);
+        $undistributed421Balance = round((float) ($b01['undistributed_surplus_421'] ?? 0.0), 2);
 
         $minReserveRate = (float) config('htx.legal.min_surplus_reserve_rate', 5.0);
         $minServiceWeight = (float) config('htx.legal.min_surplus_service_usage_weight', 51.0);
@@ -156,6 +197,24 @@ class SurplusReconciliationService
             'recommended_reserve_amount' => $recommendedReserveAmount,
             'recommended_distributable_surplus' => $recommendedDistributableSurplus,
             'current_cash_balance' => round($currentCashBalance, 2),
+            'cash_balance_breakdown' => $cashBreakdown,
+            'ledger_reconciliation' => [
+                'has_ledger_entries' => $hasLedgerEntries,
+                'accounting_mode' => $statements['accounting_mode'] ?? 'CASHBOOK_SUBSIDIARY',
+                'internal_revenue' => $internalRevenue,
+                'internal_expense' => $internalExpense,
+                'internal_surplus' => $internalSurplus,
+                'external_revenue' => $externalRevenue,
+                'external_expense' => $externalExpense,
+                'external_surplus' => $externalSurplus,
+                'corporate_tax_rate' => $corporateTaxRate,
+                'estimated_corporate_tax' => $estimatedCorporateTax,
+                'ledger_net_surplus_before_tax' => $ledgerNetBeforeTax,
+                'ledger_net_surplus_after_tax' => $ledgerNetAfterTax,
+                'undistributed_surplus_421_balance' => $undistributed421Balance,
+            ],
+            'member_open_receivables_total' => $memberOpenReceivablesTotal,
+            'member_open_receivables_count' => $memberOpenReceivablesCount,
             'excluded_capital_total' => round($excludedCapitalTotal, 2),
             'excluded_surplus_payout_total' => round($excludedSurplusPayoutTotal, 2),
             'open_receivables_year' => round($openReceivablesYear, 2),

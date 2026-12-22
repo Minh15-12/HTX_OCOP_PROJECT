@@ -45,20 +45,22 @@ const VALID_TABS: TabKey[] = ['overview', 'permissions', 'users', 'roles', 'conf
 
 export const SystemSettingsPage: React.FC = () => {
   const { showToast } = useToast();
-  const { user: currentUser } = useAuthStore();
+  const { user: currentUser, hasRole, hasPermission } = useAuthStore();
+  const isSystemAdmin = hasRole(['SYSTEM_ADMIN']);
+  const canManageRoles = hasPermission('ROLE.MANAGE');
   const [searchParams] = useSearchParams();
   const { activeCooperative, setCooperative } = useTenantContextStore();
   const initialTab = searchParams.get('tab') as TabKey | null;
   const [activeTab, setActiveTab] = useState<TabKey>(
-    initialTab && VALID_TABS.includes(initialTab) ? initialTab : 'overview'
+    initialTab && VALID_TABS.includes(initialTab) && (initialTab !== 'backup' || isSystemAdmin) ? initialTab : 'overview'
   );
 
   useEffect(() => {
     const tabParam = searchParams.get('tab') as TabKey | null;
-    if (tabParam && VALID_TABS.includes(tabParam)) {
+    if (tabParam && VALID_TABS.includes(tabParam) && (tabParam !== 'backup' || isSystemAdmin)) {
       setActiveTab(tabParam);
     }
-  }, [searchParams]);
+  }, [searchParams, isSystemAdmin]);
 
   const [settings, setSettings] = useState<SystemSettings>({
     system_name: activeCooperative?.legal_name || 'Hệ thống Quản lý HTX-OCOP',
@@ -288,7 +290,7 @@ export const SystemSettingsPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Navigation Tabs (Identical to mockup image) */}
+      {/* Navigation Tabs (filtered by user role permissions) */}
       <div className="border-b border-slate-200 bg-white rounded-t-xl px-3 pt-2 shadow-xs">
         <nav className="flex space-x-2 overflow-x-auto scrollbar-none" aria-label="Tabs">
           {[
@@ -299,7 +301,7 @@ export const SystemSettingsPage: React.FC = () => {
             { key: 'roles', label: 'Vai trò & Phân quyền', icon: ShieldCheck },
             { key: 'users', label: 'Người dùng', icon: Users },
             { key: 'audit', label: 'Nhật ký hệ thống', icon: History },
-            { key: 'backup', label: 'Sao lưu & Phục hồi', icon: Database },
+            ...(isSystemAdmin ? [{ key: 'backup', label: 'Sao lưu & Phục hồi', icon: Database }] : []),
           ].map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.key;
@@ -362,10 +364,11 @@ export const SystemSettingsPage: React.FC = () => {
                 onSelectRole={(id) => setSelectedRoleId(id)}
                 onAddRole={handleOpenCreateRole}
                 onEditRole={handleOpenEditRole}
+                canManage={canManageRoles}
               />
             </div>
             <div className="lg:col-span-7">
-              <RolePermissionMatrixCard role={selectedRole} permissionGroups={permissionsGrouped} onSavePermissions={handleSaveRolePermissions} isSaving={isSaving} />
+              <RolePermissionMatrixCard role={selectedRole} permissionGroups={permissionsGrouped} onSavePermissions={handleSaveRolePermissions} isSaving={isSaving} canManage={canManageRoles} />
             </div>
           </div>
         )}
@@ -399,8 +402,8 @@ export const SystemSettingsPage: React.FC = () => {
           </div>
         )}
 
-        {/* TAB 6: BACKUP */}
-        {activeTab === 'backup' && (
+        {/* TAB 6: BACKUP (SYSTEM_ADMIN only) */}
+        {activeTab === 'backup' && isSystemAdmin && (
           <div className="animate-fade-in">
             <BackupRestoreCard />
           </div>

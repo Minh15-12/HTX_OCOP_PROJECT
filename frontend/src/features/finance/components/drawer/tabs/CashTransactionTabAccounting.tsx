@@ -9,8 +9,11 @@ import {
   FileText,
   BookOpen,
   RotateCcw,
+  CheckCircle2,
+  Clock,
 } from 'lucide-react';
 import { CashTransaction } from '@/services/financeApi';
+import { resolveTransactionDoubleEntry } from '../../../utils/accountingEntryHelper';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -18,25 +21,12 @@ interface CashTransactionTabAccountingProps {
   transaction: CashTransaction;
 }
 
-const CATEGORY_ACCOUNT_MAP: Record<string, { account: string; label: string }> = {
-  BAN_HANG_NONG_SAN: { account: '511', label: 'Doanh thu bán nông sản / dịch vụ (TK 511)' },
-  THU_NO_VAT_TU: { account: '131', label: 'Thu hồi công nợ phải thu xã viên (TK 131)' },
-  GOP_VON_DIEU_LE: { account: '411', label: 'Nhận vốn góp của thành viên HTX (TK 411)' },
-  NHAP_VAT_TU: { account: '152', label: 'Mua vật tư nông nghiệp nhập kho (TK 152)' },
-  QUYET_TOAN_MUA_VU: { account: '331 / 336', label: 'Thanh toán thu mua / cấn trừ mùa vụ' },
-  CHI_PHI_QUAN_LY: { account: '642', label: 'Chi phí quản lý Hợp tác xã (TK 642)' },
-};
-
 export const CashTransactionTabAccounting: React.FC<CashTransactionTabAccountingProps> = ({
   transaction,
 }) => {
   const isIncome = transaction.transactionType === 'INCOME';
   const isCash111 = transaction.fundChannel !== 'BANK_112';
-  const cashAcc = isCash111 ? '1111' : '1121';
-  const mappedCounterpart = CATEGORY_ACCOUNT_MAP[transaction.category] || {
-    account: isIncome ? '131 / 511 / 711' : '331 / 642 / 811',
-    label: isIncome ? 'Doanh thu / Thu hồi công nợ' : 'Chi phí hoạt động / Thanh toán NCC',
-  };
+  const doubleEntry = resolveTransactionDoubleEntry(transaction);
 
   return (
     <div className="space-y-4">
@@ -47,11 +37,11 @@ export const CashTransactionTabAccounting: React.FC<CashTransactionTabAccounting
             : isIncome
             ? 'bg-emerald-50/70 border-emerald-200'
             : 'bg-rose-50/70 border-rose-200'
-        } flex items-center justify-between`}
+        } flex items-center justify-between gap-3`}
       >
         <div className="flex items-center gap-3">
           <div
-            className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-2xs ${
+            className={`w-10 h-10 rounded-xl flex items-center justify-center shadow-2xs shrink-0 ${
               transaction.status === 'REVERSED'
                 ? 'bg-slate-200 text-slate-600'
                 : isIncome
@@ -92,43 +82,65 @@ export const CashTransactionTabAccounting: React.FC<CashTransactionTabAccounting
         <div className="text-right text-xs">
           <span className="text-slate-500">Kênh quỹ (TT 71/2024):</span>
           <p className="font-bold text-slate-800 mt-0.5">
-            {isCash111 ? 'TK 1111 - Tiền mặt' : 'TK 1121 - Ngân hàng'}
+            {isCash111 ? 'TK 111 - Tiền mặt' : 'TK 112 - Ngân hàng'}
           </p>
+          {transaction.runningBalance !== null && transaction.runningBalance !== undefined && (
+            <p className="text-[10.5px] font-mono text-emerald-700 mt-0.5">
+              Tồn sau GD: {money(transaction.runningBalance)}
+            </p>
+          )}
         </div>
       </div>
 
-      {/* Double Entry Account Preview per TT 71/2024/TT-BTC */}
+      {/* Real Double Entry Ledger Lines (or exact TT 71/2024 preview for DRAFT/APPROVED) */}
       <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 space-y-2.5 text-xs">
-        <div className="flex items-center justify-between font-bold text-slate-800 border-b border-slate-200 pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-slate-800 border-b border-slate-200 pb-2">
           <div className="flex items-center gap-1.5">
             <BookOpen className="w-3.5 h-3.5 text-emerald-600" />
             <span>Hạch toán Kế toán Kép (Thông tư 71/2024/TT-BTC)</span>
           </div>
-          <span className="text-[10.5px] font-mono text-slate-500">
-            {transaction.status === 'POSTED' ? 'Đã ghi Sổ Cái' : `Trạng thái: ${transaction.status}`}
-          </span>
+          {doubleEntry.isPostedLedger ? (
+            <span className="inline-flex items-center gap-1 text-[10.5px] font-mono px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+              <CheckCircle2 className="w-3 h-3" />
+              {doubleEntry.entryNumber || 'Đã ghi Sổ cái'}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[10.5px] font-mono px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+              <Clock className="w-3 h-3" />
+              Dự kiến khi ghi sổ ({transaction.status})
+            </span>
+          )}
         </div>
 
-        <div className="grid grid-cols-2 gap-3 pt-1">
-          <div className="bg-white p-2.5 rounded-lg border border-slate-200 space-y-1">
-            <span className="text-[10.5px] font-bold text-slate-400 uppercase">Tài khoản Nợ</span>
-            <p className="font-mono font-bold text-slate-900">
-              TK {isIncome ? cashAcc : mappedCounterpart.account}
-            </p>
-            <p className="text-[11px] text-slate-500 break-words whitespace-normal">
-              {isIncome ? (isCash111 ? 'Tiền mặt tại quỹ HTX' : 'Tiền gửi ngân hàng') : mappedCounterpart.label}
-            </p>
-          </div>
-
-          <div className="bg-white p-2.5 rounded-lg border border-slate-200 space-y-1">
-            <span className="text-[10.5px] font-bold text-slate-400 uppercase">Tài khoản Có</span>
-            <p className="font-mono font-bold text-slate-900">
-              TK {isIncome ? mappedCounterpart.account : cashAcc}
-            </p>
-            <p className="text-[11px] text-slate-500 break-words whitespace-normal">
-              {isIncome ? mappedCounterpart.label : (isCash111 ? 'Tiền mặt tại quỹ HTX' : 'Tiền gửi ngân hàng')}
-            </p>
-          </div>
+        <div className="overflow-x-auto bg-white rounded-lg border border-slate-200">
+          <table className="w-full text-left border-collapse text-[11.5px]">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                <th className="py-2 px-2.5">Tài khoản</th>
+                <th className="py-2 px-2.5">Tên tài khoản</th>
+                <th className="py-2 px-2.5 text-right">Phát sinh Nợ</th>
+                <th className="py-2 px-2.5 text-right">Phát sinh Có</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {doubleEntry.lines.map((line, idx) => (
+                <tr key={`${line.account_code}-${idx}`}>
+                  <td className="py-2 px-2.5 font-mono font-black text-slate-900 whitespace-nowrap">
+                    TK {line.account_code}
+                  </td>
+                  <td className="py-2 px-2.5 text-slate-700 break-words whitespace-normal">
+                    {line.account_name}
+                  </td>
+                  <td className="py-2 px-2.5 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
+                    {line.debit_amount > 0 ? money(line.debit_amount) : '—'}
+                  </td>
+                  <td className="py-2 px-2.5 text-right font-mono font-bold text-blue-700 whitespace-nowrap">
+                    {line.credit_amount > 0 ? money(line.credit_amount) : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
 
@@ -152,7 +164,12 @@ export const CashTransactionTabAccounting: React.FC<CashTransactionTabAccounting
           <span className="text-slate-500 flex items-center gap-1.5 shrink-0">
             <User className="w-3.5 h-3.5 text-slate-400" /> Đối tác / Xã viên
           </span>
-          <span className="font-bold text-slate-800 break-words text-right">{transaction.personName}</span>
+          <span className="font-bold text-slate-800 break-words text-right">
+            {transaction.personName}{' '}
+            <span className="text-[10.5px] font-semibold text-slate-500">
+              ({transaction.counterpartyScope === 'INTERNAL_MEMBER' ? 'Nội bộ xã viên' : 'Ngoài HTX'})
+            </span>
+          </span>
         </div>
 
         <div className="p-3 flex items-center justify-between gap-2">

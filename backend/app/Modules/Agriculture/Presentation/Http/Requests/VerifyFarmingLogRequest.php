@@ -15,6 +15,8 @@ class VerifyFarmingLogRequest extends FormRequest
     {
         return [
             'notes' => ['nullable', 'string', 'max:1000'],
+            'dismissed_checks' => ['nullable', 'array'],
+            'dismissed_checks.*' => ['string', 'max:80'],
         ];
     }
 }

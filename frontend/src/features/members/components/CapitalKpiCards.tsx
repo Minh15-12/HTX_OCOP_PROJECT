@@ -33,12 +33,17 @@ export const CapitalKpiCards: React.FC<CapitalKpiCardsProps> = ({
   overallCapitalPct,
   associateGroupPct,
   isAssociateGroupOverLimit,
-  totalLandAreaSqm = 45000,
+  totalLandAreaSqm,
   onOpenPendingModal,
-  triggerToast,
 }) => {
   const pendingCount = transactions.filter((t) => t.status === 'PENDING').length;
   const incompleteMembersCount = members.filter((m) => m.capital_status === 'CHUA_DU').length;
+  const computedLandAreaSqm =
+    totalLandAreaSqm !== undefined
+      ? totalLandAreaSqm
+      : transactions
+          .filter((t) => t.payment_method === 'LAND')
+          .reduce((sum, t) => sum + Number((t as any).land_area_sqm || 0), 0);
 
   return (
     <div className="space-y-4">
@@ -51,12 +56,9 @@ export const CapitalKpiCards: React.FC<CapitalKpiCardsProps> = ({
               CẢNH BÁO LUẬT HTX 2023: Tổng vốn nhóm Thành viên liên kết ({associateGroupPct}%) vượt giới hạn tối đa 30% vốn điều lệ. Cần tạm dừng kết nạp liên kết mới!
             </span>
           </div>
-          <button
-            onClick={() => triggerToast('Đã gửi thông báo cảnh báo đến HĐQT HTX!', 'danger')}
-            className="px-3 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[11px] transition-colors"
-          >
-            Xem nghị quyết
-          </button>
+          <span className="px-2.5 py-1 bg-amber-100 border border-amber-300 text-amber-900 rounded-lg text-[11px] font-bold shrink-0">
+            Vượt ngưỡng 30%
+          </span>
         </div>
       )}
 
@@ -75,7 +77,7 @@ export const CapitalKpiCards: React.FC<CapitalKpiCardsProps> = ({
             {totalCommittedCapital.toLocaleString('vi-VN')} ₫
           </div>
           <div className="text-xs font-bold text-emerald-600 flex items-center gap-1 mt-1.5 relative z-10">
-            <TrendingUp className="w-3.5 h-3.5" /> +8,5% so với năm trước
+            <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" /> Tiến độ góp: {overallCapitalPct}%
           </div>
         </div>
 
@@ -153,17 +155,18 @@ export const CapitalKpiCards: React.FC<CapitalKpiCardsProps> = ({
             </div>
           </div>
           <div className="text-xl font-black text-slate-900 mt-2 relative z-10">
-            {totalLandAreaSqm.toLocaleString('vi-VN')} <span className="text-sm">m²</span>
+            {computedLandAreaSqm.toLocaleString('vi-VN')} <span className="text-sm">m²</span>
           </div>
           <div className="text-xs text-teal-600 font-semibold mt-1.5 relative z-10 bg-teal-50 inline-block px-2 py-0.5 rounded-md border border-teal-100">
-            Đã sang tên HTX
+            {computedLandAreaSqm > 0 ? 'Góp vốn bằng QSDĐ' : 'Chưa ghi nhận đất góp vốn'}
           </div>
         </div>
 
         {/* Card 6: Chờ duyệt */}
-        <div
+        <button
+          type="button"
           onClick={onOpenPendingModal}
-          className="bg-gradient-to-br from-white to-rose-50/50 backdrop-blur-md border border-rose-100/60 p-5 rounded-2xl shadow-xl shadow-rose-200/40 relative overflow-hidden group hover:-translate-y-1 hover:border-rose-300 transition-all duration-300 cursor-pointer"
+          className="text-left bg-gradient-to-br from-white to-rose-50/50 backdrop-blur-md border border-rose-100/60 p-5 rounded-2xl shadow-xl shadow-rose-200/40 relative overflow-hidden group hover:-translate-y-1 hover:border-rose-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 transition-all duration-300 cursor-pointer"
         >
           <div className="absolute -right-4 -top-4 w-20 h-20 bg-gradient-to-br from-rose-200 to-rose-100 rounded-full blur-2xl opacity-60 group-hover:scale-150 transition-transform duration-500 pointer-events-none"></div>
           <div className="flex items-center justify-between relative z-10">
@@ -171,7 +174,7 @@ export const CapitalKpiCards: React.FC<CapitalKpiCardsProps> = ({
               Chờ duyệt
             </span>
             <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-rose-100 to-rose-200 text-rose-700 flex items-center justify-center shadow-sm group-hover:scale-110 transition-transform">
-              <AlertCircle className="w-4 h-4" />
+              <AlertCircle className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
           <div className="text-xl font-black text-rose-700 mt-2 relative z-10">
@@ -180,7 +183,7 @@ export const CapitalKpiCards: React.FC<CapitalKpiCardsProps> = ({
           <div className="text-xs text-rose-600 font-bold mt-1.5 relative z-10 flex items-center gap-1 group-hover:underline">
             Xem chi tiết &rarr;
           </div>
-        </div>
+        </button>
       </div>
     </div>
   );

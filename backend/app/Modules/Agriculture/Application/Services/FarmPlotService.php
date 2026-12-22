@@ -5,6 +5,7 @@ namespace Modules\Agriculture\Application\Services;
 use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Modules\Agriculture\Application\DTOs\AssignMemberPlotDTO;
 use Modules\Agriculture\Application\DTOs\CreateFarmPlotDTO;
@@ -17,6 +18,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\MemberPlotAssignmentMo
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
+use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 
 class FarmPlotService
 {
@@ -45,7 +47,18 @@ class FarmPlotService
             $query->where('production_unit_id', $filters['production_unit_id']);
         }
 
-        if (!empty($filters['member_id'])) {
+        // Strict farmer-only data isolation: HTX_MEMBER can only see plots assigned to their linked member profile
+        $actor = auth()->user();
+        if ($actor instanceof UserModel && $this->isFarmerOnlyUser($actor)) {
+            $linkedMemberId = MemberModel::where('user_id', $actor->id)->value('id');
+            if (!$linkedMemberId) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->whereHas('assignments', function ($q) use ($linkedMemberId) {
+                    $q->where('member_id', $linkedMemberId);
+                });
+            }
+        } elseif (!empty($filters['member_id'])) {
             $query->whereHas('assignments', function ($q) use ($filters) {
                 $q->where('member_id', $filters['member_id']);
             });
@@ -57,6 +70,37 @@ class FarmPlotService
         }
 
         return $query->orderBy('plot_code', 'asc')->paginate(min(max($perPage, 1), 100));
+    }
+
+    private function isFarmerOnlyUser(UserModel $user): bool
+    {
+        if (Gate::allows('AGRICULTURE.UPDATE') || Gate::allows('FARMING_LOG.UPDATE')) {
+            return false;
+        }
+
+        $supervisoryRoles = [
+            'SYSTEM_ADMIN',
+            'HTX_OWNER',
+            'HTX_DIRECTOR',
+            'HTX_SUPERVISOR',
+            'AGRICULTURE_OFFICER',
+            'HTX_STAFF',
+            'STOREKEEPER',
+            'ACCOUNTANT',
+            'OCOP_PREPARER',
+            'AUDITOR',
+            'AUTHORITY',
+            'CRITERIA_ADMIN',
+        ];
+
+        $user->loadMissing('roles');
+        foreach ($supervisoryRoles as $roleCode) {
+            if ($user->hasRole($roleCode)) {
+                return false;
+            }
+        }
+
+        return $user->hasRole('HTX_MEMBER') || $user->hasRole('MEMBER');
     }
 
     public function listPlotsByMember(string $memberId): Collection

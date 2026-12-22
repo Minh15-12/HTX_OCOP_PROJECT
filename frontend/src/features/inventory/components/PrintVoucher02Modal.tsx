@@ -174,9 +174,9 @@ export const PrintVoucher02Modal: React.FC<PrintVoucher02ModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-xs overflow-y-auto print:p-0 print:bg-white">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-xs overflow-y-auto print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible">
       {/* Container modal */}
-      <div className="relative w-full max-w-4xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto print:shadow-none print:border-none print:max-w-none print:w-full">
+      <div className="relative w-full max-w-4xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto print:max-h-none print:overflow-visible print:shadow-none print:border-none print:rounded-none print:max-w-none print:w-full print:m-0">
         {/* Header hành động (Ẩn khi in ấn) */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 bg-slate-50 border-b border-slate-200 print:hidden">
           <div className="flex items-center gap-2.5">

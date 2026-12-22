@@ -148,7 +148,7 @@ export const DashboardFarmPlotsStatus: React.FC<DashboardFarmPlotsStatusProps> =
 
                   <div className="flex items-center justify-between text-[11px] text-slate-500">
                     <span className="truncate max-w-[120px]">
-                      {primaryMember ? `Xã viên: ${primaryMember}` : 'Nhà màng Israel'}
+                      {primaryMember ? `Xã viên: ${primaryMember}` : 'Chưa giao xã viên'}
                     </span>
                     <span
                       className="font-semibold text-slate-700"
@@ -172,12 +172,12 @@ export const DashboardFarmPlotsStatus: React.FC<DashboardFarmPlotsStatusProps> =
 
         {evaluatedPlots.length > 8 && (
           <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-[11.5px] text-slate-500">
-            <span>Hiển thị 8/{evaluatedPlots.length} thửa đất canh tác ớt chuông</span>
+            <span>Hiển thị 8/{evaluatedPlots.length} thửa đất canh tác</span>
             <button
               onClick={() => navigate('/agriculture/plots')}
               className="text-emerald-700 font-bold hover:underline cursor-pointer"
             >
-              Xem toàn bộ 15 thửa đất &rarr;
+              Xem toàn bộ {evaluatedPlots.length} thửa đất &rarr;
             </button>
           </div>
         )}

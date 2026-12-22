@@ -60,10 +60,17 @@ class EvaluatorScoreService
         $savedScores = collect();
 
         foreach ($dto->scores as $item) {
-            $indicator = IndicatorModel::find($item['indicator_id']);
+            // Chỉ chấp nhận chỉ tiêu thuộc đúng bộ tiêu chí của hồ sơ (tránh lookup toàn bảng IndicatorModel)
+            $versionId = $session->application?->criteria_version_id;
+            $indicatorQuery = IndicatorModel::query();
+            if ($versionId) {
+                $indicatorQuery->whereHas('criterion.group', fn ($gq) => $gq->where('criteria_version_id', $versionId));
+            }
+            $indicator = $indicatorQuery->find($item['indicator_id']);
+
             if (!$indicator) {
                 throw new DomainException(
-                    "Không tìm thấy chỉ tiêu đánh giá với ID: {$item['indicator_id']}",
+                    "Không tìm thấy chỉ tiêu đánh giá với ID: {$item['indicator_id']} trong bộ tiêu chí của hồ sơ",
                     'INDICATOR_NOT_FOUND',
                     null,
                     404
@@ -73,7 +80,7 @@ class EvaluatorScoreService
             $scoreValue = (float) $item['score'];
             $maxScore = (float) $indicator->max_score;
 
-            // Trigger domain entity constructor validation
+            // Trigger domain entity constructor validation (rejects out-of-range with INVALID_EVALUATOR_SCORE)
             $domainScore = new EvaluatorScore(
                 id: (string) Str::uuid(),
                 assignmentId: $assignment->id,
@@ -205,6 +212,28 @@ class EvaluatorScoreService
                 null,
                 422
             );
+        }
+
+        // Khống chế bắt buộc: mọi chỉ tiêu mandatory của phiên bản tiêu chí phải có điểm trước khi khóa phiếu.
+        if ($versionId) {
+            $mandatoryIds = IndicatorModel::whereHas('criterion.group', fn ($gq) => $gq->where('criteria_version_id', $versionId))
+                ->where('mandatory', true)
+                ->pluck('id');
+
+            $scoredMandatory = EvaluatorScoreModel::where('assignment_id', $assignment->id)
+                ->whereIn('indicator_id', $mandatoryIds)
+                ->pluck('indicator_id')
+                ->unique();
+
+            $missingMandatory = $mandatoryIds->diff($scoredMandatory);
+            if ($missingMandatory->isNotEmpty()) {
+                throw new DomainException(
+                    "Chưa chấm điểm cho {$missingMandatory->count()} chỉ tiêu bắt buộc (*) của bộ tiêu chí. Vui lòng chấm đủ trước khi khóa phiếu.",
+                    'ERR_MISSING_MANDATORY_SCORES',
+                    ['missing_indicator_ids' => $missingMandatory->values()],
+                    422
+                );
+            }
         }
 
         $assignment->update([

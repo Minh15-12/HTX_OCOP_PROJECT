@@ -5,73 +5,162 @@ import {
   Trash2,
   Lock,
   Calculator,
-  CheckCircle2,
-  AlertTriangle,
-  FlaskConical,
-  Loader2,
+  Package,
+  Store,
 } from 'lucide-react';
 import type {
   AgrochemicalIngredient,
   FarmingLogItem,
   TankMixCheckResult,
 } from '@/types/agriculture';
+import type { MemberIssuedMaterial } from '@/services/farmingLogApi';
+import { resolveFieldUsageUnit } from '../../constants/agrochemicalTaxonomy';
+import { formatFarmerUnitLabel, formatVietnamDate } from './fieldActivityConfig';
+import { FieldTankMixSafetyPanel } from './FieldTankMixSafetyPanel';
+import { FieldPesticideFactCard } from './FieldPesticideFactCard';
+import {
+  FieldSprayPestTargetBar,
+  FieldSprayVietgapDefaultsBar,
+} from './FieldSprayVietgapContextBar';
 
 interface FieldTankMixSectionProps {
   tankMixItems: FarmingLogItem[];
   warehouseMaterials: any[];
+  issuedMaterials?: MemberIssuedMaterial[];
+  materialsLoading?: boolean;
+  materialsError?: boolean;
+  onRetryMaterials?: () => void;
   catalogIngredients?: AgrochemicalIngredient[];
   maxPhiDays: number;
   safeHarvestDate: string;
   waterVolumeLiters?: string;
   onChangeWaterVolumeLiters?: (v: string) => void;
+  pestTarget?: string;
+  onChangePestTarget?: (v: string) => void;
+  applicationEquipment?: string;
+  onChangeApplicationEquipment?: (v: string) => void;
+  treatedAreaM2?: string;
+  onChangeTreatedAreaM2?: (v: string) => void;
+  ppeWeatherConfirmed?: boolean;
+  onChangePpeWeatherConfirmed?: (v: boolean) => void;
+  plotAreaM2?: number;
+  plotCode?: string;
+  cropName?: string;
   compatibilityResult?: TankMixCheckResult | null;
   isCheckingCompatibility?: boolean;
   isMemberRole?: boolean;
   onAddItem: () => void;
   onRemoveItem: (index: number) => void;
   onUpdateItem: (index: number, field: keyof FarmingLogItem, value: any) => void;
+  onOpenConflictAction?: (branch: 'SPLIT' | 'INCIDENT') => void;
+  onRemoveProhibitedItems?: () => void;
 }
 
 function getCompatibleUnits(selectedMat: any, currentUnit?: string): string[] {
-  const base = String(selectedMat?.usageUnit || selectedMat?.unit || currentUnit || '').toLowerCase();
+  const normalizedUsage = resolveFieldUsageUnit(selectedMat?.unit, selectedMat?.usageUnit);
+  const base = String(normalizedUsage || currentUnit || '').toLowerCase();
   if (['ml', 'lít', 'lit', 'l', 'cc'].includes(base)) {
-    return Array.from(new Set([currentUnit, selectedMat?.usageUnit, 'ml', 'Lít'].filter(Boolean) as string[]));
+    return Array.from(new Set(['ml', 'Lít', currentUnit && !/^[a-z0-9]+_\d+/i.test(currentUnit) ? currentUnit : null].filter(Boolean) as string[]));
   }
   if (['g', 'kg', 'gr', 'gram', 'gói', 'goi'].includes(base)) {
-    return Array.from(new Set([currentUnit, selectedMat?.usageUnit, 'g', 'Kg', 'Gói'].filter(Boolean) as string[]));
+    return Array.from(new Set(['g', 'Kg', currentUnit && !/^[a-z0-9]+_\d+/i.test(currentUnit) ? currentUnit : null].filter(Boolean) as string[]));
   }
   return Array.from(
-    new Set([currentUnit, selectedMat?.usageUnit, selectedMat?.unit, 'ml', 'Lít', 'g', 'Kg', 'Chai', 'Gói'].filter(Boolean) as string[])
+    new Set(
+      [normalizedUsage, currentUnit && !/^[a-z0-9]+_\d+/i.test(currentUnit) ? currentUnit : null, 'ml', 'Lít', 'g', 'Kg', 'Chai', 'Gói'].filter(
+        Boolean
+      ) as string[]
+    )
   );
+}
+
+function isBiocontrolLiveInsect(mat: any): boolean {
+  if (mat?.isBiocontrolAgent) return true;
+  const nameLower = String(mat?.name || '').toLowerCase();
+  return nameLower.includes('orius') || nameLower.includes('thiên địch') || nameLower.includes('bọ xít bắt mồi');
+}
+
+/**
+ * Tra cứu số ngày cách ly gợi ý của 1 vật tư Kho HTX:
+ * Ưu tiên phiDays khai báo trên kho, nếu thiếu thì đối chiếu thêm Kho Tri thức Nông dược.
+ */
+function resolveWarehouseMaterialPhi(
+  mat: any,
+  catalogIngredients: AgrochemicalIngredient[]
+): { phiDays: number; activeIngredient: string; resistanceGroup: string } {
+  const matchedDict = catalogIngredients.find(
+    (ing) =>
+      (mat.activeIngredientId && ing.id === mat.activeIngredientId) ||
+      (mat.activeIngredient &&
+        ing.canonical_name.toLowerCase() === String(mat.activeIngredient).toLowerCase().trim()) ||
+      (mat.name && String(mat.name).toLowerCase().includes(ing.canonical_name.toLowerCase()))
+  );
+
+  const explicitPhi = mat.phiDays !== undefined && mat.phiDays !== null ? Number(mat.phiDays) : undefined;
+  const resolvedPhi =
+    explicitPhi !== undefined && !Number.isNaN(explicitPhi)
+      ? Math.max(explicitPhi, matchedDict?.default_phi_days ?? 0)
+      : matchedDict?.default_phi_days ?? 0;
+
+  return {
+    phiDays: resolvedPhi,
+    activeIngredient: mat.activeIngredient || matchedDict?.canonical_name || '',
+    resistanceGroup: mat.resistanceGroup || matchedDict?.resistance_group || '',
+  };
 }
 
 export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
   tankMixItems,
   warehouseMaterials,
+  issuedMaterials = [],
+  materialsLoading = false,
+  materialsError = false,
+  onRetryMaterials,
   catalogIngredients = [],
   maxPhiDays,
   safeHarvestDate,
   waterVolumeLiters,
   onChangeWaterVolumeLiters,
+  pestTarget = '',
+  onChangePestTarget,
+  applicationEquipment = 'Bình điện đeo vai 16-20L',
+  onChangeApplicationEquipment,
+  treatedAreaM2 = '',
+  onChangeTreatedAreaM2,
+  ppeWeatherConfirmed = true,
+  onChangePpeWeatherConfirmed,
+  plotAreaM2,
+  plotCode,
+  cropName,
   compatibilityResult,
   isCheckingCompatibility = false,
   isMemberRole = false,
   onAddItem,
   onRemoveItem,
   onUpdateItem,
+  onOpenConflictAction,
+  onRemoveProhibitedItems,
 }) => {
   const [openCalcIdx, setOpenCalcIdx] = useState<Record<number, boolean>>({});
+  const [manualModeIdx, setManualModeIdx] = useState<Record<number, boolean>>({});
 
-  // Filter warehouse materials specifically for spraying (BVTV/PESTICIDE) unless none match
   const sprayMaterials = useMemo(() => {
     const filtered = warehouseMaterials.filter((m: any) => {
+      if (isBiocontrolLiveInsect(m)) return false;
       const cat = String(m.rawCategory || m.category || '').toUpperCase();
       return cat.includes('PESTICIDE') || cat.includes('BVTV') || cat.includes('THUỐC') || cat.includes('SINH HỌC');
     });
-    return filtered.length > 0 ? filtered : warehouseMaterials;
+    return filtered.length > 0 ? filtered : warehouseMaterials.filter((m: any) => !isBiocontrolLiveInsect(m));
   }, [warehouseMaterials]);
 
-  // Dynamic suggestion pills from versioned database catalog
+  const issuedSprayMaterials = useMemo(() => {
+    return issuedMaterials.filter((im) => {
+      if (im.is_biocontrol_agent) return false;
+      const cat = String(im.material_category || '').toUpperCase();
+      return cat.includes('PESTICIDE') || cat.includes('BVTV') || cat.includes('THUỐC');
+    });
+  }, [issuedMaterials]);
+
   const quickSuggestions = useMemo(() => {
     return catalogIngredients
       .filter((ing) => ing.regulatory_status === 'ALLOWED' && ['CHEMICAL', 'BIO', 'MINERAL'].includes(ing.category))
@@ -81,29 +170,30 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
   const effectiveMaxPhi = Math.max(maxPhiDays, compatibilityResult?.max_phi_days || 0);
 
   return (
-    <div className="p-4.5 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-200/60 pb-2.5">
+    <div className="p-4 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-200/70 pb-2.5">
         <div className="flex items-center gap-2 text-rose-950">
-          <ShieldAlert className="w-4 h-4 text-rose-700" />
-          <h4 className="text-xs font-black uppercase tracking-wider">
-            Thành phần Phối trộn Bình phun (Tank-Mix) &bull; Tự kiểm tra thuốc cấm &amp; xung đột
-          </h4>
+          <ShieldAlert className="w-4 h-4 text-rose-700 shrink-0" />
+          <div>
+            <h4 className="text-xs font-black uppercase tracking-wider">Thuốc trừ sâu / bệnh đã phun</h4>
+            <p className="text-[11px] text-rose-800/90 font-medium">
+              Chọn đúng nguồn thuốc (Kho HTX hoặc Mua ngoài) — hệ thống tự kiểm tra thuốc cấm, xung đột, liều chuẩn &amp; ngày cách ly
+            </p>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={onAddItem}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-bold transition shadow-xs cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Thêm thuốc phối trộn</span>
-        </button>
       </div>
 
+      {/* Bắt buộc theo VietGAP: Đối tượng dịch hại mục tiêu (1 chạm theo chip) */}
+      {onChangePestTarget && (
+        <FieldSprayPestTargetBar pestTarget={pestTarget} onChangePestTarget={onChangePestTarget} />
+      )}
+
+      {/* Lượng nước pha bình */}
       {onChangeWaterVolumeLiters && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-xl bg-white/80 border border-rose-200/80 text-xs">
-          <div>
-            <label className="block text-[10.5px] font-bold text-slate-600 mb-1">
-              Tổng thể tích nước pha bình (Lít)
+        <div className="p-3 rounded-xl bg-white/90 border border-rose-200/80 flex flex-col sm:flex-row sm:items-center gap-3 text-xs">
+          <div className="sm:w-52 shrink-0">
+            <label className="block text-[11px] font-bold text-slate-700 mb-1">
+              Lượng nước pha bình (Lít)
             </label>
             <input
               type="number"
@@ -111,186 +201,400 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
               step="1"
               value={waterVolumeLiters ?? ''}
               onChange={(e) => onChangeWaterVolumeLiters(e.target.value)}
-              placeholder="VD: 200"
-              className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono font-bold text-slate-800"
+              placeholder="VD: 200 lít"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-mono font-bold text-slate-800 outline-none focus:ring-2 focus:ring-rose-500"
             />
           </div>
-          <div className="flex items-center text-[11px] text-rose-900 leading-relaxed">
-            <span>
-              <strong>Nguyên tắc An toàn:</strong> Hệ thống tự động lấy{' '}
-              <strong className="underline">MAX(PHI)</strong> theo danh mục HTX &amp; kiểm tra tương kỵ bình pha W-A-L-E-S.
-            </span>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-slate-500 font-semibold mr-1">Chọn nhanh:</span>
+            {['20', '100', '200', '400'].map((vol) => (
+              <button
+                key={vol}
+                type="button"
+                onClick={() => onChangeWaterVolumeLiters(vol)}
+                className={`px-2.5 py-1 rounded-lg font-bold border transition cursor-pointer ${
+                  waterVolumeLiters === vol
+                    ? 'bg-rose-700 text-white border-rose-700'
+                    : 'bg-rose-50 text-rose-900 border-rose-200 hover:bg-rose-100'
+                }`}
+              >
+                {vol} Lít
+              </button>
+            ))}
           </div>
         </div>
       )}
 
+      {/* Danh sách các loại thuốc trong bình phun */}
       <div className="space-y-3">
         {tankMixItems.map((item, idx) => {
           const selectedMat = warehouseMaterials.find((m: any) => m.id === item.material_id);
-          const lockSafetyFields = isMemberRole && Boolean(item.material_id) && !item.is_external_purchase;
+          const isExternalMode =
+            Boolean(item.is_external_purchase) ||
+            Boolean(manualModeIdx[idx]) ||
+            (!item.material_id && Boolean(item.material_name || item.active_ingredient));
+          const isWarehouseSelected = !isExternalMode && Boolean(item.material_id);
+          const lockSafetyFields = isMemberRole && isWarehouseSelected;
           const unitOptions = getCompatibleUnits(selectedMat, item.unit);
           const showCalc = Boolean(openCalcIdx[idx]);
+          const resolvedServerItem = compatibilityResult?.resolved_items?.[idx];
+          const itemEffectivePhi = Math.max(Number(item.phi_days ?? 0), Number(resolvedServerItem?.server_phi_days ?? 0));
+
+          const switchToWarehouse = () => {
+            setManualModeIdx((prev) => ({ ...prev, [idx]: false }));
+            onUpdateItem(idx, 'is_external_purchase', false);
+            if (!item.material_id) {
+              onUpdateItem(idx, 'material_name', '');
+              onUpdateItem(idx, 'active_ingredient', '');
+              onUpdateItem(idx, 'resistance_group', '');
+              onUpdateItem(idx, 'phi_days', 0);
+            }
+          };
+
+          const switchToExternal = () => {
+            setManualModeIdx((prev) => ({ ...prev, [idx]: true }));
+            onUpdateItem(idx, 'is_external_purchase', true);
+            if (item.material_id) {
+              onUpdateItem(idx, 'material_id', '');
+            }
+          };
 
           return (
             <div
               key={idx}
-              className="p-3.5 rounded-xl bg-white border border-rose-200/90 shadow-2xs space-y-2.5 relative"
+              className="p-3.5 rounded-xl bg-white border border-rose-200/90 shadow-2xs space-y-3 relative"
             >
-              <div className="flex items-center justify-between text-xs font-black text-rose-900">
-                <div className="flex items-center gap-2">
-                  <span>Thành phần #{idx + 1}</span>
-                  {item.is_external_purchase && (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
-                      Mua ngoài (Cần ảnh nhãn chai)
+              {/* Header dòng thuốc */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-black text-rose-950">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-900">Thuốc #{idx + 1}</span>
+                  {isExternalMode ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                      Mua ngoài tiệm (Cần chụp ảnh nhãn chai)
                     </span>
-                  )}
+                  ) : isWarehouseSelected ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10.5px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-200">
+                      Đã khớp Kho HTX
+                    </span>
+                  ) : null}
                 </div>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setOpenCalcIdx((prev) => ({ ...prev, [idx]: !prev[idx] }))}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[10.5px] font-bold border border-indigo-200 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[11px] font-bold border border-indigo-200 cursor-pointer"
                   >
-                    <Calculator className="w-3 h-3" />
-                    <span>Tính theo bình</span>
+                    <Calculator className="w-3.5 h-3.5" />
+                    <span>Tính theo số bình</span>
                   </button>
                   {tankMixItems.length > 1 && (
                     <button
                       type="button"
                       onClick={() => onRemoveItem(idx)}
-                      aria-label={`Xóa thành phần thứ ${idx + 1}`}
-                      className="text-rose-500 hover:text-rose-700 p-1 cursor-pointer"
+                      aria-label={`Xóa thuốc thứ ${idx + 1}`}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50 text-[11px] font-bold cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
+                      <span>Bỏ</span>
                     </button>
                   )}
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                <div className="sm:col-span-2">
-                  <label className="block text-[10px] font-bold text-slate-500 mb-1">
-                    Chọn thuốc từ Kho HTX (hoặc nhập tay nếu tự mua) *
-                  </label>
-                  {sprayMaterials.length > 0 && (
-                    <select
-                      value={item.material_id || ''}
-                      onChange={(e) => {
-                        const mat = sprayMaterials.find((m: any) => m.id === e.target.value);
-                        if (!mat) {
-                          onUpdateItem(idx, 'material_id', '');
-                          return;
-                        }
-                        onUpdateItem(idx, 'material_id', mat.id);
-                        onUpdateItem(idx, 'material_name', mat.name);
-                        onUpdateItem(idx, 'active_ingredient', mat.activeIngredient || '');
-                        onUpdateItem(idx, 'unit', mat.usageUnit || mat.unit || 'ml');
-                        onUpdateItem(idx, 'phi_days', mat.phiDays ?? 0);
-                        onUpdateItem(idx, 'is_external_purchase', false);
-                      }}
-                      className="w-full rounded-lg border border-rose-200 bg-rose-50/40 px-2.5 py-1.5 text-xs font-bold text-slate-800 mb-1.5"
-                    >
-                      <option value="">-- Chọn thuốc BVTV từ Kho HTX --</option>
-                      {sprayMaterials.map((m: any) => {
-                        const restricted = m.regulatoryStatus === 'REGULATORY_RESTRICTED';
-                        return (
-                          <option key={m.id} value={m.id} disabled={restricted}>
-                            {restricted ? '⛔ [ĐÌNH CHỈ] ' : ''}
-                            {m.name} {m.phiDays ? `(PHI: ${m.phiDays}d)` : ''} — Tồn: {m.stockQty ?? 0} {m.unit}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  )}
-
-                  <input
-                    type="text"
-                    value={item.material_name}
-                    onChange={(e) => {
-                      onUpdateItem(idx, 'material_name', e.target.value);
-                      if (item.material_id) onUpdateItem(idx, 'material_id', '');
-                    }}
-                    placeholder="Tên thuốc thương mại..."
-                    className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-bold text-slate-800"
-                  />
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1.5">
-                    <div className="relative">
-                      <input
-                        type="text"
-                        value={item.active_ingredient || ''}
-                        readOnly={lockSafetyFields}
-                        onChange={(e) => onUpdateItem(idx, 'active_ingredient', e.target.value)}
-                        placeholder="Hoạt chất (VD: Spinetoram)"
-                        className={`w-full rounded-lg border px-2.5 py-1 text-[11px] font-medium ${
-                          lockSafetyFields
-                            ? 'border-slate-200 bg-slate-100 text-slate-600 cursor-not-allowed pr-6'
-                            : 'border-slate-200 bg-white text-slate-700'
-                        }`}
-                      />
-                      {lockSafetyFields && <Lock className="w-3 h-3 text-slate-400 absolute right-2 top-1.5" />}
+              {/* BỘ CHUYỂN 2 NGUỒN THUỐC LOẠI TRỪ NHAU (CHỈ CHỌN 1 TRONG 2) */}
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-bold text-slate-600">Nguồn thuốc này lấy ở đâu?</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={switchToWarehouse}
+                    className={`px-3 py-2 rounded-xl border text-left transition cursor-pointer flex items-center gap-2 ${
+                      !isExternalMode
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-black shadow-2xs ring-2 ring-emerald-500/15'
+                        : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-600 font-bold'
+                    }`}
+                  >
+                    <Package className={`w-4 h-4 shrink-0 ${!isExternalMode ? 'text-emerald-700' : 'text-slate-400'}`} />
+                    <div className="min-w-0">
+                      <div className="text-xs leading-tight">Lấy từ Kho HTX (Khuyên dùng)</div>
+                      <div className="text-[10.5px] font-normal text-slate-500 leading-snug">
+                        Tự điền hoạt chất &amp; số ngày cách ly chuẩn
+                      </div>
                     </div>
-                    <input
-                      type="text"
-                      value={item.resistance_group || ''}
-                      readOnly={lockSafetyFields}
-                      onChange={(e) => onUpdateItem(idx, 'resistance_group', e.target.value)}
-                      placeholder="Nhóm IRAC/FRAC (VD: IRAC 5)"
-                      className={`w-full rounded-lg border px-2.5 py-1 text-[11px] font-mono ${
-                        lockSafetyFields ? 'border-slate-200 bg-slate-100 text-slate-600' : 'border-slate-200 text-indigo-800'
-                      }`}
-                    />
-                  </div>
+                  </button>
 
-                  <label className="flex items-center gap-1.5 mt-1.5 text-[10.5px] text-slate-600 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(item.is_external_purchase)}
-                      onChange={(e) => {
-                        onUpdateItem(idx, 'is_external_purchase', e.target.checked);
-                        if (e.target.checked) onUpdateItem(idx, 'material_id', '');
-                      }}
-                      className="w-3.5 h-3.5 accent-amber-600 rounded"
-                    />
-                    <span>Thuốc tự mua ngoài HTX (chuyển kỹ sư ICS kiểm định &amp; chuẩn hóa)</span>
-                  </label>
+                  <button
+                    type="button"
+                    onClick={switchToExternal}
+                    className={`px-3 py-2 rounded-xl border text-left transition cursor-pointer flex items-center gap-2 ${
+                      isExternalMode
+                        ? 'border-amber-600 bg-amber-50 text-amber-950 font-black shadow-2xs ring-2 ring-amber-500/15'
+                        : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100 text-slate-600 font-bold'
+                    }`}
+                  >
+                    <Store className={`w-4 h-4 shrink-0 ${isExternalMode ? 'text-amber-700' : 'text-slate-400'}`} />
+                    <div className="min-w-0">
+                      <div className="text-xs leading-tight">Tự mua ngoài tiệm (Nhập tay)</div>
+                      <div className="text-[10.5px] font-normal text-slate-500 leading-snug">
+                        Gõ theo nhãn chai &amp; chụp ảnh vỏ thuốc
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              </div>
 
-                  {quickSuggestions.length > 0 && (
-                    <div className="flex items-center gap-1 flex-wrap mt-1.5">
-                      <span className="text-[9.5px] font-bold text-rose-800">Danh mục chuẩn:</span>
-                      {quickSuggestions.map((dict) => (
-                        <button
-                          key={dict.id}
-                          type="button"
-                          onClick={() => {
-                            const matchedMat = sprayMaterials.find(
-                              (m: any) =>
-                                m.regulatoryStatus !== 'REGULATORY_RESTRICTED' &&
-                                (m.activeIngredientId === dict.id ||
-                                  m.name?.toLowerCase().includes(dict.canonical_name.toLowerCase()) ||
-                                  (m.activeIngredient || '').toLowerCase().includes(dict.canonical_name.toLowerCase()))
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="sm:col-span-2 space-y-2">
+                  {/* CHẾ ĐỘ 1: CHỌN TỪ KHO HTX */}
+                  {!isExternalMode ? (
+                    <>
+                      <label className="block text-[11px] font-bold text-slate-700">
+                        Chọn thuốc có sẵn trong Kho HTX <span className="text-rose-500">*</span>
+                      </label>
+                      {materialsError && (
+                        <div className="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-800 flex items-center justify-between gap-2">
+                          <span>Không tải được danh mục thuốc Kho HTX.</span>
+                          {onRetryMaterials && (
+                            <button
+                              type="button"
+                              onClick={onRetryMaterials}
+                              className="px-2 py-0.5 rounded bg-rose-700 hover:bg-rose-800 text-white font-bold text-[10.5px] shrink-0 cursor-pointer"
+                            >
+                              Tải lại
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      <select
+                        value={
+                          item.material_id
+                            ? item.material_export_slip_code &&
+                              issuedSprayMaterials.some(
+                                (im) =>
+                                  im.material_id === item.material_id &&
+                                  im.issue_code === item.material_export_slip_code
+                              )
+                              ? `ISSUED::${item.material_export_slip_code}::${item.material_id}`
+                              : `MAT::${item.material_id}`
+                            : ''
+                        }
+                        disabled={materialsLoading || (sprayMaterials.length === 0 && issuedSprayMaterials.length === 0)}
+                        onChange={(e) => {
+                          const rawVal = e.target.value;
+                          if (!rawVal) {
+                            onUpdateItem(idx, 'material_id', '');
+                            onUpdateItem(idx, 'material_name', '');
+                            onUpdateItem(idx, 'active_ingredient', '');
+                            onUpdateItem(idx, 'resistance_group', '');
+                            onUpdateItem(idx, 'material_lot_number', '');
+                            onUpdateItem(idx, 'material_export_slip_code', '');
+                            onUpdateItem(idx, 'phi_days', 0);
+                            return;
+                          }
+
+                          let mat: any = null;
+                          let pickedIssued: MemberIssuedMaterial | undefined;
+                          if (rawVal.startsWith('ISSUED::')) {
+                            const [, slipCode, matId] = rawVal.split('::');
+                            pickedIssued = issuedSprayMaterials.find(
+                              (im) => im.issue_code === slipCode && im.material_id === matId
                             );
-                            onUpdateItem(idx, 'material_id', matchedMat?.id || '');
-                            onUpdateItem(idx, 'material_name', matchedMat?.name || dict.canonical_name);
-                            onUpdateItem(idx, 'active_ingredient', dict.canonical_name);
-                            onUpdateItem(idx, 'resistance_group', dict.resistance_group || '');
-                            onUpdateItem(idx, 'phi_days', matchedMat?.phiDays ?? dict.default_phi_days);
-                            if (matchedMat?.usageUnit || matchedMat?.unit) {
-                              onUpdateItem(idx, 'unit', matchedMat.usageUnit || matchedMat.unit);
-                            }
+                            mat = sprayMaterials.find((m: any) => m.id === matId) || warehouseMaterials.find((m: any) => m.id === matId);
+                          } else {
+                            const matId = rawVal.replace(/^MAT::/, '');
+                            mat = sprayMaterials.find((m: any) => m.id === matId);
+                            pickedIssued = issuedSprayMaterials.find((im) => im.material_id === matId);
+                          }
+
+                          if (!mat) return;
+                          const resolved = resolveWarehouseMaterialPhi(mat, catalogIngredients);
+                          const cleanUsageUnit = resolveFieldUsageUnit(mat.unit, mat.usageUnit);
+                          const fefoBatch = Array.isArray(mat.batches)
+                            ? mat.batches.find((b: any) => Number(b.quantity) > 0) || mat.batches[0]
+                            : null;
+
+                          onUpdateItem(idx, 'material_id', mat.id);
+                          onUpdateItem(idx, 'material_name', mat.name);
+                          onUpdateItem(idx, 'active_ingredient', resolved.activeIngredient);
+                          onUpdateItem(idx, 'resistance_group', resolved.resistanceGroup);
+                          onUpdateItem(idx, 'unit', cleanUsageUnit);
+                          onUpdateItem(idx, 'phi_days', Math.max(resolved.phiDays, pickedIssued?.phi_days ?? 0));
+                          onUpdateItem(idx, 'is_external_purchase', false);
+                          onUpdateItem(idx, 'material_lot_number', pickedIssued?.batch_number || fefoBatch?.batch_code || '');
+                          onUpdateItem(idx, 'material_export_slip_code', pickedIssued?.issue_code || '');
+                        }}
+                        className="w-full rounded-xl border border-emerald-300 bg-emerald-50/30 px-3 py-2 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed"
+                      >
+                        <option value="">
+                          {materialsLoading
+                            ? '-- Đang tải danh mục thuốc Kho HTX... --'
+                            : materialsError
+                            ? '-- Không tải được Kho HTX (chuyển sang "Tự mua ngoài tiệm") --'
+                            : sprayMaterials.length === 0
+                            ? '-- Kho HTX chưa có thuốc (chuyển sang "Tự mua ngoài tiệm") --'
+                            : '-- Chọn thuốc từ Kho HTX --'}
+                        </option>
+
+                        {issuedSprayMaterials.length > 0 && (
+                          <optgroup label="★ Thuốc HTX đã xuất cho bạn vụ này (Tự điền Lô &amp; Phiếu XK)">
+                            {issuedSprayMaterials.map((im) => {
+                              const restricted = im.regulatory_status === 'REGULATORY_RESTRICTED';
+                              return (
+                                <option
+                                  key={`ISSUED::${im.issue_code}::${im.material_id}`}
+                                  value={`ISSUED::${im.issue_code}::${im.material_id}`}
+                                  disabled={restricted}
+                                >
+                                  {restricted ? '⛔ [ĐÌNH CHỈ] ' : im.is_expired ? '⚠ [HẾT HẠN] ' : '✓ '}
+                                  {im.material_name} — {im.issue_code}
+                                  {im.batch_number ? ` • Lô ${im.batch_number}` : ''} • Còn {im.remaining_usage_quantity.toLocaleString('vi-VN')} {im.usage_unit}
+                                </option>
+                              );
+                            })}
+                          </optgroup>
+                        )}
+
+                        <optgroup label="Danh mục Thuốc BVTV chuẩn trong Kho HTX">
+                          {sprayMaterials.map((m: any) => {
+                            const restricted = m.regulatoryStatus === 'REGULATORY_RESTRICTED';
+                            const resolved = resolveWarehouseMaterialPhi(m, catalogIngredients);
+                            const phiHint =
+                              resolved.phiDays > 0
+                                ? `Cách ly ${resolved.phiDays} ngày`
+                                : 'Cách ly 0 ngày';
+                            return (
+                              <option key={`MAT::${m.id}`} value={`MAT::${m.id}`} disabled={restricted}>
+                                {restricted ? '⛔ [ĐÌNH CHỈ] ' : ''}
+                                {m.name} — {phiHint}
+                                {!isMemberRole ? ` • Kho còn: ${m.stockQty ?? 0} ${formatFarmerUnitLabel(m.unit)}` : ''}
+                              </option>
+                            );
+                          })}
+                        </optgroup>
+                      </select>
+
+                      {/* Thẻ Hồ sơ Thuốc Chi Tiết ngay sau khi chọn thuốc từ Kho HTX */}
+                      {isWarehouseSelected ? (
+                        <FieldPesticideFactCard
+                          item={item}
+                          selectedMat={selectedMat}
+                          matchedIngredient={catalogIngredients.find(
+                            (ing) =>
+                              (selectedMat?.activeIngredientId && ing.id === selectedMat.activeIngredientId) ||
+                              (item.active_ingredient &&
+                                ing.canonical_name.toLowerCase() === item.active_ingredient.toLowerCase().trim())
+                          )}
+                          matchedIssued={issuedSprayMaterials.find(
+                            (im) =>
+                              im.material_id === item.material_id &&
+                              (!item.material_export_slip_code || im.issue_code === item.material_export_slip_code)
+                          )}
+                          itemEffectivePhi={itemEffectivePhi}
+                          isMemberRole={isMemberRole}
+                          plotAreaM2={plotAreaM2}
+                          plotCode={plotCode}
+                          cropName={cropName}
+                          onApplySuggestedDose={(qty, unit) => {
+                            onUpdateItem(idx, 'quantity_applied', qty);
+                            onUpdateItem(idx, 'unit', unit);
                           }}
-                          className="text-[9.5px] px-1.5 py-0.5 rounded border bg-white hover:bg-emerald-50 text-emerald-800 border-emerald-300 font-medium transition cursor-pointer"
-                        >
-                          {dict.canonical_name} ({dict.default_phi_days}d)
-                        </button>
-                      ))}
+                        />
+                      ) : (
+                        <p className="text-[11px] text-slate-500">
+                          Khi chọn thuốc ở trên, hệ thống sẽ tự hiện <strong>hoạt chất, liều chuẩn theo diện tích thửa, số lô, phiếu xuất kho &amp; ngày cách ly</strong>. Nếu thuốc không có trong kho, hãy bấm <strong>&ldquo;Tự mua ngoài tiệm (Nhập tay)&rdquo;</strong>.
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    /* CHẾ ĐỘ 2: TỰ MUA NGOÀI TIỆM (NHẬP TAY) */
+                    <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+                      <p className="text-[11px] text-amber-950 font-medium leading-relaxed">
+                        Gõ đúng tên thuốc và tên hoạt chất in trên vỏ chai/gói (để hệ thống kiểm tra thuốc cấm &amp; xung đột), rồi chụp ảnh rõ nhãn chai ở Bước 4.
+                      </p>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          Tên thuốc in trên vỏ chai / gói <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={item.material_name}
+                          onChange={(e) => {
+                            onUpdateItem(idx, 'material_name', e.target.value);
+                            if (item.material_id) onUpdateItem(idx, 'material_id', '');
+                          }}
+                          placeholder="VD: Radiant 60SC, Amistar Top..."
+                          className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 outline-none focus:ring-2 focus:ring-amber-500"
+                        />
+                      </div>
+
+                      <div className={isMemberRole ? 'space-y-1.5' : 'grid grid-cols-1 sm:grid-cols-2 gap-2'}>
+                        <div>
+                          <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                            Tên hoạt chất ghi trên nhãn (nếu có)
+                          </label>
+                          <input
+                            type="text"
+                            value={item.active_ingredient || ''}
+                            onChange={(e) => onUpdateItem(idx, 'active_ingredient', e.target.value)}
+                            placeholder="VD: Abamectin, Spinetoram..."
+                            className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:ring-2 focus:ring-amber-500"
+                          />
+                        </div>
+
+                        {/* Chỉ hiện ô mã IRAC/FRAC cho kỹ sư / quản trị — không làm rối nông dân */}
+                        {!isMemberRole && (
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                              Mã nhóm IRAC / FRAC (tùy chọn)
+                            </label>
+                            <input
+                              type="text"
+                              value={item.resistance_group || ''}
+                              onChange={(e) => onUpdateItem(idx, 'resistance_group', e.target.value)}
+                              placeholder="VD: IRAC 5, FRAC 11"
+                              className="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs font-mono text-indigo-900 outline-none focus:ring-2 focus:ring-amber-500"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Chip chọn nhanh hoạt chất để bà con không phải gõ tiếng Anh */}
+                      {quickSuggestions.length > 0 && (
+                        <div className="space-y-1 pt-0.5">
+                          <span className="text-[10.5px] font-bold text-amber-900 block">
+                            Chạm chọn nhanh hoạt chất phổ biến (tự điền ngày cách ly gợi ý):
+                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {quickSuggestions.map((dict) => (
+                              <button
+                                key={dict.id}
+                                type="button"
+                                onClick={() => {
+                                  if (!item.material_name?.trim()) {
+                                    onUpdateItem(idx, 'material_name', dict.canonical_name);
+                                  }
+                                  onUpdateItem(idx, 'active_ingredient', dict.canonical_name);
+                                  onUpdateItem(idx, 'resistance_group', dict.resistance_group || '');
+                                  onUpdateItem(idx, 'phi_days', dict.default_phi_days);
+                                }}
+                                className="text-[10.5px] px-2 py-0.5 rounded-lg border bg-white hover:bg-emerald-50 text-emerald-800 border-emerald-300 font-semibold transition cursor-pointer"
+                              >
+                                {dict.canonical_name} (Đợi {dict.default_phi_days} ngày)
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
 
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-500 mb-1 flex items-center gap-1">
-                    <span>Cách ly PHI (Ngày)</span>
+                {/* CỘT PHẢI: SỐ NGÀY ĐỢI MỚI ĐƯỢC HÁI (PHI) */}
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                    <span>Số ngày đợi mới được hái</span>
                     {lockSafetyFields && <Lock className="w-3 h-3 text-slate-400" />}
                   </label>
                   <input
@@ -299,22 +603,47 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                     readOnly={lockSafetyFields}
                     value={item.phi_days ?? 0}
                     onChange={(e) => onUpdateItem(idx, 'phi_days', parseInt(e.target.value, 10) || 0)}
-                    className={`w-full rounded-lg border px-2.5 py-1.5 text-xs font-mono font-bold ${
+                    className={`w-full rounded-xl border px-3 py-2 text-xs font-mono font-black ${
                       lockSafetyFields
                         ? 'border-slate-200 bg-slate-100 text-rose-700 cursor-not-allowed'
-                        : 'border-slate-200 text-rose-700 bg-white'
+                        : 'border-slate-300 text-rose-700 bg-white'
                     }`}
                   />
-                  {lockSafetyFields && (
-                    <span className="text-[9.5px] text-slate-400 mt-0.5 block">Khóa an toàn theo danh mục HTX</span>
+                  {!lockSafetyFields && isExternalMode && (
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {[0, 3, 7, 14].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => onUpdateItem(idx, 'phi_days', d)}
+                          className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold border cursor-pointer ${
+                            Number(item.phi_days ?? 0) === d
+                              ? 'bg-rose-700 text-white border-rose-700'
+                              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-rose-50'
+                          }`}
+                        >
+                          {d} ngày
+                        </button>
+                      ))}
+                    </div>
                   )}
+                  <span className="text-[10.5px] text-slate-500 block leading-snug">
+                    {lockSafetyFields
+                      ? 'Hệ thống tự điền & khóa theo chuẩn Kho HTX'
+                      : isExternalMode
+                      ? 'Ghi đúng số ngày cách ly in trên nhãn chai thuốc'
+                      : 'Tự động cập nhật ngay khi bạn chọn thuốc từ Kho HTX'}
+                  </span>
                 </div>
               </div>
 
+              {/* Máy tính liều theo số bình */}
               {showCalc && (
-                <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200 grid grid-cols-3 gap-2 text-[11px]">
+                <div className="p-3 rounded-xl bg-indigo-50/75 border border-indigo-200 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[11px]">
                   <div>
-                    <span className="text-[10px] text-indigo-800 font-bold block">Liều / 1 bình ({item.unit})</span>
+                    <span className="text-[10.5px] text-indigo-900 font-bold block mb-1">
+                      Lượng thuốc cho 1 bình ({formatFarmerUnitLabel(item.unit)})
+                    </span>
                     <input
                       type="number"
                       step="0.1"
@@ -329,11 +658,11 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                         }
                       }}
                       placeholder="VD: 25"
-                      className="w-full rounded-lg border border-indigo-200 bg-white px-2 py-1 font-mono font-bold"
+                      className="w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 font-mono font-bold"
                     />
                   </div>
                   <div>
-                    <span className="text-[10px] text-indigo-800 font-bold block">Số bình phun</span>
+                    <span className="text-[10.5px] text-indigo-900 font-bold block mb-1">Tổng số bình đã phun</span>
                     <input
                       type="number"
                       step="0.5"
@@ -348,171 +677,122 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                         }
                       }}
                       placeholder="VD: 4"
-                      className="w-full rounded-lg border border-indigo-200 bg-white px-2 py-1 font-mono font-bold"
+                      className="w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 font-mono font-bold"
                     />
                   </div>
                   <div>
-                    <span className="text-[10px] text-indigo-800 font-bold block">Dung tích bình (L)</span>
+                    <span className="text-[10.5px] text-indigo-900 font-bold block mb-1">Mỗi bình mấy lít nước?</span>
                     <input
                       type="number"
                       step="1"
                       min="1"
                       value={item.tank_capacity_liters ?? 20}
                       onChange={(e) => onUpdateItem(idx, 'tank_capacity_liters', parseFloat(e.target.value) || 20)}
-                      className="w-full rounded-lg border border-indigo-200 bg-white px-2 py-1 font-mono font-bold"
+                      className="w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 font-mono font-bold"
                     />
                   </div>
                 </div>
               )}
 
-              <div className="grid grid-cols-3 gap-2 text-[11px]">
+              {/* Lượng dùng, Đơn vị, Số lô & Phiếu XK */}
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs">
                 <div>
-                  <span className="text-[10px] text-slate-400 block">Tổng lượng dùng *</span>
+                  <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                    Tổng lượng thuốc đã dùng <span className="text-rose-500">*</span>
+                  </label>
                   <input
                     type="number"
                     step="0.01"
                     min="0.01"
-                    value={item.quantity_applied}
-                    onChange={(e) => onUpdateItem(idx, 'quantity_applied', parseFloat(e.target.value) || 0)}
-                    className="w-full rounded-lg border border-slate-200 px-2 py-1 font-mono font-bold"
+                    value={item.quantity_applied || ''}
+                    placeholder="Nhập lượng (VD: 200)"
+                    onChange={(e) => onUpdateItem(idx, 'quantity_applied', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-1.5 font-mono font-bold text-slate-800"
                   />
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-400 block">Đơn vị</span>
+                  <label className="text-[11px] font-bold text-slate-600 block mb-1">Đơn vị</label>
                   <select
                     value={item.unit}
                     onChange={(e) => onUpdateItem(idx, 'unit', e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-2 py-1 font-bold bg-white"
+                    className="w-full rounded-xl border border-slate-300 px-3 py-1.5 font-bold bg-white text-slate-800"
                   >
                     {unitOptions.map((u) => (
                       <option key={u} value={u}>
-                        {u}
+                        {formatFarmerUnitLabel(u)}
                       </option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <span className="text-[10px] text-slate-400 block">Số lô (Lot)</span>
+                  <label className="text-[11px] font-bold text-slate-600 block mb-1">Số lô trên vỏ chai</label>
                   <input
                     type="text"
                     value={item.material_lot_number || ''}
                     onChange={(e) => onUpdateItem(idx, 'material_lot_number', e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-2 py-1 font-mono text-[10px]"
+                    placeholder="Tự điền từ Kho hoặc nhập..."
+                    className="w-full rounded-xl border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-800"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-slate-600 block mb-1">Mã phiếu xuất kho</label>
+                  <input
+                    type="text"
+                    value={item.material_export_slip_code || ''}
+                    onChange={(e) => onUpdateItem(idx, 'material_export_slip_code', e.target.value)}
+                    placeholder={isExternalMode ? 'Mua ngoài (trống)' : 'VD: PXK-...'}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-1.5 font-mono text-xs text-slate-800"
                   />
                 </div>
               </div>
             </div>
           );
         })}
+
+        {/* Nút to, rõ để thêm thuốc pha chung ngay bên dưới */}
+        {tankMixItems.length < 4 && (
+          <button
+            type="button"
+            onClick={onAddItem}
+            className="w-full py-2.5 px-4 rounded-xl border-2 border-dashed border-rose-300 bg-white/80 hover:bg-rose-100/60 text-rose-800 font-extrabold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Pha thêm thuốc khác vào chung bình (tối đa 4 loại)</span>
+          </button>
+        )}
       </div>
 
-      {/* Live 3-Tier Compatibility & W-A-L-E-S Panel */}
-      {(isCheckingCompatibility || compatibilityResult) && (
-        <div
-          className={`p-3.5 rounded-2xl border space-y-2 text-xs ${
-            compatibilityResult?.overall_severity === 'PROHIBITED' ||
-            compatibilityResult?.overall_severity === 'CRITICAL_CONFLICT'
-              ? 'bg-rose-100/80 border-rose-400 text-rose-950'
-              : compatibilityResult?.overall_severity === 'CAUTION'
-              ? 'bg-amber-50 border-amber-300 text-amber-950'
-              : 'bg-emerald-50 border-emerald-300 text-emerald-950'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2 font-black">
-            <div className="flex items-center gap-1.5">
-              {isCheckingCompatibility ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : compatibilityResult?.overall_severity === 'SAFE' ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-700" />
-              ) : compatibilityResult?.overall_severity === 'CAUTION' ? (
-                <AlertTriangle className="w-4 h-4 text-amber-700" />
-              ) : (
-                <FlaskConical className="w-4 h-4 text-rose-700" />
-              )}
-              <span>
-                {isCheckingCompatibility
-                  ? 'Đang kiểm tra tương thích bình pha & lịch sử thửa...'
-                  : compatibilityResult?.overall_severity === 'PROHIBITED'
-                  ? 'CẤM SỬ DỤNG / HOẠT CHẤT BỊ ĐÌNH CHỈ'
-                  : compatibilityResult?.overall_severity === 'CRITICAL_CONFLICT'
-                  ? 'XUNG ĐỘT NGHIÊM TRỌNG (MỨC ĐỎ) — Không được trộn chung bình!'
-                  : compatibilityResult?.overall_severity === 'CAUTION'
-                  ? 'LƯU Ý PHỐI TRỘN (MỨC VÀNG) — Cần thử Jar Test & đúng thứ tự pha'
-                  : 'Hỗn hợp An toàn & Tương thích'}
-              </span>
-            </div>
-            {compatibilityResult?.catalog_version && (
-              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-white/70 border border-current/20">
-                {compatibilityResult.catalog_version.version_code}
-              </span>
-            )}
-          </div>
-
-          {compatibilityResult?.warnings && compatibilityResult.warnings.length > 0 && (
-            <ul className="space-y-1.5 text-[11px]">
-              {compatibilityResult.warnings.map((w, i) => (
-                <li key={i} className="p-2 rounded-xl bg-white/85 border border-current/15 break-words whitespace-normal">
-                  <strong className="font-bold">[{w.pair.join(' × ')}]</strong> {w.reason}
-                  {w.recommendation && <div className="text-slate-600 mt-0.5">→ {w.recommendation}</div>}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {compatibilityResult &&
-            (compatibilityResult.overall_severity === 'PROHIBITED' ||
-              compatibilityResult.overall_severity === 'CRITICAL_CONFLICT' ||
-              compatibilityResult.overall_severity === 'CAUTION') && (
-              <div className="p-2.5 rounded-xl bg-white/95 border border-current/25 text-[11px] leading-relaxed break-words whitespace-normal">
-                <strong className="font-black block mb-0.5">Hướng dẫn xử lý cho bà con:</strong>
-                {compatibilityResult.overall_severity === 'PROHIBITED' && (
-                  <span>
-                    Bấm nút xóa <strong>(×)</strong> ở dòng thuốc bị cấm hoặc chọn lại đúng thuốc được phép trong danh mục HTX trước khi gửi nhật ký.
-                  </span>
-                )}
-                {compatibilityResult.overall_severity === 'CRITICAL_CONFLICT' && (
-                  <span>
-                    Không trộn chung 2 thuốc này vào cùng một bình. Hãy <strong>tách ra phun làm 2 lần/2 ngày riêng</strong>, hoặc bấm nút xóa để chọn thuốc thay thế an toàn.
-                  </span>
-                )}
-                {compatibilityResult.overall_severity === 'CAUTION' && (
-                  <span>
-                    Nên pha thử lượng nhỏ trong cốc nước (<strong>Jar Test</strong>) 1–2 phút xem có kết tủa/vón cục không, sau đó pha lần lượt theo đúng thứ tự bên dưới.
-                  </span>
-                )}
-              </div>
-            )}
-
-          {compatibilityResult?.wales_order && compatibilityResult.wales_order.length >= 2 && (
-            <div className="pt-1.5 border-t border-current/15 text-[11px] space-y-1.5">
-              <div>
-                <strong className="block">Thứ tự hòa thuốc chuẩn W-A-L-E-S (từ trái qua phải):</strong>
-                <span className="text-[10.5px] opacity-85 block">
-                  W: Cốm hòa nước &bull; A: Bột thấm nước &bull; L: Sữa/Lỏng &bull; E: Nhũ dầu &bull; S: Bám dính
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {compatibilityResult.wales_order.map((step, i) => (
-                  <span
-                    key={i}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white font-bold border border-slate-200 text-slate-800 break-words whitespace-normal"
-                  >
-                    <span className="px-1 rounded bg-slate-800 text-white font-mono text-[10px]">{step.code}</span>
-                    <span>{step.material_name}</span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+      {/* Thông số VietGAP mặc định thông minh (Thiết bị phun, Phạm vi xử lý, Bảo hộ PPE) */}
+      {onChangeApplicationEquipment && onChangePpeWeatherConfirmed && (
+        <FieldSprayVietgapDefaultsBar
+          applicationEquipment={applicationEquipment}
+          onChangeApplicationEquipment={onChangeApplicationEquipment}
+          plotAreaM2={plotAreaM2}
+          treatedAreaM2={treatedAreaM2}
+          onChangeTreatedAreaM2={onChangeTreatedAreaM2}
+          ppeWeatherConfirmed={ppeWeatherConfirmed}
+          onChangePpeWeatherConfirmed={onChangePpeWeatherConfirmed}
+        />
       )}
 
-      <div className="p-3 rounded-xl bg-white/90 border border-rose-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+      {/* Bảng Đèn Giao Thông Kiểm Tra An Toàn — LUÔN HIỂN THỊ */}
+      <FieldTankMixSafetyPanel
+        compatibilityResult={compatibilityResult}
+        isCheckingCompatibility={isCheckingCompatibility}
+        effectiveMaxPhi={effectiveMaxPhi}
+        safeHarvestDate={safeHarvestDate}
+        itemCount={tankMixItems.length}
+        onOpenConflictAction={onOpenConflictAction}
+        onRemoveProhibitedItems={onRemoveProhibitedItems}
+      />
+
+      {/* Dòng tóm tắt ngày hái an toàn rõ ràng */}
+      <div className="p-3 rounded-xl bg-white/95 border border-rose-200 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="font-bold text-rose-950">
-          Thời gian cách ly bình phun ({tankMixItems.length} thành phần &bull; MAX PHI):
+          Ngày được phép hái bán an toàn ({tankMixItems.length} loại thuốc):
         </span>
         <span className="font-mono font-black text-rose-700 bg-rose-100 px-2.5 py-1 rounded-lg">
-          {effectiveMaxPhi} ngày &bull; Thu hoạch an toàn: {safeHarvestDate}
+          Đợi {effectiveMaxPhi} ngày &bull; Từ ngày {formatVietnamDate(safeHarvestDate)}
         </span>
       </div>
     </div>

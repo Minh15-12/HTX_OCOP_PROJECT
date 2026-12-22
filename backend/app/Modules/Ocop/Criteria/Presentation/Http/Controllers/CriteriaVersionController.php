@@ -187,11 +187,20 @@ class CriteriaVersionController extends BaseController
         $disk = is_array($import) ? (string) ($import['disk'] ?? '') : '';
         $path = is_array($import) ? (string) ($import['path'] ?? '') : '';
 
-        if ($disk === '' || $path === '' || !Storage::disk($disk)->exists($path)) {
+        if (
+            $disk === '' ||
+            $path === '' ||
+            str_contains($path, '..') ||
+            !str_starts_with($path, 'criteria-imports/') ||
+            !Storage::disk($disk)->exists($path)
+        ) {
             throw new DomainException('Phiên bản này không có tệp gốc đính kèm', 'CRITERIA_SOURCE_NOT_FOUND', null, 404);
         }
 
-        return Storage::disk($disk)->download($path, (string) ($import['original_name'] ?? 'bo-tieu-chi.docx'));
+        $safeName = preg_replace('/[\r\n"\\\\\/]+/', '_', basename((string) ($import['original_name'] ?? 'bo-tieu-chi.docx')));
+        $safeName = $safeName !== '' ? $safeName : 'bo-tieu-chi.docx';
+
+        return Storage::disk($disk)->download($path, $safeName);
     }
 
     public function archive(string $id): JsonResponse
@@ -211,13 +220,11 @@ class CriteriaVersionController extends BaseController
     public function destroy(string $id): JsonResponse
     {
         if (!Gate::allows('OCOP_CRITERIA.MANAGE')) {
-            return $this->error('FORBIDDEN', 'Bạn không có quyền xóa phiên bản bộ tiêu chí OCOP', status: 403);
+            return $this->error('FORBIDDEN', 'Bạn không có quyền xóa bản nháp phiên bản bộ tiêu chí OCOP', status: 403);
         }
 
         $this->versionService->deleteVersion($id);
 
-        return $this->success(
-            message: 'Xóa bản nháp phiên bản bộ tiêu chí thành công'
-        );
+        return $this->success(data: null, message: 'Xóa bản nháp phiên bản bộ tiêu chí thành công');
     }
 }

@@ -27,12 +27,14 @@ class EvidenceVersionService
     public function getEvidenceById(string $id): EvidenceModel
     {
         $evidence = EvidenceModel::withoutTenantScope()->with([
-            'application' => fn ($q) => $q->withoutTenantScope(),
+            'application' => fn ($q) => $q->withoutTenantScope()->with('product'),
             'currentVersion',
             'versions.uploader',
             'indicators',
             'verifiedUser',
-        ])->find($id);
+            'uploader',
+            'reusedCopies.application',
+        ])->withCount('reusedCopies')->find($id);
 
         if (!$evidence) {
             throw new DomainException('Minh chứng không tồn tại trong hệ thống', 'EVIDENCE_NOT_FOUND', null, 404);
@@ -123,14 +125,25 @@ class EvidenceVersionService
         ]);
 
         $before = $evidence->toArray();
-        $evidence->update([
+        $updates = [
             'current_version_id' => $newVersion->id,
             'status' => 'ACTIVE',
             'verified_by' => null,
             'verified_at' => null,
             'rejection_reason' => null,
             'uploaded_by' => $uploaderId ?: $evidence->uploaded_by,
-        ]);
+        ];
+        if ($dto->validFrom !== null) {
+            $updates['valid_from'] = $dto->validFrom;
+        }
+        if ($dto->validTo !== null) {
+            $updates['valid_to'] = $dto->validTo;
+        }
+        if ($dto->legalReference !== null) {
+            $updates['legal_reference'] = $dto->legalReference;
+        }
+
+        $evidence->update($updates);
 
         $this->auditService->log(
             action: 'EVIDENCE_REPLACED',

@@ -137,6 +137,9 @@ class CriteriaVersionService
         if ($dto->sourceReference !== null) {
             $updates['source_reference'] = $dto->sourceReference;
         }
+        if ($dto->starThresholds !== null) {
+            $updates['star_thresholds'] = $dto->starThresholds;
+        }
 
         if ($dto->productGroupCode !== null) {
             $updates['product_group_code'] = $dto->productGroupCode;
@@ -289,6 +292,8 @@ class CriteriaVersionService
                 'effective_from' => $effectiveFrom ?? now()->toDateString(),
                 'effective_to' => $effectiveTo,
                 'source_reference' => $sourceReference ?? $source->source_reference,
+                'star_thresholds' => $source->star_thresholds,
+                'evidence_checklist_schema' => $source->evidence_checklist_schema,
                 'status' => 'DRAFT',
                 'product_group_code' => $source->product_group_code,
             ]);
@@ -320,12 +325,14 @@ class CriteriaVersionService
                             'id' => (string) Str::uuid(),
                             'criterion_id' => $newCriterion->id,
                             'code' => $indicator->code,
+                            'metric_key' => $indicator->metric_key,
                             'name' => $indicator->name,
                             'description' => $indicator->description,
                             'max_score' => $indicator->max_score,
                             'mandatory' => $indicator->mandatory,
                             'evidence_requirement' => $indicator->evidence_requirement,
                             'scoring_options' => $indicator->scoring_options,
+                            'required_evidence_tags' => $indicator->required_evidence_tags,
                             'display_order' => $indicator->display_order,
                         ]);
                     }
@@ -369,5 +376,87 @@ class CriteriaVersionService
         );
 
         return $cloned->load(['groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']);
+    }
+
+    public function archiveVersion(string $id): CriteriaVersionModel
+    {
+        $version = $this->getVersionById($id);
+        $before = $version->toArray();
+
+        $domainEntity = new CriteriaVersion(
+            id: $version->id,
+            versionCode: $version->version_code,
+            name: $version->name,
+            effectiveFrom: $version->effective_from?->format('Y-m-d'),
+            effectiveTo: $version->effective_to?->format('Y-m-d'),
+            sourceReference: $version->source_reference,
+            status: $version->status
+        );
+
+        $domainEntity->archive();
+
+        $version->update(['status' => $domainEntity->status]);
+
+        $this->auditService->log(
+            action: 'CRITERIA_VERSION_ARCHIVED',
+            entityType: 'CriteriaVersion',
+            entityId: $version->id,
+            before: $before,
+            after: $version->toArray()
+        );
+
+        return $version->fresh(['groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']);
+    }
+
+    public function deleteVersion(string $id): void
+    {
+        $version = $this->getVersionById($id);
+
+        $domainEntity = new CriteriaVersion(
+            id: $version->id,
+            versionCode: $version->version_code,
+            name: $version->name,
+            effectiveFrom: $version->effective_from?->format('Y-m-d'),
+            effectiveTo: $version->effective_to?->format('Y-m-d'),
+            sourceReference: $version->source_reference,
+            status: $version->status
+        );
+
+        $domainEntity->assertDeletable();
+
+        $hasApplications = OcopApplicationModel::withoutTenantScope()
+            ->where('criteria_version_id', $version->id)
+            ->exists();
+
+        if ($hasApplications) {
+            throw new DomainException(
+                'Không thể xóa phiên bản bộ tiêu chí vì đã có hồ sơ OCOP tham chiếu',
+                'CRITERIA_VERSION_IN_USE',
+                null,
+                409
+            );
+        }
+
+        $before = $version->toArray();
+
+        DB::transaction(function () use ($version) {
+            foreach ($version->groups as $group) {
+                foreach ($group->criteria as $criterion) {
+                    $criterion->indicators()->delete();
+                }
+                $group->criteria()->delete();
+            }
+            $version->groups()->delete();
+            $version->scoringRules()->delete();
+            $version->mandatoryConditions()->delete();
+            $version->delete();
+        });
+
+        $this->auditService->log(
+            action: 'CRITERIA_VERSION_DELETED',
+            entityType: 'CriteriaVersion',
+            entityId: $id,
+            before: $before
+        );
     }
 }

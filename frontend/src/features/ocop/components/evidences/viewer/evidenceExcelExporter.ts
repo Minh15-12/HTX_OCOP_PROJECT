@@ -24,6 +24,8 @@ export interface EvidenceExportParams {
     isEnvPlan: boolean;
     isMarketWinmart: boolean;
     isProductStory: boolean;
+    isAccountingSnapshot?: boolean;
+    isBarcodeQrSnapshot?: boolean;
   };
   data: {
     farmPlots: any[];
@@ -32,6 +34,7 @@ export interface EvidenceExportParams {
     capitalRows: any[];
     localLabor: any[];
     phiLogs: any[];
+    snapshot?: any;
   };
 }
 
@@ -169,6 +172,38 @@ export function exportEvidenceToExcel(params: EvidenceExportParams): void {
       })),
       filename,
       'NhatKyVietGAP_PHI'
+    );
+    return;
+  }
+
+  if (flags.isAccountingSnapshot && Array.isArray(data.snapshot?.rows)) {
+    exportToExcel(
+      data.snapshot.rows.map((r: any, idx: number) => ({
+        STT: idx + 1,
+        'Số Chứng Từ': r.entry_number || '-',
+        'Ngày Ghi Sổ': r.entry_date || '-',
+        'Diễn Giải (TT 71/2024)': r.description || '-',
+        'Phát Sinh Nợ (VNĐ)': r.total_debit ?? 0,
+        'Phát Sinh Có (VNĐ)': r.total_credit ?? 0,
+      })),
+      filename,
+      'SoKeToan_TT71'
+    );
+    return;
+  }
+
+  if (flags.isBarcodeQrSnapshot && Array.isArray(data.snapshot?.rows)) {
+    exportToExcel(
+      data.snapshot.rows.map((r: any, idx: number) => ({
+        STT: idx + 1,
+        'Mã Lô GS1': r.lot_code || '-',
+        'Ngày Thu Hoạch': r.harvest_date || '-',
+        'Sản Lượng (kg)': r.quantity_kg || '0',
+        'Mã GTIN GS1': r.gtin || '-',
+        'Đường Dẫn Truy Xuất QR': r.trace_url || '-',
+      })),
+      filename,
+      'MaVach_QR_LoHang'
     );
     return;
   }

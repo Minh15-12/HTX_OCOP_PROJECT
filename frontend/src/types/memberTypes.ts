@@ -153,22 +153,33 @@ export interface SurplusDistributionPlan {
   id: string;
   fiscal_year: number;
   plan_name: string;
-  internal_service_surplus: number; // Thặng dư giao dịch nội bộ (TK 512 - Miễn thuế TNDN)
-  external_service_surplus: number; // Thặng dư giao dịch bên ngoài (TK 511 - Nộp thuế 20%)
-  total_net_profit: number; // Tổng lợi nhuận sau thuế (đ)
-  unallocated_common_fund_rate: number; // Tỷ lệ Quỹ chung không chia (%) min 5% từ thu nhập bên ngoài
+  accounting_basis?: 'CASH_FLOW' | 'DOUBLE_ENTRY_LEDGER';
+  internal_service_surplus: number; // Thặng dư giao dịch nội bộ (Miễn thuế TNDN)
+  external_service_surplus: number; // Thặng dư giao dịch bên ngoài (Chịu thuế TNDN)
+  corporate_tax_amount?: number;
+  total_net_profit: number; // Tổng thặng dư niên độ (đ)
+  unallocated_common_fund_rate: number; // Tỷ lệ Quỹ chung không chia (%) min 5%
   unallocated_common_fund_amount: number; // Số tiền Quỹ chung không chia (đ)
-  reserve_fund_rate: number; // Tỷ lệ trích lập quỹ đầu tư phát triển (%)
-  reserve_fund_amount: number; // Số tiền trích lập quỹ đầu tư phát triển (đ)
+  reserve_fund_rate: number; // Tỷ lệ trích Quỹ chung không chia (%)
+  reserve_fund_amount: number;
+  development_fund_rate?: number; // Tỷ lệ Quỹ đầu tư phát triển (%)
+  development_fund_amount?: number;
   patronage_rebate_rate: number; // Tỷ lệ chia theo sử dụng dịch vụ nội bộ (%) min 51%
-  member_share_rate: number; // Tỷ lệ chia cho xã viên (%) e.g. 85%
+  member_share_rate: number; // Tỷ lệ chia cho xã viên (%)
   member_share_amount: number; // Số tiền chia cho xã viên (đ)
-  welfare_fund_rate: number; // Tỷ lệ quỹ khen thưởng, phúc lợi (%) e.g. 5%
+  welfare_fund_rate: number; // Tỷ lệ quỹ khen thưởng, phúc lợi (%)
   welfare_fund_amount: number; // Số tiền quỹ khen thưởng, phúc lợi (đ)
+  auto_deduct_overdue_debt?: boolean;
   planned_payout_date: string; // Ngày dự kiến phân chia
-  resolution_number: string; // Số Nghị quyết HĐQT
+  resolution_number: string; // Số Nghị quyết ĐHTV
+  resolution_date?: string;
+  resolution_document_name?: string;
+  has_resolution_document?: boolean;
+  executed_fund_channel?: string;
+  rejection_reason?: string;
+  cancellation_reason?: string;
   notes: string;
-  status: 'DRAFT' | 'APPROVED' | 'DISTRIBUTED';
+  status: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'EXECUTED' | 'DISTRIBUTED' | 'CANCELLED';
 }
 
 export interface SurplusDistributionItem {
@@ -182,14 +193,19 @@ export interface SurplusDistributionItem {
   capital_contributed: number;
   share_percentage: number;
   capital_share_amount: number;
-  service_usage_output_kg?: number;
+  service_usage_snapshot?: number; // Tổng giá trị sử dụng dịch vụ nội bộ (VNĐ)
+  service_usage_produce_kg?: number; // Sản lượng nông sản thu mua hợp lệ (kg)
+  service_usage_output_kg?: number; // Legacy alias for kg
   internal_service_usage_amount?: number; // Giá trị mua vật tư / bao tiêu nông sản nội bộ năm (đ)
   service_share_amount: number; // Chia thưởng theo mức độ sử dụng dịch vụ (Patronage Rebate)
   total_allocated_amount?: number; // Tổng thu nhập phân bổ trước khấu trừ
-  total_payout_amount: number; // Tổng thặng dư được nhận
+  total_payout_amount: number; // Tổng thặng dư được phân bổ
   debt_deduction?: number; // Cấn trừ nợ tiền mua vật tư tồn đọng
-  net_payout_amount?: number; // Số tiền thực lĩnh = Total_allocated - Debt_deduction
+  net_payout_amount?: number; // Số tiền thực lĩnh tiền mặt/CK sau cấn trừ & tái đầu tư
   reinvest_as_capital?: boolean; // Tích chọn tái đầu tư thặng dư thành vốn góp bổ sung
+  payout_channel?: 'CASH_111' | 'BANK_112' | 'REINVEST_CAPITAL' | 'DEBT_OFFSET_ONLY' | string;
+  payout_voucher_number?: string;
+  reinvest_certificate_code?: string;
   payout_method: PaymentMethod;
   payout_status: 'DA_NHAN' | 'CHUA_NHAN';
   payout_date?: string;

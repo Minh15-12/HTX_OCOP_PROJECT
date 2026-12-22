@@ -28,6 +28,8 @@ class DatabaseSeeder extends Seeder
             EnrichWebGisPolygonsSeeder::class,
             HistoricalFullLifecycleSeeder::class,
             IcsTriageAndTankMixDemoSeeder::class,
+            FinanceAccountingReconciliationSeeder::class,
+            OcopCompleteDemoEvidencesSeeder::class,
         ]);
     }
 }

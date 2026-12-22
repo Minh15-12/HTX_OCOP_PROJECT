@@ -149,7 +149,7 @@ export const CreateIssueFromBomModal: React.FC<CreateIssueFromBomModalProps> = (
       const code = res?.id || res?.issueCode || 'Mới';
       showToast(
         autoSubmit
-          ? `Đã lập & gửi duyệt Phiếu [${code}]! Thông báo đã gửi tới Thủ kho và Kế toán.`
+          ? `Đã lập & gửi duyệt Phiếu [${code}]! Thông báo đã gửi tới người có thẩm quyền duyệt khác (Thủ kho / Giám đốc / Đại diện HTX${isCredit ? ' và Kế toán theo dõi công nợ' : ''}).`
           : `Đã lưu nháp Phiếu xuất kho [${code}] thành công.`
       );
       onSuccess();

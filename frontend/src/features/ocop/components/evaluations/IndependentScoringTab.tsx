@@ -1,205 +1,247 @@
 import React from 'react';
-import { Award, Lock, FileText, Eye } from 'lucide-react';
+import { Award, Lock, Save, Eye, AlertTriangle, FileText } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { Textarea } from '@/components/ui/Textarea';
+import { StatusBadge } from '@/components/ui/StatusBadge';
 
-interface IndependentScoringTabProps {
-  evaluatorScores: Record<string, number>;
-  setEvaluatorScores: React.Dispatch<React.SetStateAction<Record<string, number>>>;
-  evaluatorComments: Record<string, string>;
-  setEvaluatorComments: React.Dispatch<React.SetStateAction<Record<string, string>>>;
-  isScoreSheetLocked: boolean;
-  isLockPending: boolean;
-  onLockScoreSheet: () => void;
-  totalEvaluatorScore: number;
+export interface ScoringRowIndicator {
+  id: string;
+  code: string;
+  name: string;
+  max_score: number;
+  mandatory?: boolean;
+  evidenceCount?: number;
 }
 
+interface IndependentScoringTabProps {
+  loading?: boolean;
+  locked?: boolean;
+  evaluatorName?: string;
+  sessionCode?: string;
+  productName?: string;
+  indicators: ScoringRowIndicator[];
+  scores: Record<string, number>;
+  comments: Record<string, string>;
+  onChangeScore: (indicatorId: string, value: number | undefined) => void;
+  onChangeComment: (indicatorId: string, comment: string) => void;
+  onSaveDraft: () => void;
+  onLock: () => void;
+  savingDraft?: boolean;
+  locking?: boolean;
+  totalScore: number;
+  maxTotalScore: number;
+  onOpenEvidence?: (evidenceId: string) => void;
+}
+
+/**
+ * Bảng chấm điểm độc lập của giám khảo: dữ liệu chỉ tiêu lấy từ đúng phiên bản tiêu chí
+ * của hồ sơ (bản ghi thật), không dùng dữ liệu cứng. Điểm nhập được kẹp trong [0, max_score].
+ */
 export const IndependentScoringTab: React.FC<IndependentScoringTabProps> = ({
-  evaluatorScores,
-  setEvaluatorScores,
-  evaluatorComments,
-  setEvaluatorComments,
-  isScoreSheetLocked,
-  isLockPending,
-  onLockScoreSheet,
-  totalEvaluatorScore,
+  loading = false,
+  locked = false,
+  evaluatorName,
+  sessionCode,
+  productName,
+  indicators,
+  scores,
+  comments,
+  onChangeScore,
+  onChangeComment,
+  onSaveDraft,
+  onLock,
+  savingDraft = false,
+  locking = false,
+  totalScore,
+  maxTotalScore,
+  onOpenEvidence,
 }) => {
+  const mandatoryIndicators = indicators.filter((i) => i.mandatory);
+  const scoredMandatory = mandatoryIndicators.filter((i) => Number.isFinite(scores[i.id]) && scores[i.id] > 0).length;
+  const allScored = indicators.length > 0 && indicators.every((i) => Number.isFinite(scores[i.id]));
+  const incompleteCount = indicators.filter((i) => !Number.isFinite(scores[i.id])).length;
+
+  const handleScoreInput = (indicator: ScoringRowIndicator, raw: string) => {
+    if (locked) return;
+    if (raw.trim() === '') {
+      onChangeScore(indicator.id, undefined);
+      return;
+    }
+    const numeric = Number(raw);
+    if (!Number.isFinite(numeric)) {
+      onChangeScore(indicator.id, undefined);
+      return;
+    }
+    const clamped = Math.min(Math.max(numeric, 0), indicator.max_score);
+    onChangeScore(indicator.id, clamped);
+  };
+
   return (
-    <div className="space-y-6">
-      {/* Header info */}
-      <div className="bg-emerald-900 text-white p-4 rounded-xl shadow-md flex flex-wrap items-center justify-between gap-4">
+    <Card className="p-5 space-y-4">
+      {/* Header */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-slate-100">
         <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
-            Phiếu Chấm Điểm Độc Lập Giám Khảo
-          </span>
-          <h2 className="text-lg font-bold">Hồ sơ: Gạo Nếp Nương Đặc Sản (OCOP-2026-0089)</h2>
-          <p className="text-xs text-emerald-100 mt-0.5">
-            Giám khảo: Nguyễn Văn A (Ủy viên Hội đồng OCOP Cấp Tỉnh)
+          <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+            <Award className="w-4 h-4 text-emerald-700" />
+            Phiếu chấm điểm độc lập của Giám khảo
+          </h3>
+          <p className="text-xs text-slate-500 mt-1">
+            {sessionCode ? `Phiên: ${sessionCode}` : 'Phiên đánh giá'}
+            {productName ? ` • Sản phẩm: ${productName}` : ''}
+            {evaluatorName ? ` • Giám khảo: ${evaluatorName}` : ''}
           </p>
         </div>
-        <div className="flex items-center space-x-4">
-          <div className="bg-emerald-800/80 px-4 py-2 rounded-lg border border-emerald-700 text-right">
-            <div className="text-xs text-emerald-200">Tổng điểm cá nhân</div>
-            <div className="text-2xl font-black text-amber-400">
-              {totalEvaluatorScore.toFixed(1)} / 100.0
+        <div className="flex items-center gap-3">
+          <div className="text-right">
+            <div className="text-[11px] text-slate-500">Tổng điểm ghi nhận</div>
+            <div className="text-xl font-black text-emerald-800">
+              {totalScore.toFixed(1)} <span className="text-xs font-medium text-slate-400">/ {maxTotalScore.toFixed(0)}</span>
             </div>
           </div>
-          <Button
-            variant={isScoreSheetLocked ? 'secondary' : 'primary'}
-            disabled={isScoreSheetLocked || isLockPending}
-            onClick={onLockScoreSheet}
-          >
-            <Lock className="w-4 h-4 mr-2" />
-            {isScoreSheetLocked ? 'Đã Khóa Phiếu Chấm' : 'Khóa Phiếu Chấm'}
+          {locked ? (
+            <StatusBadge status="LOCKED" label="Đã khóa phiếu" />
+          ) : (
+            <StatusBadge status="PENDING" label="Đang chấm" />
+          )}
+        </div>
+      </div>
+
+      {/* Guardrails */}
+      {!locked && incompleteCount > 0 && (
+        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
+          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+          <span>
+            Còn <strong>{incompleteCount}</strong> chỉ tiêu chưa chấm điểm. Hệ thống chỉ cho khóa phiếu khi tất cả chỉ tiêu
+            thuộc bộ tiêu chí của hồ sơ đã có điểm; điểm mỗi chỉ tiêu không vượt quá điểm tối đa cấu hình.
+          </span>
+        </div>
+      )}
+      {!locked && mandatoryIndicators.length > 0 && (
+        <div className="flex items-center gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2.5 text-xs text-blue-800">
+          <FileText className="w-4 h-4 shrink-0" />
+          <span>
+            Chỉ tiêu bắt buộc dấu sao (*): <strong>{scoredMandatory}/{mandatoryIndicators.length}</strong> đã có điểm &gt; 0.
+            Nhóm điều kiện bắt buộc thấp sẽ bị Hội đồng khống chế hạ sao khi tổng hợp.
+          </span>
+        </div>
+      )}
+
+      {/* Table */}
+      <div className="overflow-x-auto rounded-xl border border-slate-200">
+        <table className="w-full text-xs">
+          <thead className="bg-slate-50 text-slate-600">
+            <tr>
+              <th className="px-3 py-2 text-left font-semibold w-10">STT</th>
+              <th className="px-3 py-2 text-left font-semibold">Chỉ tiêu</th>
+              <th className="px-3 py-2 text-center font-semibold w-20">Điểm tối đa</th>
+              <th className="px-3 py-2 text-center font-semibold w-28">Điểm giám khảo</th>
+              <th className="px-3 py-2 text-left font-semibold w-64">Ghi chú / căn cứ</th>
+              <th className="px-3 py-2 text-center font-semibold w-24">Minh chứng</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && (
+              <tr>
+                <td colSpan={6} className="px-3 py-8 text-center text-slate-400">
+                  Đang tải bộ chỉ tiêu của hồ sơ…
+                </td>
+              </tr>
+            )}
+            {!loading && indicators.length === 0 && (
+              <tr>
+                <td colSpan={6} className="px-3 py-8 text-center text-slate-400">
+                  Chưa tải được chỉ tiêu đánh giá. Vui lòng chọn phiên đánh giá có hồ sơ và phân công giám khảo.
+                </td>
+              </tr>
+            )}
+            {!loading &&
+              indicators.map((indicator, idx) => {
+                const scoreValue = scores[indicator.id];
+                const hasScore = Number.isFinite(scoreValue);
+                return (
+                  <tr key={indicator.id} className="border-t border-slate-100 hover:bg-slate-50/60">
+                    <td className="px-3 py-2 text-slate-500 text-center">{idx + 1}</td>
+                    <td className="px-3 py-2">
+                      <div className="font-semibold text-slate-800">
+                        {indicator.code}
+                        {indicator.mandatory && <span className="text-red-600 ml-1">(*)</span>}
+                      </div>
+                      <div className="text-[11px] text-slate-500">{indicator.name}</div>
+                    </td>
+                    <td className="px-3 py-2 text-center font-medium text-slate-700">{indicator.max_score}</td>
+                    <td className="px-3 py-2">
+                      <Input
+                        type="number"
+                        min={0}
+                        max={indicator.max_score}
+                        step={0.5}
+                        disabled={locked}
+                        value={hasScore ? scoreValue : ''}
+                        onChange={(e) => handleScoreInput(indicator, e.target.value)}
+                        className="text-center font-semibold"
+                        placeholder={`0–${indicator.max_score}`}
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <Textarea
+                        rows={1}
+                        disabled={locked}
+                        value={comments[indicator.id] ?? ''}
+                        onChange={(e) => onChangeComment(indicator.id, e.target.value)}
+                        placeholder="Ghi chú căn cứ chấm điểm…"
+                      />
+                    </td>
+                    <td className="px-3 py-2 text-center">
+                      {indicator.evidenceCount ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenEvidence?.('__INDICATOR__' + indicator.id)}
+                          className="inline-flex items-center gap-1 text-emerald-700 hover:text-emerald-800 font-medium"
+                          title="Xem danh sách minh chứng của chỉ tiêu"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          {indicator.evidenceCount} tệp
+                        </button>
+                      ) : (
+                        <span className="text-slate-300">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+          </tbody>
+          <tfoot className="bg-slate-50 font-semibold text-slate-800">
+            <tr>
+              <td colSpan={2} className="px-3 py-2 text-right">TỔNG ĐIỂM TỰ CHẤM:</td>
+              <td className="px-3 py-2 text-center">{maxTotalScore.toFixed(0)}</td>
+              <td className="px-3 py-2 text-center text-emerald-800">{totalScore.toFixed(1)}</td>
+              <td colSpan={2} />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      {/* Actions */}
+      <div className="flex flex-col sm:flex-row items-end sm:items-center justify-between gap-3 pt-2">
+        <p className="text-[11px] text-slate-500">
+          Sau khi lưu nháp, giám khảo có thể chỉnh sửa; sau khi <strong>Khóa phiếu</strong>, điểm không thể thay đổi và được
+          đưa vào tổng hợp trung bình của Hội đồng.
+        </p>
+        <div className="flex gap-2">
+          <Button variant="outline" disabled={locked || savingDraft} onClick={onSaveDraft}>
+            <Save className="w-3.5 h-3.5 mr-1.5" />
+            {savingDraft ? 'Đang lưu…' : 'Lưu nháp phiếu chấm'}
+          </Button>
+          <Button variant="primary" disabled={locked || !allScored || locking} onClick={onLock}>
+            <Lock className="w-3.5 h-3.5 mr-1.5" />
+            {locking ? 'Đang khóa…' : 'Khóa & nộp phiếu chấm'}
           </Button>
         </div>
       </div>
-
-      {/* Split Screen: Left Evidence List, Right Indicators Scoring */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Evidence Reference Panel */}
-        <div className="lg:col-span-5 space-y-4">
-          <Card title="Minh Chứng Hồ Sơ Đi Kèm">
-            <div className="space-y-3">
-              <div className="p-3 bg-gray-50 border rounded-lg hover:border-emerald-500 transition-colors cursor-pointer flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <FileText className="w-5 h-5 text-emerald-600" />
-                  <div>
-                    <div className="text-sm font-medium text-gray-900">
-                      Giấy Chứng Nhận VietGAP 2026
-                    </div>
-                    <div className="text-xs text-gray-500">Mã băm: 8f4a9b...5d6e7f</div>
-                  </div>
-                </div>
-                <Button size="sm" variant="ghost">
-                  <Eye className="w-4 h-4 text-emerald-600" />
-                </Button>
-              </div>
-
-              <div className="p-3 bg-gray-50 border rounded-lg hover:border-emerald-500 transition-colors cursor-pointer flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <FileText className="w-5 h-5 text-emerald-600" />
-                  <div>
-                    <div className="text-sm font-medium text-gray-900">
-                      Kết Quả Kiểm Nghiệm An Toàn Thực Phẩm ISO 17025
-                    </div>
-                    <div className="text-xs text-gray-500">Mã băm: 1a2b3c...8d9e0f</div>
-                  </div>
-                </div>
-                <Button size="sm" variant="ghost">
-                  <Eye className="w-4 h-4 text-emerald-600" />
-                </Button>
-              </div>
-            </div>
-          </Card>
-        </div>
-
-        {/* Right: Scoring Table */}
-        <div className="lg:col-span-7 space-y-4">
-          <Card title="Bảng Nhập Điểm Chỉ Tiêu Đánh Giá OCOP">
-            <div className="space-y-4">
-              {/* Indicator item 1 */}
-              <div className="p-4 border rounded-xl bg-white space-y-3">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                      Chỉ tiêu 1.1
-                    </span>
-                    <h4 className="font-semibold text-gray-900 mt-1">
-                      Nguồn gốc nguyên liệu nông sản vùng trồng (*)
-                    </h4>
-                    <p className="text-xs text-gray-500">
-                      Nguyên liệu được sản xuất 100% tại địa phương có chứng nhận.
-                    </p>
-                  </div>
-                  <span className="text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-1 rounded">
-                    Max: 10.0 điểm
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-                  <div className="sm:col-span-4">
-                    <label className="text-xs font-medium text-gray-700">Điểm chấm (0 - 10.0)</label>
-                    <Input
-                      type="number"
-                      disabled={isScoreSheetLocked}
-                      value={evaluatorScores['i1'] || ''}
-                      onChange={(e) =>
-                        setEvaluatorScores({
-                          ...evaluatorScores,
-                          i1: parseFloat(e.target.value) || 0,
-                        })
-                      }
-                    />
-                  </div>
-                  <div className="sm:col-span-8">
-                    <label className="text-xs font-medium text-gray-700">
-                      Nhận xét / Nhận định của Giám khảo
-                    </label>
-                    <Input
-                      disabled={isScoreSheetLocked}
-                      value={evaluatorComments['i1'] || ''}
-                      onChange={(e) =>
-                        setEvaluatorComments({ ...evaluatorComments, i1: e.target.value })
-                      }
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Indicator item 2 */}
-              <div className="p-4 border rounded-xl bg-white space-y-3">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                      Chỉ tiêu 2.1
-                    </span>
-                    <h4 className="font-semibold text-gray-900 mt-1">
-                      Phiếu kết quả kiểm nghiệm ATTP &amp; Chất lượng (*)
-                    </h4>
-                    <p className="text-xs text-gray-500">
-                      Kiểm nghiệm đầy đủ các chỉ tiêu vi sinh, kim loại nặng.
-                    </p>
-                  </div>
-                  <span className="text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-1 rounded">
-                    Max: 15.0 điểm
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
-                  <div className="sm:col-span-4">
-                    <label className="text-xs font-medium text-gray-700">Điểm chấm (0 - 15.0)</label>
-                    <Input
-                      type="number"
-                      disabled={isScoreSheetLocked}
-                      value={evaluatorScores['i2'] || ''}
-                      onChange={(e) =>
-                        setEvaluatorScores({
-                          ...evaluatorScores,
-                          i2: parseFloat(e.target.value) || 0,
-                        })
-                      }
-                    />
-                  </div>
-                  <div className="sm:col-span-8">
-                    <label className="text-xs font-medium text-gray-700">
-                      Nhận xét / Nhận định của Giám khảo
-                    </label>
-                    <Input
-                      disabled={isScoreSheetLocked}
-                      value={evaluatorComments['i2'] || ''}
-                      onChange={(e) =>
-                        setEvaluatorComments({ ...evaluatorComments, i2: e.target.value })
-                      }
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </Card>
-        </div>
-      </div>
-    </div>
+    </Card>
   );
 };
+
+export default IndependentScoringTab;

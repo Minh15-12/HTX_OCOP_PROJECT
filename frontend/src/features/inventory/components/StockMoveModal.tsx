@@ -54,17 +54,30 @@ export const StockMoveModal: React.FC<StockMoveModalProps> = ({
   onClose,
   onSubmit,
 }) => {
-  const { data: seasonsList = [] } = useQuery({
+  const {
+    data: seasonsList = [],
+    isLoading: loadingSeasons,
+    isError: seasonsError,
+  } = useQuery({
     queryKey: ['cropSeasonsList'],
     queryFn: () => fetchCropSeasons(),
   });
 
-  const { data: membersList = [] } = useQuery({
+  const {
+    data: membersList = [],
+    isLoading: loadingMembers,
+    isError: membersError,
+    refetch: refetchMembers,
+  } = useQuery({
     queryKey: ['members'],
     queryFn: () => getMembersFromApi(),
   });
 
-  const { data: warehousesList = [] } = useQuery({
+  const {
+    data: warehousesList = [],
+    isLoading: loadingWarehouses,
+    isError: warehousesError,
+  } = useQuery({
     queryKey: ['warehouses'],
     queryFn: () => warehouseService.getWarehouses(),
   });
@@ -256,20 +269,28 @@ export const StockMoveModal: React.FC<StockMoveModalProps> = ({
               />
             </div>
 
-            {warehousesList.length > 0 && (
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Kho áp dụng</label>
-                <select
-                  value={warehouseId}
-                  onChange={(e) => setWarehouseId(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-xs font-semibold focus:outline-none"
-                >
-                  {warehousesList.map((w) => (
-                    <option key={w.id} value={w.id}>{w.name}</option>
-                  ))}
-                </select>
-              </div>
-            )}
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Kho áp dụng</label>
+              <select
+                value={warehouseId}
+                disabled={loadingWarehouses}
+                onChange={(e) => setWarehouseId(e.target.value)}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 text-xs font-semibold focus:outline-none disabled:opacity-60"
+              >
+                {warehousesList.length === 0 && (
+                  <option value="">
+                    {loadingWarehouses
+                      ? 'Đang tải kho...'
+                      : warehousesError
+                      ? 'Lỗi tải kho (tự chọn mặc định)'
+                      : '-- Mặc định --'}
+                  </option>
+                )}
+                {warehousesList.map((w) => (
+                  <option key={w.id} value={w.id}>{w.name}</option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {isIn ? (
@@ -340,10 +361,17 @@ export const StockMoveModal: React.FC<StockMoveModalProps> = ({
                   <label className="block font-bold text-slate-700 mb-1">Mùa vụ áp dụng</label>
                   <select
                     value={seasonId}
+                    disabled={loadingSeasons}
                     onChange={(e) => setSeasonId(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold disabled:opacity-60"
                   >
-                    <option value="">-- Không gắn mùa vụ --</option>
+                    <option value="">
+                      {loadingSeasons
+                        ? '-- Đang tải mùa vụ... --'
+                        : seasonsError
+                        ? '-- Lỗi tải danh sách mùa vụ --'
+                        : '-- Không gắn mùa vụ --'}
+                    </option>
                     {seasonsList.map((s) => (
                       <option key={s.id} value={s.id}>{s.name}</option>
                     ))}
@@ -368,13 +396,32 @@ export const StockMoveModal: React.FC<StockMoveModalProps> = ({
               {issueType !== 'INTERNAL_USE' && (
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">Xã viên / Đối tượng nhận hàng (*)</label>
+                  {membersError && (
+                    <div className="mb-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-800 flex items-center justify-between gap-2">
+                      <span>Không thể tải danh sách xã viên từ máy chủ.</span>
+                      <button
+                        type="button"
+                        onClick={() => void refetchMembers()}
+                        className="px-2 py-0.5 rounded bg-rose-700 hover:bg-rose-800 text-white font-bold text-[10.5px] shrink-0 cursor-pointer"
+                      >
+                        Tải lại
+                      </button>
+                    </div>
+                  )}
                   <select
                     value={memberId}
+                    disabled={loadingMembers}
                     onChange={(e) => setMemberId(e.target.value)}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold"
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-semibold disabled:opacity-60"
                   >
                     {activeMembers.length === 0 ? (
-                      <option value="">Đang tải danh sách xã viên...</option>
+                      <option value="">
+                        {loadingMembers
+                          ? 'Đang tải danh sách xã viên...'
+                          : membersError
+                          ? 'Không thể tải danh sách xã viên'
+                          : 'Chưa có xã viên đủ điều kiện'}
+                      </option>
                     ) : (
                       activeMembers.map((m) => (
                         <option key={m.id} value={m.id}>{m.full_name} ({m.member_code})</option>

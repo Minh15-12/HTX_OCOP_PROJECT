@@ -1,4 +1,4 @@
-import { Member, CapitalTransaction, SurplusDistributionPlan, SurplusDistributionItem } from '@/types/memberTypes';
+import { Member, CapitalTransaction, SurplusDistributionPlan } from '@/types/memberTypes';
 import { apiClient } from './apiClient';
 import {
   getStoredMembers,
@@ -10,34 +10,6 @@ import {
   saveCapitalTransactionsToStorage,
 } from './dbStorage';
 import { numberToVietnameseWords, getVietnamDateString } from '@/utils/formatters';
-
-export const mockMembersList: Member[] = [];
-
-export const mockCapitalTransactions: CapitalTransaction[] = [];
-
-export const mockSurplusPlan: SurplusDistributionPlan = {
-  id: '',
-  fiscal_year: new Date().getFullYear(),
-  plan_name: '',
-  internal_service_surplus: 0,
-  external_service_surplus: 0,
-  total_net_profit: 0,
-  unallocated_common_fund_rate: 0,
-  unallocated_common_fund_amount: 0,
-  reserve_fund_rate: 0,
-  reserve_fund_amount: 0,
-  patronage_rebate_rate: 0,
-  member_share_rate: 0,
-  member_share_amount: 0,
-  welfare_fund_rate: 0,
-  welfare_fund_amount: 0,
-  planned_payout_date: '',
-  resolution_number: '',
-  notes: '',
-  status: 'DRAFT',
-};
-
-export const mockSurplusItems: SurplusDistributionItem[] = [];
 
 // Helper function to map API Response resource to Member frontend interface
 export const mapApiMemberToFrontend = (item: any): Member => {
@@ -109,22 +81,13 @@ export const mapApiMemberToFrontend = (item: any): Member => {
 };
 
 export const getMembersFromApi = async (filters?: { search?: string; status?: string; member_type?: string; per_page?: number }): Promise<Member[]> => {
-  try {
-    const params = { per_page: 100, ...filters };
-    const res: any = await apiClient.get('/members', { params });
-    const rawList = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : null);
-    if (rawList !== null) {
-      const apiMembers = rawList.map(mapApiMemberToFrontend);
-      const deduplicated = deduplicateMembers(apiMembers);
-      saveMembersToStorage(deduplicated);
-      return deduplicated;
-    }
-  } catch (error) {
-    console.warn('Backend API connection warning, using local DB store:', error);
-  }
-
-  const stored = getStoredMembers();
-  return stored || [];
+  const params = { per_page: 100, ...filters };
+  const res: any = await apiClient.get('/members', { params });
+  const rawList = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
+  const apiMembers = rawList.map(mapApiMemberToFrontend);
+  const deduplicated = deduplicateMembers(apiMembers);
+  saveMembersToStorage(deduplicated);
+  return deduplicated;
 };
 
 export const createMemberApi = async (memberData: Partial<Member>): Promise<Member> => {
@@ -483,6 +446,28 @@ export interface SurplusReconciliationPreview {
   recommended_reserve_amount: number;
   recommended_distributable_surplus: number;
   current_cash_balance: number;
+  cash_balance_breakdown?: {
+    cash_111: number;
+    bank_112: number;
+    total: number;
+  };
+  ledger_reconciliation?: {
+    has_ledger_entries: boolean;
+    accounting_mode: string;
+    internal_revenue: number;
+    internal_expense: number;
+    internal_surplus: number;
+    external_revenue: number;
+    external_expense: number;
+    external_surplus: number;
+    corporate_tax_rate: number;
+    estimated_corporate_tax: number;
+    ledger_net_surplus_before_tax: number;
+    ledger_net_surplus_after_tax: number;
+    undistributed_surplus_421_balance: number;
+  };
+  member_open_receivables_total?: number;
+  member_open_receivables_count?: number;
   excluded_capital_total: number;
   excluded_surplus_payout_total: number;
   open_receivables_year: number;
@@ -505,7 +490,7 @@ export const fetchSurplusPreviewApi = async (financialYear: number): Promise<Sur
   return response?.data || response;
 };
 
-export const createSurplusPlanApi = async (payload: {
+export interface SurplusPlanPayload {
   financial_year: number;
   total_surplus: number;
   distributable_surplus: number;
@@ -515,13 +500,44 @@ export const createSurplusPlanApi = async (payload: {
   is_manual_override?: boolean;
   adjustment_reason?: string;
   reserve_fund_rate?: number;
-}) => {
+  development_fund_rate?: number;
+  welfare_fund_rate?: number;
+  internal_service_surplus?: number;
+  external_service_surplus?: number;
+  corporate_tax_amount?: number;
+  accounting_basis?: 'CASH_FLOW' | 'DOUBLE_ENTRY_LEDGER';
+  auto_deduct_overdue_debt?: boolean;
+  resolution_number?: string;
+  resolution_date?: string;
+}
+
+export const createSurplusPlanApi = async (payload: SurplusPlanPayload) => {
   const response: any = await apiClient.post('/surplus-distribution-plans', payload);
+  return response;
+};
+
+export const updateSurplusPlanApi = async (id: string, payload: SurplusPlanPayload) => {
+  const response: any = await apiClient.put(`/surplus-distribution-plans/${id}`, payload);
+  return response;
+};
+
+export const recalculateSurplusPlanApi = async (id: string) => {
+  const response: any = await apiClient.post(`/surplus-distribution-plans/${id}/recalculate`);
   return response;
 };
 
 export const submitSurplusPlanApi = async (id: string) => {
   const response: any = await apiClient.post(`/surplus-distribution-plans/${id}/submit`);
+  return response;
+};
+
+export const rejectSurplusPlanApi = async (id: string, reason: string) => {
+  const response: any = await apiClient.post(`/surplus-distribution-plans/${id}/reject`, { reason });
+  return response;
+};
+
+export const cancelSurplusPlanApi = async (id: string, reason: string) => {
+  const response: any = await apiClient.post(`/surplus-distribution-plans/${id}/cancel`, { reason });
   return response;
 };
 
@@ -541,6 +557,7 @@ export const executeSurplusPlanApi = async (
     reinvest_as_capital?: boolean;
     reinvest_member_ids?: string[];
     fund_channel?: 'CASH_111' | 'BANK_112';
+    auto_deduct_overdue_debt?: boolean;
     notes?: string;
   },
   idempotencyKey?: string
@@ -552,4 +569,67 @@ export const executeSurplusPlanApi = async (
     { headers: { 'Idempotency-Key': idempotencyKey || createIdempotencyKey() } }
   );
   return response;
+};
+
+export const uploadSurplusResolutionApi = async (
+  id: string,
+  file: File,
+  resolutionNumber?: string,
+  resolutionDate?: string
+) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  if (resolutionNumber) formData.append('resolution_number', resolutionNumber);
+  if (resolutionDate) formData.append('resolution_date', resolutionDate);
+
+  const response: any = await apiClient.post(
+    `/surplus-distribution-plans/${id}/resolution-document`,
+    formData,
+    { headers: { 'Content-Type': 'multipart/form-data' } }
+  );
+  return response;
+};
+
+export const downloadSurplusResolutionApi = async (id: string): Promise<Blob> => {
+  const response: any = await apiClient.get(`/surplus-distribution-plans/${id}/resolution-document`, {
+    responseType: 'blob',
+  });
+  return response instanceof Blob ? response : new Blob([response]);
+};
+
+export interface MySurplusAllocationRecord {
+  id: string;
+  plan_id: string;
+  plan_code: string;
+  financial_year: number;
+  plan_status: string;
+  resolution_number?: string | null;
+  resolution_date?: string | null;
+  cooperative_name?: string | null;
+  service_usage_weight: number;
+  capital_weight: number;
+  executed_at?: string | null;
+  member_id: string;
+  member_code: string;
+  member_name: string;
+  member_type: string;
+  capital_contribution_snapshot: number;
+  service_usage_snapshot: number;
+  service_usage_produce_kg: number;
+  capital_share_amount: number;
+  service_share_amount: number;
+  total_allocated_amount: number;
+  debt_deduction: number;
+  net_payout_amount: number;
+  reinvest_as_capital: boolean;
+  payout_channel?: string | null;
+  payout_voucher_number?: string | null;
+  reinvest_certificate_code?: string | null;
+}
+
+export const fetchMySurplusAllocationsApi = async (): Promise<MySurplusAllocationRecord[]> => {
+  const response: any = await apiClient.get('/surplus-distribution-plans/my-allocations');
+  if (Array.isArray(response)) return response;
+  if (Array.isArray(response?.data)) return response.data;
+  return [];
 };

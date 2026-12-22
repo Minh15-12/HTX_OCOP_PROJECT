@@ -7,6 +7,7 @@ use App\Shared\Domain\Exceptions\DomainException;
 use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Modules\Agriculture\Application\DTOs\CreateFarmingLogDTO;
@@ -16,12 +17,18 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogItemModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\MemberPlotAssignmentModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\PesticideActiveIngredientModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\PhiCalculationModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\MaterialBatchModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
+use Modules\Inventory\Infrastructure\Persistence\Models\StockIssueLineModel;
 use Modules\Notification\Domain\Notifications\FieldLogPendingNotification;
+use Modules\Notification\Domain\Notifications\FieldLogRejectedNotification;
 
 class FarmingLogService
 {
@@ -52,26 +59,49 @@ class FarmingLogService
             });
         }
 
-        $pendingCount = (clone $baseQuery)->where('status', 'SUBMITTED')->count();
-        $rejectedCount = (clone $baseQuery)->where('status', 'REJECTED')->count();
-        $greenPendingCount = (clone $baseQuery)->where('status', 'SUBMITTED')->where('ics_risk_tier', 'GREEN')->count();
-        $yellowPendingCount = (clone $baseQuery)->where('status', 'SUBMITTED')->where('ics_risk_tier', 'YELLOW')->count();
-        $redPendingCount = (clone $baseQuery)->where('status', 'SUBMITTED')->where('ics_risk_tier', 'RED')->count();
-        $criticalConflictCount = (clone $baseQuery)->where('status', 'SUBMITTED')->where('compatibility_status', 'CRITICAL_CONFLICT')->count();
-        $anomalyCount = (clone $baseQuery)
-            ->where('status', 'SUBMITTED')
-            ->where(function ($q) {
-                $q->where('is_backdated', true)
-                    ->orWhere('is_gps_verified', false)
-                    ->orWhere('ics_risk_tier', 'RED');
-            })
-            ->count();
+        $boolTrue = DB::connection()->getDriverName() === 'pgsql' ? 'true' : '1';
+        $boolFalse = DB::connection()->getDriverName() === 'pgsql' ? 'false' : '0';
+        $stats = (clone $baseQuery)
+            ->selectRaw("
+                SUM(CASE WHEN status = 'SUBMITTED' THEN 1 ELSE 0 END) as pending_count,
+                SUM(CASE WHEN status = 'REJECTED' THEN 1 ELSE 0 END) as rejected_count,
+                SUM(CASE WHEN status = 'SUBMITTED' AND ics_risk_tier = 'GREEN' THEN 1 ELSE 0 END) as green_pending_count,
+                SUM(CASE WHEN status = 'SUBMITTED' AND ics_risk_tier = 'YELLOW' THEN 1 ELSE 0 END) as yellow_pending_count,
+                SUM(CASE WHEN status = 'SUBMITTED' AND ics_risk_tier = 'RED' THEN 1 ELSE 0 END) as red_pending_count,
+                SUM(CASE WHEN status = 'SUBMITTED' AND compatibility_status = 'CRITICAL_CONFLICT' THEN 1 ELSE 0 END) as critical_conflict_count,
+                SUM(CASE WHEN status = 'SUBMITTED' AND (is_backdated = {$boolTrue} OR is_gps_verified = {$boolFalse} OR ics_risk_tier = 'RED') THEN 1 ELSE 0 END) as anomaly_count
+            ")
+            ->first();
+
+        $pendingCount = (int) ($stats->pending_count ?? 0);
+        $rejectedCount = (int) ($stats->rejected_count ?? 0);
+        $greenPendingCount = (int) ($stats->green_pending_count ?? 0);
+        $yellowPendingCount = (int) ($stats->yellow_pending_count ?? 0);
+        $redPendingCount = (int) ($stats->red_pending_count ?? 0);
+        $criticalConflictCount = (int) ($stats->critical_conflict_count ?? 0);
+        $anomalyCount = (int) ($stats->anomaly_count ?? 0);
 
         $latestPending = (clone $baseQuery)
             ->with('plot:id,plot_code')
             ->where('status', 'SUBMITTED')
             ->orderByDesc('created_at')
             ->first();
+
+        $pendingBySeason = (clone $baseQuery)
+            ->where('status', 'SUBMITTED')
+            ->whereNotNull('crop_season_id')
+            ->selectRaw('crop_season_id, COUNT(*) as pending_count')
+            ->groupBy('crop_season_id')
+            ->orderByDesc('pending_count')
+            ->with('cropSeason:id,name')
+            ->get()
+            ->map(fn ($row) => [
+                'crop_season_id' => $row->crop_season_id,
+                'crop_season_name' => $row->cropSeason?->name ?? 'Mùa vụ',
+                'pending_count' => (int) $row->pending_count,
+            ])
+            ->values()
+            ->all();
 
         return [
             'pending_count' => $pendingCount,
@@ -84,6 +114,7 @@ class FarmingLogService
             'latest_pending_id' => $latestPending?->id,
             'latest_plot_code' => $latestPending?->plot?->plot_code,
             'latest_pending_at' => $latestPending?->created_at?->toIso8601String(),
+            'pending_by_season' => $pendingBySeason,
         ];
     }
 
@@ -94,11 +125,14 @@ class FarmingLogService
             'plot',
             'performer',
             'verifier',
+            'voidedBy',
             'material',
             'items.material',
-            'attachments',
+            'attachments.duplicateOfLog.plot',
+            'attachments.duplicateOfLog.attachments',
             'revisions.corrector',
-            'amendments',
+            'amendments.creator',
+            'amendments.approver',
             'materialUsages',
             'phiCalculations',
         ]);
@@ -110,8 +144,47 @@ class FarmingLogService
             });
         }
 
+        // Cô lập theo đúng xã viên: nông dân thuần (HTX_MEMBER) chỉ xem được nhật ký do chính mình ghi
+        // hoặc thuộc thửa đất được phân công trực tiếp; quản lý / kỹ sư / kiểm toán là trường hợp ngoại lệ xem toàn HTX.
+        $actor = auth()->user();
+        if ($actor instanceof UserModel && $this->isFarmerOnlyUser($actor)) {
+            $assignedPlotIds = $this->resolveAssignedPlotIdsForUser($actor->id);
+            $query->where(function ($q) use ($actor, $assignedPlotIds) {
+                $q->where('performed_by', $actor->id);
+                if (!empty($assignedPlotIds)) {
+                    $q->orWhereIn('plot_id', $assignedPlotIds);
+                }
+            });
+        }
+
         if (!empty($filters['crop_season_id'])) {
             $query->where('crop_season_id', $filters['crop_season_id']);
+        }
+
+        if (!empty($filters['search']) && is_string($filters['search'])) {
+            $keyword = '%'.trim($filters['search']).'%';
+            $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
+            $query->where(function ($q) use ($keyword, $likeOp) {
+                $q->where('description', $likeOp, $keyword)
+                    ->orWhere('active_ingredient', $likeOp, $keyword)
+                    ->orWhere('material_lot_number', $likeOp, $keyword)
+                    ->orWhere('material_batch_number', $likeOp, $keyword)
+                    ->orWhere('activity_type', $likeOp, $keyword)
+                    ->orWhereHas('plot', function ($pq) use ($keyword, $likeOp) {
+                        $pq->where('plot_code', $likeOp, $keyword)
+                            ->orWhere('name', $likeOp, $keyword);
+                    })
+                    ->orWhereHas('performer', function ($uq) use ($keyword, $likeOp) {
+                        $uq->where('full_name', $likeOp, $keyword);
+                    })
+                    ->orWhereHas('material', function ($mq) use ($keyword, $likeOp) {
+                        $mq->where('name', $likeOp, $keyword);
+                    })
+                    ->orWhereHas('items', function ($iq) use ($keyword, $likeOp) {
+                        $iq->where('material_name', $likeOp, $keyword)
+                            ->orWhere('active_ingredient', $likeOp, $keyword);
+                    });
+            });
         }
 
         if (!empty($filters['plot_id'])) {
@@ -183,7 +256,8 @@ class FarmingLogService
             'verifier',
             'material',
             'items.material',
-            'attachments',
+            'attachments.duplicateOfLog.plot',
+            'attachments.duplicateOfLog.attachments',
             'revisions.corrector',
             'amendments.creator',
             'amendments.approver',
@@ -199,6 +273,15 @@ class FarmingLogService
         $ownerCoopId = $log->cropSeason?->productionUnit?->cooperative_id;
         if ($this->tenantContext->hasTenant() && (!$ownerCoopId || $ownerCoopId !== $this->tenantContext->getCooperativeId())) {
             throw new DomainException('Bạn không có quyền truy cập nhật ký canh tác của Hợp tác xã khác', 'UNAUTHORIZED_TENANT_ACCESS', null, 403);
+        }
+
+        $actor = auth()->user();
+        if ($actor instanceof UserModel && $this->isFarmerOnlyUser($actor)) {
+            $assignedPlotIds = $this->resolveAssignedPlotIdsForUser($actor->id);
+            $isOwner = $log->performed_by === $actor->id || in_array($log->plot_id, $assignedPlotIds, true);
+            if (!$isOwner) {
+                throw new DomainException('Bạn không có quyền xem nhật ký canh tác của xã viên khác', 'FORBIDDEN', null, 403);
+            }
         }
 
         return $log;
@@ -375,8 +458,11 @@ class FarmingLogService
             );
         }
 
-        // 4. Kiểm tra quy tắc Ghi trễ nhật ký theo Grace Period động (COOP_POLICY)
-        $diffHours = $actDate->diffInHours(now(), false);
+        // 4. Kiểm tra quy tắc Ghi trễ nhật ký theo Grace Period động (tính từ cuối ngày activity_date 23:59:59 để tránh phạt oan)
+        $actEnd = $actDate->copy()->endOfDay();
+        $capturedAt = $dto->clientCapturedAt ? Carbon::parse($dto->clientCapturedAt) : null;
+        $referenceTime = $capturedAt ?: now();
+        $diffHours = max(0.0, $actEnd->diffInMinutes($referenceTime, false) / 60.0);
         $isBackdated = $diffHours > $policy->backdateGraceHours;
 
         // Phân tách trách nhiệm (SoD - Luật HTX 2023 & VietGAP TCVN 11892-1:2017):
@@ -433,6 +519,7 @@ class FarmingLogService
             $coopId,
             $policy,
             $actDate,
+            $capturedAt,
             $isBackdated,
             $status,
             $effectivePhi,
@@ -478,6 +565,7 @@ class FarmingLogService
                 'verified_by' => $status === 'VERIFIED' ? (auth()->id() ?: null) : null,
                 'verified_at' => $status === 'VERIFIED' ? now() : null,
                 'activity_date' => $actDate->format('Y-m-d'),
+                'client_captured_at' => $capturedAt,
                 'description' => $harvestConflictWarning ? ($harvestConflictWarning.($dto->description ? "\n".$dto->description : '')) : $dto->description,
                 'voice_raw_text' => $dto->voiceRawText,
                 'performed_by' => $resolvedPerformerId,
@@ -552,26 +640,34 @@ class FarmingLogService
                 ]);
             }
 
-            // Lưu file đính kèm & kiểm tra trùng SHA-256 trong cùng HTX
-            $attachmentResult = ['records' => [], 'has_duplicate_hash' => false, 'duplicate_sources' => []];
+            // Lưu file đính kèm & kiểm tra trùng SHA-256 / dHash trong cùng HTX
+            $attachmentResult = [
+                'records' => [],
+                'has_duplicate_hash' => false,
+                'duplicate_sources' => [],
+                'near_duplicate_sources' => [],
+            ];
             if (!empty($dto->attachmentReference) && is_array($dto->attachmentReference)) {
                 $defaultRole = $dto->isExternalPurchase ? 'LABEL_PHOTO' : 'FIELD_EVIDENCE';
                 $attachmentResult = $this->attachmentService->processAndStore(
                     $log->id,
                     $coopId,
                     $dto->attachmentReference,
-                    $defaultRole
+                    $defaultRole,
+                    $policy->phashHammingWarnThreshold
                 );
             }
 
             $log->load(['items', 'attachments']);
 
-            // Chấm điểm Pre-check 8 tiêu chí phân luồng XANH / VÀNG / ĐỎ
+            // Chấm điểm Pre-check phân luồng XANH / VÀNG / ĐỎ
             $precheck = $this->precheckService->evaluate($log, $policy, [
                 'duplicate_hashes' => $attachmentResult['duplicate_sources'] ?? [],
+                'near_duplicate_hashes' => $attachmentResult['near_duplicate_sources'] ?? [],
                 'attachment_count' => is_array($dto->attachmentReference) ? count($dto->attachmentReference) : 0,
                 'harvest_conflict_warning' => $harvestConflictWarning,
                 'has_unknown_material' => (bool) ($compatResult['has_unknown_material'] ?? false),
+                'dose_metrics' => $compatResult['dose_metrics'] ?? [],
             ]);
 
             $effectiveStatus = $log->status;
@@ -634,7 +730,8 @@ class FarmingLogService
                 'verifier',
                 'material',
                 'items',
-                'attachments',
+                'attachments.duplicateOfLog.plot',
+                'attachments.duplicateOfLog.attachments',
                 'phiCalculations',
             ]);
         });
@@ -739,7 +836,7 @@ class FarmingLogService
         }
 
         $plot = $log->plot ?? $this->plotService->getPlotById($log->plot_id);
-        $compatResult = !empty($itemsForEval)
+        $compatResult = (!empty($itemsForEval) || strtoupper($actType) === 'BIOCONTROL')
             ? $this->compatibilityService->evaluate($itemsForEval, $plot->id, $actDate->format('Y-m-d'), $coopId, $actType, $log->id)
             : [
                 'overall_severity' => 'SAFE',
@@ -826,6 +923,33 @@ class FarmingLogService
         if ($dto->isExternalPurchase !== null) {
             $updates['is_external_purchase'] = $dto->isExternalPurchase;
         }
+        if ($dto->fertigationMethod !== null) {
+            $updates['fertigation_method'] = $dto->fertigationMethod;
+        }
+        if ($dto->ecSolution !== null) {
+            $updates['ec_solution'] = $dto->ecSolution;
+        }
+        if ($dto->ecDrain !== null) {
+            $updates['ec_drain'] = $dto->ecDrain;
+        }
+        if ($dto->phSolution !== null) {
+            $updates['ph_solution'] = $dto->phSolution;
+        }
+        if ($dto->tankComposition !== null) {
+            $updates['tank_composition'] = $dto->tankComposition;
+        }
+        if ($dto->pestTarget !== null) {
+            $updates['pest_target'] = $dto->pestTarget;
+        }
+        if ($dto->pestDensity !== null) {
+            $updates['pest_density'] = $dto->pestDensity;
+        }
+        if ($dto->biocontrolAgentName !== null) {
+            $updates['biocontrol_agent_name'] = $dto->biocontrolAgentName;
+        }
+        if ($dto->biocontrolReleaseRate !== null) {
+            $updates['biocontrol_release_rate'] = $dto->biocontrolReleaseRate;
+        }
 
         $hasItemsUpdate = is_array($dto->items);
         $maxItemPhi = 0;
@@ -881,6 +1005,9 @@ class FarmingLogService
                             'resistance_group' => $resolved['resistance_group'] ?? ($item['resistance_group'] ?? null),
                             'compatibility_tags_snapshot' => $resolved['compatibility_tags'] ?? null,
                             'quantity_applied' => $item['quantity_applied'] ?? 1,
+                            'dose_per_tank' => $resolved['dose_per_tank'] ?? ($item['dose_per_tank'] ?? null),
+                            'tank_capacity_liters' => $resolved['tank_capacity_liters'] ?? ($item['tank_capacity_liters'] ?? null),
+                            'tank_count' => $resolved['tank_count'] ?? ($item['tank_count'] ?? null),
                             'unit' => $item['unit'] ?? 'Lít',
                             'phi_days' => max((int) ($item['phi_days'] ?? 0), (int) ($resolved['server_phi_days'] ?? 0)),
                             'is_external_purchase' => (bool) ($item['is_external_purchase'] ?? $log->is_external_purchase),
@@ -1052,8 +1179,10 @@ class FarmingLogService
 
     /**
      * Duyệt thẩm định nhật ký canh tác (Hệ thống Kiểm soát Nội bộ - ICS)
+     *
+     * @param  array<int, string>|null  $dismissedChecks
      */
-    public function verifyLog(string $id, ?string $verifierId, ?string $notes = null): FarmingLogModel
+    public function verifyLog(string $id, ?string $verifierId, ?string $notes = null, ?array $dismissedChecks = null): FarmingLogModel
     {
         $log = $this->getLogById($id);
 
@@ -1079,11 +1208,39 @@ class FarmingLogService
             );
         }
 
+        $cleanedDismissed = is_array($dismissedChecks)
+            ? array_values(array_unique(array_filter(array_map('strval', $dismissedChecks))))
+            : [];
+
+        $precheckChecks = is_array($log->precheck_results['checks'] ?? null)
+            ? $log->precheck_results['checks']
+            : [];
+        $hasFailChecks = collect($precheckChecks)->contains(fn ($c) => ($c['status'] ?? null) === 'FAIL');
+        if (strtoupper((string) $log->ics_risk_tier) === 'RED' && $hasFailChecks && mb_strlen(trim((string) $notes)) < 5) {
+            throw new DomainException(
+                'Phiếu Luồng Đỏ có lỗi kỹ thuật (FAIL) bắt buộc nhập lý do xác minh / giải trình ngoại lệ (tối thiểu 5 ký tự) kể cả khi đã bác bỏ cảnh báo.',
+                'ERR_RED_OVERRIDE_REASON_REQUIRED',
+                ['log_id' => $log->id],
+                422
+            );
+        }
+
+        $existingMeta = is_array($log->ics_review_metadata) ? $log->ics_review_metadata : [];
+        if (!empty($cleanedDismissed) || $notes) {
+            $existingMeta = array_merge($existingMeta, [
+                'dismissed_checks' => $cleanedDismissed,
+                'review_notes' => $notes,
+                'reviewed_by' => $actorVerifierId,
+                'reviewed_at' => now()->toIso8601String(),
+            ]);
+        }
+
         $log->update([
             'status' => 'VERIFIED',
             'verified_by' => $actorVerifierId,
             'verified_at' => now(),
             'rejection_reason' => null,
+            'ics_review_metadata' => !empty($existingMeta) ? $existingMeta : null,
         ]);
 
         // Khôi phục trạng thái cách ly PHI nếu nhật ký này từng bị từ chối trước đó
@@ -1098,11 +1255,29 @@ class FarmingLogService
             action: 'FARMING_LOG_VERIFIED',
             entityType: 'FarmingLog',
             entityId: $log->id,
-            after: ['status' => 'VERIFIED', 'notes' => $notes],
+            after: [
+                'status' => 'VERIFIED',
+                'notes' => $notes,
+                'dismissed_checks' => $cleanedDismissed,
+            ],
             cooperativeId: $log->cropSeason->productionUnit->cooperative_id
         );
 
-        return $log->fresh(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'attachments', 'phiCalculations']);
+        return $log->fresh([
+            'cropSeason.productionUnit',
+            'plot',
+            'performer',
+            'verifier',
+            'voidedBy',
+            'material',
+            'items.material',
+            'attachments.duplicateOfLog.plot',
+            'attachments.duplicateOfLog.attachments',
+            'revisions.corrector',
+            'amendments.creator',
+            'amendments.approver',
+            'phiCalculations',
+        ]);
     }
 
     /**
@@ -1140,10 +1315,11 @@ class FarmingLogService
         }
 
         $spotCheckedValidCount = count(array_intersect($logIds, $spotCheckedIds));
-        $requiredSpotCount = (int) ceil(count($logIds) * ($policy->batchSpotCheckPercent / 100.0));
-        if ($requiredSpotCount > 0 && $spotCheckedValidCount < $requiredSpotCount) {
+        // Quy tắc kiểm duyệt thủ công 100%: mọi nhật ký (kể cả Luồng Xanh) đều bắt buộc kỹ sư mở kiểm tra trực tiếp 100%.
+        $requiredSpotCount = count($logIds);
+        if ($spotCheckedValidCount < $requiredSpotCount) {
             throw new DomainException(
-                "Theo quy chế HTX (tối thiểu {$policy->batchSpotCheckPercent}%), vui lòng kiểm tra mẫu đối chiếu ít nhất {$requiredSpotCount} nhật ký trong lô trước khi ký duyệt.",
+                "Mọi nhật ký (kể cả Luồng Xanh) đều bắt buộc kỹ sư mở kiểm tra trực tiếp 100% ({$requiredSpotCount}/{$requiredSpotCount} phiếu) trước khi phê chuẩn.",
                 'ERR_SPOT_CHECK_INSUFFICIENT',
                 ['required_spot_count' => $requiredSpotCount, 'provided' => $spotCheckedValidCount],
                 422
@@ -1301,7 +1477,113 @@ class FarmingLogService
             cooperativeId: $log->cropSeason->productionUnit->cooperative_id
         );
 
-        return $log->fresh(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'phiCalculations']);
+        $freshLog = $log->fresh(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'phiCalculations']);
+        $this->notifyRejectedFieldLog($freshLog, $rejectionReason, $verifierId ?: (auth()->check() ? auth()->id() : null));
+
+        return $freshLog;
+    }
+
+    /**
+     * Xác định người dùng có phải nông dân thuần (HTX_MEMBER) không có quyền quản trị/kỹ thuật toàn HTX hay không.
+     */
+    private function isFarmerOnlyUser(?UserModel $user): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        if (Gate::allows('AGRICULTURE.UPDATE') || Gate::allows('FARMING_LOG.UPDATE')) {
+            return false;
+        }
+
+        $supervisoryRoles = [
+            'SYSTEM_ADMIN',
+            'HTX_OWNER',
+            'HTX_DIRECTOR',
+            'HTX_SUPERVISOR',
+            'AGRICULTURE_OFFICER',
+            'HTX_STAFF',
+            'STOREKEEPER',
+            'ACCOUNTANT',
+            'AUDITOR',
+            'AUTHORITY',
+            'CRITERIA_ADMIN',
+            'KCS_OFFICER',
+        ];
+
+        $user->loadMissing('roles');
+        foreach ($supervisoryRoles as $roleCode) {
+            if ($user->hasRole($roleCode)) {
+                return false;
+            }
+        }
+
+        return $user->hasRole('HTX_MEMBER') || $user->hasRole('MEMBER');
+    }
+
+    /**
+     * Lấy danh sách ID các thửa đất được phân công trực tiếp cho tài khoản xã viên.
+     *
+     * @return array<int, string>
+     */
+    private function resolveAssignedPlotIdsForUser(string $userId): array
+    {
+        return MemberPlotAssignmentModel::whereHas('member', fn ($q) => $q->where('user_id', $userId))
+            ->pluck('plot_id')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Phát thông báo từ chối nhật ký đến ĐÚNG người nông dân tạo phiếu và xã viên phụ trách thửa đất đó.
+     */
+    private function notifyRejectedFieldLog(FarmingLogModel $log, string $rejectionReason, ?string $verifierId = null): void
+    {
+        try {
+            $coopId = $log->cropSeason?->productionUnit?->cooperative_id;
+            if (!$coopId) {
+                return;
+            }
+
+            $recipientIds = [];
+            if ($log->performed_by) {
+                $recipientIds[] = $log->performed_by;
+            }
+
+            $assignedUserIds = MemberPlotAssignmentModel::with('member:id,user_id')
+                ->where('plot_id', $log->plot_id)
+                ->get()
+                ->pluck('member.user_id')
+                ->filter()
+                ->all();
+
+            $recipientIds = array_values(array_unique(array_merge($recipientIds, $assignedUserIds)));
+            if ($verifierId) {
+                $recipientIds = array_values(array_filter($recipientIds, fn ($uid) => $uid !== $verifierId));
+            }
+            if (empty($recipientIds)) {
+                return;
+            }
+
+            $recipients = UserModel::where('cooperative_id', $coopId)
+                ->whereIn('id', $recipientIds)
+                ->get();
+
+            $notif = new FieldLogRejectedNotification(
+                log: $log,
+                rejectionReason: $rejectionReason,
+                plotCode: $log->plot?->plot_code,
+                verifierName: $log->verifier?->full_name
+            );
+
+            foreach ($recipients as $recipient) {
+                $recipient->notify(clone $notif);
+            }
+        } catch (\Throwable $e) {
+            Log::warning('Failed to notify rejected field log: '.$e->getMessage());
+        }
     }
 
     /**
@@ -1311,34 +1593,58 @@ class FarmingLogService
     {
         $log = $this->getLogById($id);
 
-        if ($log->cropSeason->logbook_status === 'FROZEN_ARCHIVED') {
-            throw new DomainException('Sổ nhật ký mùa vụ này đã khóa đóng băng (FROZEN_ARCHIVED), không thể thu hồi thẩm định!', 'LOGBOOK_FROZEN', null, 403);
-        }
+        return DB::transaction(function () use ($log, $reason) {
+            $lockedLog = FarmingLogModel::with('cropSeason.productionUnit')
+                ->where('id', $log->id)
+                ->lockForUpdate()
+                ->first();
+            if (!$lockedLog) {
+                throw new DomainException('Nhật ký canh tác không tồn tại', 'LOG_NOT_FOUND', null, 404);
+            }
 
-        if (in_array($log->cropSeason->status, ['COMPLETED', 'CANCELLED'], true)) {
-            throw new DomainException('Không thể thu hồi thẩm định nhật ký của mùa vụ đã đóng hoặc hủy.', 'SEASON_CLOSED', null, 400);
-        }
+            if ($lockedLog->cropSeason->logbook_status === 'FROZEN_ARCHIVED') {
+                throw new DomainException('Sổ nhật ký mùa vụ này đã khóa đóng băng (FROZEN_ARCHIVED), không thể thu hồi thẩm định!', 'LOGBOOK_FROZEN', null, 403);
+            }
 
-        if ($log->status !== 'VERIFIED') {
-            throw new DomainException('Nhật ký này chưa được thẩm định hoặc đang ở trạng thái khác', 'LOG_NOT_VERIFIED', null, 400);
-        }
+            if (in_array($lockedLog->cropSeason->status, ['COMPLETED', 'CANCELLED'], true)) {
+                throw new DomainException('Không thể thu hồi thẩm định nhật ký của mùa vụ đã đóng hoặc hủy.', 'SEASON_CLOSED', null, 400);
+            }
 
-        $log->update([
-            'status' => 'SUBMITTED',
-            'verified_by' => null,
-            'verified_at' => null,
-            'rejection_reason' => $reason ? "Thu hồi thẩm định: {$reason}" : 'Thu hồi thẩm định để chỉnh sửa giải trình',
-        ]);
+            if ($lockedLog->status !== 'VERIFIED') {
+                throw new DomainException('Nhật ký này chưa được thẩm định hoặc đang ở trạng thái khác', 'LOG_NOT_VERIFIED', null, 400);
+            }
 
-        $this->auditService->log(
-            action: 'FARMING_LOG_UNVERIFIED',
-            entityType: 'FarmingLog',
-            entityId: $log->id,
-            after: ['status' => 'SUBMITTED', 'reason' => $reason],
-            cooperativeId: $log->cropSeason->productionUnit->cooperative_id
-        );
+            $activityDate = $lockedLog->activity_date?->format('Y-m-d') ?? now()->toDateString();
+            $hasPostActivityHarvest = HarvestModel::where('crop_season_id', $lockedLog->crop_season_id)
+                ->where('plot_id', $lockedLog->plot_id)
+                ->whereDate('harvest_date', '>=', $activityDate)
+                ->exists();
+            if ($hasPostActivityHarvest) {
+                throw new DomainException(
+                    'Thửa đất đã phát sinh thu hoạch sau ngày thực hiện tác vụ này. Không thể thu hồi thẩm định; vui lòng lập Bút toán Đính chính (Amendment) để bảo toàn chuỗi truy xuất.',
+                    'ERR_POST_HARVEST_REQUIRES_AMENDMENT',
+                    null,
+                    422
+                );
+            }
 
-        return $log->fresh(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'phiCalculations']);
+            $lockedLog->update([
+                'status' => 'SUBMITTED',
+                'verified_by' => null,
+                'verified_at' => null,
+                'rejection_reason' => $reason ? "Thu hồi thẩm định: {$reason}" : 'Thu hồi thẩm định để chỉnh sửa giải trình',
+            ]);
+
+            $this->auditService->log(
+                action: 'FARMING_LOG_UNVERIFIED',
+                entityType: 'FarmingLog',
+                entityId: $lockedLog->id,
+                after: ['status' => 'SUBMITTED', 'reason' => $reason],
+                cooperativeId: $lockedLog->cropSeason->productionUnit->cooperative_id
+            );
+
+            return $lockedLog->fresh(['cropSeason.productionUnit', 'plot', 'performer', 'verifier', 'material', 'items', 'phiCalculations']);
+        });
     }
 
     /**
@@ -1349,6 +1655,14 @@ class FarmingLogService
         $results = [];
         foreach ($logs as $index => $itemData) {
             try {
+                if (!is_array($itemData)) {
+                    throw new DomainException('Dữ liệu nhật ký ngoại tuyến không hợp lệ', 'INVALID_SYNC_ITEM', null, 422);
+                }
+                foreach (['crop_season_id', 'plot_id', 'activity_type', 'activity_date'] as $requiredKey) {
+                    if (empty($itemData[$requiredKey])) {
+                        throw new DomainException("Thiếu trường bắt buộc [{$requiredKey}] trong bản ghi đồng bộ", 'MISSING_SYNC_FIELD', null, 422);
+                    }
+                }
                 $dto = new CreateFarmingLogDTO(
                     cropSeasonId: $itemData['crop_season_id'],
                     plotId: $itemData['plot_id'],
@@ -1386,7 +1700,8 @@ class FarmingLogService
                     isExternalPurchase: (bool) ($itemData['is_external_purchase'] ?? false),
                     materialName: $itemData['material_name'] ?? null,
                     conflictAcknowledged: (bool) ($itemData['conflict_acknowledged'] ?? false),
-                    conflictAcknowledgementNote: $itemData['conflict_acknowledgement_note'] ?? null
+                    conflictAcknowledgementNote: $itemData['conflict_acknowledgement_note'] ?? null,
+                    clientCapturedAt: $itemData['client_captured_at'] ?? null
                 );
 
                 $created = $this->createLog($dto);
@@ -1396,12 +1711,12 @@ class FarmingLogService
                     'server_id' => $created->id,
                     'status' => 'SUCCESS',
                 ];
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 $results[] = [
                     'index' => $index,
-                    'client_uuid' => $itemData['client_uuid'] ?? null,
+                    'client_uuid' => is_array($itemData) ? ($itemData['client_uuid'] ?? null) : null,
                     'status' => 'ERROR',
-                    'message' => $e->getMessage(),
+                    'message' => $e instanceof DomainException ? $e->getMessage() : 'Không thể đồng bộ bản ghi nhật ký',
                 ];
             }
         }
@@ -1481,7 +1796,7 @@ class FarmingLogService
         }
     }
 
-    private function calculateGpsDistanceToPlot(FarmPlotModel $plot, ?float $lat, ?float $lon, float $toleranceMeters = 50.0): array
+    public function calculateGpsDistanceToPlot(FarmPlotModel $plot, ?float $lat, ?float $lon, float $toleranceMeters = 50.0): array
     {
         if ($lat === null || $lon === null) {
             return ['distance' => null, 'verified' => true];
@@ -1667,5 +1982,335 @@ class FarmingLogService
                 'quarantine_until' => null,
             ]);
         }
+    }
+
+    /**
+     * Resolve an unknown/external pesticide item inside a pending or rejected farming log
+     * after an ICS officer promotes or maps it to a valid dictionary ingredient,
+     * recalculating Tank-Mix compatibility, PHI quarantine, and ICS v2 precheck tiers.
+     */
+    public function resolveExternalMaterialItem(
+        string $itemId,
+        PesticideActiveIngredientModel $ingredient,
+        string $cooperativeId,
+        ?string $actorId = null
+    ): FarmingLogModel {
+        return DB::transaction(function () use ($itemId, $ingredient, $cooperativeId, $actorId): FarmingLogModel {
+            $item = FarmingLogItemModel::with(['farmingLog.cropSeason.productionUnit'])
+                ->lockForUpdate()
+                ->find($itemId);
+
+            if (!$item || !$item->farmingLog) {
+                throw new DomainException(
+                    'Không tìm thấy dòng vật tư trong nhật ký canh tác.',
+                    'ERR_FARMING_LOG_ITEM_NOT_FOUND',
+                    ['item_id' => $itemId],
+                    404
+                );
+            }
+
+            $log = $item->farmingLog;
+            $logCoopId = $log->cropSeason?->productionUnit?->cooperative_id;
+            if ($logCoopId !== $cooperativeId) {
+                throw new DomainException(
+                    'Không có quyền chuẩn hóa vật tư cho nhật ký thuộc Hợp tác xã khác.',
+                    'ERR_TENANT_ACCESS_DENIED',
+                    ['item_id' => $itemId],
+                    403
+                );
+            }
+
+            if (in_array(strtoupper((string) $log->status), ['VERIFIED', 'VOIDED'], true)) {
+                throw new DomainException(
+                    'Nhật ký đã thẩm định hoặc đã hủy bỏ, không thể cập nhật trực tiếp.',
+                    'ERR_LOG_LOCKED',
+                    ['log_id' => $log->id],
+                    422
+                );
+            }
+
+            $updatedPhi = max((int) $item->phi_days, (int) $ingredient->default_phi_days);
+            $item->update([
+                'ingredient_id' => $ingredient->id,
+                'active_ingredient' => $ingredient->canonical_name,
+                'resistance_group' => $ingredient->resistance_group ?: $item->resistance_group,
+                'compatibility_tags_snapshot' => !empty($ingredient->compatibility_tags)
+                    ? $ingredient->compatibility_tags
+                    : $item->compatibility_tags_snapshot,
+                'phi_days' => $updatedPhi,
+                'is_unknown_material' => false,
+            ]);
+
+            $log->load(['items', 'attachments', 'material']);
+
+            $evalItems = $log->items->map(fn ($i) => [
+                'material_id' => $i->material_id,
+                'material_name' => $i->material_name,
+                'active_ingredient' => $i->active_ingredient,
+                'resistance_group' => $i->resistance_group,
+                'quantity_applied' => (float) $i->quantity_applied,
+                'unit' => $i->unit,
+                'phi_days' => (int) $i->phi_days,
+                'is_external_purchase' => (bool) $i->is_external_purchase,
+                'is_unknown_material' => (bool) $i->is_unknown_material,
+            ])->all();
+
+            $compat = $this->compatibilityService->evaluate(
+                items: $evalItems,
+                plotId: $log->plot_id,
+                activityDate: $log->activity_date?->format('Y-m-d'),
+                cooperativeId: $cooperativeId,
+                activityType: (string) $log->activity_type,
+                excludeLogId: $log->id
+            );
+
+            $maxPhi = max((int) $log->phi_days, (int) ($compat['max_phi_days'] ?? 0), (int) $log->items->max('phi_days'));
+            $policy = $this->icsPolicyService->getForCooperative($cooperativeId);
+
+            // Apply updated compatibility fields onto $log in-memory before precheck runs
+            $log->phi_days = $maxPhi;
+            $log->compatibility_status = (string) ($compat['overall_severity'] ?? $log->compatibility_status ?? 'SAFE');
+            $log->compatibility_warnings = $compat['warnings'] ?? [];
+            $log->requires_kcs_lab = (bool) ($compat['requires_kcs_lab'] ?? $log->requires_kcs_lab);
+
+            $precheck = $this->precheckService->evaluate($log, $policy, [
+                'has_unknown_material' => (bool) ($compat['has_unknown_material'] ?? false),
+                'dose_metrics' => $compat['dose_metrics'] ?? [],
+            ]);
+
+            $log->update([
+                'phi_days' => $maxPhi,
+                'compatibility_status' => $log->compatibility_status,
+                'compatibility_warnings' => $log->compatibility_warnings,
+                'requires_kcs_lab' => $log->requires_kcs_lab,
+                'ics_risk_tier' => $precheck['ics_risk_tier'] ?? $log->ics_risk_tier,
+                'precheck_results' => $precheck,
+            ]);
+
+            if ($maxPhi > 0 && $log->activity_date && $log->status !== 'REJECTED') {
+                $safetyDate = Carbon::parse($log->activity_date)->addDays($maxPhi)->format('Y-m-d');
+                $phiRow = PhiCalculationModel::where('farming_log_id', $log->id)->first();
+                if ($phiRow) {
+                    $phiRow->update([
+                        'configured_phi_days' => $maxPhi,
+                        'safety_date' => $safetyDate,
+                    ]);
+                } else {
+                    PhiCalculationModel::create([
+                        'id' => (string) Str::uuid(),
+                        'farming_log_id' => $log->id,
+                        'material_id' => $log->material_id,
+                        'application_date' => Carbon::parse($log->activity_date)->format('Y-m-d'),
+                        'configured_phi_days' => $maxPhi,
+                        'safety_date' => $safetyDate,
+                        'status' => 'ACTIVE',
+                        'source_reference' => ['source' => 'ICS_EXTERNAL_RESOLVED', 'log_id' => $log->id],
+                    ]);
+                }
+
+                if ($log->plot_id) {
+                    $this->recheckPlotQuarantineStatus($log->plot_id);
+                }
+            }
+
+            $this->auditService->log(
+                action: 'ICS_EXTERNAL_MATERIAL_RESOLVED',
+                entityType: 'FarmingLog',
+                entityId: $log->id,
+                after: [
+                    'item_id' => $item->id,
+                    'ingredient_id' => $ingredient->id,
+                    'canonical_name' => $ingredient->canonical_name,
+                    'phi_days' => $maxPhi,
+                    'compatibility_status' => $log->compatibility_status,
+                    'ics_risk_tier' => $log->ics_risk_tier,
+                ],
+                actorId: $actorId,
+                cooperativeId: $cooperativeId
+            );
+
+            return $log->fresh(['items', 'attachments']);
+        });
+    }
+
+    /**
+     * Lấy danh sách vật tư (thuốc BVTV / phân bón) đã được HTX xuất kho hợp lệ cho xã viên / thửa đất trong mùa vụ.
+     * Tuân thủ Nguyên tắc A: cô lập tuyệt đối theo cooperative_id và member_id từ phiên đăng nhập.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function getMemberIssuedMaterials(?string $cropSeasonId = null, ?string $plotId = null): array
+    {
+        $coopId = $this->tenantContext->hasTenant() ? $this->tenantContext->getCooperativeId() : null;
+        if (!$coopId) {
+            return [];
+        }
+
+        $actor = auth()->user();
+        $targetMemberIds = [];
+
+        if ($actor instanceof UserModel && $this->isFarmerOnlyUser($actor)) {
+            $memberId = MemberModel::where('cooperative_id', $coopId)
+                ->where('user_id', $actor->id)
+                ->value('id');
+            if (!$memberId) {
+                return [];
+            }
+            $targetMemberIds = [$memberId];
+        } elseif ($plotId) {
+            $plot = FarmPlotModel::where('id', $plotId)
+                ->whereHas('productionUnit', fn ($q) => $q->where('cooperative_id', $coopId))
+                ->first();
+            if ($plot) {
+                $targetMemberIds = MemberPlotAssignmentModel::where('plot_id', $plot->id)
+                    ->where('status', 'ACTIVE')
+                    ->pluck('member_id')
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all();
+            }
+        }
+
+        $linesQuery = StockIssueLineModel::with(['stockIssue', 'material'])
+            ->whereHas('stockIssue', function ($q) use ($coopId, $cropSeasonId, $targetMemberIds) {
+                $q->where('cooperative_id', $coopId)
+                    ->whereIn('status', ['APPROVED', 'COMPLETED', 'ISSUED']);
+                if ($cropSeasonId) {
+                    $q->where(function ($sq) use ($cropSeasonId) {
+                        $sq->where('crop_season_id', $cropSeasonId)
+                            ->orWhereNull('crop_season_id');
+                    });
+                }
+                if (!empty($targetMemberIds)) {
+                    $q->whereIn('member_id', $targetMemberIds);
+                }
+            });
+
+        $lines = $linesQuery->get()->sortByDesc(fn ($l) => (string) ($l->stockIssue?->issue_date ?? ''));
+        if ($lines->isEmpty()) {
+            return [];
+        }
+
+        $materialIds = $lines->pluck('material_id')->filter()->unique()->values()->all();
+
+        // Preload batches for expiry lookup (tenant-scoped)
+        $batchesByMat = MaterialBatchModel::where('cooperative_id', $coopId)
+            ->whereIn('material_id', $materialIds)
+            ->orderBy('expired_at')
+            ->get()
+            ->groupBy('material_id');
+
+        // Preload already logged usage in this season for these materials (tenant-scoped)
+        $usedQuery = FarmingLogItemModel::with('farmingLog')
+            ->whereIn('material_id', $materialIds)
+            ->whereHas('farmingLog', function ($q) use ($coopId, $cropSeasonId, $plotId) {
+                $q->whereNotIn('status', ['VOIDED', 'REJECTED'])
+                    ->whereHas('cropSeason.productionUnit', fn ($uq) => $uq->where('cooperative_id', $coopId));
+                if ($cropSeasonId) {
+                    $q->where('crop_season_id', $cropSeasonId);
+                }
+                if ($plotId) {
+                    $q->where('plot_id', $plotId);
+                }
+            });
+
+        $usedItems = $usedQuery->get();
+        $usedBySlipAndMat = [];
+        $usedByMat = [];
+        foreach ($usedItems as $uItem) {
+            [$normQty, $dim] = $this->precheckService->normalizeQuantityUnit(
+                (float) $uItem->quantity_applied,
+                (string) ($uItem->unit ?? '')
+            );
+            $slipKey = strtoupper(trim((string) ($uItem->material_export_slip_code ?? '')));
+            $matId = (string) $uItem->material_id;
+            $usedByMat[$matId][$dim] = ($usedByMat[$matId][$dim] ?? 0.0) + $normQty;
+            if ($slipKey !== '') {
+                $usedBySlipAndMat[$slipKey.'|'.$matId][$dim] = ($usedBySlipAndMat[$slipKey.'|'.$matId][$dim] ?? 0.0) + $normQty;
+            }
+        }
+
+        $today = now()->startOfDay();
+        $result = [];
+
+        foreach ($lines as $line) {
+            $issue = $line->stockIssue;
+            $mat = $line->material;
+            if (!$issue || !$mat) {
+                continue;
+            }
+
+            $safety = is_array($mat->safety_information) ? $mat->safety_information : [];
+            $conv = (float) ($mat->conversion_factor ?? 1.0);
+            $issuedQty = (float) $line->quantity;
+
+            // Compute usage quantity in base ml / g if possible
+            if ($conv > 1.0 && !empty($mat->usage_unit)) {
+                $rawUsageQty = $issuedQty * $conv;
+                $rawUsageUnit = (string) $mat->usage_unit;
+                [$issuedBaseQty, $baseDim, $baseUnit] = $this->precheckService->normalizeQuantityUnit($rawUsageQty, $rawUsageUnit);
+            } else {
+                [$issuedBaseQty, $baseDim, $baseUnit] = $this->precheckService->normalizeQuantityUnit($issuedQty, (string) ($mat->unit ?? ''));
+            }
+
+            $slipCode = (string) ($issue->issue_number ?? $issue->issue_code ?? '');
+            $slipKey = strtoupper(trim($slipCode)).'|'.$mat->id;
+            $usedBaseQty = $usedBySlipAndMat[$slipKey][$baseDim]
+                ?? $usedByMat[$mat->id][$baseDim]
+                ?? 0.0;
+            $remainingBaseQty = max(0.0, round($issuedBaseQty - $usedBaseQty, 2));
+
+            // Resolve batch + expiry
+            $matBatches = $batchesByMat->get($mat->id, collect());
+            $batch = null;
+            if (!empty($line->batch_code)) {
+                $batch = $matBatches->first(fn ($b) => strcasecmp((string) $b->batch_number, (string) $line->batch_code) === 0);
+            }
+            if (!$batch) {
+                $batch = $matBatches->first(fn ($b) => (float) $b->quantity > 0 && ($b->expired_at === null || $b->expired_at->gte($today)))
+                    ?? $matBatches->first(fn ($b) => (float) $b->quantity > 0)
+                    ?? $matBatches->first();
+            }
+
+            $batchNumber = $line->batch_code ?: ($batch?->batch_number ?? null);
+            $expiredAt = $batch?->expired_at?->format('Y-m-d')
+                ?? (isset($safety['expiry_date']) && is_string($safety['expiry_date']) ? $safety['expiry_date'] : null);
+            $daysUntilExpiry = $expiredAt ? (int) $today->diffInDays(Carbon::parse($expiredAt)->startOfDay(), false) : null;
+            $isExpired = $daysUntilExpiry !== null && $daysUntilExpiry < 0;
+
+            $result[] = [
+                'issue_id' => $issue->id,
+                'issue_code' => $slipCode,
+                'issue_date' => $issue->issue_date ? Carbon::parse($issue->issue_date)->format('Y-m-d') : null,
+                'member_id' => $issue->member_id,
+                'crop_season_id' => $issue->crop_season_id,
+                'material_id' => $mat->id,
+                'material_sku' => $mat->sku,
+                'material_name' => $mat->name,
+                'material_category' => $mat->category,
+                'unit' => $mat->unit,
+                'usage_unit' => $baseUnit,
+                'conversion_factor' => $conv,
+                'batch_id' => $batch?->id,
+                'batch_number' => $batchNumber,
+                'expired_at' => $expiredAt,
+                'days_until_expiry' => $daysUntilExpiry,
+                'is_expired' => $isExpired,
+                'issued_quantity' => round($issuedQty, 4),
+                'issued_usage_quantity' => round($issuedBaseQty, 2),
+                'used_usage_quantity' => round($usedBaseQty, 2),
+                'remaining_usage_quantity' => $remainingBaseQty,
+                'active_ingredient_id' => $mat->active_ingredient_id,
+                'active_ingredient' => $safety['active_ingredient'] ?? null,
+                'phi_days' => isset($safety['phi_days']) ? (int) $safety['phi_days'] : 0,
+                'formulation' => $safety['formulation'] ?? null,
+                'dosage' => $safety['dosage'] ?? null,
+                'regulatory_status' => $mat->regulatory_status ?? 'COMPLIANT',
+                'is_biocontrol_agent' => (bool) ($safety['is_biocontrol_agent'] ?? false),
+            ];
+        }
+
+        return array_values($result);
     }
 }

@@ -1,234 +1,414 @@
-import React, { useState } from 'react';
-import { History, Search, Download, Filter, ShieldCheck } from 'lucide-react';
-import { Button } from '@/components/ui/Button';
-import { useQuery } from '@tanstack/react-query';
-import { auditApi, AuditLogItem } from '@/services/auditApi';
-import { Pagination } from '@/components/ui/Pagination';
-import { exportToExcel } from '@/utils/exportUtils';
+import React, { useState, useCallback } from 'react';
+import {
+  History,
+  ShieldCheck,
+  GitBranch,
+  FileText,
+  Printer,
+  FileSpreadsheet,
+  RefreshCw,
+  Loader2,
+  Building2,
+} from 'lucide-react';
+import { AuditLogItem } from '@/services/auditApi';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { exportSheetsToExcel } from '@/utils/exportUtils';
+import { formatDateTime, getVietnamDateString } from '@/utils/formatters';
 import { useToast } from '@/components/ui/ToastNotification';
 
+import { useAuditLogsData } from '../hooks/useAuditLogsData';
+import {
+  getActionLabel,
+  getEntityTypeLabel,
+  getModuleMeta,
+  SEVERITY_META,
+} from '../utils/auditDictionaries';
+import { AuditComplianceRibbon } from '../components/audit/AuditComplianceRibbon';
+import { AuditFilterBar } from '../components/audit/AuditFilterBar';
+import { AuditLogTable } from '../components/audit/AuditLogTable';
+import {
+  AuditEntityTracerTab,
+  EntityTraceTarget,
+} from '../components/audit/AuditEntityTracerTab';
+import { AuditIntegrityAndExtractTab } from '../components/audit/AuditIntegrityAndExtractTab';
+import { AuditExtractPrintModal } from '../components/audit/AuditExtractPrintModal';
 import { AuditLogDrawer } from '../components/drawer/AuditLogDrawer';
 import { VerifyChainModal } from '../components/VerifyChainModal';
 
+type AuditWorkspaceTab = 'ledger' | 'tracer' | 'integrity';
+
 export const AuditPage: React.FC = () => {
   const { showToast } = useToast();
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedEntity, setSelectedEntity] = useState('ALL');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const { activeCooperative } = useTenantContextStore();
+
+  const {
+    filters,
+    hasActiveFilters,
+    activePreset,
+    logs,
+    pagination,
+    isLoadingLogs,
+    isFetchingLogs,
+    logsError,
+    refetchLogs,
+    summary,
+    isLoadingSummary,
+    refetchSummary,
+    verifyResult,
+    isVerifyingChain,
+    verifyError,
+    runHashChainVerification,
+    updateFilter,
+    resetFilters,
+    applyQuickPreset,
+    applyDateRangePreset,
+    filterByRequestId,
+    fetchAllFilteredForExtract,
+  } = useAuditLogsData();
+
+  const [activeTab, setActiveTab] = useState<AuditWorkspaceTab>('ledger');
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
+  const [traceTarget, setTraceTarget] = useState<EntityTraceTarget | null>(null);
   const [verifyModalOpen, setVerifyModalOpen] = useState(false);
+  const [extractModalOpen, setExtractModalOpen] = useState(false);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
 
-  const { data: logs = [], isLoading: loadingLogs } = useQuery({
-    queryKey: ['auditLogs'],
-    queryFn: () => auditApi.getAuditLogs().catch(() => []),
-  });
+  const coopName =
+    activeCooperative?.legal_name || activeCooperative?.display_name || 'Phạm vi Hợp tác xã hiện tại';
 
-  const filteredLogs = logs.filter(log => {
-    const matchesSearch =
-      (log.userName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (log.action || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (log.entityType || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (log.hashSha256 || '').toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesEntity = selectedEntity === 'ALL' || log.entityType === selectedEntity;
-    return matchesSearch && matchesEntity;
-  });
-
-  React.useEffect(() => {
-    setCurrentPage(1);
-  }, [searchTerm, selectedEntity]);
-
-  const handleExportAudit = () => {
-    if (filteredLogs.length === 0) {
-      showToast('Chưa có dữ liệu nhật ký kiểm toán để xuất.', 'info');
-      return;
+  const handleRunVerify = useCallback(async () => {
+    try {
+      const result = await runHashChainVerification();
+      if (result.is_valid) {
+        showToast(
+          `Chuỗi kiểm toán SHA-256 hợp lệ 100% (${result.total_blocks_checked} khối liên tục).`,
+          'success'
+        );
+      } else {
+        showToast(
+          `Cảnh báo: Phát hiện ${result.anomaly_count} điểm bất thường trong chuỗi SHA-256!`,
+          'error'
+        );
+      }
+    } catch {
+      showToast('Không thể thực hiện kiểm định chuỗi SHA-256.', 'error');
     }
-    const exportData = filteredLogs.map((log, idx) => ({
-      STT: idx + 1,
-      'Mã bản ghi': log.id,
-      'Thời gian': log.createdAt,
-      'Người thực hiện': log.userName,
-      'Mã người dùng': log.userId || '',
-      'Hành động': log.action,
-      'Loại thực thể': log.entityType,
-      'Mã thực thể': log.entityId,
-      'Địa chỉ IP': log.ipAddress || '',
-      'Mã băm SHA-256': log.hashSha256 || '',
-    }));
-    exportToExcel(exportData, 'nhat_ky_kiem_toan_sha256', 'AuditLog');
-    showToast('Xuất báo cáo kiểm toán SHA-256 Excel thành công!', 'success');
+  }, [runHashChainVerification, showToast]);
+
+  const handleTraceFromLog = useCallback((log: AuditLogItem) => {
+    if (!log.entityId) return;
+    if (log.entityType === 'OcopApplication') {
+      setTraceTarget({ mode: 'ocop', entityType: log.entityType, entityId: log.entityId });
+    } else if (log.entityType === 'Member') {
+      setTraceTarget({ mode: 'member', entityType: log.entityType, entityId: log.entityId });
+    } else {
+      setTraceTarget({ mode: 'entity', entityType: log.entityType, entityId: log.entityId });
+    }
+    setSelectedLog(null);
+    setActiveTab('tracer');
+  }, []);
+
+  const handleQuickExportExcel = useCallback(async () => {
+    try {
+      setIsExportingExcel(true);
+      const items = await fetchAllFilteredForExtract(500);
+      if (items.length === 0) {
+        showToast('Không có dữ liệu nhật ký kiểm toán phù hợp để xuất Excel.', 'info');
+        return;
+      }
+
+      const rows: any[][] = [
+        ['NHẬT KÝ KIỂM TOÁN HỆ THỐNG HTX-OCOP (SHA-256)'],
+        ['Hợp tác xã', coopName],
+        ['Tổng bản ghi xuất', items.length],
+        [],
+        [
+          'STT',
+          'Thời gian',
+          'Mức độ',
+          'Phân hệ',
+          'Người thực hiện',
+          'Tên đăng nhập',
+          'Hành động',
+          'Mã hành động',
+          'Loại đối tượng',
+          'Mã đối tượng',
+          'IP nguồn',
+          'Request ID',
+          'Prev Hash',
+          'Current Hash (SHA-256)',
+        ],
+        ...items.map((log, idx) => [
+          idx + 1,
+          formatDateTime(log.rawCreatedAt || log.createdAt),
+          SEVERITY_META[log.severity]?.label || log.severity,
+          getModuleMeta(log.module).label,
+          log.userName,
+          log.actorUsername || '',
+          getActionLabel(log.action, log.entityType),
+          log.action,
+          getEntityTypeLabel(log.entityType),
+          log.entityId || '',
+          log.ipAddress || '',
+          log.requestId || '',
+          log.prevHash || '',
+          log.hashSha256 || '',
+        ]),
+      ];
+
+      await exportSheetsToExcel(
+        [
+          {
+            name: 'NhatKyKiemToan',
+            rows,
+            colWidths: [6, 20, 18, 18, 22, 16, 28, 26, 22, 24, 15, 22, 36, 48],
+          },
+        ],
+        `nhat_ky_kiem_toan_sha256_${getVietnamDateString()}.xlsx`
+      );
+      showToast(`Đã xuất ${items.length} bản ghi kiểm toán ra tệp Excel (.xlsx).`, 'success');
+    } catch (err: any) {
+      showToast(
+        err?.response?.data?.message || 'Không thể xuất tệp Excel nhật ký kiểm toán.',
+        'error'
+      );
+    } finally {
+      setIsExportingExcel(false);
+    }
+  }, [fetchAllFilteredForExtract, coopName, showToast]);
+
+  const handleRefreshAll = () => {
+    refetchLogs();
+    refetchSummary();
   };
 
-  const paginatedLogs = React.useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filteredLogs.slice(start, start + pageSize);
-  }, [filteredLogs, currentPage, pageSize]);
-
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-8 animate-in fade-in duration-500 font-sans">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 bg-slate-800 rounded-3xl p-8 text-white shadow-xl shadow-slate-800/20">
-        <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-white/10 backdrop-blur-md rounded-2xl">
-              <History className="w-8 h-8 text-white" />
+    <div className="p-6 lg:p-8 max-w-7xl mx-auto space-y-6 animate-in fade-in duration-300 font-sans">
+      {/* Header Banner */}
+      <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl p-6 lg:p-7 text-white shadow-lg border border-slate-700/60">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 font-bold">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                Chuỗi bất biến SHA-256 • FIPS 180-4
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-slate-200 border border-white/15 font-semibold">
+                <Building2 className="w-3.5 h-3.5 text-sky-300" />
+                {coopName}
+              </span>
             </div>
-            <h1 className="text-3xl font-bold tracking-tight">Nhật ký Hệ thống Audit Trail (SHA-256)</h1>
-          </div>
-          <p className="text-slate-300 text-lg max-w-2xl leading-relaxed">
-            Truy vết toàn bộ lịch sử chỉnh sửa dữ liệu, duyệt minh chứng và thay đổi phân quyền người dùng bảo mật nối chuỗi.
-          </p>
-        </div>
 
-        <div className="flex flex-wrap gap-3">
-          <button
-            type="button"
-            onClick={() => setVerifyModalOpen(true)}
-            className="flex items-center gap-2 px-5 py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl font-bold shadow-sm transition-all cursor-pointer"
-          >
-            <ShieldCheck className="w-5 h-5" />
-            <span>Kiểm tra toàn vẹn chuỗi Hash</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportAudit}
-            className="flex items-center gap-2 px-6 py-3.5 bg-white/10 text-white hover:bg-white/20 rounded-2xl font-bold shadow-sm transition-all cursor-pointer"
-          >
-            <Download className="w-5 h-5" />
-            <span>Xuất báo cáo Audit</span>
-          </button>
+            <div className="flex items-center gap-3">
+              <div className="p-2.5 bg-white/10 backdrop-blur-md rounded-2xl border border-white/10 shrink-0">
+                <History className="w-7 h-7 text-emerald-400" />
+              </div>
+              <div>
+                <h1 className="text-2xl lg:text-3xl font-black tracking-tight">
+                  Trung tâm Kiểm toán & Giám sát Toàn vẹn Dữ liệu
+                </h1>
+                <p className="text-slate-300 text-xs lg:text-sm max-w-3xl mt-1 leading-relaxed">
+                  Bảo chứng chống chối bỏ cho tài chính (TT 71/2024/TT-BTC), hồ sơ OCOP (QĐ 148 & 1489/QĐ-TTg), nhật ký canh tác VietGAP (TCVN 12850:2019) và kiểm soát cô lập đa HTX.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Primary Actions */}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleRefreshAll}
+              disabled={isFetchingLogs}
+              aria-label="Làm mới dữ liệu kiểm toán"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${isFetchingLogs ? 'animate-spin' : ''}`} />
+              Làm mới
+            </button>
+            <button
+              type="button"
+              onClick={() => setVerifyModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm transition cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              Kiểm định SHA-256
+            </button>
+            <button
+              type="button"
+              onClick={() => setExtractModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white text-slate-900 hover:bg-slate-100 text-xs font-bold shadow-sm transition cursor-pointer"
+            >
+              <Printer className="w-4 h-4 text-emerald-700" />
+              Trích lục A4 / PDF
+            </button>
+            <button
+              type="button"
+              onClick={handleQuickExportExcel}
+              disabled={isExportingExcel}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-bold transition cursor-pointer disabled:opacity-50"
+            >
+              {isExportingExcel ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileSpreadsheet className="w-4 h-4 text-emerald-300" />
+              )}
+              Xuất Excel
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Main Content */}
+      {/* Compliance & Integrity Ribbon */}
+      <AuditComplianceRibbon
+        summary={summary}
+        isLoading={isLoadingSummary}
+        verifyResult={verifyResult}
+        isVerifying={isVerifyingChain}
+        onRunVerify={handleRunVerify}
+        activeSeverity={filters.severity}
+        onSelectSeverity={(sev) => {
+          updateFilter('severity', sev);
+          setActiveTab('ledger');
+        }}
+      />
+
+      {/* Main 3-Tab Workspace Container */}
       <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
-        {/* Toolbar */}
-        <div className="p-4 border-b border-slate-100 flex flex-col md:flex-row gap-4 justify-between items-center bg-slate-50/50">
-          <div className="relative w-full md:w-96">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5" />
-            <input
-              type="text"
-              placeholder="Tìm kiếm người thực hiện, hành động..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-11 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-500/20 focus:border-slate-500 transition-all text-sm"
-            />
-          </div>
-          <div className="flex items-center gap-2 self-stretch md:self-auto">
-            <div className="flex items-center gap-1.5 text-xs text-slate-500 font-bold shrink-0">
-              <Filter className="w-4 h-4 text-emerald-600" />
-              <span>Phân loại:</span>
-            </div>
-            <select
-              value={selectedEntity}
-              onChange={(e) => setSelectedEntity(e.target.value)}
-              className="h-10 px-3 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-slate-500/20"
+        {/* Workspace Tabs Header */}
+        <div className="px-4 pt-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-1 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => setActiveTab('ledger')}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-extrabold border-b-2 transition cursor-pointer whitespace-nowrap ${
+                activeTab === 'ledger'
+                  ? 'border-emerald-600 text-emerald-800 bg-white rounded-t-xl'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
             >
-              <option value="ALL">Tất cả thực thể</option>
-              <option value="Member">Xã viên (Member)</option>
-              <option value="OcopApplication">Hồ sơ OCOP (OcopApplication)</option>
-              <option value="FinalDecision">Quyết định OCOP (FinalDecision)</option>
-              <option value="CashTransaction">Sổ quỹ tiền mặt (CashTransaction)</option>
-              <option value="Material">Vật tư kho (Material)</option>
-              <option value="FarmPlot">Thửa đất (FarmPlot)</option>
-              <option value="GeneratedDocument">Tài liệu sinh số (GeneratedDocument)</option>
-              <option value="SystemSetting">Cấu hình hệ thống (SystemSetting)</option>
-            </select>
+              <History className="w-4 h-4" />
+              Sổ cái Sự kiện Kiểm toán
+              <span className="px-1.5 py-0.25 rounded-full bg-slate-100 text-slate-700 font-mono text-[10.5px]">
+                {pagination.total.toLocaleString('vi-VN')}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('tracer')}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-extrabold border-b-2 transition cursor-pointer whitespace-nowrap ${
+                activeTab === 'tracer'
+                  ? 'border-emerald-600 text-emerald-800 bg-white rounded-t-xl'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <GitBranch className="w-4 h-4" />
+              Truy vết Vòng đời Đối tượng
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('integrity')}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-extrabold border-b-2 transition cursor-pointer whitespace-nowrap ${
+                activeTab === 'integrity'
+                  ? 'border-emerald-600 text-emerald-800 bg-white rounded-t-xl'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <FileText className="w-4 h-4" />
+              Kiểm định SHA-256 & Trích lục
+            </button>
           </div>
         </div>
 
-        {/* Table */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500 font-bold bg-slate-100">
-                <th className="py-3 px-6">Thời gian</th>
-                <th className="py-3 px-6">Người thực hiện</th>
-                <th className="py-3 px-6">Hành động</th>
-                <th className="py-3 px-6">Thực thể / Loại dữ liệu</th>
-                <th className="py-3 px-6">Mã Băm Hash SHA-256</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loadingLogs ? (
-                <tr>
-                  <td colSpan={5} className="py-14 text-center text-slate-400">
-                    <div className="inline-block animate-spin rounded-full h-7 w-7 border-2 border-emerald-600 border-t-transparent mb-2" />
-                    <p className="font-semibold text-xs text-slate-600">Đang tải nhật ký kiểm toán hệ thống...</p>
-                  </td>
-                </tr>
-              ) : paginatedLogs.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-12 text-center text-slate-500 text-xs">
-                    Không tìm thấy nhật ký hệ thống nào phù hợp.
-                  </td>
-                </tr>
-              ) : (
-                paginatedLogs.map((log) => {
-                  const isSelected = selectedLog?.id === log.id;
-                  return (
-                    <tr
-                      key={log.id}
-                      onClick={() => setSelectedLog(log)}
-                      className={`transition-colors cursor-pointer ${
-                        isSelected ? 'bg-emerald-50/80 font-medium' : 'hover:bg-slate-50'
-                      }`}
-                    >
-                      <td className="py-4 px-6 font-mono text-xs text-slate-500">
-                        {log.createdAt}
-                      </td>
-                      <td className="py-4 px-6 font-bold text-slate-800">
-                        {log.userName}
-                      </td>
-                      <td className="py-4 px-6">
-                        <span className="font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-md text-xs border border-emerald-200">
-                          {log.action}
-                        </span>
-                      </td>
-                      <td className="py-4 px-6 font-medium text-slate-700">
-                        {log.entityType}
-                      </td>
-                      <td className="py-4 px-6 font-mono text-[11px] text-slate-500 truncate max-w-[200px]" title={log.hashSha256}>
-                        {log.hashSha256 || 'SHA256-AUTHENTICATED'}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-        {filteredLogs.length > 0 && (
-          <div className="p-4 border-t border-slate-100 bg-white">
-            <Pagination
-              currentPage={currentPage}
-              totalItems={filteredLogs.length}
-              pageSize={pageSize}
-              onPageChange={setCurrentPage}
-              onPageSizeChange={(newSize) => {
-                setPageSize(newSize);
-                setCurrentPage(1);
-              }}
-              pageSizeOptions={[5, 10, 20, 50]}
+        {/* Tab 1: Forensic Audit Ledger */}
+        {activeTab === 'ledger' && (
+          <>
+            <AuditFilterBar
+              filters={filters}
+              activePreset={activePreset}
+              hasActiveFilters={hasActiveFilters}
+              summary={summary}
+              onUpdateFilter={updateFilter}
+              onApplyPreset={applyQuickPreset}
+              onApplyDatePreset={applyDateRangePreset}
+              onReset={resetFilters}
             />
-          </div>
+
+            <AuditLogTable
+              logs={logs}
+              pagination={pagination}
+              isLoading={isLoadingLogs}
+              isFetching={isFetchingLogs}
+              error={logsError}
+              hasActiveFilters={hasActiveFilters}
+              selectedLogId={selectedLog?.id}
+              onSelectLog={setSelectedLog}
+              onTraceEntity={handleTraceFromLog}
+              onPageChange={(page) => updateFilter('page', page)}
+              onPageSizeChange={(size) => updateFilter('pageSize', size)}
+              onRetry={() => refetchLogs()}
+              onResetFilters={resetFilters}
+            />
+          </>
+        )}
+
+        {/* Tab 2: Entity Lifecycle Tracer */}
+        {activeTab === 'tracer' && (
+          <AuditEntityTracerTab
+            initialTarget={traceTarget}
+            availableEntityTypes={summary?.facets?.entity_types ?? []}
+            onSelectLog={setSelectedLog}
+          />
+        )}
+
+        {/* Tab 3: Integrity & Audit Extract */}
+        {activeTab === 'integrity' && (
+          <AuditIntegrityAndExtractTab
+            summary={summary}
+            verifyResult={verifyResult}
+            isVerifying={isVerifyingChain}
+            verifyError={verifyError}
+            onRunVerify={handleRunVerify}
+            onOpenExtractModal={() => setExtractModalOpen(true)}
+            onQuickExportExcel={handleQuickExportExcel}
+            isExportingExcel={isExportingExcel}
+            filteredTotal={pagination.total}
+          />
         )}
       </div>
 
-      {/* Audit Log Drawer */}
+      {/* Forensic Detail Drawer */}
       <AuditLogDrawer
         log={selectedLog}
-        isOpen={!!selectedLog}
+        isOpen={Boolean(selectedLog)}
         onClose={() => setSelectedLog(null)}
+        onSelectLog={setSelectedLog}
+        onTraceEntity={handleTraceFromLog}
+        onFilterByRequestId={(reqId) => {
+          filterByRequestId(reqId);
+          setActiveTab('ledger');
+        }}
       />
 
-      {/* Verify Chain Modal */}
+      {/* Quick Verify Chain Modal */}
       <VerifyChainModal
         isOpen={verifyModalOpen}
         onClose={() => setVerifyModalOpen(false)}
         logs={logs}
+        totalBlocks={summary?.total_events ?? pagination.total}
+        initialResult={verifyResult}
+      />
+
+      {/* A4 Audit Extract Print / PDF / Excel Modal */}
+      <AuditExtractPrintModal
+        isOpen={extractModalOpen}
+        onClose={() => setExtractModalOpen(false)}
+        filters={filters}
+        verifyResult={verifyResult}
+        fetchExtractLogs={fetchAllFilteredForExtract}
       />
     </div>
   );
 };
-

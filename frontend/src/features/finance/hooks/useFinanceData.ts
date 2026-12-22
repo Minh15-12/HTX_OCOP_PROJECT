@@ -10,21 +10,25 @@ import {
   HarvestSettlementsQuery,
   JournalQueryParams,
   SettleSeasonPayload,
+  BatchSettleSeasonPayload,
 } from '@/services/financeApi';
 import { getMembersFromApi } from '@/services/memberService';
 import { fetchCropSeasons } from '@/services/cropSeasonApi';
 import { useAuthStore } from '@/stores/authStore';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useToast } from '@/components/ui/ToastNotification';
 
-export type FinanceTab = 'cashbook' | 'debts' | 'settlements' | 'journal' | 'periods';
+export type FinanceTab = 'cashbook' | 'debts' | 'settlements' | 'journal' | 'books' | 'periods';
 
-const VALID_TABS: FinanceTab[] = ['cashbook', 'debts', 'settlements', 'journal', 'periods'];
+const VALID_TABS: FinanceTab[] = ['cashbook', 'debts', 'settlements', 'journal', 'books', 'periods'];
 
 export const useFinanceData = () => {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, hasRole } = useAuthStore();
+  const { user, hasRole, hasPermission } = useAuthStore();
+  const { activeCooperative } = useTenantContextStore();
+  const coopKey = activeCooperative?.id || 'default';
 
   const urlTab = searchParams.get('tab') as FinanceTab | null;
   const initialTab: FinanceTab = urlTab && VALID_TABS.includes(urlTab) ? urlTab : 'cashbook';
@@ -50,16 +54,17 @@ export const useFinanceData = () => {
   // RBAC permissions aligned with backend Gate rules
   const permissions = user?.permissions || [];
   const canManageFinance =
-    hasRole(['HTX_OWNER', 'ACCOUNTANT', 'HTX_ACCOUNTANT', 'SYSTEM_ADMIN']) ||
+    hasRole(['HTX_OWNER', 'HTX_DIRECTOR', 'ACCOUNTANT', 'SYSTEM_ADMIN']) ||
     permissions.includes('FINANCE.CREATE') ||
     permissions.includes('FINANCE.UPDATE');
   const canApproveFinance =
-    hasRole(['HTX_OWNER', 'BOARD_OF_CONTROL', 'SYSTEM_ADMIN']) ||
+    (!hasRole(['SYSTEM_ADMIN']) && hasRole(['HTX_OWNER', 'HTX_DIRECTOR'])) ||
     permissions.includes('FINANCE.TRANSACTION.APPROVE');
   const canClosePeriod =
-    hasRole(['HTX_OWNER', 'ACCOUNTANT', 'HTX_ACCOUNTANT', 'SYSTEM_ADMIN']) ||
+    hasRole(['HTX_OWNER', 'HTX_DIRECTOR', 'ACCOUNTANT', 'SYSTEM_ADMIN']) ||
     permissions.includes('FINANCE.UPDATE') ||
     permissions.includes('FINANCE.TRANSACTION.APPROVE');
+  const canReopenPeriod = hasRole(['HTX_OWNER', 'SYSTEM_ADMIN']);
 
   // Filter states per tab
   const [cashFilters, setCashFilters] = useState<CashTransactionsQuery>({
@@ -82,6 +87,7 @@ export const useFinanceData = () => {
     year: '',
     date_from: '',
     date_to: '',
+    as_of_date: '',
   });
 
   const [settlementFilters, setSettlementFilters] = useState<HarvestSettlementsQuery>({
@@ -105,48 +111,50 @@ export const useFinanceData = () => {
 
   // Queries (truthful errors, no silent mock fallback)
   const cashbookQuery = useQuery({
-    queryKey: ['cashTransactions', cashFilters],
+    queryKey: ['cashTransactions', coopKey, cashFilters],
     queryFn: () => financeApi.getCashTransactionsWithMeta(cashFilters),
   });
 
   const debtsQuery = useQuery({
-    queryKey: ['receivablePayables', debtFilters],
+    queryKey: ['receivablePayables', coopKey, debtFilters],
     queryFn: () => financeApi.getReceivablePayables(debtFilters),
   });
 
   const agingSummaryQuery = useQuery({
-    queryKey: ['debtAgingSummary', debtFilters],
+    queryKey: ['debtAgingSummary', coopKey, debtFilters],
     queryFn: () => financeApi.getDebtAgingSummary(debtFilters),
   });
 
   const settlementsQuery = useQuery({
-    queryKey: ['harvestSettlements', settlementFilters],
+    queryKey: ['harvestSettlements', coopKey, settlementFilters],
     queryFn: () => financeApi.getHarvestSettlements(settlementFilters),
   });
 
   const periodsQuery = useQuery({
-    queryKey: ['accountingPeriods'],
+    queryKey: ['accountingPeriods', coopKey],
     queryFn: () => financeApi.getAccountingPeriods(),
   });
 
   const journalQuery = useQuery({
-    queryKey: ['journalEntries', journalFilters],
+    queryKey: ['journalEntries', coopKey, journalFilters],
     queryFn: () => financeApi.getJournalEntries(journalFilters),
     enabled: activeTab === 'journal',
   });
 
   const membersQuery = useQuery({
-    queryKey: ['members'],
+    queryKey: ['members', coopKey],
     queryFn: () => getMembersFromApi(),
+    enabled: hasPermission('MEMBER.READ'),
   });
 
   const seasonsQuery = useQuery({
-    queryKey: ['cropSeasons'],
+    queryKey: ['cropSeasons', coopKey],
     queryFn: () => fetchCropSeasons(),
+    enabled: hasPermission('AGRICULTURE.READ'),
   });
 
   const kpisQuery = useQuery({
-    queryKey: ['financeKpis'],
+    queryKey: ['financeKpis', coopKey],
     queryFn: () => financeApi.getFinanceKpis(),
   });
 
@@ -163,6 +171,7 @@ export const useFinanceData = () => {
     queryClient.invalidateQueries({ queryKey: ['members'] });
     queryClient.invalidateQueries({ queryKey: ['journalEntries'] });
     queryClient.invalidateQueries({ queryKey: ['accountingPeriods'] });
+    queryClient.invalidateQueries({ queryKey: ['accountingBooks'] });
   };
 
   // Mutations
@@ -250,6 +259,24 @@ export const useFinanceData = () => {
     },
   });
 
+  const settleSeasonBatchMutation = useMutation({
+    mutationFn: (payload: BatchSettleSeasonPayload) => financeApi.settleSeasonBatch(payload),
+    onSuccess: (res) => {
+      invalidateFinance();
+      const ok = res.totals.succeeded_count;
+      const fail = res.totals.failed_count;
+      showToast(
+        fail > 0
+          ? `Quyết toán hàng loạt: ${ok} thành công, ${fail} chưa thể chốt (Thực chi: ${Number(res.totals.net_payout || 0).toLocaleString('vi-VN')} ₫)`
+          : `Quyết toán hàng loạt thành công ${ok} xã viên! Tổng thực chi: ${Number(res.totals.net_payout || 0).toLocaleString('vi-VN')} ₫`,
+        fail > 0 ? 'info' : 'success'
+      );
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Lỗi quyết toán hàng loạt mùa vụ', 'error');
+    },
+  });
+
   const openPeriodMutation = useMutation({
     mutationFn: (payload: { period_code: string; start_date: string; end_date: string }) =>
       financeApi.createAccountingPeriod(payload),
@@ -266,10 +293,55 @@ export const useFinanceData = () => {
     mutationFn: (id: string) => financeApi.closeAccountingPeriod(id),
     onSuccess: (period) => {
       invalidateFinance();
-      showToast(`Đã khóa sổ kỳ kế toán [${period.period_code}]`, 'success');
+      queryClient.invalidateQueries({ queryKey: ['financialStatements'] });
+      showToast(`Đã khóa sổ và niêm phong SHA-256 kỳ kế toán [${period.period_code}]`, 'success');
     },
     onError: (err: any) => {
       showToast(err?.response?.data?.message || err?.message || 'Không thể khóa kỳ kế toán', 'error');
+    },
+  });
+
+  const reopenPeriodMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      financeApi.reopenAccountingPeriod(id, reason),
+    onSuccess: (period) => {
+      invalidateFinance();
+      queryClient.invalidateQueries({ queryKey: ['financialStatements'] });
+      showToast(`Đã mở khóa khẩn cấp kỳ kế toán [${period.period_code}] và ghi Audit Log`, 'success');
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể mở khóa kỳ kế toán', 'error');
+    },
+  });
+
+  const yearEndCloseMutation = useMutation({
+    mutationFn: (year: number) => financeApi.executeYearEndClose(year),
+    onSuccess: (res) => {
+      invalidateFinance();
+      queryClient.invalidateQueries({ queryKey: ['financialStatements'] });
+      showToast(
+        res.already_closed
+          ? `Năm tài chính ${res.financial_year} đã có bút toán kết chuyển [${res.entry_number}]`
+          : `Đã kết chuyển cuối năm ${res.financial_year} (${res.entry_number}) — Thặng dư: ${Number(res.net_surplus_transferred || 0).toLocaleString('vi-VN')} ₫`,
+        'success'
+      );
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể thực hiện kết chuyển cuối năm', 'error');
+    },
+  });
+
+  const archivePeriodMutation = useMutation({
+    mutationFn: (id: string) => financeApi.archiveAccountingPeriod(id),
+    onSuccess: (res) => {
+      invalidateFinance();
+      showToast(
+        `Đã đóng gói lưu trữ kỳ [${res.period_code}] lên kho ${res.archive_disk.toUpperCase()} (SHA-256: ${res.archive_hash.slice(0, 10)}...)`,
+        'success'
+      );
+    },
+    onError: (err: any) => {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể đóng gói lưu trữ sổ sách', 'error');
     },
   });
 
@@ -296,6 +368,7 @@ export const useFinanceData = () => {
     canManageFinance,
     canApproveFinance,
     canClosePeriod,
+    canReopenPeriod,
     cashFilters,
     setCashFilters,
     debtFilters,
@@ -320,8 +393,12 @@ export const useFinanceData = () => {
     createDebtMutation,
     settleDebtMutation,
     settleSeasonMutation,
+    settleSeasonBatchMutation,
     openPeriodMutation,
     closePeriodMutation,
+    reopenPeriodMutation,
+    yearEndCloseMutation,
+    archivePeriodMutation,
     jumpToPeriodInCashbook,
     invalidateFinance,
   };

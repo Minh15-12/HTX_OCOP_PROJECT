@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class DatabaseSchemaTest extends TestCase
@@ -43,9 +44,9 @@ class DatabaseSchemaTest extends TestCase
             'stock_count_lines',
             'cash_transactions',
             'receivable_payables',
-            'settlements',
+            'debt_settlements',
             'surplus_distribution_plans',
-            'surplus_distribution_items',
+            'surplus_distribution_allocations',
             'council_levels',
             'criteria_versions',
             'criteria_groups',
@@ -72,7 +73,9 @@ class DatabaseSchemaTest extends TestCase
             'generated_documents',
         ];
 
-        // Assert 61 core tables are specified in the migration contract
+        // Assert 61 core tables are specified in the migration contract and actually migrated
         $this->assertCount(61, $tables);
+        $missing = array_values(array_filter($tables, fn (string $table) => !Schema::hasTable($table)));
+        $this->assertSame([], $missing, 'Missing migrated tables: '.implode(', ', $missing));
     }
 }

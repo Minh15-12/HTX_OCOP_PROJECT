@@ -1,54 +1,38 @@
-import React, { useEffect } from 'react';
+import React, { useId } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '@/utils/cn';
-
-let openModalCount = 0;
-let previousOverflow: string | null = null;
+import { useDialogA11y } from './useDialogA11y';
 
 export interface ModalProps {
   isOpen: boolean;
   onClose: () => void;
   title?: React.ReactNode;
+  ariaLabel?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
   size?: 'sm' | 'md' | 'lg' | 'xl';
   className?: string;
+  closeOnEscape?: boolean;
+  closeOnBackdropClick?: boolean;
+  showCloseButton?: boolean;
 }
 
 export const Modal: React.FC<ModalProps> = ({
   isOpen,
   onClose,
   title,
+  ariaLabel,
   children,
   footer,
   size = 'md',
   className,
+  closeOnEscape = true,
+  closeOnBackdropClick = true,
+  showCloseButton = true,
 }) => {
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-
-    if (openModalCount === 0) {
-      previousOverflow = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
-    }
-    openModalCount += 1;
-    window.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      openModalCount = Math.max(0, openModalCount - 1);
-      if (openModalCount === 0) {
-        document.body.style.overflow = previousOverflow || '';
-        previousOverflow = null;
-      }
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen, onClose]);
+  const titleId = useId();
+  const dialogRef = useDialogA11y({ isOpen, onClose, closeOnEscape });
 
   if (!isOpen) return null;
 
@@ -59,18 +43,25 @@ export const Modal: React.FC<ModalProps> = ({
     xl: 'max-w-4xl',
   };
 
-  return (
+  const modalContent = (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity animate-fade-in"
-        onClick={onClose}
+        onClick={closeOnBackdropClick ? onClose : undefined}
+        aria-hidden="true"
       />
 
       {/* Modal Dialog Content */}
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        aria-label={!title ? ariaLabel || 'Hộp thoại' : undefined}
+        tabIndex={-1}
         className={cn(
-          'relative w-full rounded-xl bg-white shadow-2xl transition-all z-10 overflow-hidden flex flex-col max-h-[90vh]',
+          'relative w-full rounded-xl bg-white shadow-2xl transition-all z-10 overflow-hidden flex flex-col max-h-[90vh] focus:outline-none',
           sizes[size],
           className
         )}
@@ -78,13 +69,19 @@ export const Modal: React.FC<ModalProps> = ({
         {/* Header */}
         {title && (
           <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
-            <h3 className="text-lg font-bold text-slate-800">{title}</h3>
-            <button
-              onClick={onClose}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
+            <h3 id={titleId} className="text-lg font-bold text-slate-800">
+              {title}
+            </h3>
+            {showCloseButton && (
+              <button
+                type="button"
+                aria-label="Đóng"
+                onClick={onClose}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            )}
           </div>
         )}
 
@@ -100,4 +97,8 @@ export const Modal: React.FC<ModalProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 };

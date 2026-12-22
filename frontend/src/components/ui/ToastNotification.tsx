@@ -38,7 +38,12 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     <ToastContext.Provider value={{ showToast, removeToast }}>
       {children}
       {/* Toast Render Container */}
-      <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none">
+      <div
+        role="region"
+        aria-label="Thông báo hệ thống"
+        aria-live="polite"
+        className="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 max-w-sm w-full pointer-events-none"
+      >
         {toasts.map((toast) => (
           <ToastItem key={toast.id} toast={toast} onClose={() => removeToast(toast.id)} />
         ))}
@@ -79,6 +84,7 @@ const ToastItem: React.FC<{ toast: ToastMessage; onClose: () => void }> = ({ toa
 
   return (
     <div
+      role={normalizedType === 'error' ? 'alert' : 'status'}
       className={cn(
         'pointer-events-auto flex items-start gap-3 rounded-xl border p-4 shadow-lg transition-all animate-bounce-in',
         config.bg
@@ -90,8 +96,10 @@ const ToastItem: React.FC<{ toast: ToastMessage; onClose: () => void }> = ({ toa
         <p className="leading-snug font-medium">{toast.message}</p>
       </div>
       <button
+        type="button"
+        aria-label="Đóng thông báo"
         onClick={onClose}
-        className="text-slate-400 hover:text-slate-700 transition-colors p-0.5 rounded"
+        className="text-slate-400 hover:text-slate-700 transition-colors p-0.5 rounded cursor-pointer"
       >
         <X className="w-4 h-4" />
       </button>

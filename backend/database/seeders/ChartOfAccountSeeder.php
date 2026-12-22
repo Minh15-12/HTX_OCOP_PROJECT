@@ -28,6 +28,7 @@ class ChartOfAccountSeeder extends Seeder
             ['account_code' => '511', 'account_name' => 'Doanh thu bán hàng và cung cấp dịch vụ', 'account_type' => 'REVENUE', 'normal_balance' => 'CREDIT', 'is_off_balance' => false, 'track_member' => false, 'track_internal_external' => true],
             ['account_code' => '632', 'account_name' => 'Giá vốn hàng bán & vật tư xuất dùng', 'account_type' => 'EXPENSE', 'normal_balance' => 'DEBIT', 'is_off_balance' => false, 'track_member' => false, 'track_internal_external' => true],
             ['account_code' => '642', 'account_name' => 'Chi phí quản lý & vận hành HTX', 'account_type' => 'EXPENSE', 'normal_balance' => 'DEBIT', 'is_off_balance' => false, 'track_member' => false, 'track_internal_external' => true],
+            ['account_code' => '911', 'account_name' => 'Xác định kết quả hoạt động', 'account_type' => 'CLOSING', 'normal_balance' => 'CREDIT', 'is_off_balance' => false, 'track_member' => false, 'track_internal_external' => true],
         ];
     }
 

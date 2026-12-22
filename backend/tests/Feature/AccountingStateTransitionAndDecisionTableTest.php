@@ -189,7 +189,8 @@ class AccountingStateTransitionAndDecisionTableTest extends TestCase
 
         $this->actingAs($approver, 'sanctum')
             ->postJson("/api/v1/surplus-distribution-plans/{$planId}/approve")
-            ->assertStatus(400);
+            ->assertStatus(422)
+            ->assertJsonPath('error.code', 'INVALID_PLAN_STATE');
     }
 
     /** TC-KT-04: Decision Table - AuditLog RBAC */

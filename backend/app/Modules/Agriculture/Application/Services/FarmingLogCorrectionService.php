@@ -11,6 +11,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogAmendmentMod
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogItemModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogRevisionModel;
+use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\MemberPlotAssignmentModel;
@@ -163,7 +164,7 @@ class FarmingLogCorrectionService
             }
         }
 
-        $isBackdated = $newActDate->diffInHours(now(), false) > $policy->backdateGraceHours;
+        $isBackdated = max(0.0, $newActDate->copy()->endOfDay()->diffInMinutes(now(), false) / 60.0) > $policy->backdateGraceHours;
         $snapshotBefore = $log->load('items')->toArray();
 
         return DB::transaction(function () use (
@@ -204,9 +205,11 @@ class FarmingLogCorrectionService
                 'application_equipment' => array_key_exists('application_equipment', $payload) ? $payload['application_equipment'] : $log->application_equipment,
                 'pest_target' => array_key_exists('pest_target', $payload) ? $payload['pest_target'] : $log->pest_target,
                 'pest_density' => array_key_exists('pest_density', $payload) ? $payload['pest_density'] : $log->pest_density,
+                'fertigation_method' => array_key_exists('fertigation_method', $payload) ? $payload['fertigation_method'] : $log->fertigation_method,
                 'ec_solution' => array_key_exists('ec_solution', $payload) ? $payload['ec_solution'] : $log->ec_solution,
                 'ec_drain' => array_key_exists('ec_drain', $payload) ? $payload['ec_drain'] : $log->ec_drain,
                 'ph_solution' => array_key_exists('ph_solution', $payload) ? $payload['ph_solution'] : $log->ph_solution,
+                'tank_composition' => array_key_exists('tank_composition', $payload) ? $payload['tank_composition'] : $log->tank_composition,
                 'attachment_reference' => array_key_exists('attachment_reference', $payload) ? $payload['attachment_reference'] : $log->attachment_reference,
                 'is_backdated' => $isBackdated,
                 'compatibility_status' => $compatResult['overall_severity'] ?? 'SAFE',
@@ -223,8 +226,22 @@ class FarmingLogCorrectionService
             $lat = $payload['gps_latitude'] ?? $payload['gps_lat'] ?? null;
             $lng = $payload['gps_longitude'] ?? $payload['gps_lng'] ?? null;
             if ($lat !== null && $lng !== null) {
-                $scalarFields['gps_latitude'] = (float) $lat;
-                $scalarFields['gps_longitude'] = (float) $lng;
+                $newLat = (float) $lat;
+                $newLng = (float) $lng;
+                $scalarFields['gps_latitude'] = $newLat;
+                $scalarFields['gps_longitude'] = $newLng;
+
+                $plot = $log->plot ?: FarmPlotModel::find($log->plot_id);
+                if ($plot) {
+                    $geoCheck = $this->farmingLogService->calculateGpsDistanceToPlot(
+                        $plot,
+                        $newLat,
+                        $newLng,
+                        (float) $policy->gpsToleranceMeters
+                    );
+                    $scalarFields['gps_distance_to_edge_meters'] = $geoCheck['distance'];
+                    $scalarFields['is_gps_verified'] = $geoCheck['verified'];
+                }
             }
             if ($conflictAck) {
                 $scalarFields['conflict_acknowledged_at'] = now();
@@ -278,25 +295,31 @@ class FarmingLogCorrectionService
             }
 
             $attachmentDupSources = [];
+            $attachmentNearDupSources = [];
             if (array_key_exists('attachment_reference', $payload) && is_array($payload['attachment_reference'])) {
                 $log->attachments()->delete();
                 $attRes = $this->attachmentService->processAndStore(
                     $log->id,
                     $coopId,
                     $payload['attachment_reference'],
-                    $log->is_external_purchase ? 'LABEL_PHOTO' : 'FIELD_EVIDENCE'
+                    $log->is_external_purchase ? 'LABEL_PHOTO' : 'FIELD_EVIDENCE',
+                    $policy->phashHammingWarnThreshold
                 );
                 $attachmentDupSources = $attRes['duplicate_sources'] ?? [];
+                $attachmentNearDupSources = $attRes['near_duplicate_sources'] ?? [];
             } else {
                 $attachmentDupSources = $log->attachments()->where('is_duplicate_hash', true)->get()->toArray();
+                $attachmentNearDupSources = $log->attachments()->where('is_near_duplicate_phash', true)->get()->toArray();
             }
 
             $log->load(['items', 'attachments']);
 
             $precheck = $this->precheckService->evaluate($log, $policy, [
                 'duplicate_hashes' => $attachmentDupSources,
+                'near_duplicate_hashes' => $attachmentNearDupSources,
                 'attachment_count' => is_array($log->attachment_reference) ? count($log->attachment_reference) : 0,
                 'has_unknown_material' => (bool) ($compatResult['has_unknown_material'] ?? false),
+                'dose_metrics' => $compatResult['dose_metrics'] ?? [],
             ]);
 
             $log->update([
@@ -688,6 +711,15 @@ class FarmingLogCorrectionService
             'is_external_purchase',
             'water_volume_liters',
             'application_equipment',
+            'fertigation_method',
+            'ec_solution',
+            'ec_drain',
+            'ph_solution',
+            'tank_composition',
+            'pest_target',
+            'pest_density',
+            'biocontrol_agent_name',
+            'biocontrol_release_rate',
             'items',
         ];
 

@@ -8,6 +8,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
 use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
@@ -322,5 +323,130 @@ class OcopEvidenceVaultUpgradeTest extends TestCase
         $report = app(DashboardReportService::class)->getOcopReadiness($this->appA->id);
         $this->assertEquals(0, $report['progress']['evidence_linked_indicators']);
         $this->assertEquals(1, $report['progress']['rejected_evidences_count']);
+    }
+
+    public function test_policy_agnostic_summary_dynamic_checklist_metadata_drift_and_version_renewal(): void
+    {
+        // 1. Upload vault evidence with semantic_tag, legal_reference (outdated TT 24/2017) & custom JSONB metadata
+        $upload = $this->actingAs($this->ownerA)->post('/api/v1/ocop/evidences', [
+            'title' => 'Báo cáo tài chính năm 2024 theo TT 24/2017/TT-BTC',
+            'evidence_type' => 'ACCOUNTING_RECORD',
+            'semantic_tag' => 'ACCOUNTING_REPORT',
+            'legal_reference' => 'TT 24/2017/TT-BTC',
+            'metadata' => json_encode(['fiscal_year' => '2024', 'document_number' => 'BCTC-2024']),
+            'valid_from' => '2024-01-01',
+            'valid_to' => Carbon::today()->addDays(10)->toDateString(),
+            'file' => $this->makeValidPdf('bctc2024.pdf'),
+        ], ['Accept' => 'application/json']);
+
+        $upload->assertStatus(201);
+        $evidenceId = $upload->json('data.id');
+        $upload->assertJsonPath('data.semantic_tag', 'ACCOUNTING_REPORT');
+        $upload->assertJsonPath('data.legal_reference', 'TT 24/2017/TT-BTC');
+        $upload->assertJsonPath('data.metadata.fiscal_year', '2024');
+        $upload->assertJsonPath('data.uploaded_by_name', 'Owner A');
+
+        // 2. Summary returns default 14-item checklist, detects regulatory drift & expiring status
+        $summaryResp = $this->actingAs($this->ownerA)->getJson('/api/v1/ocop/evidences/summary');
+        $summaryResp->assertStatus(200);
+        $summaryResp->assertJsonPath('data.stats.checklist_total_items', 14);
+        $summaryResp->assertJsonPath('data.stats.vault_count', 1);
+        $summaryResp->assertJsonPath('data.stats.expiring_soon_count', 1);
+        $summaryResp->assertJsonPath('data.stats.drift_alert_count', 1);
+
+        // 3. Replace version with updated validity dates & new legal_reference (TT 71/2024/TT-BTC)
+        $newValidTo = Carbon::today()->addYear()->toDateString();
+        $replaceResp = $this->actingAs($this->ownerA)->post("/api/v1/ocop/evidences/{$evidenceId}/versions", [
+            'file' => $this->makeValidPdf('bctc2025.pdf'),
+            'replacement_reason' => 'Cập nhật BCTC theo Thông tư 71/2024/TT-BTC',
+            'valid_from' => Carbon::today()->toDateString(),
+            'valid_to' => $newValidTo,
+            'legal_reference' => 'TT 71/2024/TT-BTC',
+        ], ['Accept' => 'application/json']);
+        $replaceResp->assertStatus(201);
+        $replaceResp->assertJsonPath('data.valid_to', $newValidTo);
+        $replaceResp->assertJsonPath('data.legal_reference', 'TT 71/2024/TT-BTC');
+
+        // 4. Multi-tenant isolation (H2): HTX_OWNER cannot mutate global criteria version schema (403)
+        $versionId = $this->appA->criteria_version_id;
+        $schemaPayload = [
+            'items' => [
+                [
+                    'code' => 'MC_NEW_01_ACCOUNTING',
+                    'stt' => 1,
+                    'label' => 'Hồ sơ kế toán chuẩn mới (TT 71/2024)',
+                    'group' => 'LEGAL',
+                    'mandatory_level' => 'REQUIRED',
+                    'required_semantic_tags' => ['ACCOUNTING_REPORT'],
+                ],
+                [
+                    'code' => 'MC_NEW_02_CARBON',
+                    'stt' => 2,
+                    'label' => 'Chứng nhận Tín chỉ Carbon / ESG (Nghị định mới)',
+                    'group' => 'PROCESS',
+                    'mandatory_level' => 'REQUIRED',
+                    'required_semantic_tags' => ['CARBON_ESG_CERT'],
+                    'extra_fields_schema' => [
+                        ['key' => 'carbon_credit_id', 'label' => 'Mã tín chỉ Carbon', 'type' => 'text', 'required' => true],
+                    ],
+                ],
+            ],
+        ];
+        $this->actingAs($this->ownerA)->putJson(
+            "/api/v1/ocop/criteria-versions/{$versionId}/evidence-checklist-schema",
+            $schemaPayload
+        )->assertStatus(403);
+
+        // Global CRITERIA_ADMIN configures a custom decree checklist schema without code changes
+        $readEvPerm = PermissionModel::firstOrCreate(
+            ['code' => 'OCOP_EVIDENCE.READ'],
+            ['id' => (string) Str::uuid(), 'name' => 'OCOP_EVIDENCE.READ', 'module' => 'OCOP']
+        );
+        $this->ownerA->roles()->first()?->permissions()->syncWithoutDetaching([$readEvPerm->id]);
+        $this->ownerA->unsetRelation('roles');
+
+        $criteriaAdminRole = RoleModel::firstOrCreate(
+            ['code' => 'CRITERIA_ADMIN'],
+            ['id' => (string) Str::uuid(), 'name' => 'Quản trị Bộ tiêu chí OCOP']
+        );
+        $managePerm = PermissionModel::firstOrCreate(
+            ['code' => 'OCOP_CRITERIA.MANAGE'],
+            ['id' => (string) Str::uuid(), 'name' => 'OCOP_CRITERIA.MANAGE', 'module' => 'OCOP']
+        );
+        $criteriaAdminRole->permissions()->syncWithoutDetaching([$managePerm->id]);
+        $criteriaAdmin = UserModel::create([
+            'id' => (string) Str::uuid(),
+            'username' => 'criteria_admin_vault_'.Str::random(4),
+            'email' => 'criteria_vault_'.Str::random(4).'@test.local',
+            'password' => bcrypt('password123'),
+            'full_name' => 'Quản trị Tiêu chí',
+            'cooperative_id' => null,
+            'status' => 'ACTIVE',
+        ]);
+        $criteriaAdmin->roles()->attach($criteriaAdminRole->id);
+
+        $schemaResp = $this->actingAs($criteriaAdmin, 'sanctum')->putJson(
+            "/api/v1/ocop/criteria-versions/{$versionId}/evidence-checklist-schema",
+            $schemaPayload
+        );
+        $schemaResp->assertStatus(200);
+
+        // Summary immediately adapts to the 2-item decree schema & matches existing ACCOUNTING_REPORT evidence by semantic_tag
+        auth()->forgetGuards();
+        $customSummary = $this->actingAs($this->ownerA)
+            ->getJson("/api/v1/ocop/evidences/summary?criteria_version_id={$versionId}");
+        $customSummary->assertStatus(200);
+        $customSummary->assertJsonPath('data.stats.checklist_total_items', 2);
+        $customSummary->assertJsonPath('data.stats.checklist_covered_items', 1);
+        $customSummary->assertJsonPath('data.criteria_version.is_custom_schema', true);
+        $customSummary->assertJsonPath('data.checklist_matrix.0.code', 'MC_NEW_01_ACCOUNTING');
+        $customSummary->assertJsonPath('data.checklist_matrix.0.matched_count', 1);
+        $customSummary->assertJsonPath('data.checklist_matrix.1.code', 'MC_NEW_02_CARBON');
+        $customSummary->assertJsonPath('data.checklist_matrix.1.status', 'MISSING');
+
+        // 5. Cross-tenant isolation on summary?application_id (Tenant Global Scope returns 404 or explicit guard 403)
+        $crossTenantResp = $this->actingAs($this->ownerA)
+            ->getJson("/api/v1/ocop/evidences/summary?application_id={$this->appB->id}");
+        $this->assertTrue(in_array($crossTenantResp->status(), [403, 404], true));
     }
 }

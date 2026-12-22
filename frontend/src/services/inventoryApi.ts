@@ -64,6 +64,15 @@ export const mapApiMaterialToFrontend = (item: any): Material => {
     description: item.description || safety.description || '',
     phiDays: safety.phi_days !== undefined ? Number(safety.phi_days) : undefined,
     activeIngredient: safety.active_ingredient || '',
+    resistanceGroup: safety.resistance_group || '',
+    formulation: safety.formulation || '',
+    dosage: safety.dosage || '',
+    recommendedDoseMin: safety.recommended_dose_min !== undefined && safety.recommended_dose_min !== null ? Number(safety.recommended_dose_min) : null,
+    recommendedDoseMax: safety.recommended_dose_max !== undefined && safety.recommended_dose_max !== null ? Number(safety.recommended_dose_max) : null,
+    doseUnit: safety.dose_unit || '',
+    compatibilityTags: Array.isArray(safety.compatibility_tags) ? safety.compatibility_tags : [],
+    isBiocontrolAgent: Boolean(safety.is_biocontrol_agent),
+    batches: Array.isArray(item.batches) ? item.batches : [],
     rawCategory: item.category || '',
     regulatoryStatus: item.regulatory_status || 'ALLOWED',
     restrictedReason: item.restricted_reason || null,
@@ -154,12 +163,17 @@ export const inventoryApi = {
       account_code: payload.accountCode || (payload.isDurableTool ? '1525' : '1521'),
       is_durable_tool: payload.isDurableTool ?? (payload.category === 'Nông cụ'),
       reorder_threshold: Number(payload.minSafetyStock ?? 0),
+      active_ingredient_id: payload.activeIngredientId || null,
       safety_information: {
         unit_price: Number(payload.unitPrice ?? 0),
         supplier_name: payload.supplierName || '',
         warehouse_name: payload.warehouseName || '',
         expiry_date: payload.expiryDate || null,
         description: payload.description || '',
+        ...(payload.dosage ? { dosage: payload.dosage } : {}),
+        ...(payload.formulation ? { formulation: payload.formulation } : {}),
+        ...(payload.resistanceGroup ? { resistance_group: payload.resistanceGroup } : {}),
+        ...(payload.compatibilityTags && payload.compatibilityTags.length > 0 ? { compatibility_tags: payload.compatibilityTags } : {}),
         ...(payload.phiDays !== undefined ? { phi_days: Number(payload.phiDays) } : {}),
         ...(payload.activeIngredient ? { active_ingredient: payload.activeIngredient } : {}),
       },
@@ -180,6 +194,7 @@ export const inventoryApi = {
     if (payload.accountCode !== undefined) backendPayload.account_code = payload.accountCode;
     if (payload.isDurableTool !== undefined) backendPayload.is_durable_tool = payload.isDurableTool;
     if (payload.minSafetyStock !== undefined) backendPayload.reorder_threshold = Number(payload.minSafetyStock);
+    if (payload.activeIngredientId !== undefined) backendPayload.active_ingredient_id = payload.activeIngredientId || null;
     if (payload.status !== undefined) backendPayload.status = payload.status;
     if (
       payload.unitPrice !== undefined ||
@@ -187,6 +202,10 @@ export const inventoryApi = {
       payload.warehouseName !== undefined ||
       payload.expiryDate !== undefined ||
       payload.description !== undefined ||
+      payload.dosage !== undefined ||
+      payload.formulation !== undefined ||
+      payload.resistanceGroup !== undefined ||
+      payload.compatibilityTags !== undefined ||
       payload.phiDays !== undefined ||
       payload.activeIngredient !== undefined
     ) {
@@ -196,6 +215,10 @@ export const inventoryApi = {
         warehouse_name: payload.warehouseName || '',
         expiry_date: payload.expiryDate || null,
         description: payload.description || '',
+        ...(payload.dosage ? { dosage: payload.dosage } : {}),
+        ...(payload.formulation ? { formulation: payload.formulation } : {}),
+        ...(payload.resistanceGroup ? { resistance_group: payload.resistanceGroup } : {}),
+        ...(payload.compatibilityTags && payload.compatibilityTags.length > 0 ? { compatibility_tags: payload.compatibilityTags } : {}),
         ...(payload.phiDays !== undefined ? { phi_days: Number(payload.phiDays) } : {}),
         ...(payload.activeIngredient ? { active_ingredient: payload.activeIngredient } : {}),
       };
@@ -455,6 +478,7 @@ export const inventoryApi = {
       lines: Array.isArray(c.lines) ? c.lines : [],
       scope: c.scope,
       note: c.notes || c.reason || '',
+      createdBy: c.created_by,
       creatorName: c.creator_name,
       approverName: c.approver_name,
     }));

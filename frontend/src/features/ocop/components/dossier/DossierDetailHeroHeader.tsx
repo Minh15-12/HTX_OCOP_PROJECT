@@ -1,5 +1,5 @@
 import React from 'react';
-import { Star, FileSpreadsheet, Printer, ChevronLeft, Lock } from 'lucide-react';
+import { Star, FileSpreadsheet, Printer, ChevronLeft, Lock, Package } from 'lucide-react';
 import type { OcopDossierItem } from '../../../../services/ocopService';
 
 interface OcopScoreCalculationSummary {
@@ -72,15 +72,16 @@ export const DossierDetailHeroHeader: React.FC<DossierDetailHeroHeaderProps> = (
 
       <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4.5">
-          <div className="w-32 h-28 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0">
-            <img
-              src={
-                dossier.productImage ||
-                'https://images.unsplash.com/photo-1563565375-f3fdfdbefa83?auto=format&fit=crop&w=600&q=80'
-              }
-              alt={dossier.productName}
-              className="w-full h-full object-cover"
-            />
+          <div className="w-32 h-28 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 flex items-center justify-center">
+            {dossier.productImage ? (
+              <img
+                src={dossier.productImage}
+                alt={dossier.productName}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Package className="w-10 h-10 text-slate-400" aria-hidden="true" />
+            )}
           </div>
 
           <div className="space-y-1 text-xs">

@@ -4,6 +4,7 @@ import type { CompatibilityWarning, FarmingLogItem } from '@/types/agriculture';
 
 interface TankMixConflictModalProps {
   isOpen: boolean;
+  initialBranch?: 'SPLIT' | 'INCIDENT';
   onClose: () => void;
   warnings: CompatibilityWarning[];
   tankMixItems: FarmingLogItem[];
@@ -15,6 +16,7 @@ interface TankMixConflictModalProps {
 
 export const TankMixConflictModal: React.FC<TankMixConflictModalProps> = ({
   isOpen,
+  initialBranch = 'SPLIT',
   onClose,
   warnings,
   tankMixItems,
@@ -23,9 +25,16 @@ export const TankMixConflictModal: React.FC<TankMixConflictModalProps> = ({
   onConfirmIncident,
   isSubmitting = false,
 }) => {
-  const [branch, setBranch] = useState<'SPLIT' | 'INCIDENT'>('SPLIT');
+  const [branch, setBranch] = useState<'SPLIT' | 'INCIDENT'>(initialBranch);
   const [note, setNote] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setBranch(initialBranch);
+      setLocalError(null);
+    }
+  }, [isOpen, initialBranch]);
 
   if (!isOpen) return null;
 

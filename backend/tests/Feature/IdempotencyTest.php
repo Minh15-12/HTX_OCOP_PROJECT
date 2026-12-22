@@ -10,13 +10,18 @@ class IdempotencyTest extends TestCase
 {
     use RefreshDatabase;
 
+    private int $sequence = 0;
+
     protected function setUp(): void
     {
         parent::setUp();
+        $this->sequence = 0;
 
-        // Define a test route that uses the middleware
+        // Define a deterministic test route that uses the middleware
         Route::post('/test-idempotency', function () {
-            return response()->json(['message' => 'Processed data', 'random' => rand(1, 1000)]);
+            $this->sequence++;
+
+            return response()->json(['message' => 'Processed data', 'sequence' => $this->sequence]);
         })->middleware('idempotency');
     }
 
@@ -50,8 +55,7 @@ class IdempotencyTest extends TestCase
         $response1 = $this->withHeaders(['Idempotency-Key' => 'key-1'])->postJson('/test-idempotency');
         $response2 = $this->withHeaders(['Idempotency-Key' => 'key-2'])->postJson('/test-idempotency');
 
-        // Due to rand() they should be different 99.9% of the time.
-        // It proves that it didn't cache for key-2 from key-1.
-        $this->assertNotEquals($response1->json('random'), $response2->json('random'));
+        $this->assertSame(1, $response1->json('sequence'));
+        $this->assertSame(2, $response2->json('sequence'));
     }
 }

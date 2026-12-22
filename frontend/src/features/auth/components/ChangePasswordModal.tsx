@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { X, KeyRound, Check, AlertCircle, Loader2, ShieldAlert } from 'lucide-react';
+import { KeyRound, Check, AlertCircle, Loader2, ShieldAlert } from 'lucide-react';
 import { authService } from '@/services/authService';
 import { useAuthStore } from '@/stores/authStore';
+import { Modal } from '@/components/ui/Modal';
 
 interface ChangePasswordModalProps {
   isOpen: boolean;
@@ -70,33 +71,29 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-150">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-200/80 w-full max-w-md overflow-hidden flex flex-col">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold">
-              <KeyRound className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                {forceRequired ? 'Bắt buộc đổi mật khẩu mới' : 'Đổi mật khẩu cá nhân'}
-              </h2>
-              <p className="text-xs text-slate-500">Bảo mật tài khoản HTX-OCOP</p>
-            </div>
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      size="sm"
+      closeOnEscape={!forceRequired}
+      closeOnBackdropClick={!forceRequired}
+      showCloseButton={!forceRequired}
+      title={
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold">
+            <KeyRound className="w-5 h-5" />
           </div>
-          {!forceRequired && (
-            <button
-              onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          )}
+          <div>
+            <div className="text-base font-bold text-slate-900">
+              {forceRequired ? 'Bắt buộc đổi mật khẩu mới' : 'Đổi mật khẩu cá nhân'}
+            </div>
+            <p className="text-xs font-normal text-slate-500">Bảo mật tài khoản HTX-OCOP</p>
+          </div>
         </div>
-
+      }
+    >
         {/* Content */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-4">
           {forceRequired && (
             <div className="p-3 bg-amber-50 border border-amber-200 text-amber-800 rounded-xl text-xs flex items-start gap-2">
               <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
@@ -178,7 +175,6 @@ export const ChangePasswordModal: React.FC<ChangePasswordModalProps> = ({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 };

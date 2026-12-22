@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, X, Users, Sprout, Package, Award, ArrowRight, CornerDownLeft, FileText } from 'lucide-react';
+import { Search, X, Users, Sprout, Package, Award, CornerDownLeft, FileText } from 'lucide-react';
+import { useDialogA11y } from '@/components/ui/useDialogA11y';
+import { useAuthStore } from '@/stores/authStore';
+import { navigationConfig } from '@/router/navigation';
 
 interface SearchItem {
   id: string;
@@ -9,7 +12,16 @@ interface SearchItem {
   subtitle: string;
   path: string;
   icon: React.ReactNode;
+  roles?: string[];
 }
+
+const resolveNavRoles = (path: string): string[] | undefined => {
+  for (const group of navigationConfig) {
+    const found = group.items.find((item) => item.path === path);
+    if (found) return found.roles;
+  }
+  return undefined;
+};
 
 const SEARCH_DIRECTORY: SearchItem[] = [
   {
@@ -85,36 +97,33 @@ interface CommandPaletteModalProps {
 
 export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({ isOpen, onClose }) => {
   const navigate = useNavigate();
+  const { hasRole } = useAuthStore();
   const [searchTerm, setSearchTerm] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useDialogA11y({ isOpen, onClose });
 
   useEffect(() => {
     if (isOpen) {
-      setTimeout(() => inputRef.current?.focus(), 50);
-    } else {
-      setSearchTerm('');
+      const id = window.setTimeout(() => inputRef.current?.focus(), 20);
+      return () => window.clearTimeout(id);
     }
+    setSearchTerm('');
   }, [isOpen]);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
   const normalized = searchTerm.trim().toLowerCase();
-  const filtered = SEARCH_DIRECTORY.filter(
-    (item) =>
+  const filtered = SEARCH_DIRECTORY.filter((item) => {
+    const allowedRoles = item.roles ?? resolveNavRoles(item.path);
+    if (allowedRoles && allowedRoles.length > 0 && !hasRole(allowedRoles)) {
+      return false;
+    }
+    return (
       item.title.toLowerCase().includes(normalized) ||
       item.subtitle.toLowerCase().includes(normalized) ||
       item.category.toLowerCase().includes(normalized)
-  );
+    );
+  });
 
   const handleSelect = (path: string) => {
     onClose();
@@ -122,9 +131,17 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({ isOpen
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-slate-900/40 backdrop-blur-xs animate-fade-in">
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-20 px-4 bg-slate-900/40 backdrop-blur-xs animate-fade-in"
+      onClick={onClose}
+    >
       <div
-        className="w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Tìm kiếm nhanh chức năng và dữ liệu"
+        tabIndex={-1}
+        className="w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search Input Bar */}
@@ -161,10 +178,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({ isOpen
             </div>
           ) : (
             filtered.map((item) => (
-              <div
+              <button
                 key={item.id}
+                type="button"
                 onClick={() => handleSelect(item.path)}
-                className="flex items-center justify-between p-3 rounded-xl hover:bg-emerald-50/60 transition-colors cursor-pointer group"
+                className="w-full text-left flex items-center justify-between p-3 rounded-xl hover:bg-emerald-50/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors cursor-pointer group"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-8 h-8 rounded-lg bg-slate-100 group-hover:bg-emerald-100 flex items-center justify-center shrink-0 transition-colors">
@@ -184,9 +202,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({ isOpen
                 </div>
                 <div className="flex items-center gap-1 text-slate-400 group-hover:text-emerald-700 transition-colors shrink-0 ml-2">
                   <span className="text-[11px] font-medium hidden sm:inline">Mở</span>
-                  <CornerDownLeft className="w-3.5 h-3.5" />
+                  <CornerDownLeft className="w-3.5 h-3.5" aria-hidden="true" />
                 </div>
-              </div>
+              </button>
             ))
           )}
         </div>

@@ -4,7 +4,6 @@
  * specially designed for users on laptops/desktops without physical printers connected.
  */
 
-import html2pdf from 'html2pdf.js';
 import { escapeHtml } from '@/utils/formatters';
 
 export interface ExportDocumentOptions {
@@ -141,8 +140,11 @@ export const injectPrintToolbar = (
   `;
 
   let updatedHtml = html;
-  const hasCsp = /http-equiv=["']Content-Security-Policy["']/i.test(updatedHtml);
-  const headAdditions = `${hasCsp ? '' : PRINT_WINDOW_CSP_META}${printStyles}`;
+  const headMatch = updatedHtml.match(/<head[^>]*>([\s\S]*?)<\/head>/i);
+  const headHasCsp = Boolean(
+    headMatch && /<meta[^>]+http-equiv=["']Content-Security-Policy["']/i.test(headMatch[1])
+  );
+  const headAdditions = `${headHasCsp ? '' : PRINT_WINDOW_CSP_META}${printStyles}`;
 
   if (updatedHtml.includes('</head>')) {
     updatedHtml = updatedHtml.replace('</head>', `${headAdditions}</head>`);
@@ -312,6 +314,7 @@ export const exportPdfFromElement = async (
     },
   };
 
+  const { default: html2pdf } = await import('html2pdf.js');
   await html2pdf().from(element).set(opt).save();
 };
 

@@ -8,6 +8,7 @@ use Modules\Cooperative\Infrastructure\Persistence\Models\CapitalContributionMod
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\LandContributionModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
+use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 
 class MemberSeeder extends Seeder
 {
@@ -193,7 +194,18 @@ class MemberSeeder extends Seeder
             ],
         ];
 
+        $memberUserLinks = [
+            'TV001' => 'xavien01',
+            'TV005' => 'thanhvien01',
+        ];
+
         foreach ($membersData as $m) {
+            $linkedUserId = isset($memberUserLinks[$m['member_code']])
+                ? UserModel::where('username', $memberUserLinks[$m['member_code']])
+                    ->where('cooperative_id', $coop->id)
+                    ->value('id')
+                : null;
+
             $member = MemberModel::firstOrCreate(
                 [
                     'cooperative_id' => $coop->id,
@@ -201,6 +213,7 @@ class MemberSeeder extends Seeder
                 ],
                 [
                     'id' => (string) Str::uuid(),
+                    'user_id' => $linkedUserId,
                     'identity_information' => $m['identity'],
                     'member_type' => $m['member_type'],
                     'committed_capital' => $m['committed_capital'],
@@ -209,6 +222,10 @@ class MemberSeeder extends Seeder
                     'credit_limit' => 50000000,
                 ]
             );
+
+            if ($linkedUserId && empty($member->user_id)) {
+                $member->update(['user_id' => $linkedUserId]);
+            }
 
             if (!empty($m['contribution'])) {
                 $c = $m['contribution'];

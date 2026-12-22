@@ -4,8 +4,14 @@ namespace Modules\Audit\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Modules\Audit\Domain\Support\AuditMetadataClassifier;
 use Modules\Audit\Infrastructure\Persistence\Models\AuditEventModel;
+use Modules\Audit\Presentation\Http\Resources\AuditLogResource;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
+use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\EvaluationSessionModel;
 use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\FinalDecisionModel;
@@ -13,13 +19,28 @@ use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceModel;
 
 class AuditQueryService
 {
-    public function listAuditEvents(array $filters = [], int $perPage = 15): LengthAwarePaginator
-    {
-        $query = AuditEventModel::query();
+    private const WARNING_ACTION_TOKENS = [
+        'REVERSED',
+        'VOIDED',
+        'AMENDED',
+        'REJECTED',
+        'SUSPENDED',
+        'TERMINATED',
+        'DELETED',
+        'VIOLATION',
+        'EXCEEDED',
+        'RETURNED',
+        'CANCELLED',
+        'LOCKED',
+        'FORCED',
+        'DEACTIVATED',
+    ];
 
-        if (!empty($filters['cooperative_id'])) {
-            $query->where('cooperative_id', $filters['cooperative_id']);
-        }
+    public function listAuditEvents(array $filters = [], int $perPage = 20): LengthAwarePaginator
+    {
+        $query = AuditEventModel::query()->with(['actor.roles']);
+
+        $this->applyBaseFilters($query, $filters);
 
         if (!empty($filters['entity_type'])) {
             $query->where('entity_type', $filters['entity_type']);
@@ -38,20 +59,145 @@ class AuditQueryService
             $query->where('action', $filters['action']);
         }
 
-        if (!empty($filters['date_from'])) {
-            $query->where('created_at', '>=', $filters['date_from']);
+        if (!empty($filters['request_id'])) {
+            $query->where('request_id', $filters['request_id']);
         }
 
-        if (!empty($filters['date_to'])) {
-            $query->where('created_at', '<=', $filters['date_to']);
+        if (!empty($filters['module']) && strtoupper((string) $filters['module']) !== 'ALL') {
+            $entityTypes = AuditMetadataClassifier::entityTypesForModule((string) $filters['module']);
+            if (!empty($entityTypes)) {
+                $query->whereIn('entity_type', $entityTypes);
+            } else {
+                $query->whereRaw('1 = 0');
+            }
         }
 
-        return $query->orderBy('created_at', 'desc')->paginate($perPage);
+        if (!empty($filters['severity']) && strtoupper((string) $filters['severity']) !== 'ALL') {
+            $this->applySeverityFilter($query, strtoupper((string) $filters['severity']));
+        }
+
+        if (!empty($filters['search'])) {
+            $term = mb_strtolower(trim((string) $filters['search']));
+            $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term).'%';
+
+            $query->where(function (Builder $q) use ($like): void {
+                $q->whereRaw('LOWER(action) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(entity_type) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(entity_id, \'\')) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(request_id, \'\')) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(ip_address, \'\')) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(current_hash, \'\')) LIKE ?', [$like])
+                    ->orWhereHas('actor', function (Builder $actorQ) use ($like): void {
+                        $actorQ->whereRaw('LOWER(COALESCE(full_name, \'\')) LIKE ?', [$like])
+                            ->orWhereRaw('LOWER(COALESCE(username, \'\')) LIKE ?', [$like]);
+                    });
+            });
+        }
+
+        return $query
+            ->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
+            ->paginate($perPage);
     }
 
-    public function getAuditEvent(string $id): AuditEventModel
+    public function getAuditSummary(array $filters = []): array
     {
-        $event = AuditEventModel::find($id);
+        $baseQuery = AuditEventModel::query();
+        $this->applyBaseFilters($baseQuery, $filters);
+
+        // Efficient grouped aggregation by (entity_type, action) instead of loading JSONB payloads
+        $groupedRows = (clone $baseQuery)
+            ->select(['entity_type', 'action', DB::raw('COUNT(*) as total')])
+            ->groupBy('entity_type', 'action')
+            ->get();
+
+        $totalEvents = 0;
+        $severityCounts = [
+            'SECURITY' => 0,
+            'CRITICAL' => 0,
+            'WARNING' => 0,
+            'INFO' => 0,
+        ];
+        $moduleBreakdown = [];
+        $entityTypeCounts = [];
+
+        foreach ($groupedRows as $row) {
+            $cnt = (int) $row->total;
+            $entityType = (string) $row->entity_type;
+            $action = (string) $row->action;
+
+            $totalEvents += $cnt;
+            $severity = AuditMetadataClassifier::classifySeverity($action);
+            $severityCounts[$severity] = ($severityCounts[$severity] ?? 0) + $cnt;
+
+            $module = AuditMetadataClassifier::classifyModule($entityType, $action);
+            $moduleBreakdown[$module] = ($moduleBreakdown[$module] ?? 0) + $cnt;
+
+            $entityTypeCounts[$entityType] = ($entityTypeCounts[$entityType] ?? 0) + $cnt;
+        }
+
+        arsort($entityTypeCounts);
+        arsort($moduleBreakdown);
+
+        $actorIds = (clone $baseQuery)
+            ->whereNotNull('actor_id')
+            ->distinct()
+            ->pluck('actor_id')
+            ->filter()
+            ->values()
+            ->all();
+
+        $actors = empty($actorIds)
+            ? []
+            : UserModel::query()
+                ->whereIn('id', $actorIds)
+                ->orderBy('full_name')
+                ->get(['id', 'full_name', 'username'])
+                ->map(fn ($u) => [
+                    'id' => $u->id,
+                    'full_name' => $u->full_name,
+                    'username' => $u->username,
+                ])
+                ->values()
+                ->all();
+
+        $missingHashCount = (clone $baseQuery)
+            ->where(function (Builder $q): void {
+                $q->whereNull('current_hash')->orWhere('current_hash', '');
+            })
+            ->count();
+
+        $latestEvent = (clone $baseQuery)
+            ->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
+            ->first(['id', 'current_hash', 'created_at']);
+
+        $dbImmutabilityProtected = $this->checkDatabaseImmutabilityTrigger();
+
+        return [
+            'total_events' => $totalEvents,
+            'security_events' => $severityCounts['SECURITY'],
+            'critical_events' => $severityCounts['CRITICAL'],
+            'warning_events' => $severityCounts['WARNING'],
+            'info_events' => $severityCounts['INFO'],
+            'unique_actors' => count($actorIds),
+            'missing_hash_count' => $missingHashCount,
+            'latest_block_hash' => $latestEvent?->current_hash ?: null,
+            'latest_event_at' => $latestEvent?->created_at?->toIso8601String(),
+            'db_immutability_protected' => $dbImmutabilityProtected,
+            'hash_algorithm' => 'SHA-256 (NIST FIPS 180-4)',
+            'module_breakdown' => (object) $moduleBreakdown,
+            'facets' => [
+                'entity_types' => array_keys($entityTypeCounts),
+                'modules' => AuditMetadataClassifier::allModules(),
+                'actors' => $actors,
+            ],
+        ];
+    }
+
+    public function getAuditEvent(string $id, ?string $scopedCooperativeId = null): AuditEventModel
+    {
+        $event = AuditEventModel::with(['actor.roles'])->find($id);
 
         if (!$event) {
             throw new DomainException(
@@ -62,10 +208,68 @@ class AuditQueryService
             );
         }
 
+        if ($scopedCooperativeId !== null && $event->cooperative_id !== $scopedCooperativeId) {
+            throw new DomainException(
+                'Bạn không có quyền xem bản ghi kiểm toán của Hợp tác xã khác',
+                'UNAUTHORIZED_TENANT_ACCESS',
+                null,
+                403
+            );
+        }
+
+        // Resolve immediate chain neighbors within the same cooperative/global partition
+        $partitionBase = AuditEventModel::withoutGlobalScopes();
+        if ($event->cooperative_id !== null) {
+            $partitionBase->where('cooperative_id', $event->cooperative_id);
+        } else {
+            $partitionBase->whereNull('cooperative_id');
+        }
+
+        $prevEvent = (clone $partitionBase)
+            ->where(function (Builder $q) use ($event): void {
+                $q->where('created_at', '<', $event->created_at)
+                    ->orWhere(function (Builder $tie) use ($event): void {
+                        $tie->where('created_at', '=', $event->created_at)
+                            ->where('id', '<', $event->id);
+                    });
+            })
+            ->orderBy('created_at', 'desc')
+            ->orderBy('id', 'desc')
+            ->first(['id', 'current_hash', 'action', 'created_at']);
+
+        $nextEvent = (clone $partitionBase)
+            ->where(function (Builder $q) use ($event): void {
+                $q->where('created_at', '>', $event->created_at)
+                    ->orWhere(function (Builder $tie) use ($event): void {
+                        $tie->where('created_at', '=', $event->created_at)
+                            ->where('id', '>', $event->id);
+                    });
+            })
+            ->orderBy('created_at', 'asc')
+            ->orderBy('id', 'asc')
+            ->first(['id', 'prev_hash', 'action', 'created_at']);
+
+        $prevHashMatches = null;
+        if (!empty($event->prev_hash)) {
+            if ($prevEvent) {
+                $prevHashMatches = $event->prev_hash === $prevEvent->current_hash;
+            } else {
+                $prevHashMatches = $event->prev_hash === str_repeat('0', 64);
+            }
+        }
+
+        $event->setAttribute('chain_neighbors', [
+            'prev_event_id' => $prevEvent?->id,
+            'prev_event_action' => $prevEvent?->action,
+            'next_event_id' => $nextEvent?->id,
+            'next_event_action' => $nextEvent?->action,
+            'prev_hash_matches' => $prevHashMatches,
+        ]);
+
         return $event;
     }
 
-    public function traceOcopApplication(string $applicationId): array
+    public function traceOcopApplication(string $applicationId, ?string $scopedCooperativeId = null): array
     {
         $application = OcopApplicationModel::with(['product', 'criteriaVersion', 'selfAssessments'])->find($applicationId);
 
@@ -75,6 +279,15 @@ class AuditQueryService
                 'APPLICATION_NOT_FOUND',
                 null,
                 404
+            );
+        }
+
+        if ($scopedCooperativeId !== null && $application->cooperative_id !== $scopedCooperativeId) {
+            throw new DomainException(
+                'Bạn không có quyền truy vết hồ sơ OCOP của Hợp tác xã khác',
+                'UNAUTHORIZED_TENANT_ACCESS',
+                null,
+                403
             );
         }
 
@@ -91,7 +304,6 @@ class AuditQueryService
             ->latest('decision_date')
             ->first();
 
-        // Collect related entity IDs for timeline matching
         $entityIds = array_filter([
             $applicationId,
             $session?->id,
@@ -99,10 +311,19 @@ class AuditQueryService
             ...$evidences->pluck('id')->toArray(),
         ]);
 
-        $auditTimeline = AuditEventModel::where(function ($q) use ($entityIds, $applicationId) {
+        $timelineQuery = AuditEventModel::with(['actor.roles'])->where(function (Builder $q) use ($entityIds, $applicationId): void {
             $q->whereIn('entity_id', $entityIds)
                 ->orWhere('after_reference->application_id', $applicationId);
-        })->orderBy('created_at', 'asc')->get();
+        });
+
+        if ($scopedCooperativeId !== null) {
+            $timelineQuery->where('cooperative_id', $scopedCooperativeId);
+        }
+
+        $auditTimeline = $timelineQuery
+            ->orderBy('created_at', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
 
         return [
             'application' => [
@@ -111,8 +332,8 @@ class AuditQueryService
                 'status' => $application->status,
                 'product' => $application->product ? [
                     'id' => $application->product->id,
-                    'name' => $application->product->name,
-                    'code' => $application->product->code,
+                    'name' => $application->product->product_name ?? $application->product->name ?? null,
+                    'code' => $application->product->product_code ?? $application->product->code ?? null,
                 ] : null,
                 'self_assessments_count' => $application->selfAssessments->count(),
             ],
@@ -138,11 +359,11 @@ class AuditQueryService
                 'final_classification' => $decision->final_classification,
                 'status' => $decision->status,
             ] : null,
-            'audit_timeline' => $auditTimeline,
+            'audit_timeline' => AuditLogResource::collection($auditTimeline)->resolve(),
         ];
     }
 
-    public function traceMember(string $memberId): array
+    public function traceMember(string $memberId, ?string $scopedCooperativeId = null): array
     {
         $member = MemberModel::with(['capitalContributions', 'user'])->find($memberId);
 
@@ -155,14 +376,32 @@ class AuditQueryService
             );
         }
 
+        if ($scopedCooperativeId !== null && $member->cooperative_id !== $scopedCooperativeId) {
+            throw new DomainException(
+                'Bạn không có quyền truy vết xã viên của Hợp tác xã khác',
+                'UNAUTHORIZED_TENANT_ACCESS',
+                null,
+                403
+            );
+        }
+
         $capitalIds = $member->capitalContributions->pluck('id')->toArray();
         $entityIds = array_merge([$memberId], $capitalIds);
 
-        $events = AuditEventModel::whereIn('entity_id', $entityIds)
-            ->orWhere(function ($q) use ($memberId) {
-                $q->where('entity_type', 'Member')->where('entity_id', $memberId);
-            })
+        $eventsQuery = AuditEventModel::with(['actor.roles'])->where(function (Builder $q) use ($entityIds, $memberId): void {
+            $q->whereIn('entity_id', $entityIds)
+                ->orWhere(function (Builder $sub) use ($memberId): void {
+                    $sub->where('entity_type', 'Member')->where('entity_id', $memberId);
+                });
+        });
+
+        if ($scopedCooperativeId !== null) {
+            $eventsQuery->where('cooperative_id', $scopedCooperativeId);
+        }
+
+        $events = $eventsQuery
             ->orderBy('created_at', 'asc')
+            ->orderBy('id', 'asc')
             ->get();
 
         return [
@@ -181,11 +420,46 @@ class AuditQueryService
                 'entity_type' => $ev->entity_type,
                 'entity_id' => $ev->entity_id,
                 'actor_id' => $ev->actor_id,
-                'before' => $ev->before_reference,
-                'after' => $ev->after_reference,
+                'actor_name' => $ev->actor?->full_name,
+                'actor_username' => $ev->actor?->username,
+                'actor_roles' => $ev->actor?->roles?->map(fn ($r) => [
+                    'code' => $r->code ?? $r->name,
+                    'name' => $r->name ?? $r->code,
+                ])->values()->all() ?? [],
+                'module' => AuditMetadataClassifier::classifyModule((string) $ev->entity_type, (string) $ev->action),
+                'severity' => AuditMetadataClassifier::classifySeverity((string) $ev->action),
+                'before' => AuditMetadataClassifier::sanitizePayload($ev->before_reference),
+                'after' => AuditMetadataClassifier::sanitizePayload($ev->after_reference),
+                'ip_address' => $ev->ip_address,
+                'request_id' => $ev->request_id,
+                'prev_hash' => $ev->prev_hash,
                 'current_hash' => $ev->current_hash,
                 'timestamp' => $ev->created_at?->toIso8601String(),
             ])->toArray(),
+        ];
+    }
+
+    public function traceEntity(string $entityType, string $entityId, ?string $scopedCooperativeId = null): array
+    {
+        $query = AuditEventModel::with(['actor.roles'])
+            ->where('entity_type', $entityType)
+            ->where('entity_id', $entityId);
+
+        if ($scopedCooperativeId !== null) {
+            $query->where('cooperative_id', $scopedCooperativeId);
+        }
+
+        $events = $query
+            ->orderBy('created_at', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        return [
+            'entity_type' => $entityType,
+            'entity_id' => $entityId,
+            'module' => AuditMetadataClassifier::classifyModule($entityType),
+            'events_count' => $events->count(),
+            'audit_timeline' => AuditLogResource::collection($events)->resolve(),
         ];
     }
 
@@ -201,98 +475,100 @@ class AuditQueryService
             $query->whereNull('cooperative_id');
         }
 
-        $events = $query->get();
-        $totalEvents = $events->count();
+        $totalEvents = 0;
         $brokenLinks = [];
         $verifiedCount = 0;
         $latestHash = null;
 
-        // Partition strictly by chain scope (cooperative UUID or __GLOBAL__) so unrelated tenants never cross-link
-        $partitions = $events->groupBy(fn ($ev) => $ev->cooperative_id ?: '__GLOBAL__');
+        // Track prev_hash & index per chain partition so unrelated tenants never cross-link while streaming rows via cursor()
+        $expectedPrevHashByPartition = [];
+        $indexByPartition = [];
 
-        foreach ($partitions as $chainEvents) {
-            $expectedPrevHash = null;
+        foreach ($query->cursor() as $event) {
+            $totalEvents++;
+            $partitionKey = $event->cooperative_id ?: '__GLOBAL__';
+            $index = $indexByPartition[$partitionKey] ?? 0;
+            $expectedPrevHash = $expectedPrevHashByPartition[$partitionKey] ?? null;
+            $hasAnomaly = false;
 
-            foreach ($chainEvents->values() as $index => $event) {
-                $hasAnomaly = false;
-
-                if ($index === 0 && !empty($event->prev_hash) && $event->prev_hash !== str_repeat('0', 64)) {
-                    $brokenLinks[] = [
-                        'event_id' => $event->id,
-                        'action' => $event->action,
-                        'entity_type' => $event->entity_type,
-                        'index' => $index,
-                        'anomaly_type' => 'GENESIS_LINK_MISMATCH',
-                        'description' => 'Bản ghi kiểm toán đầu tiên có prev_hash trỏ tới khối trước không tồn tại (dấu hiệu bị xóa phần đầu chuỗi)',
-                        'expected' => str_repeat('0', 64),
-                        'actual' => $event->prev_hash,
-                        'timestamp' => $event->created_at?->toIso8601String(),
-                    ];
-                    $hasAnomaly = true;
-                }
-
-                if ($expectedPrevHash !== null && $event->prev_hash !== $expectedPrevHash) {
-                    $brokenLinks[] = [
-                        'event_id' => $event->id,
-                        'action' => $event->action,
-                        'entity_type' => $event->entity_type,
-                        'index' => $index,
-                        'anomaly_type' => 'CHAIN_LINK_MISMATCH',
-                        'description' => 'prev_hash không khớp với current_hash của khối kiểm toán liền trước',
-                        'expected' => $expectedPrevHash,
-                        'actual' => $event->prev_hash,
-                        'timestamp' => $event->created_at?->toIso8601String(),
-                    ];
-                    $hasAnomaly = true;
-                }
-
-                if (empty($event->current_hash)) {
-                    $brokenLinks[] = [
-                        'event_id' => $event->id,
-                        'action' => $event->action,
-                        'entity_type' => $event->entity_type,
-                        'index' => $index,
-                        'anomaly_type' => 'MISSING_HASH',
-                        'description' => 'Bản ghi kiểm toán bị thiếu mã băm SHA-256 (current_hash rỗng)',
-                        'expected' => '64-hex SHA-256',
-                        'actual' => null,
-                        'timestamp' => $event->created_at?->toIso8601String(),
-                    ];
-                    $hasAnomaly = true;
-                } else {
-                    $recomputedHash = AuditService::computeEventHash([
-                        'action' => $event->action,
-                        'entity_type' => $event->entity_type,
-                        'entity_id' => $event->entity_id,
-                        'before' => $event->before_reference,
-                        'after' => $event->after_reference,
-                        'actor_id' => $event->actor_id,
-                        'cooperative_id' => $event->cooperative_id,
-                        'request_id' => $event->request_id,
-                    ], $event->prev_hash ?? '');
-                    if ($event->current_hash !== $recomputedHash) {
-                        $brokenLinks[] = [
-                            'event_id' => $event->id,
-                            'action' => $event->action,
-                            'entity_type' => $event->entity_type,
-                            'index' => $index,
-                            'anomaly_type' => 'PAYLOAD_TAMPERED',
-                            'description' => 'current_hash không khớp với nội dung bản ghi kiểm toán (dấu hiệu bị sửa đổi trực tiếp trong CSDL)',
-                            'expected' => $recomputedHash,
-                            'actual' => $event->current_hash,
-                            'timestamp' => $event->created_at?->toIso8601String(),
-                        ];
-                        $hasAnomaly = true;
-                    }
-                }
-
-                if (!$hasAnomaly) {
-                    $verifiedCount++;
-                }
-
-                $expectedPrevHash = $event->current_hash ?: $event->prev_hash;
-                $latestHash = $expectedPrevHash;
+            if ($index === 0 && !empty($event->prev_hash) && $event->prev_hash !== str_repeat('0', 64)) {
+                $brokenLinks[] = [
+                    'event_id' => $event->id,
+                    'action' => $event->action,
+                    'entity_type' => $event->entity_type,
+                    'index' => $index,
+                    'anomaly_type' => 'GENESIS_LINK_MISMATCH',
+                    'description' => 'Bản ghi kiểm toán đầu tiên có prev_hash trỏ tới khối trước không tồn tại (dấu hiệu bị xóa phần đầu chuỗi)',
+                    'expected' => str_repeat('0', 64),
+                    'actual' => $event->prev_hash,
+                    'timestamp' => $event->created_at?->toIso8601String(),
+                ];
+                $hasAnomaly = true;
             }
+
+            if ($expectedPrevHash !== null && $event->prev_hash !== $expectedPrevHash) {
+                $brokenLinks[] = [
+                    'event_id' => $event->id,
+                    'action' => $event->action,
+                    'entity_type' => $event->entity_type,
+                    'index' => $index,
+                    'anomaly_type' => 'CHAIN_LINK_MISMATCH',
+                    'description' => 'prev_hash không khớp với current_hash của khối kiểm toán liền trước',
+                    'expected' => $expectedPrevHash,
+                    'actual' => $event->prev_hash,
+                    'timestamp' => $event->created_at?->toIso8601String(),
+                ];
+                $hasAnomaly = true;
+            }
+
+            if (empty($event->current_hash)) {
+                $brokenLinks[] = [
+                    'event_id' => $event->id,
+                    'action' => $event->action,
+                    'entity_type' => $event->entity_type,
+                    'index' => $index,
+                    'anomaly_type' => 'MISSING_HASH',
+                    'description' => 'Bản ghi kiểm toán bị thiếu mã băm SHA-256 (current_hash rỗng)',
+                    'expected' => '64-hex SHA-256',
+                    'actual' => null,
+                    'timestamp' => $event->created_at?->toIso8601String(),
+                ];
+                $hasAnomaly = true;
+            } else {
+                $recomputedHash = AuditService::computeEventHash([
+                    'action' => $event->action,
+                    'entity_type' => $event->entity_type,
+                    'entity_id' => $event->entity_id,
+                    'before' => $event->before_reference,
+                    'after' => $event->after_reference,
+                    'actor_id' => $event->actor_id,
+                    'cooperative_id' => $event->cooperative_id,
+                    'request_id' => $event->request_id,
+                ], $event->prev_hash ?? '');
+                if ($event->current_hash !== $recomputedHash) {
+                    $brokenLinks[] = [
+                        'event_id' => $event->id,
+                        'action' => $event->action,
+                        'entity_type' => $event->entity_type,
+                        'index' => $index,
+                        'anomaly_type' => 'PAYLOAD_TAMPERED',
+                        'description' => 'current_hash không khớp với nội dung bản ghi kiểm toán (dấu hiệu bị sửa đổi trực tiếp trong CSDL)',
+                        'expected' => $recomputedHash,
+                        'actual' => $event->current_hash,
+                        'timestamp' => $event->created_at?->toIso8601String(),
+                    ];
+                    $hasAnomaly = true;
+                }
+            }
+
+            if (!$hasAnomaly) {
+                $verifiedCount++;
+            }
+
+            $latestPartitionHash = $event->current_hash ?: $event->prev_hash;
+            $expectedPrevHashByPartition[$partitionKey] = $latestPartitionHash;
+            $indexByPartition[$partitionKey] = $index + 1;
+            $latestHash = $latestPartitionHash;
         }
 
         $integrityScore = $totalEvents > 0
@@ -311,5 +587,97 @@ class AuditQueryService
             'verified_at' => now()->toIso8601String(),
             'compliance_standard' => 'TCVN 12850 & Luật HTX 2023',
         ];
+    }
+
+    private function applyBaseFilters(Builder $query, array $filters): void
+    {
+        if (!empty($filters['cooperative_id'])) {
+            $query->where('cooperative_id', $filters['cooperative_id']);
+        }
+
+        if (!empty($filters['date_from'])) {
+            $rawFrom = trim((string) $filters['date_from']);
+            $parsedFrom = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawFrom)
+                ? Carbon::parse($rawFrom)->startOfDay()
+                : $rawFrom;
+            $query->where('created_at', '>=', $parsedFrom);
+        }
+
+        if (!empty($filters['date_to'])) {
+            $rawTo = trim((string) $filters['date_to']);
+            $parsedTo = preg_match('/^\d{4}-\d{2}-\d{2}$/', $rawTo)
+                ? Carbon::parse($rawTo)->endOfDay()
+                : $rawTo;
+            $query->where('created_at', '<=', $parsedTo);
+        }
+    }
+
+    private function applySeverityFilter(Builder $query, string $severity): void
+    {
+        $securityActions = AuditMetadataClassifier::SECURITY_ACTIONS;
+        $criticalOnlyActions = array_values(array_diff(
+            AuditMetadataClassifier::CRITICAL_TRANSACTIONAL_ACTIONS,
+            $securityActions
+        ));
+
+        if ($severity === 'SECURITY') {
+            $query->where(function (Builder $q) use ($securityActions): void {
+                $q->whereRaw("UPPER(action) LIKE 'SECURITY_ALERT%'")
+                    ->orWhereIn(DB::raw('UPPER(action)'), $securityActions);
+            });
+
+            return;
+        }
+
+        if ($severity === 'CRITICAL') {
+            $query->whereIn(DB::raw('UPPER(action)'), $criticalOnlyActions);
+
+            return;
+        }
+
+        if ($severity === 'WARNING') {
+            $query->whereNot(function (Builder $q) use ($securityActions): void {
+                $q->whereRaw("UPPER(action) LIKE 'SECURITY_ALERT%'")
+                    ->orWhereIn(DB::raw('UPPER(action)'), $securityActions);
+            })->whereNotIn(DB::raw('UPPER(action)'), $criticalOnlyActions)
+                ->where(function (Builder $q): void {
+                    foreach (self::WARNING_ACTION_TOKENS as $idx => $token) {
+                        $method = $idx === 0 ? 'whereRaw' : 'orWhereRaw';
+                        $q->{$method}('UPPER(action) LIKE ?', ['%'.$token.'%']);
+                    }
+                });
+
+            return;
+        }
+
+        if ($severity === 'INFO') {
+            $query->whereNot(function (Builder $q) use ($securityActions): void {
+                $q->whereRaw("UPPER(action) LIKE 'SECURITY_ALERT%'")
+                    ->orWhereIn(DB::raw('UPPER(action)'), $securityActions);
+            })->whereNotIn(DB::raw('UPPER(action)'), $criticalOnlyActions)
+                ->whereNot(function (Builder $q): void {
+                    foreach (self::WARNING_ACTION_TOKENS as $idx => $token) {
+                        $method = $idx === 0 ? 'whereRaw' : 'orWhereRaw';
+                        $q->{$method}('UPPER(action) LIKE ?', ['%'.$token.'%']);
+                    }
+                });
+        }
+    }
+
+    private function checkDatabaseImmutabilityTrigger(): bool
+    {
+        if (DB::connection()->getDriverName() !== 'pgsql') {
+            return false;
+        }
+
+        try {
+            $exists = DB::selectOne(
+                "SELECT 1 AS active FROM pg_trigger WHERE tgname = 'trg_audit_events_immutable' AND tgenabled <> 'D' LIMIT 1"
+            );
+
+            return $exists !== null;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 }

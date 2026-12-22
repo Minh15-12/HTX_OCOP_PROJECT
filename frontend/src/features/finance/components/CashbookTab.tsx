@@ -23,6 +23,7 @@ import {
 import { Pagination } from '@/components/ui/Pagination';
 import { downloadServerReportXlsx } from '@/utils/exportUtils';
 import { getVietnamDateString } from '@/utils/formatters';
+import { resolveTransactionDoubleEntry } from '../utils/accountingEntryHelper';
 
 const money = (n: number) => (n || 0).toLocaleString('vi-VN') + ' ₫';
 
@@ -74,51 +75,15 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
   const [isExporting, setIsExporting] = useState(false);
 
   const itemsWithBalance = useMemo(() => {
-    const canComputeClientRunningBalance =
-      meta.page <= 1 &&
-      meta.last_page <= 1 &&
-      !filters.search &&
-      !filters.transaction_type &&
-      !filters.status &&
-      !filters.fund_channel;
-
-    if (!canComputeClientRunningBalance) {
-      return cashList.map((c) => ({
-        ...c,
-        runningBalance: null as number | null,
-      }));
-    }
-
-    const opening = periodSummary?.opening_balance ?? 0;
-    const postedChrono = cashList
-      .filter((c) => c.status === 'POSTED' && !c.reversalOfId)
-      .slice()
-      .sort((a, b) => a.transactionDate.localeCompare(b.transactionDate));
-
-    let running = opening;
-    const runningMap: Record<string, number> = {};
-    postedChrono.forEach((c) => {
-      running += c.transactionType === 'INCOME' ? c.amount : -c.amount;
-      runningMap[c.id] = running;
-    });
-
     return cashList.map((c) => ({
       ...c,
       runningBalance:
-        c.status === 'POSTED' && !c.reversalOfId
-          ? (runningMap[c.id] ?? null)
+        c.runningBalance !== undefined && c.runningBalance !== null
+          ? c.runningBalance
           : null,
+      resolvedEntry: resolveTransactionDoubleEntry(c),
     }));
-  }, [
-    cashList,
-    periodSummary?.opening_balance,
-    meta.page,
-    meta.last_page,
-    filters.search,
-    filters.transaction_type,
-    filters.status,
-    filters.fund_channel,
-  ]);
+  }, [cashList]);
 
   const setFilterToday = () => {
     const today = getVietnamDateString();
@@ -714,7 +679,20 @@ export const CashbookTab: React.FC<CashbookTabProps> = ({
                         )}
                       </td>
                       <td className="py-3 px-4 font-bold text-slate-900 break-words whitespace-normal">
-                        {item.category}
+                        <div>{item.category}</div>
+                        <div className="text-[10px] font-mono font-semibold text-slate-500 mt-0.5">
+                          {item.resolvedEntry.isPostedLedger ? (
+                            <span className="text-emerald-700">
+                              Nợ {item.resolvedEntry.debitSummary.replace(/TK /g, '')} / Có{' '}
+                              {item.resolvedEntry.creditSummary.replace(/TK /g, '')}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">
+                              Dự kiến: Nợ {item.resolvedEntry.debitSummary.replace(/TK /g, '')} / Có{' '}
+                              {item.resolvedEntry.creditSummary.replace(/TK /g, '')}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td
                         className={`py-3 px-4 text-right font-mono font-black text-xs whitespace-nowrap ${

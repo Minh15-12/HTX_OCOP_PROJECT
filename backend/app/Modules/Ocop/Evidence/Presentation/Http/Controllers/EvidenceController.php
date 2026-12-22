@@ -6,16 +6,21 @@ use App\Shared\Presentation\Http\Controllers\BaseController;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
+use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Ocop\Dossier\Application\Services\OcopApplicationService;
 use Modules\Ocop\Evidence\Application\DTOs\UploadEvidenceDTO;
 use Modules\Ocop\Evidence\Application\DTOs\VerifyEvidenceDTO;
 use Modules\Ocop\Evidence\Application\Services\EvidenceDownloadService;
 use Modules\Ocop\Evidence\Application\Services\EvidenceUploadService;
+use Modules\Ocop\Evidence\Application\Services\EvidenceVaultSummaryService;
 use Modules\Ocop\Evidence\Application\Services\EvidenceVerificationService;
 use Modules\Ocop\Evidence\Application\Services\EvidenceVersionService;
 use Modules\Ocop\Evidence\Application\Services\OcopEvidenceAutoExtractionService;
+use Modules\Ocop\Evidence\Domain\Support\EvidenceChecklistSchemaRegistry;
 use Modules\Ocop\Evidence\Infrastructure\Persistence\Models\EvidenceModel;
 use Modules\Ocop\Evidence\Presentation\Http\Requests\AttachVaultEvidenceRequest;
 use Modules\Ocop\Evidence\Presentation\Http\Requests\ExtractInternalEvidenceRequest;
@@ -33,7 +38,9 @@ class EvidenceController extends BaseController
         private readonly EvidenceDownloadService $downloadService,
         private readonly OcopEvidenceAutoExtractionService $autoExtractionService,
         private readonly OcopApplicationService $applicationService,
-        private readonly TenantContext $tenantContext
+        private readonly EvidenceVaultSummaryService $summaryService,
+        private readonly TenantContext $tenantContext,
+        private readonly AuditService $auditService
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -43,10 +50,11 @@ class EvidenceController extends BaseController
         $query = EvidenceModel::with([
             'currentVersion',
             'indicators',
-            'application',
+            'application.product',
             'versions.uploader',
             'verifiedUser',
-        ]);
+            'uploader',
+        ])->withCount('reusedCopies');
 
         if ($this->tenantContext->hasTenant()) {
             $query->where('cooperative_id', $this->tenantContext->getCooperativeId());
@@ -67,15 +75,36 @@ class EvidenceController extends BaseController
             $query->where('evidence_type', $request->query('evidence_type'));
         }
 
+        if ($request->filled('semantic_tag')) {
+            $query->where('semantic_tag', $request->query('semantic_tag'));
+        }
+
         if ($request->filled('status')) {
-            $query->where('status', $request->query('status'));
+            $status = strtoupper((string) $request->query('status'));
+            if ($status === 'PENDING') {
+                $query->whereNotIn('status', ['VERIFIED', 'REJECTED']);
+            } else {
+                $query->where('status', $status);
+            }
+        }
+
+        if ($request->filled('source_mode')) {
+            $sourceMode = strtoupper((string) $request->query('source_mode'));
+            if ($sourceMode === 'MANUAL') {
+                $query->whereIn(DB::raw('UPPER(COALESCE(source_type, \'UPLOAD\'))'), ['UPLOAD', 'FILE_UPLOAD', 'MANUAL', 'VAULT_ATTACH']);
+            } elseif ($sourceMode === 'AUTO_EXTRACT') {
+                $query->whereNotIn(DB::raw('UPPER(COALESCE(source_type, \'UPLOAD\'))'), ['UPLOAD', 'FILE_UPLOAD', 'MANUAL', 'VAULT_ATTACH']);
+            }
         }
 
         if ($request->filled('search')) {
-            $search = '%'.trim((string) $request->query('search')).'%';
-            $query->where(function ($q) use ($search) {
-                $q->where('title', 'like', $search)
-                    ->orWhere('source_type', 'like', $search);
+            $term = mb_strtolower(trim((string) $request->query('search')));
+            $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $term).'%';
+            $query->where(function ($q) use ($like) {
+                $q->whereRaw('LOWER(title) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(source_type, \'\')) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(semantic_tag, \'\')) LIKE ?', [$like])
+                    ->orWhereRaw('LOWER(COALESCE(legal_reference, \'\')) LIKE ?', [$like]);
             });
         }
 
@@ -99,6 +128,62 @@ class EvidenceController extends BaseController
         );
     }
 
+    public function summary(Request $request): JsonResponse
+    {
+        $this->assertCanRead();
+
+        $applicationId = $request->query('application_id');
+        $criteriaVersionId = $request->query('criteria_version_id');
+
+        $summary = $this->summaryService->buildSummary(
+            is_string($applicationId) && $applicationId !== '' ? $applicationId : null,
+            is_string($criteriaVersionId) && $criteriaVersionId !== '' ? $criteriaVersionId : null
+        );
+
+        return $this->success(
+            data: $summary,
+            message: 'Tải tổng hợp sức khỏe kho minh chứng và ma trận quy chuẩn thành công'
+        );
+    }
+
+    public function updateChecklistSchema(string $versionId, Request $request): JsonResponse
+    {
+        if (
+            !Gate::allows('OCOP_CRITERIA.MANAGE')
+            && !Gate::allows('SYSTEM.SETTINGS.MANAGE')
+        ) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền cấu hình danh mục minh chứng theo phiên bản tiêu chí', status: 403);
+        }
+
+        $validated = $request->validate([
+            'items' => ['required', 'array', 'min:1', 'max:50'],
+            'items.*.code' => ['required', 'string', 'max:80'],
+            'items.*.stt' => ['nullable', 'integer', 'min:1'],
+            'items.*.label' => ['required', 'string', 'max:255'],
+            'items.*.group' => ['nullable', 'string', 'max:40'],
+            'items.*.mandatory_level' => ['nullable', 'string', 'in:REQUIRED,CONDITIONAL,OPTIONAL'],
+            'items.*.legal_basis' => ['nullable', 'string', 'max:300'],
+            'items.*.issuing_authority' => ['nullable', 'string', 'max:255'],
+            'items.*.max_validity_months' => ['nullable', 'integer', 'min:1', 'max:240'],
+            'items.*.recommended_evidence_type' => ['nullable', 'string', 'max:60'],
+            'items.*.required_semantic_tags' => ['nullable', 'array'],
+            'items.*.auto_extract_source' => ['nullable', 'string', 'max:60'],
+            'items.*.keywords' => ['nullable', 'array'],
+            'items.*.extra_fields_schema' => ['nullable', 'array'],
+        ]);
+
+        $version = $this->summaryService->updateChecklistSchema($versionId, $validated['items']);
+
+        return $this->success(
+            data: [
+                'id' => $version->id,
+                'version_code' => $version->version_code,
+                'evidence_checklist_schema' => $version->evidence_checklist_schema,
+            ],
+            message: 'Cập nhật cấu trúc danh mục minh chứng cho phiên bản tiêu chí thành công'
+        );
+    }
+
     public function indexByApplication(string $applicationId): JsonResponse
     {
         $this->assertCanRead();
@@ -107,10 +192,11 @@ class EvidenceController extends BaseController
         $evidences = EvidenceModel::with([
             'currentVersion',
             'indicators',
-            'application',
+            'application.product',
             'versions.uploader',
             'verifiedUser',
-        ])
+            'uploader',
+        ])->withCount('reusedCopies')
             ->where('application_id', $applicationId)
             ->orderBy('created_at', 'desc')
             ->get();
@@ -175,7 +261,10 @@ class EvidenceController extends BaseController
 
         $validated = $request->validate([
             'title' => ['sometimes', 'string', 'max:255'],
-            'evidence_type' => ['sometimes', 'string', 'in:CERTIFICATE,LAB_REPORT,PROCESS_PHOTO,LEGAL_DOCUMENT,TEST_REPORT,LOGBOOK,PHOTO,INVOICE,CONTRACT,OTHER,ENVIRONMENTAL,MARKET_CONTRACT,PACKAGING_LABEL,PRODUCT_STORY,LAB_TEST,IP_CERTIFICATE'],
+            'evidence_type' => ['sometimes', 'string', Rule::in(EvidenceChecklistSchemaRegistry::ALLOWED_EVIDENCE_TYPES)],
+            'semantic_tag' => ['nullable', 'string', 'max:100'],
+            'legal_reference' => ['nullable', 'string', 'max:150'],
+            'metadata' => ['nullable', 'array'],
             'valid_from' => ['nullable', 'date'],
             'valid_to' => ['nullable', 'date', 'after_or_equal:valid_from'],
         ]);
@@ -185,8 +274,20 @@ class EvidenceController extends BaseController
             $evidence->application->toDomainEntity()->assertEditable();
         }
 
+        $before = $evidence->toArray();
         $evidence->update($validated);
         $evidence->refresh();
+
+        $this->auditService->log(
+            action: 'OCOP_EVIDENCE_METADATA_UPDATED',
+            entityType: 'Evidence',
+            entityId: $evidence->id,
+            before: $before,
+            after: $evidence->toArray(),
+            cooperativeId: $evidence->cooperative_id
+        );
+
+        $evidence->load(['currentVersion', 'versions.uploader', 'indicators', 'application.product', 'uploader', 'verifiedUser', 'reusedCopies.application']);
 
         return $this->success(
             data: new EvidenceDetailResource($evidence),

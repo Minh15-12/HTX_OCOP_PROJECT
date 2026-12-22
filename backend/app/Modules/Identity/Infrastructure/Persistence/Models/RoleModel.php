@@ -22,8 +22,10 @@ class RoleModel extends Model
         'CRITERIA_ADMIN',
         'AUTHORITY',
         'AUDITOR',
+        'CHAIRMAN',
         'COUNCIL_CHAIR',
         'COUNCIL_SECRETARY',
+        'COUNCIL_MEMBER',
         'EVALUATOR',
         'RECEIVING_REVIEWER',
         'EVIDENCE_REVIEWER',
@@ -38,6 +40,7 @@ class RoleModel extends Model
         'OCOP_EVALUATION.SCORE',
         'OCOP_EVALUATION.LOCK',
         'FINANCE.TRANSACTION.APPROVE',
+        'STOCK.APPROVE',
     ];
 
     protected $fillable = [

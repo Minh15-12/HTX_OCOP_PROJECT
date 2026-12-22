@@ -5,9 +5,13 @@ interface QuickLogSeasonPlotDateProps {
   cropSeasonId: string;
   setCropSeasonId: (id: string) => void;
   seasons: CropSeason[];
+  seasonsLoading?: boolean;
+  seasonsError?: boolean;
   plotId: string;
   setPlotId: (id: string) => void;
   plots: { id: string; plot_code: string; name: string }[];
+  plotsLoading?: boolean;
+  plotsError?: boolean;
   activityDate: string;
   setActivityDate: (date: string) => void;
 }
@@ -16,9 +20,13 @@ export const QuickLogSeasonPlotDate: React.FC<QuickLogSeasonPlotDateProps> = ({
   cropSeasonId,
   setCropSeasonId,
   seasons,
+  seasonsLoading = false,
+  seasonsError = false,
   plotId,
   setPlotId,
   plots,
+  plotsLoading = false,
+  plotsError = false,
   activityDate,
   setActivityDate,
 }) => {
@@ -30,9 +38,19 @@ export const QuickLogSeasonPlotDate: React.FC<QuickLogSeasonPlotDateProps> = ({
         </label>
         <select
           value={cropSeasonId}
+          disabled={seasonsLoading}
           onChange={(e) => setCropSeasonId(e.target.value)}
-          className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 outline-none focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-200"
+          className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 outline-none focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-200 disabled:opacity-60"
         >
+          {seasons.length === 0 && (
+            <option value="">
+              {seasonsLoading
+                ? '-- Đang tải danh sách mùa vụ... --'
+                : seasonsError
+                ? '-- Lỗi tải danh sách mùa vụ --'
+                : '-- Chưa có mùa vụ canh tác --'}
+            </option>
+          )}
           {seasons.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name} ({s.crop})
@@ -48,9 +66,19 @@ export const QuickLogSeasonPlotDate: React.FC<QuickLogSeasonPlotDateProps> = ({
           </label>
           <select
             value={plotId}
+            disabled={plotsLoading}
             onChange={(e) => setPlotId(e.target.value)}
-            className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 outline-none focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-200"
+            className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-slate-800 outline-none focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-200 disabled:opacity-60"
           >
+            {plots.length === 0 && (
+              <option value="">
+                {plotsLoading
+                  ? '-- Đang tải danh sách thửa đất... --'
+                  : plotsError
+                  ? '-- Lỗi tải danh sách thửa đất --'
+                  : '-- Chưa có thửa đất --'}
+              </option>
+            )}
             {plots.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}

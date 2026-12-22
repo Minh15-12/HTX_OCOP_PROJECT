@@ -1,5 +1,4 @@
 import React, { useRef, useState } from 'react';
-import html2pdf from 'html2pdf.js';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { exportSheetsToExcel } from '@/utils/exportUtils';
 import { formatDate, getVietnamDateString } from '@/utils/formatters';
@@ -62,6 +61,7 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
         html2canvas: { scale: 2, useCORS: true, logging: false },
         jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' as const },
       };
+      const { default: html2pdf } = await import('html2pdf.js');
       await html2pdf().set(opt).from(printAreaRef.current).save();
     } catch (err) {
       console.error('Lỗi xuất PDF:', err);
@@ -164,8 +164,8 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-sm animate-fade-in overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-5xl my-4 flex flex-col overflow-hidden max-h-[95vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-sm animate-fade-in overflow-y-auto print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible">
+      <div className="bg-white rounded-2xl shadow-2xl border border-gray-200 w-full max-w-5xl my-4 flex flex-col overflow-hidden max-h-[95vh] print:max-h-none print:max-w-none print:w-full print:m-0 print:overflow-visible print:shadow-none print:border-none print:rounded-none">
         {/* Modal Toolbar (Không in ra) */}
         <div className="print:hidden px-6 py-4 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -242,7 +242,7 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
         </div>
 
         {/* Khung tài liệu in ấn chuẩn A4 - Chống cắt cụt dấu ba chấm theo R-SYS-012 */}
-        <div className="p-4 sm:p-8 overflow-y-auto flex-1 bg-gray-50 flex justify-center">
+        <div className="p-4 sm:p-8 overflow-y-auto flex-1 bg-gray-50 flex justify-center print:p-0 print:overflow-visible print:bg-white print:block">
           <div
             ref={printAreaRef}
             data-pdf-container="true"
@@ -256,7 +256,7 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
                   Địa chỉ: {unitAddress}
                 </p>
                 <p className="text-[11px] font-semibold text-emerald-800">
-                  Mã định danh HTX: {activeCooperative?.id ? activeCooperative.id.slice(0, 8).toUpperCase() : 'HTX-LAMDONG'}
+                  Mã định danh HTX: {activeCooperative?.cooperative_code || (activeCooperative?.id ? activeCooperative.id.slice(0, 8).toUpperCase() : '—')}
                 </p>
               </div>
               <div className="text-center">
@@ -301,7 +301,7 @@ export const PrintPucMapModal: React.FC<PrintPucMapModalProps> = ({
                 </div>
                 <div>
                   <span className="text-gray-500">Cây trồng / Giống đăng ký: </span>
-                  <span className="font-bold text-gray-900">Ớt Chuông Đà Lạt (Sweet Pepper F1) / Rau Củ Quả OCOP</span>
+                  <span className="font-bold text-gray-900">{productionUnit?.crop || 'Chưa cập nhật'}</span>
                 </div>
                 <div>
                   <span className="text-gray-500">Tổng quy mô diện tích: </span>

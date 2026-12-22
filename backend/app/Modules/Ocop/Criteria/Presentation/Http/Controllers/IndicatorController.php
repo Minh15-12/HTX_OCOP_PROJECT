@@ -72,8 +72,6 @@ class IndicatorController extends BaseController
 
         $this->treeService->deleteIndicator($id);
 
-        return $this->success(
-            message: 'Xóa chỉ tiêu thành công'
-        );
+        return $this->success(data: null, message: 'Xóa chỉ tiêu thành công');
     }
 }

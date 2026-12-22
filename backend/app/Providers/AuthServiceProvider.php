@@ -85,6 +85,7 @@ class AuthServiceProvider extends ServiceProvider
                             'PRODUCT.UPDATE',
                             'PRODUCT.DELETE',
                             'INVENTORY.DELETE',
+                            'STOCK.APPROVE',
                             'OCOP.CREATE',
                             'OCOP.READ',
                             'OCOP.UPDATE',
@@ -151,6 +152,8 @@ class AuthServiceProvider extends ServiceProvider
                             'FINANCE.POST',
                             'CAPITAL.READ',
                             'CAPITAL.CREATE',
+                            'AGRICULTURE.READ',
+                            'HARVEST.READ',
                             'REPORT.READ',
                             'REPORT.EXPORT',
                         ];

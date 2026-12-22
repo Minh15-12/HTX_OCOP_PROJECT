@@ -6,6 +6,7 @@ import {
   Plus,
   Sprout,
   BookOpen,
+  BookMarked,
   CalendarCheck,
   AlertCircle,
 } from 'lucide-react';
@@ -18,6 +19,7 @@ import { CashbookTab } from '../components/CashbookTab';
 import { DebtsTab } from '../components/DebtsTab';
 import { HarvestSettlementsTab } from '../components/HarvestSettlementsTab';
 import { GeneralJournalTab } from '../components/GeneralJournalTab';
+import { AccountingBooksTab } from '../components/AccountingBooksTab';
 import { AccountingPeriodsTab } from '../components/AccountingPeriodsTab';
 import { FinanceKpiCards } from '../components/FinanceKpiCards';
 import { FinanceModals } from '../components/FinanceModals';
@@ -30,6 +32,7 @@ export const FinancePage: React.FC = () => {
     canManageFinance,
     canApproveFinance,
     canClosePeriod,
+    canReopenPeriod,
     cashFilters,
     setCashFilters,
     debtFilters,
@@ -54,8 +57,12 @@ export const FinancePage: React.FC = () => {
     createDebtMutation,
     settleDebtMutation,
     settleSeasonMutation,
+    settleSeasonBatchMutation,
     openPeriodMutation,
     closePeriodMutation,
+    reopenPeriodMutation,
+    yearEndCloseMutation,
+    archivePeriodMutation,
     jumpToPeriodInCashbook,
   } = useFinanceData();
 
@@ -235,6 +242,19 @@ export const FinancePage: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => setActiveTab('books')}
+            className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'books'
+                ? 'border-emerald-700 text-emerald-800'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <BookMarked className="w-4 h-4" />
+            <span>Sổ Kế Toán (S05/S07) &amp; BC Mùa Vụ</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('periods')}
             className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
               activeTab === 'periods'
@@ -338,16 +358,29 @@ export const FinancePage: React.FC = () => {
           />
         )}
 
+        {activeTab === 'books' && (
+          <AccountingBooksTab periods={periods} seasons={seasons} members={members} />
+        )}
+
         {activeTab === 'periods' && (
           <AccountingPeriodsTab
             periods={periods}
             isLoading={periodsQuery.isLoading}
             error={periodsQuery.error}
             canClosePeriod={canClosePeriod}
-            isSubmitting={openPeriodMutation.isPending || closePeriodMutation.isPending}
+            canReopenPeriod={canReopenPeriod}
+            isSubmitting={
+              openPeriodMutation.isPending ||
+              closePeriodMutation.isPending ||
+              reopenPeriodMutation.isPending ||
+              yearEndCloseMutation.isPending
+            }
             onRetry={() => periodsQuery.refetch()}
             onOpenPeriod={(payload) => openPeriodMutation.mutate(payload)}
-            onClosePeriod={(id) => closePeriodMutation.mutate(id)}
+            onClosePeriod={(id) => closePeriodMutation.mutateAsync(id)}
+            onReopenPeriod={(id, reason) => reopenPeriodMutation.mutateAsync({ id, reason })}
+            onYearEndClose={(year) => yearEndCloseMutation.mutateAsync(year)}
+            onArchivePeriod={(id) => archivePeriodMutation.mutateAsync(id)}
             onViewCashbookPeriod={jumpToPeriodInCashbook}
           />
         )}
@@ -357,6 +390,7 @@ export const FinancePage: React.FC = () => {
         members={members}
         seasons={seasons}
         debts={debts}
+        cashBreakdown={cashBreakdown}
         isCashModalOpen={isCashModalOpen}
         onCloseCashModal={() => setIsCashModalOpen(false)}
         onCreateCash={(formData) => createCashMutation.mutateAsync(formData)}
@@ -373,6 +407,8 @@ export const FinancePage: React.FC = () => {
         onCloseSeasonSettlement={() => setIsSeasonSettlementModalOpen(false)}
         onSettleSeason={(payload) => settleSeasonMutation.mutateAsync(payload)}
         isSettlingSeason={settleSeasonMutation.isPending}
+        onSettleSeasonBatch={(payload) => settleSeasonBatchMutation.mutateAsync(payload)}
+        isSettlingSeasonBatch={settleSeasonBatchMutation.isPending}
         selectedSettlementVoucher={selectedSettlementVoucher}
         onCloseSettlementVoucher={() => setSelectedSettlementVoucher(null)}
         onSelectSettlementVoucher={(s) => setSelectedSettlementVoucher(s)}

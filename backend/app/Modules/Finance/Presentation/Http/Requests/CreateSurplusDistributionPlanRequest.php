@@ -26,6 +26,15 @@ class CreateSurplusDistributionPlanRequest extends FormRequest
             'is_manual_override' => ['nullable', 'boolean'],
             'adjustment_reason' => ['required_if:is_manual_override,true', 'nullable', 'string', 'min:5', 'max:500'],
             'reserve_fund_rate' => ['nullable', 'numeric', "min:{$minReserveRate}", 'max:99'],
+            'development_fund_rate' => ['nullable', 'numeric', 'min:0', 'max:90'],
+            'welfare_fund_rate' => ['nullable', 'numeric', 'min:0', 'max:90'],
+            'internal_service_surplus' => ['nullable', 'numeric', 'min:0'],
+            'external_service_surplus' => ['nullable', 'numeric', 'min:0'],
+            'corporate_tax_amount' => ['nullable', 'numeric', 'min:0'],
+            'accounting_basis' => ['nullable', 'string', 'in:CASH_FLOW,DOUBLE_ENTRY_LEDGER'],
+            'auto_deduct_overdue_debt' => ['nullable', 'boolean'],
+            'resolution_number' => ['nullable', 'string', 'max:120'],
+            'resolution_date' => ['nullable', 'date'],
         ];
     }
 

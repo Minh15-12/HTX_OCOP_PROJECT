@@ -12,8 +12,6 @@ import {
   Scale,
   ListOrdered,
   Printer,
-  Columns2,
-  CheckCheck,
 } from 'lucide-react';
 import type { CropSeason } from '@/services/cropSeasonApi';
 import type { LogbookTabKey } from '../../pages/FarmingLogsPage';
@@ -27,6 +25,8 @@ interface IcsSummary {
   rejectedCount?: number;
   backdatedCount: number;
   gpsUnverifiedCount: number;
+  duplicatePhotoCount?: number;
+  conflictCount?: number;
   anomalyCount: number;
 }
 
@@ -47,8 +47,6 @@ interface FarmingLogsHeaderBarProps {
   onQuickFilterAnomalies: () => void;
   onQuickFilterTier?: (tier: 'RED' | 'YELLOW' | 'GREEN') => void;
   onQuickFilterRejected?: () => void;
-  onOpenSplitView?: () => void;
-  onOpenGreenBatch?: () => void;
 }
 
 export type { AnomalyFilter, IcsStatusFilter };
@@ -70,8 +68,6 @@ export const FarmingLogsHeaderBar: React.FC<FarmingLogsHeaderBarProps> = ({
   onQuickFilterAnomalies,
   onQuickFilterTier,
   onQuickFilterRejected,
-  onOpenSplitView,
-  onOpenGreenBatch,
 }) => {
   return (
     <>
@@ -98,6 +94,7 @@ export const FarmingLogsHeaderBar: React.FC<FarmingLogsHeaderBarProps> = ({
               onChange={(e) => onSelectSeasonId(e.target.value)}
               className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none cursor-pointer"
             >
+              <option value="ALL">Tất cả mùa vụ ({seasons.length} vụ)</option>
               {seasons.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name} ({s.crop})
@@ -142,14 +139,15 @@ export const FarmingLogsHeaderBar: React.FC<FarmingLogsHeaderBarProps> = ({
         </div>
       </div>
 
-      {/* Banner Cảnh báo & Phân luồng Hậu kiểm ICS nổi bật ngay đầu trang */}
-      {(icsSummary.pendingCount > 0 || icsSummary.anomalyCount > 0 || (icsSummary.rejectedCount ?? 0) > 0) && (
-        <div className="rounded-2xl border-2 border-amber-300 bg-amber-50/90 px-4 py-3.5 space-y-2.5 text-xs shadow-2xs">
+      {/* Banner nhắc việc gọn khi đang xem các tab I..V (ẩn khi đã vào Bàn Hậu kiểm ICS để tránh trùng lặp) */}
+      {activeTab !== 'all_logs' &&
+        (icsSummary.pendingCount > 0 || icsSummary.anomalyCount > 0 || (icsSummary.rejectedCount ?? 0) > 0) && (
+        <div className="rounded-2xl border-2 border-amber-300 bg-amber-50/90 px-4 py-3 space-y-2 text-xs shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-2.5 text-amber-950 min-w-0 flex-1">
               <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0" />
               <div className="break-words whitespace-normal">
-                <span className="font-black">Bàn Hậu kiểm Nội bộ ICS (Phễu 3 Luồng): </span>
+                <span className="font-black">Bàn Hậu kiểm Nội bộ ICS: </span>
                 {icsSummary.pendingCount > 0 && (
                   <span>
                     Có <strong className="text-amber-900">{icsSummary.pendingCount} nhật ký</strong> thực địa đang chờ thẩm định
@@ -158,43 +156,28 @@ export const FarmingLogsHeaderBar: React.FC<FarmingLogsHeaderBarProps> = ({
                 )}
                 {icsSummary.anomalyCount > 0 && (
                   <span className="text-rose-800 font-semibold">
-                    Phát hiện <strong>{icsSummary.anomalyCount} bản ghi bất thường</strong> (
-                    {icsSummary.backdatedCount > 0 ? `${icsSummary.backdatedCount} ghi trễ > 48h` : ''}
-                    {icsSummary.backdatedCount > 0 && icsSummary.gpsUnverifiedCount > 0 ? ', ' : ''}
-                    {icsSummary.gpsUnverifiedCount > 0 ? `${icsSummary.gpsUnverifiedCount} GPS lệch > 50m` : ''}).
+                    Phát hiện <strong>{icsSummary.anomalyCount} bản ghi bất thường</strong>
+                    {(() => {
+                      const parts: string[] = [];
+                      if (icsSummary.backdatedCount > 0) parts.push(`${icsSummary.backdatedCount} ghi trễ`);
+                      if (icsSummary.gpsUnverifiedCount > 0) parts.push(`${icsSummary.gpsUnverifiedCount} lệch GPS`);
+                      if ((icsSummary.duplicatePhotoCount ?? 0) > 0) parts.push(`${icsSummary.duplicatePhotoCount} ảnh trùng SHA`);
+                      if ((icsSummary.conflictCount ?? 0) > 0) parts.push(`${icsSummary.conflictCount} xung đột thuốc Đỏ`);
+                      return parts.length > 0 ? ` (${parts.join(', ')}).` : '.';
+                    })()}
                   </span>
                 )}
               </div>
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
-              {onOpenSplitView && icsSummary.pendingCount > 0 && (
-                <button
-                  type="button"
-                  onClick={onOpenSplitView}
-                  className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-[11.5px] inline-flex items-center gap-1.5 transition cursor-pointer shadow-2xs whitespace-nowrap"
-                >
-                  <Columns2 className="w-3.5 h-3.5" />
-                  <span>Mở Soát Nhanh 2 Cột (Đỏ &rarr; Vàng)</span>
-                </button>
-              )}
-              {!isSeasonReadOnly && onOpenGreenBatch && (icsSummary.greenPending ?? 0) > 0 && (
-                <button
-                  type="button"
-                  onClick={onOpenGreenBatch}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-black text-[11.5px] inline-flex items-center gap-1.5 transition cursor-pointer shadow-2xs whitespace-nowrap"
-                >
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  <span>Duyệt Lô Luồng Xanh ({icsSummary.greenPending})</span>
-                </button>
-              )}
               {icsSummary.pendingCount > 0 && (
                 <button
                   type="button"
                   onClick={onQuickFilterPending}
-                  className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11.5px] transition cursor-pointer shadow-2xs whitespace-nowrap"
+                  className="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-[11.5px] transition cursor-pointer shadow-2xs whitespace-nowrap"
                 >
-                  Thẩm định {icsSummary.pendingCount} phiếu chờ
+                  Vào Bàn Hậu kiểm ({icsSummary.pendingCount} chờ)
                 </button>
               )}
               {icsSummary.anomalyCount > 0 && (
@@ -209,29 +192,28 @@ export const FarmingLogsHeaderBar: React.FC<FarmingLogsHeaderBarProps> = ({
             </div>
           </div>
 
-          {/* 4-Pill phân luồng bấm lọc nhanh 1 chạm */}
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-amber-200/80 text-[11px]">
-            <span className="font-bold text-amber-900">Bấm chọn nhanh luồng:</span>
+            <span className="font-bold text-amber-900">Mở nhanh luồng:</span>
             <button
               type="button"
               onClick={() => (onQuickFilterTier ? onQuickFilterTier('RED') : onQuickFilterPending())}
               className="px-2.5 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 border border-rose-300 text-rose-900 font-black transition cursor-pointer"
             >
-              🔴 {icsSummary.redPending ?? 0} Luồng Đỏ (Rủi ro cao)
+              🔴 {icsSummary.redPending ?? 0} Luồng Đỏ
             </button>
             <button
               type="button"
               onClick={() => (onQuickFilterTier ? onQuickFilterTier('YELLOW') : onQuickFilterPending())}
               className="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 font-black transition cursor-pointer"
             >
-              🟡 {icsSummary.yellowPending ?? 0} Luồng Vàng (Phun thuốc / Ngoài DM)
+              🟡 {icsSummary.yellowPending ?? 0} Luồng Vàng
             </button>
             <button
               type="button"
               onClick={() => (onQuickFilterTier ? onQuickFilterTier('GREEN') : onQuickFilterPending())}
               className="px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-900 font-black transition cursor-pointer"
             >
-              🟢 {icsSummary.greenPending ?? 0} Luồng Xanh (Duyệt lô nhanh)
+              🟢 {icsSummary.greenPending ?? 0} Luồng Xanh
             </button>
             {(icsSummary.rejectedCount ?? 0) > 0 && (
               <button
@@ -239,7 +221,7 @@ export const FarmingLogsHeaderBar: React.FC<FarmingLogsHeaderBarProps> = ({
                 onClick={onQuickFilterRejected || onQuickFilterPending}
                 className="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 border border-rose-300 text-rose-800 font-black transition cursor-pointer"
               >
-                ❌ {icsSummary.rejectedCount} Đã trả về nông dân sửa
+                ❌ {icsSummary.rejectedCount} Đã trả về sửa
               </button>
             )}
           </div>

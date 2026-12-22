@@ -497,6 +497,8 @@ export const CreateDossierWizardPage: React.FC = () => {
           <WizardGeneralStep
             formData={formData}
             setFormData={setFormData}
+            publishedVersions={publishedVersions}
+            isLoadingVersions={isLoadingCriteriaVersions}
             onNext={() => setCurrentStep(2)}
           />
         )}

@@ -4,6 +4,7 @@ namespace Modules\Ocop\Evidence\Presentation\Http\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Carbon;
 use Modules\Identity\Presentation\Http\Resources\UserResource;
 use Modules\Ocop\Criteria\Presentation\Http\Resources\IndicatorResource;
 
@@ -15,6 +16,7 @@ class EvidenceResource extends JsonResource
             ? $this->indicators->first()
             : null;
         $currentVer = $this->relationLoaded('currentVersion') ? $this->currentVersion : null;
+        $uploader = $this->relationLoaded('uploader') ? $this->uploader : null;
 
         $fileSizeBytes = (int) ($currentVer?->file_size ?? 0);
         $fileSizeFormatted = $fileSizeBytes > 1024 * 1024
@@ -22,57 +24,46 @@ class EvidenceResource extends JsonResource
             : ($fileSizeBytes > 0 ? number_format($fileSizeBytes / 1024, 0).' KB' : '0 KB');
 
         $indicatorCode = $primaryIndicator?->code;
-        if (!$indicatorCode) {
-            $t = mb_strtolower($this->title);
-            if (str_contains($t, '14/xn-nn-ld') || str_contains($t, 'vùng nguyên liệu') || str_contains($t, '01-puc') || str_contains($t, 'vùng chuyên canh')) {
-                $indicatorCode = 'TC-A.1.1';
-            } elseif (str_contains($t, 'lao động') || str_contains($t, 'xã viên') || str_contains($t, 'hđlđ') || str_contains($t, 'việc làm')) {
-                $indicatorCode = 'TC-A.2.1';
-            } elseif (str_contains($t, 'bao tiêu') || str_contains($t, 'saigon co.op') || str_contains($t, 'hộ nông dân') || str_contains($t, 'liên kết chuỗi')) {
-                $indicatorCode = 'TC-A.3.1';
-            } elseif (str_contains($t, 'môi trường') || str_contains($t, 'bvmt') || str_contains($t, 'bao gói')) {
-                $indicatorCode = 'TC-A.4.1';
-            } elseif (str_contains($t, 'winmart') || str_contains($t, 'postmart') || str_contains($t, 'kênh phân phối')) {
-                $indicatorCode = 'TC-B.1.1';
-            } elseif (str_contains($t, 'gs1') || str_contains($t, 'mã vạch') || str_contains($t, '893853123401') || str_contains($t, 'tem qr') || str_contains($t, 'truy xuất')) {
-                $indicatorCode = 'TC-B.1.2';
-            } elseif (str_contains($t, 'câu chuyện') || str_contains($t, 'langbiang') || str_contains($t, 'ấn phẩm')) {
-                $indicatorCode = 'TC-B.2.1';
-            } elseif (str_contains($t, 'quatest') || str_contains($t, 'brix') || str_contains($t, 'thử nghiệm') || str_contains($t, 'dinh dưỡng')) {
-                $indicatorCode = 'TC-C.1.1';
-            } elseif (str_contains($t, 'vietgap') || str_contains($t, 'vinacert') || str_contains($t, '0988/vnc')) {
-                $indicatorCode = 'TC-C.2.1';
-            } elseif (str_contains($t, 'pasteur') || str_contains($t, 'dư lượng') || str_contains($t, 'bvtv') || str_contains($t, 'phi')) {
-                $indicatorCode = 'TC-C.2.2';
-            } elseif (str_contains($t, 'shtt') || str_contains($t, 'nhãn hiệu') || str_contains($t, 'bảo hộ')) {
-                $indicatorCode = 'TC-C.3.1';
-            } else {
-                $indicatorCode = 'TC-A.1.1';
-            }
-        }
+        $semanticTag = $this->semantic_tag;
+
+        // Phân loại theo evidence_type / semantic_tag; không suy đoán cứng mã TC-* theo từ khóa tiêu đề.
+        $qualityTypes = ['LAB_REPORT', 'CERTIFICATE', 'TEST_REPORT', 'LAB_TEST', 'MC_05_LAB_TEST', 'TEST_RESULT_CERTIFICATE', 'VIETGAP_CERTIFICATE', 'ICS_RECORD'];
+        $qualityTags = ['LAB_TEST_RESULT', 'QUALITY_CERTIFICATE', 'TEST_RESULT_CERTIFICATE', 'VIETGAP_CERTIFICATE', 'QUALITY_DECLARATION', 'SELF_DECLARATION', 'ICS_CONTROL_PLAN'];
+        $processTypes = ['PROCESS_PHOTO', 'PHOTO', 'PACKAGING_LABEL', 'ENVIRONMENTAL', 'MARKET_CONTRACT', 'PRODUCT_STORY', 'LOGBOOK', 'MC_08_ENVIRONMENT', 'MC_06_BARCODE_QR'];
+        $processTags = ['PROCESS_RECORD', 'ENVIRONMENTAL_COMMITMENT', 'ENVIRONMENT_PERMIT', 'PACKAGING_AND_QR_LABEL', 'GS1_BARCODE', 'PHI_LOG', 'SUPPLY_CONTRACT', 'FARM_PLOT_OR_LAND_USE', 'RAW_MATERIAL_ORIGIN', 'MARKET_DISTRIBUTION', 'PRODUCT_STORY'];
 
         $category = 'LEGAL';
         $categoryLabel = 'Hồ sơ pháp lý';
-        if (str_starts_with($indicatorCode, 'TC-C.1') || str_starts_with($indicatorCode, 'TC-C.2') || $this->evidence_type === 'LAB_REPORT' || $this->evidence_type === 'CERTIFICATE') {
+        if (in_array($this->evidence_type, $qualityTypes, true) || in_array($semanticTag, $qualityTags, true)) {
             $category = 'QUALITY';
             $categoryLabel = 'Chất lượng & ATTP';
-        } elseif (str_starts_with($indicatorCode, 'TC-A.4') || str_starts_with($indicatorCode, 'TC-B') || str_starts_with($indicatorCode, 'TC-A.3') || $this->evidence_type === 'PROCESS_PHOTO') {
+        } elseif (in_array($this->evidence_type, $processTypes, true) || in_array($semanticTag, $processTags, true)) {
             $category = 'PROCESS';
-            $categoryLabel = 'Quy trình canh tác';
+            $categoryLabel = 'Quy trình canh tác & chuỗi cung ứng';
+        } elseif (in_array($semanticTag, ['IP_TRADEMARK_CERTIFICATE', 'IP_CERTIFICATE'], true)) {
+            $category = 'LEGAL';
+            $categoryLabel = 'Sở hữu trí tuệ & pháp lý';
         }
 
-        $today = now()->toDateString();
+        $today = Carbon::today();
+        $todayStr = $today->toDateString();
         $validToStr = $this->valid_to?->format('Y-m-d');
         $expiryStatus = 'NO_EXPIRY';
+        $daysUntilExpiry = null;
         if ($validToStr) {
-            if ($validToStr < $today) {
+            $daysUntilExpiry = (int) $today->diffInDays(Carbon::parse($validToStr), false);
+            if ($validToStr < $todayStr) {
                 $expiryStatus = 'EXPIRED';
-            } elseif ($validToStr <= now()->addDays(30)->toDateString()) {
+            } elseif ($validToStr <= $today->copy()->addDays(30)->toDateString()) {
                 $expiryStatus = 'EXPIRING_SOON';
             } else {
                 $expiryStatus = 'VALID';
             }
         }
+
+        $reusedCount = isset($this->reused_copies_count)
+            ? (int) $this->reused_copies_count
+            : ($this->relationLoaded('reusedCopies') ? $this->reusedCopies->count() : 0);
 
         return [
             'id' => $this->id,
@@ -80,25 +71,34 @@ class EvidenceResource extends JsonResource
             'application_id' => $this->application_id,
             'source_evidence_id' => $this->source_evidence_id,
             'is_shared_vault' => $this->application_id === null,
+            'reused_count' => $reusedCount,
             'application' => $this->whenLoaded('application', function () {
                 return $this->application ? [
                     'id' => $this->application->id,
                     'application_number' => $this->application->application_number,
                     'status' => $this->application->status,
+                    'product_name' => $this->application->relationLoaded('product')
+                        ? ($this->application->product?->product_name ?? $this->application->product?->name)
+                        : null,
                 ] : null;
             }),
             'title' => $this->title,
             'evidence_type' => $this->evidence_type,
+            'semantic_tag' => $semanticTag,
+            'legal_reference' => $this->legal_reference,
+            'metadata' => is_array($this->metadata) ? (object) $this->metadata : null,
             'source_type' => $this->source_type,
             'status' => $this->status,
             'rejection_reason' => $this->rejection_reason,
             'valid_from' => $this->valid_from?->format('Y-m-d'),
             'valid_to' => $validToStr,
             'expiry_status' => $expiryStatus,
+            'days_until_expiry' => $daysUntilExpiry,
             'criterion_code' => $indicatorCode,
             'category' => $category,
             'category_label' => $categoryLabel,
             'file_name' => $currentVer?->file_name ?? ($this->title.'.pdf'),
+            'mime_type' => $currentVer?->mime_type,
             'file_size' => $fileSizeFormatted,
             'file_size_bytes' => $fileSizeBytes,
             'file_hash' => $currentVer?->checksum ?? '',
@@ -109,6 +109,8 @@ class EvidenceResource extends JsonResource
             'versions' => EvidenceVersionResource::collection($this->whenLoaded('versions')),
             'indicators' => IndicatorResource::collection($this->whenLoaded('indicators')),
             'uploaded_by' => $this->uploaded_by,
+            'uploaded_by_name' => $uploader?->full_name,
+            'uploaded_by_username' => $uploader?->username,
             'verified_by' => $this->verified_by,
             'verified_user' => new UserResource($this->whenLoaded('verifiedUser')),
             'verified_at' => $this->verified_at?->toIso8601String(),

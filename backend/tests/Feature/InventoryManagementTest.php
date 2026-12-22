@@ -118,7 +118,7 @@ class InventoryManagementTest extends TestCase
     {
         $coop = $this->createCooperative();
         $user = $this->createUserWithPermissions($coop, ['INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE']);
-        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE']);
+        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE', 'STOCK.APPROVE']);
 
         $material = MaterialModel::create([
             'id' => (string) Str::uuid(),
@@ -204,7 +204,7 @@ class InventoryManagementTest extends TestCase
         $matResp = $this->actingAs($user, 'sanctum')->getJson("/api/v1/materials/{$material->id}");
         $matResp->assertJsonPath('data.available_stock', 100);
 
-        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE']);
+        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE', 'STOCK.APPROVE']);
 
         // 1. Attempt Stock Issue of 150 LIT (Insufficient stock!)
         $excessIssueResp = $this->actingAs($user, 'sanctum')->postJson('/api/v1/stock-issues', [
@@ -311,7 +311,7 @@ class InventoryManagementTest extends TestCase
         $countId = $countResponse->json('data.id');
 
         // Complete & Approve Stock Count by independent approver (SoD)
-        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE']);
+        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE', 'STOCK.APPROVE']);
         $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-counts/{$countId}/complete")->assertStatus(200);
         $approveCountResp = $this->actingAs($approver, 'sanctum')->postJson("/api/v1/stock-counts/{$countId}/approve");
         $approveCountResp->assertStatus(200);
@@ -386,7 +386,7 @@ class InventoryManagementTest extends TestCase
             ],
         ]);
         $receiptId = $receipt->json('data.id');
-        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE']);
+        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE', 'STOCK.APPROVE']);
         $this->actingAs($user, 'sanctum')->postJson("/api/v1/stock-receipts/{$receiptId}/submit")->assertStatus(200);
         $this->actingAs($approver, 'sanctum')->postJson("/api/v1/stock-receipts/{$receiptId}/approve")->assertStatus(200);
 
@@ -440,7 +440,7 @@ class InventoryManagementTest extends TestCase
             'line_amount' => 50000000,
         ]);
 
-        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE']);
+        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE', 'STOCK.APPROVE']);
 
         // Issue 15 triệu (exceeds 10M credit limit!)
         $issueResp = $this->actingAs($user, 'sanctum')->postJson('/api/v1/stock-issues', [
@@ -463,7 +463,7 @@ class InventoryManagementTest extends TestCase
     {
         $coop = $this->createCooperative();
         $user = $this->createUserWithPermissions($coop, ['INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE']);
-        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE']);
+        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE', 'STOCK.APPROVE']);
 
         $material = MaterialModel::create([
             'id' => (string) Str::uuid(),
@@ -557,7 +557,7 @@ class InventoryManagementTest extends TestCase
             'line_amount' => 20000000,
         ]);
 
-        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE']);
+        $approver = $this->createUserWithPermissions($coop, ['INVENTORY.READ', 'INVENTORY.UPDATE', 'STOCK.APPROVE']);
 
         // 1. Valid credit advance: 30 bao x 200k = 6.000.000đ (<= 10M limit)
         $issueResp1 = $this->actingAs($user, 'sanctum')->postJson('/api/v1/stock-issues', [

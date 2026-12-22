@@ -11,25 +11,15 @@ import { useNavigate } from 'react-router-dom';
 import { fetchCropSeasons, CropSeason } from '@/services/cropSeasonApi';
 import { apiClient } from '@/services/apiClient';
 import { PLAIN_LANGUAGE_GLOSSARY } from '@/utils/plainLanguageGlossary';
+import { Modal } from '@/components/ui/Modal';
 
 interface HeaderProps {
   onToggleSidebar?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
-  const { user, logout, hasRole } = useAuthStore();
-  const canReadCropSeasons = hasRole([
-    'SYSTEM_ADMIN',
-    'HTX_OWNER',
-    'HTX_DIRECTOR',
-    'HTX_SUPERVISOR',
-    'HTX_STAFF',
-    'HTX_MEMBER',
-    'AGRICULTURE_OFFICER',
-    'ACCOUNTANT',
-    'STOREKEEPER',
-    'OCOP_PREPARER',
-  ]);
+  const { user, logout, hasPermission } = useAuthStore();
+  const canReadAgriculture = hasPermission('AGRICULTURE.READ');
   const navigate = useNavigate();
   const { selectedSeasonId, setSelectedSeasonId } = useCropSeasonContextStore();
   const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
@@ -51,7 +41,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
   const { data: headerSeasons = [] } = useQuery<CropSeason[]>({
     queryKey: ['cropSeasons'],
     queryFn: () => fetchCropSeasons().catch(() => []),
-    enabled: canReadCropSeasons,
+    enabled: canReadAgriculture,
     staleTime: 60000,
   });
 
@@ -68,11 +58,22 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
       const roleMap: Record<string, string> = {
         'SYSTEM_ADMIN': 'Quản trị hệ thống',
         'HTX_OWNER': 'Chủ tịch HTX',
+        'HTX_DIRECTOR': 'Giám đốc HTX',
+        'HTX_SUPERVISOR': 'Ban Kiểm soát HTX',
         'HTX_STAFF': 'Nhân viên HTX',
         'HTX_MEMBER': 'Xã viên HTX',
         'AGRICULTURE_OFFICER': 'Cán bộ kỹ thuật',
         'STOREKEEPER': 'Thủ kho HTX',
         'ACCOUNTANT': 'Kế toán HTX',
+        'OCOP_PREPARER': 'Chuyên viên hồ sơ OCOP',
+        'EVALUATOR': 'Giám khảo OCOP',
+        'COUNCIL_CHAIR': 'Chủ tịch HĐ OCOP',
+        'COUNCIL_MEMBER': 'Thành viên HĐ OCOP',
+        'COUNCIL_SECRETARY': 'Thư ký HĐ OCOP',
+        'AUTHORITY': 'Cơ quan thẩm quyền',
+        'CRITERIA_ADMIN': 'Quản trị tiêu chí OCOP',
+        'AUDITOR': 'Kiểm toán viên',
+        'REPORT_VIEWER': 'Người xem báo cáo',
       };
       return roleMap[r] || r;
     }
@@ -304,21 +305,20 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
             <Menu className="w-5 h-5" />
           </button>
         )}
-        <div
+        <button
+          type="button"
           onClick={() => setIsSearchModalOpen(true)}
-          className="relative w-full cursor-pointer group min-w-0"
+          aria-label="Mở hộp thoại tìm kiếm nhanh"
+          className="relative w-full text-left cursor-pointer group min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-lg"
         >
-          <Search className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition-colors absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            readOnly
-            placeholder="Tìm kiếm nhanh xã viên, vùng trồng, OCOP... (Ctrl + K)"
-            className="w-full pl-9 pr-14 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[12.8px] text-slate-700 placeholder-slate-400 group-hover:border-emerald-400 group-hover:bg-white focus:outline-none cursor-pointer transition-all"
-          />
+          <Search className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 transition-colors absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+          <span className="block w-full pl-9 pr-14 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[12.8px] text-slate-500 truncate group-hover:border-emerald-400 group-hover:bg-white transition-all">
+            Tìm kiếm nhanh xã viên, vùng trồng, OCOP... (Ctrl + K)
+          </span>
           <kbd className="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400 bg-white border border-slate-200 px-1.5 py-0.5 rounded shadow-2xs">
             Ctrl K
           </kbd>
-        </div>
+        </button>
       </div>
 
       {/* Right Controls */}
@@ -327,6 +327,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
         <div className="hidden lg:flex items-center gap-2 bg-emerald-50/60 border border-emerald-200/80 rounded-lg px-2.5 py-1">
           <Calendar className="w-4 h-4 text-emerald-700 shrink-0" />
           <select
+            aria-label="Chọn mùa vụ toàn cục"
             value={selectedSeasonId}
             onChange={(e) => setSelectedSeasonId(e.target.value)}
             className="bg-transparent border-none text-[12.5px] font-semibold text-emerald-900 focus:outline-none cursor-pointer p-0 max-w-[230px]"
@@ -343,6 +344,10 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
         {/* Notification Bell Dropdown */}
         <div className="relative" ref={notificationRef}>
           <button
+            type="button"
+            aria-label="Thông báo hệ thống và nhắc việc"
+            aria-expanded={notificationOpen}
+            aria-haspopup="menu"
             onClick={() => setNotificationOpen(!notificationOpen)}
             className={`relative p-1.5 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer ${
               notificationOpen ? 'bg-slate-100 text-emerald-700' : ''
@@ -359,7 +364,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
 
           {/* Popover Dropdown (Hình 2 Match) */}
           {notificationOpen && (
-            <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-50 animate-fade-in text-slate-800">
+            <div className="fixed sm:absolute left-3 right-3 sm:left-auto sm:right-0 top-16 sm:top-auto sm:mt-2 sm:w-96 bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden z-50 animate-fade-in text-slate-800">
               {/* Header */}
               <div className="p-3.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
                 <div className="flex items-center gap-2">
@@ -559,45 +564,27 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
         onClose={() => setChangePasswordOpen(false)}
       />
 
-      {isGuideOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs text-xs"
-          onClick={() => setIsGuideOpen(false)}
-        >
-          <div
-            className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl p-5 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-sm font-black text-slate-900">
-                  Hướng Dẫn Nhanh &amp; Giải Thích Thuật Ngữ HTX-OCOP
-                </h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Giải thích dễ hiểu các khái niệm chuyên môn dùng trong quản lý hợp tác xã và nông nghiệp số.
-                </p>
+      <Modal
+        isOpen={isGuideOpen}
+        onClose={() => setIsGuideOpen(false)}
+        title="Hướng Dẫn Nhanh & Giải Thích Thuật Ngữ HTX-OCOP"
+        size="lg"
+      >
+        <div className="text-xs space-y-4">
+          <p className="text-[11px] text-slate-500">
+            Giải thích dễ hiểu các khái niệm chuyên môn dùng trong quản lý hợp tác xã và nông nghiệp số.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {Object.values(PLAIN_LANGUAGE_GLOSSARY).map((item) => (
+              <div key={item.term} className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                <div className="font-mono font-bold text-emerald-800 text-[11px]">{item.term}</div>
+                <div className="font-bold text-slate-900">{item.plainTitle}</div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">{item.explanation}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsGuideOpen(false)}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 font-bold hover:bg-slate-50 cursor-pointer"
-              >
-                Đóng
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {Object.values(PLAIN_LANGUAGE_GLOSSARY).map((item) => (
-                <div key={item.term} className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
-                  <div className="font-mono font-bold text-emerald-800 text-[11px]">{item.term}</div>
-                  <div className="font-bold text-slate-900">{item.plainTitle}</div>
-                  <p className="text-[11px] text-slate-600 leading-relaxed">{item.explanation}</p>
-                </div>
-              ))}
-            </div>
+            ))}
           </div>
         </div>
-      )}
+      </Modal>
     </header>
   );
 };

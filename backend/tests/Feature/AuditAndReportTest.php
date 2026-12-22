@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Modules\Audit\Application\Services\AuditService;
 use Modules\Audit\Infrastructure\Persistence\Models\AuditEventModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
@@ -374,5 +375,116 @@ class AuditAndReportTest extends TestCase
             'message',
         ]);
         $this->assertEquals('SHA-256 Tamper-Evident Chaining', $response->json('data.algorithm'));
+    }
+
+    public function test_audit_logs_expose_hash_actor_severity_sanitized_payload_and_server_filters(): void
+    {
+        $auth = $this->createAuthUser(null, 'HTX_SUPERVISOR');
+        $auditService = app(AuditService::class);
+
+        $entityId = (string) Str::uuid();
+        $auditService->log(
+            action: 'SECURITY_ALERT_TENANT_TAMPERING',
+            entityType: 'User',
+            entityId: $entityId,
+            before: ['password' => 'top-secret-123', 'status' => 'ACTIVE'],
+            after: ['access_token' => 'tok_abc', 'requested_cooperative_id' => 'coop-other'],
+            actorId: $auth['user']->id,
+            cooperativeId: $auth['cooperative']->id
+        );
+        $auditService->log(
+            action: 'CASH_TRANSACTION_POSTED',
+            entityType: 'CashTransaction',
+            entityId: $entityId,
+            before: ['status' => 'APPROVED'],
+            after: ['status' => 'POSTED', 'amount' => 5000000],
+            actorId: $auth['user']->id,
+            cooperativeId: $auth['cooperative']->id
+        );
+        $auditService->log(
+            action: 'FARMING_LOG_AMENDED',
+            entityType: 'FarmingLogAmendment',
+            entityId: $entityId,
+            before: ['dosage' => '100ml'],
+            after: ['dosage' => '120ml'],
+            actorId: $auth['user']->id,
+            cooperativeId: $auth['cooperative']->id
+        );
+
+        // 1. Summary endpoint
+        $summaryResp = $this->withHeaders($auth['headers'])->getJson('/api/v1/audit-logs/summary');
+        $summaryResp->assertStatus(200);
+        $summaryResp->assertJsonPath('data.total_events', 3);
+        $summaryResp->assertJsonPath('data.security_events', 1);
+        $summaryResp->assertJsonPath('data.critical_events', 1);
+        $summaryResp->assertJsonPath('data.warning_events', 1);
+        $summaryResp->assertJsonPath('data.unique_actors', 1);
+        $this->assertNotEmpty($summaryResp->json('data.latest_block_hash'));
+        $this->assertContains('CashTransaction', $summaryResp->json('data.facets.entity_types'));
+
+        // 2. Severity & module filters + payload sanitization + actor & hash exposure
+        $secResp = $this->withHeaders($auth['headers'])->getJson('/api/v1/audit-logs?severity=SECURITY');
+        $secResp->assertStatus(200);
+        $secResp->assertJsonCount(1, 'data');
+        $secResp->assertJsonPath('data.0.severity', 'SECURITY');
+        $secResp->assertJsonPath('data.0.module', 'Identity');
+        $secResp->assertJsonPath('data.0.actor_name', 'Nguyễn Văn Báo Cáo');
+        $secResp->assertJsonPath('data.0.before_reference.password', '[REDACTED]');
+        $secResp->assertJsonPath('data.0.after_reference.access_token', '[REDACTED]');
+        $this->assertEquals(64, strlen((string) $secResp->json('data.0.current_hash')));
+        $this->assertEquals(64, strlen((string) $secResp->json('data.0.prev_hash')));
+
+        // 3. Module filter & search by actor name
+        $finResp = $this->withHeaders($auth['headers'])->getJson('/api/v1/audit-logs?module=Finance&search=B%C3%A1o%20C%C3%A1o');
+        $finResp->assertStatus(200);
+        $finResp->assertJsonCount(1, 'data');
+        $finResp->assertJsonPath('data.0.action', 'CASH_TRANSACTION_POSTED');
+        $finResp->assertJsonPath('data.0.severity', 'CRITICAL');
+
+        // 4. Detail endpoint returns chain_neighbors linking blocks
+        $eventId = $finResp->json('data.0.id');
+        $detailResp = $this->withHeaders($auth['headers'])->getJson("/api/v1/audit-logs/{$eventId}");
+        $detailResp->assertStatus(200);
+        $detailResp->assertJsonPath('data.chain_neighbors.prev_hash_matches', true);
+        $this->assertNotEmpty($detailResp->json('data.chain_neighbors.prev_event_id'));
+        $this->assertNotEmpty($detailResp->json('data.chain_neighbors.next_event_id'));
+
+        // 5. Generic entity trace endpoint
+        $traceResp = $this->withHeaders($auth['headers'])
+            ->getJson("/api/v1/audit-logs/trace/entity?entity_type=CashTransaction&entity_id={$entityId}");
+        $traceResp->assertStatus(200);
+        $traceResp->assertJsonPath('data.events_count', 1);
+        $traceResp->assertJsonPath('data.audit_timeline.0.action', 'CASH_TRANSACTION_POSTED');
+    }
+
+    public function test_audit_endpoints_enforce_strict_cross_tenant_isolation(): void
+    {
+        $authA = $this->createAuthUser(null, 'HTX_SUPERVISOR');
+        $authB = $this->createAuthUser(null, 'HTX_SUPERVISOR');
+        $ctxB = $this->createTestApplicationContext($authB['cooperative']->id);
+
+        $eventB = AuditEventModel::create([
+            'id' => (string) Str::uuid(),
+            'actor_id' => $authB['user']->id,
+            'action' => 'OCOP_APPLICATION_SUBMITTED',
+            'entity_type' => 'OcopApplication',
+            'entity_id' => $ctxB['app']->id,
+            'cooperative_id' => $authB['cooperative']->id,
+            'created_at' => now(),
+        ]);
+
+        // Tenant A cannot read Tenant B's event detail (Global Scope returns 404 or explicit guard returns 403)
+        $showResp = $this->withHeaders($authA['headers'])->getJson("/api/v1/audit-logs/{$eventB->id}");
+        $this->assertTrue(in_array($showResp->status(), [403, 404], true));
+
+        // Tenant A cannot trace Tenant B's OCOP application
+        $traceOcopResp = $this->withHeaders($authA['headers'])
+            ->getJson("/api/v1/audit-logs/trace/ocop/{$ctxB['app']->id}");
+        $this->assertTrue(in_array($traceOcopResp->status(), [403, 404], true));
+
+        // Tenant A cannot query Tenant B's summary by spoofing cooperative_id query param
+        $summarySpoofResp = $this->withHeaders($authA['headers'])
+            ->getJson("/api/v1/audit-logs/summary?cooperative_id={$authB['cooperative']->id}");
+        $summarySpoofResp->assertStatus(403);
     }
 }

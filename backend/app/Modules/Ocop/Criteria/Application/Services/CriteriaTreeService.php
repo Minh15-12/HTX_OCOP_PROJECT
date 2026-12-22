@@ -92,6 +92,95 @@ class CriteriaTreeService
         return $group->load('criteria.indicators');
     }
 
+    public function updateGroup(string $id, UpdateCriteriaGroupDTO $dto, ?string $expectedVersionId = null): CriteriaGroupModel
+    {
+        $group = CriteriaGroupModel::with('version')->find($id);
+        if (!$group || !$group->version) {
+            throw new DomainException('Nhóm tiêu chí không tồn tại trong hệ thống', 'CRITERIA_GROUP_NOT_FOUND', null, 404);
+        }
+        if ($expectedVersionId !== null && $group->criteria_version_id !== $expectedVersionId) {
+            throw new DomainException('Nhóm tiêu chí không thuộc phiên bản này', 'CRITERIA_GROUP_NOT_IN_VERSION', null, 400);
+        }
+
+        (new CriteriaVersion(
+            id: $group->version->id,
+            versionCode: $group->version->version_code,
+            name: $group->version->name,
+            status: $group->version->status
+        ))->assertEditable();
+
+        $before = $group->toArray();
+        $updates = [];
+
+        if ($dto->code !== null && $dto->code !== $group->code) {
+            $exists = CriteriaGroupModel::where('criteria_version_id', $group->criteria_version_id)
+                ->where('code', $dto->code)
+                ->where('id', '!=', $group->id)
+                ->exists();
+            if ($exists) {
+                throw new DomainException("Mã nhóm tiêu chí [{$dto->code}] đã tồn tại trong phiên bản này", 'DUPLICATE_GROUP_CODE', null, 409);
+            }
+            $updates['code'] = $dto->code;
+        }
+        if ($dto->name !== null) {
+            $updates['name'] = $dto->name;
+        }
+        if ($dto->description !== null) {
+            $updates['description'] = $dto->description;
+        }
+        if ($dto->displayOrder !== null) {
+            $updates['display_order'] = $dto->displayOrder;
+        }
+
+        if (!empty($updates)) {
+            $group->update($updates);
+            $this->auditService->log(
+                action: 'CRITERIA_GROUP_UPDATED',
+                entityType: 'CriteriaGroup',
+                entityId: $group->id,
+                before: $before,
+                after: $group->toArray()
+            );
+        }
+
+        return $group->fresh('criteria.indicators');
+    }
+
+    public function deleteGroup(string $id, ?string $expectedVersionId = null): void
+    {
+        $group = CriteriaGroupModel::with(['version', 'criteria.indicators'])->find($id);
+        if (!$group || !$group->version) {
+            throw new DomainException('Nhóm tiêu chí không tồn tại trong hệ thống', 'CRITERIA_GROUP_NOT_FOUND', null, 404);
+        }
+        if ($expectedVersionId !== null && $group->criteria_version_id !== $expectedVersionId) {
+            throw new DomainException('Nhóm tiêu chí không thuộc phiên bản này', 'CRITERIA_GROUP_NOT_IN_VERSION', null, 400);
+        }
+
+        (new CriteriaVersion(
+            id: $group->version->id,
+            versionCode: $group->version->version_code,
+            name: $group->version->name,
+            status: $group->version->status
+        ))->assertEditable();
+
+        $before = $group->toArray();
+
+        DB::transaction(function () use ($group) {
+            foreach ($group->criteria as $criterion) {
+                $criterion->indicators()->delete();
+            }
+            $group->criteria()->delete();
+            $group->delete();
+        });
+
+        $this->auditService->log(
+            action: 'CRITERIA_GROUP_DELETED',
+            entityType: 'CriteriaGroup',
+            entityId: $id,
+            before: $before
+        );
+    }
+
     // --- CRITERIA ---
 
     public function listCriteriaByGroup(string $groupId): Collection
@@ -158,6 +247,96 @@ class CriteriaTreeService
         return $criterion->load('indicators');
     }
 
+    public function updateCriterion(string $id, UpdateCriterionDTO $dto, ?string $expectedGroupId = null): CriterionModel
+    {
+        $criterion = CriterionModel::with('group.version')->find($id);
+        if (!$criterion || !$criterion->group?->version) {
+            throw new DomainException('Tiêu chí không tồn tại trong hệ thống', 'CRITERION_NOT_FOUND', null, 404);
+        }
+        if ($expectedGroupId !== null && $criterion->criteria_group_id !== $expectedGroupId) {
+            throw new DomainException('Tiêu chí không thuộc nhóm này', 'CRITERION_NOT_IN_GROUP', null, 400);
+        }
+
+        $version = $criterion->group->version;
+        (new CriteriaVersion(
+            id: $version->id,
+            versionCode: $version->version_code,
+            name: $version->name,
+            status: $version->status
+        ))->assertEditable();
+
+        $before = $criterion->toArray();
+        $updates = [];
+
+        if ($dto->code !== null) {
+            $updates['code'] = $dto->code;
+        }
+        if ($dto->name !== null) {
+            $updates['name'] = $dto->name;
+        }
+        if ($dto->description !== null) {
+            $updates['description'] = $dto->description;
+        }
+        if ($dto->maxScore !== null) {
+            if ($dto->maxScore < 0.0 || $dto->maxScore > 100.0) {
+                throw new DomainException('Điểm tối đa của tiêu chí phải từ 0 đến 100', 'INVALID_CRITERION_SCORE', null, 400);
+            }
+            $updates['max_score'] = $dto->maxScore;
+        }
+        if ($dto->mandatory !== null) {
+            $updates['mandatory'] = $dto->mandatory;
+        }
+        if ($dto->displayOrder !== null) {
+            $updates['display_order'] = $dto->displayOrder;
+        }
+
+        if (!empty($updates)) {
+            $criterion->update($updates);
+            $this->auditService->log(
+                action: 'CRITERION_UPDATED',
+                entityType: 'Criterion',
+                entityId: $criterion->id,
+                before: $before,
+                after: $criterion->toArray()
+            );
+        }
+
+        return $criterion->fresh('indicators');
+    }
+
+    public function deleteCriterion(string $id, ?string $expectedGroupId = null): void
+    {
+        $criterion = CriterionModel::with(['group.version', 'indicators'])->find($id);
+        if (!$criterion || !$criterion->group?->version) {
+            throw new DomainException('Tiêu chí không tồn tại trong hệ thống', 'CRITERION_NOT_FOUND', null, 404);
+        }
+        if ($expectedGroupId !== null && $criterion->criteria_group_id !== $expectedGroupId) {
+            throw new DomainException('Tiêu chí không thuộc nhóm này', 'CRITERION_NOT_IN_GROUP', null, 400);
+        }
+
+        $version = $criterion->group->version;
+        (new CriteriaVersion(
+            id: $version->id,
+            versionCode: $version->version_code,
+            name: $version->name,
+            status: $version->status
+        ))->assertEditable();
+
+        $before = $criterion->toArray();
+
+        DB::transaction(function () use ($criterion) {
+            $criterion->indicators()->delete();
+            $criterion->delete();
+        });
+
+        $this->auditService->log(
+            action: 'CRITERION_DELETED',
+            entityType: 'Criterion',
+            entityId: $id,
+            before: $before
+        );
+    }
+
     // --- INDICATORS ---
 
     public function listIndicatorsByCriterion(string $criterionId): Collection
@@ -217,12 +396,14 @@ class CriteriaTreeService
             'id' => $indicatorEntity->id,
             'criterion_id' => $indicatorEntity->criterionId,
             'code' => $indicatorEntity->code,
+            'metric_key' => $dto->metricKey,
             'name' => $indicatorEntity->name,
             'description' => $indicatorEntity->description,
             'max_score' => $indicatorEntity->maxScore,
             'mandatory' => $indicatorEntity->mandatory,
             'evidence_requirement' => $indicatorEntity->evidenceRequirement,
             'scoring_options' => $dto->scoringOptions,
+            'required_evidence_tags' => $dto->requiredEvidenceTags,
             'display_order' => $indicatorEntity->displayOrder,
         ]);
 
@@ -273,6 +454,12 @@ class CriteriaTreeService
         if ($dto->evidenceRequirement !== null) {
             $updates['evidence_requirement'] = $dto->evidenceRequirement;
         }
+        if ($dto->metricKey !== null) {
+            $updates['metric_key'] = $dto->metricKey;
+        }
+        if ($dto->requiredEvidenceTags !== null) {
+            $updates['required_evidence_tags'] = $dto->requiredEvidenceTags;
+        }
         if ($dto->displayOrder !== null) {
             $updates['display_order'] = $dto->displayOrder;
         }
@@ -302,202 +489,23 @@ class CriteriaTreeService
         return $indicator->fresh();
     }
 
-    // --- UPDATE / DELETE GROUPS ---
-
-    public function updateGroup(string $versionId, string $groupId, UpdateCriteriaGroupDTO $dto): CriteriaGroupModel
-    {
-        $group = CriteriaGroupModel::with('criteria.indicators')->find($groupId);
-        if (!$group) {
-            throw new DomainException('Nhóm tiêu chí không tồn tại trong hệ thống', 'CRITERIA_GROUP_NOT_FOUND', null, 404);
-        }
-
-        if ($group->criteria_version_id !== $versionId) {
-            throw new DomainException('Nhóm tiêu chí không thuộc phiên bản này', 'CRITERIA_GROUP_NOT_IN_VERSION', null, 400);
-        }
-
-        $versionEntity = new CriteriaVersion(
-            id: $group->version->id,
-            versionCode: $group->version->version_code,
-            name: $group->version->name,
-            status: $group->version->status
-        );
-        $versionEntity->assertEditable();
-
-        $before = $group->toArray();
-        $updates = [];
-        if ($dto->name !== null) {
-            $updates['name'] = $dto->name;
-        }
-        if ($dto->description !== null) {
-            $updates['description'] = $dto->description;
-        }
-        if ($dto->displayOrder !== null) {
-            $updates['display_order'] = $dto->displayOrder;
-        }
-
-        if (!empty($updates)) {
-            $group->update($updates);
-
-            $this->auditService->log(
-                action: 'CRITERIA_GROUP_UPDATED',
-                entityType: 'CriteriaGroup',
-                entityId: $group->id,
-                before: $before,
-                after: $group->toArray()
-            );
-        }
-
-        return $group->fresh(['criteria.indicators']);
-    }
-
-    public function deleteGroup(string $versionId, string $groupId): void
-    {
-        $group = CriteriaGroupModel::with('criteria.indicators')->find($groupId);
-        if (!$group) {
-            throw new DomainException('Nhóm tiêu chí không tồn tại trong hệ thống', 'CRITERIA_GROUP_NOT_FOUND', null, 404);
-        }
-
-        if ($group->criteria_version_id !== $versionId) {
-            throw new DomainException('Nhóm tiêu chí không thuộc phiên bản này', 'CRITERIA_GROUP_NOT_IN_VERSION', null, 400);
-        }
-
-        $versionEntity = new CriteriaVersion(
-            id: $group->version->id,
-            versionCode: $group->version->version_code,
-            name: $group->version->name,
-            status: $group->version->status
-        );
-        $versionEntity->assertEditable();
-
-        $before = $group->toArray();
-
-        DB::transaction(function () use ($group) {
-            foreach ($group->criteria as $criterion) {
-                IndicatorModel::where('criterion_id', $criterion->id)->delete();
-            }
-            CriterionModel::where('criteria_group_id', $group->id)->delete();
-            $group->delete();
-        });
-
-        $this->auditService->log(
-            action: 'CRITERIA_GROUP_DELETED',
-            entityType: 'CriteriaGroup',
-            entityId: $group->id,
-            before: $before,
-            after: null
-        );
-    }
-
-    // --- UPDATE / DELETE CRITERIA ---
-
-    public function updateCriterion(string $groupId, string $criterionId, UpdateCriterionDTO $dto): CriterionModel
-    {
-        $criterion = CriterionModel::with('indicators')->find($criterionId);
-        if (!$criterion) {
-            throw new DomainException('Tiêu chí không tồn tại trong hệ thống', 'CRITERION_NOT_FOUND', null, 404);
-        }
-
-        if ($criterion->criteria_group_id !== $groupId) {
-            throw new DomainException('Tiêu chí không thuộc nhóm này', 'CRITERION_NOT_IN_GROUP', null, 400);
-        }
-
-        $versionEntity = new CriteriaVersion(
-            id: $criterion->group->version->id,
-            versionCode: $criterion->group->version->version_code,
-            name: $criterion->group->version->name,
-            status: $criterion->group->version->status
-        );
-        $versionEntity->assertEditable();
-
-        $before = $criterion->toArray();
-        $updates = [];
-        if ($dto->name !== null) {
-            $updates['name'] = $dto->name;
-        }
-        if ($dto->description !== null) {
-            $updates['description'] = $dto->description;
-        }
-        if ($dto->maxScore !== null) {
-            if ($dto->maxScore < 0.0 || $dto->maxScore > 100.0) {
-                throw new DomainException('Điểm tối đa của tiêu chí phải từ 0 đến 100', 'INVALID_CRITERION_SCORE', null, 400);
-            }
-            $updates['max_score'] = $dto->maxScore;
-        }
-        if ($dto->mandatory !== null) {
-            $updates['mandatory'] = $dto->mandatory;
-        }
-        if ($dto->displayOrder !== null) {
-            $updates['display_order'] = $dto->displayOrder;
-        }
-
-        if (!empty($updates)) {
-            $criterion->update($updates);
-
-            $this->auditService->log(
-                action: 'CRITERION_UPDATED',
-                entityType: 'Criterion',
-                entityId: $criterion->id,
-                before: $before,
-                after: $criterion->toArray()
-            );
-        }
-
-        return $criterion->fresh(['indicators']);
-    }
-
-    public function deleteCriterion(string $groupId, string $criterionId): void
-    {
-        $criterion = CriterionModel::with('indicators')->find($criterionId);
-        if (!$criterion) {
-            throw new DomainException('Tiêu chí không tồn tại trong hệ thống', 'CRITERION_NOT_FOUND', null, 404);
-        }
-
-        if ($criterion->criteria_group_id !== $groupId) {
-            throw new DomainException('Tiêu chí không thuộc nhóm này', 'CRITERION_NOT_IN_GROUP', null, 400);
-        }
-
-        $versionEntity = new CriteriaVersion(
-            id: $criterion->group->version->id,
-            versionCode: $criterion->group->version->version_code,
-            name: $criterion->group->version->name,
-            status: $criterion->group->version->status
-        );
-        $versionEntity->assertEditable();
-
-        $before = $criterion->toArray();
-
-        IndicatorModel::where('criterion_id', $criterion->id)->delete();
-        $criterion->delete();
-
-        $this->auditService->log(
-            action: 'CRITERION_DELETED',
-            entityType: 'Criterion',
-            entityId: $criterion->id,
-            before: $before,
-            after: null
-        );
-    }
-
-    // --- DELETE INDICATOR ---
-
     public function deleteIndicator(string $id): void
     {
         $indicator = IndicatorModel::with('criterion.group.version')->find($id);
-        if (!$indicator) {
+        if (!$indicator || !$indicator->criterion?->group?->version) {
             throw new DomainException('Chỉ tiêu không tồn tại trong hệ thống', 'INDICATOR_NOT_FOUND', null, 404);
         }
 
-        $versionEntity = new CriteriaVersion(
-            id: $indicator->criterion->group->version->id,
-            versionCode: $indicator->criterion->group->version->version_code,
-            name: $indicator->criterion->group->version->name,
-            status: $indicator->criterion->group->version->status
-        );
-        $versionEntity->assertEditable();
+        $version = $indicator->criterion->group->version;
+        (new CriteriaVersion(
+            id: $version->id,
+            versionCode: $version->version_code,
+            name: $version->name,
+            status: $version->status
+        ))->assertEditable();
 
         $before = $indicator->toArray();
         $criterion = $indicator->criterion;
-
         $indicator->delete();
         $this->syncCriterionMaxScore($criterion);
 
@@ -505,8 +513,7 @@ class CriteriaTreeService
             action: 'INDICATOR_DELETED',
             entityType: 'Indicator',
             entityId: $id,
-            before: $before,
-            after: null
+            before: $before
         );
     }
 

@@ -5,6 +5,9 @@ import { PESTICIDE_PHI_DICTIONARY, suggestPhiDays } from '../../data/pesticidePh
 
 interface QuickLogMaterialsFormProps {
   materials: Material[];
+  materialsLoading?: boolean;
+  materialsError?: boolean;
+  onRetryMaterials?: () => void;
   materialId: string;
   onSelectMaterial: (id: string) => void;
   isExternalPurchase: boolean;
@@ -26,6 +29,9 @@ interface QuickLogMaterialsFormProps {
 
 export const QuickLogMaterialsForm: React.FC<QuickLogMaterialsFormProps> = ({
   materials,
+  materialsLoading = false,
+  materialsError = false,
+  onRetryMaterials,
   materialId,
   onSelectMaterial,
   isExternalPurchase,
@@ -76,17 +82,41 @@ export const QuickLogMaterialsForm: React.FC<QuickLogMaterialsFormProps> = ({
           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
             Danh mục vật tư kho HTX
           </label>
+          {materialsError && (
+            <div className="mb-1.5 px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-800 flex items-center justify-between gap-2">
+              <span>Không thể tải danh mục vật tư từ Kho HTX.</span>
+              {onRetryMaterials && (
+                <button
+                  type="button"
+                  onClick={onRetryMaterials}
+                  className="px-2 py-0.5 rounded bg-rose-700 hover:bg-rose-800 text-white font-bold text-[10.5px] shrink-0 cursor-pointer"
+                >
+                  Tải lại
+                </button>
+              )}
+            </div>
+          )}
           <select
             value={materialId}
+            disabled={materialsLoading}
             onChange={(e) => onSelectMaterial(e.target.value)}
-            className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-800 outline-none focus:border-emerald-500"
+            className="w-full min-h-[48px] rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-medium text-slate-800 outline-none focus:border-emerald-500 disabled:opacity-60"
           >
-            <option value="">-- Chọn vật tư từ kho HTX --</option>
-            {materials.map((m) => (
-              <option key={m.id} value={m.id}>
-                [{m.code}] {m.name} (Tồn: {m.stockQty} {m.unit})
-              </option>
-            ))}
+            <option value="">
+              {materialsLoading
+                ? '-- Đang tải danh mục vật tư Kho HTX... --'
+                : materialsError
+                ? '-- Không tải được danh mục Kho HTX --'
+                : '-- Chọn vật tư từ kho HTX --'}
+            </option>
+            {materials.map((m) => {
+              const restricted = m.regulatoryStatus === 'REGULATORY_RESTRICTED';
+              return (
+                <option key={m.id} value={m.id} disabled={restricted}>
+                  {restricted ? '⛔ [ĐÌNH CHỈ] ' : ''}[{m.code}] {m.name} (Tồn: {m.stockQty} {m.unit})
+                </option>
+              );
+            })}
           </select>
           <label className="flex items-center gap-2 mt-1.5 text-[11px] text-slate-600 cursor-pointer">
             <input

@@ -406,8 +406,8 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
 
         {/* 3-Part Summary Score Table */}
         <table className="w-full border-collapse border border-black text-[12pt] my-2">
-          <thead>
-            <tr className="bg-slate-50 font-bold">
+          <thead style={{ display: 'table-header-group' }}>
+            <tr className="bg-slate-50 font-bold break-inside-avoid">
               <th className="border border-black p-1.5 text-center">Phần / Nhóm Tiêu chí</th>
               <th className="border border-black p-1.5 text-center w-24">Điểm Tối Đa</th>
               <th className="border border-black p-1.5 text-center w-28">Điểm Tự Chấm</th>
@@ -417,7 +417,7 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
           </thead>
           <tbody>
             {groupSummaries.map((g, idx) => (
-              <tr key={g.code}>
+              <tr key={g.code} className="break-inside-avoid">
                 <td className="border border-black p-1.5 font-bold break-words whitespace-normal">
                   {formatGroupTitle(g)}
                 </td>
@@ -429,13 +429,48 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
                 </td>
               </tr>
             ))}
-            <tr className="bg-slate-50 font-bold">
+            <tr className="bg-slate-50 font-bold break-inside-avoid">
               <td className="border border-black p-1.5 uppercase text-center">TỔNG ĐIỂM TỰ ĐÁNH GIÁ</td>
               <td className="border border-black p-1.5 text-center">{totalMaxScore.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center text-[13pt] font-black">{totalScore.toFixed(1)}</td>
               <td className="border border-black p-1.5 text-center">{safePercent(totalScore, totalMaxScore).toFixed(1)}%</td>
-              <td className="border border-black p-1.5 text-center font-bold">ĐỀ NGHỊ PHÂN HẠNG {dossier.targetStar || 4} SAO OCOP</td>
+              <td className="border border-black p-1.5 text-center font-bold break-words whitespace-normal">
+                ĐỀ NGHỊ PHÂN HẠNG {dossier.targetStar || 4} SAO OCOP
+              </td>
             </tr>
+          </tbody>
+        </table>
+
+        {/* Bảng chi tiết chỉ tiêu động theo đúng phiên bản tiêu chí của hồ sơ */}
+        <table className="w-full border-collapse border border-black text-[11pt] mt-3">
+          <thead style={{ display: 'table-header-group' }}>
+            <tr className="bg-slate-50 font-bold break-inside-avoid">
+              <th className="border border-black p-1 text-center w-10">STT</th>
+              <th className="border border-black p-1 text-center w-28">Mã chỉ tiêu</th>
+              <th className="border border-black p-1">Nội dung chỉ tiêu</th>
+              <th className="border border-black p-1 text-center w-20">Điểm tối đa</th>
+              <th className="border border-black p-1 text-center w-20">Điểm tự chấm</th>
+              <th className="border border-black p-1">Căn cứ minh chứng</th>
+            </tr>
+          </thead>
+          <tbody>
+            {criteriaGroups.flatMap((g) => g.indicators).map((ind, idx) => (
+              <tr key={ind.code} className="break-inside-avoid">
+                <td className="border border-black p-1 text-center">{idx + 1}</td>
+                <td className="border border-black p-1 font-bold break-words whitespace-normal">
+                  {ind.code}
+                  {ind.isMandatory ? ' (*)' : ''}
+                </td>
+                <td className="border border-black p-1 break-words whitespace-normal">{ind.name}</td>
+                <td className="border border-black p-1 text-center">{Number(ind.maxScore ?? 0).toFixed(1)}</td>
+                <td className="border border-black p-1 text-center font-bold">
+                  {Number(scores[ind.code] ?? 0).toFixed(1)}
+                </td>
+                <td className="border border-black p-1 text-[10.5pt] break-words whitespace-normal">
+                  {getExp(ind.code)}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
 
@@ -460,9 +495,11 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
                   <td className="border border-black p-1 font-bold">{r.name}</td>
                   <td className="border border-black p-1 text-slate-800">{r.req}</td>
                   <td className="border border-black p-1 text-[10pt]">
-                    <span className="font-bold text-slate-900">{r.file}</span>
+                    <span className="font-bold text-slate-900 break-words">{r.file}</span>
                     <br />
-                    <span className="text-[9pt] font-mono text-slate-600">[{r.hash}]</span>
+                    <span className="text-[8.5pt] font-mono text-slate-700 break-all whitespace-normal">
+                      [{r.fullHash || (r.isAttached ? 'Chưa băm SHA-256' : '-')}]
+                    </span>
                   </td>
                 </tr>
               ))}

@@ -43,7 +43,12 @@ export const SeasonBomModal: React.FC<SeasonBomModalProps> = ({
   const [formError, setFormError] = useState<string | null>(null);
 
   // Lấy danh mục vật tư kho
-  const { data: materials = [] } = useQuery({
+  const {
+    data: materials = [],
+    isLoading: loadingMaterials,
+    isError: materialsError,
+    refetch: refetchMaterials,
+  } = useQuery({
     queryKey: ['materials', 'for-bom'],
     queryFn: () => inventoryApi.getMaterials(),
     enabled: isOpen,
@@ -253,6 +258,18 @@ export const SeasonBomModal: React.FC<SeasonBomModalProps> = ({
                 {formError}
               </div>
             )}
+            {materialsError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 flex items-center justify-between gap-2">
+                <span>Không thể tải danh mục vật tư từ Kho HTX.</span>
+                <button
+                  type="button"
+                  onClick={() => void refetchMaterials()}
+                  className="px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-bold text-[11px] shrink-0 cursor-pointer"
+                >
+                  Tải lại
+                </button>
+              </div>
+            )}
             <div className="flex items-center justify-between pb-2 border-b border-slate-200">
               <span className="text-xs font-bold text-slate-700">
                 Danh sách vật tư dự toán ({rows.length} loại)
@@ -283,11 +300,18 @@ export const SeasonBomModal: React.FC<SeasonBomModalProps> = ({
                       </label>
                       <select
                         value={row.material_id}
+                        disabled={loadingMaterials}
                         onChange={(e) => handleMaterialChange(idx, e.target.value)}
-                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 outline-none"
+                        className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 outline-none disabled:opacity-60"
                         required
                       >
-                        <option value="">-- Chọn vật tư --</option>
+                        <option value="">
+                          {loadingMaterials
+                            ? '-- Đang tải vật tư... --'
+                            : materialsError
+                            ? '-- Lỗi tải danh mục Kho HTX --'
+                            : '-- Chọn vật tư --'}
+                        </option>
                         {materials.map((m) => (
                           <option key={m.id} value={m.id}>
                             {m.name} ({m.unit})

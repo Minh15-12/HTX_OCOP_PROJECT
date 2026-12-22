@@ -156,7 +156,7 @@ class JournalPostingService
 
         if ($isIncome) {
             $creditAccount = match (true) {
-                in_array($category, ['CAPITAL_CONTRIBUTION', 'GOP_VON', 'THU_GOP_VON'], true) => '411',
+                in_array($category, ['CAPITAL_CONTRIBUTION', 'GOP_VON', 'GOP_VON_DIEU_LE', 'THU_GOP_VON'], true) => '411',
                 in_array($category, ['THANH_TOAN_CONG_NO', 'THU_NO'], true) => ($scope === 'INTERNAL_MEMBER' ? '136' : '131'),
                 default => '511',
             };
@@ -168,9 +168,9 @@ class JournalPostingService
         } else {
             $debitAccount = match (true) {
                 in_array($category, ['TRA_NO_NCC', 'THANH_TOAN_CONG_NO', 'TRA_NO'], true) => ($scope === 'INTERNAL_MEMBER' ? '336' : '331'),
-                in_array($category, ['MUA_VAT_TU', 'CHI_MUA_VAT_TU', 'VAT_TU', 'MATERIAL_PURCHASE'], true) => '152',
+                in_array($category, ['MUA_VAT_TU', 'CHI_MUA_VAT_TU', 'NHAP_VAT_TU', 'VAT_TU', 'MATERIAL_PURCHASE'], true) => '152',
                 in_array($category, ['QUYET_TOAN_MUA_VU'], true) => '336',
-                in_array($category, ['PROFIT_DISTRIBUTION', 'CHIA_THANG_DU'], true) => '421',
+                in_array($category, ['PROFIT_DISTRIBUTION', 'CHIA_THANG_DU', 'PHAN_PHOI_THANG_DU'], true) => '421',
                 default => '642',
             };
 
@@ -455,12 +455,23 @@ class JournalPostingService
         float $reserveAmount,
         float $cashPayoutTotal,
         float $reinvestTotal,
-        string $fundChannel = 'CASH_111'
+        string $fundChannel = 'CASH_111',
+        float $welfareFundAmount = 0.0,
+        float $debtDeductionTotal = 0.0
     ): ?JournalEntryModel {
         $reserve = $this->normalizeMoney($reserveAmount);
+        $welfare = $this->normalizeMoney($welfareFundAmount);
+        $debtDeduction = $this->normalizeMoney($debtDeductionTotal);
         $cashPayout = $this->normalizeMoney($cashPayoutTotal);
         $reinvest = $this->normalizeMoney($reinvestTotal);
-        $totalAllocated = $this->addMoney($reserve, $this->addMoney($cashPayout, $reinvest));
+
+        $totalAllocated = $this->addMoney(
+            $reserve,
+            $this->addMoney(
+                $welfare,
+                $this->addMoney($debtDeduction, $this->addMoney($cashPayout, $reinvest))
+            )
+        );
 
         if ($this->compareMoney($totalAllocated, '0.00') <= 0) {
             return null;
@@ -473,6 +484,12 @@ class JournalPostingService
 
         if ($this->compareMoney($reserve, '0.00') > 0) {
             $lines[] = ['account_code' => '414', 'debit_amount' => '0.00', 'credit_amount' => $reserve, 'partner_scope' => 'INTERNAL_MEMBER'];
+        }
+        if ($this->compareMoney($welfare, '0.00') > 0) {
+            $lines[] = ['account_code' => '338', 'debit_amount' => '0.00', 'credit_amount' => $welfare, 'partner_scope' => 'INTERNAL_MEMBER'];
+        }
+        if ($this->compareMoney($debtDeduction, '0.00') > 0) {
+            $lines[] = ['account_code' => '136', 'debit_amount' => '0.00', 'credit_amount' => $debtDeduction, 'partner_scope' => 'INTERNAL_MEMBER'];
         }
         if ($this->compareMoney($cashPayout, '0.00') > 0) {
             $lines[] = ['account_code' => $cashAccount, 'debit_amount' => '0.00', 'credit_amount' => $cashPayout, 'partner_scope' => 'INTERNAL_MEMBER'];

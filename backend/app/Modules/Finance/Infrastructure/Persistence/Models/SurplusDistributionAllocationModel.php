@@ -20,6 +20,7 @@ class SurplusDistributionAllocationModel extends Model
         'member_id',
         'capital_contribution_snapshot',
         'service_usage_snapshot',
+        'service_usage_produce_kg',
         'internal_service_usage_value',
         'capital_share_amount',
         'service_share_amount',
@@ -27,11 +28,15 @@ class SurplusDistributionAllocationModel extends Model
         'debt_deduction',
         'net_payout_amount',
         'reinvest_as_capital',
+        'payout_channel',
+        'payout_voucher_number',
+        'reinvest_certificate_code',
     ];
 
     protected $casts = [
         'capital_contribution_snapshot' => 'decimal:2',
         'service_usage_snapshot' => 'decimal:2',
+        'service_usage_produce_kg' => 'decimal:2',
         'internal_service_usage_value' => 'decimal:2',
         'capital_share_amount' => 'decimal:2',
         'service_share_amount' => 'decimal:2',

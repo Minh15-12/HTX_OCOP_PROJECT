@@ -587,7 +587,8 @@ class HarvestService
             ->exists();
 
         $before = $harvest->toArray();
-        $gateCheckData = array_merge([
+        // Server-computed safety flags must always take precedence over client payload
+        $gateCheckData = array_merge($params, [
             'passed' => true,
             'phi_checked' => true,
             'requires_kcs_lab_mandate' => $requiresKcsLabMandate,
@@ -597,7 +598,7 @@ class HarvestService
             'note' => $params['note'] ?? ($requiresKcsLabMandate
                 ? 'Đạt PHI cổng nông trường — CHÚ Ý: Thửa đất có nhật ký phối trộn/thuốc ngoài HTX, BẮT BUỘC test nhanh Quick Lab!'
                 : 'Cổng nông trường: Đạt đối soát an toàn PHI'),
-        ], $params);
+        ]);
 
         $harvest->update([
             'kcs_status' => 'GATE_PASSED',
@@ -646,7 +647,7 @@ class HarvestService
             'residue_ppm' => $ppm,
             'active_substances_tested' => $params['active_substances_tested'] ?? ['Chlorpyrifos', 'Imidacloprid'],
             'tested_at' => $params['tested_at'] ?? now()->toIso8601String(),
-            'tester_name' => $params['tester_name'] ?? 'Tổ KCS HTX Tân Tiến',
+            'tester_name' => $params['tester_name'] ?? ('Tổ KCS '.($harvest->cropSeason?->productionUnit?->cooperative?->legal_name ?: 'HTX')),
             'note' => $params['note'] ?? ($status === 'LAB_PASSED' ? 'Đạt kiểm nghiệm an toàn dư lượng' : 'Vi phạm dư lượng hóa chất cấm'),
         ];
 

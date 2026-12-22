@@ -39,10 +39,12 @@ const ReportsPage = lazy(() => import('@/features/system/pages/ReportsPage').the
 const AuditPage = lazy(() => import('@/features/system/pages/AuditPage').then(m => ({ default: m.AuditPage })));
 const SystemSettingsPage = lazy(() => import('@/features/system/pages/SystemSettingsPage').then(m => ({ default: m.SystemSettingsPage })));
 
+import { ErrorBoundary } from '@/components/ui/ErrorBoundary';
+
 const PageLoader: React.FC = () => (
   <div className="flex items-center justify-center min-h-[400px] w-full p-8">
     <div className="flex flex-col items-center gap-3">
-      <div className="w-8 h-8 border-3 border-emerald-600 border-t-transparent rounded-full animate-spin"></div>
+      <div className="w-8 h-8 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin" role="status" aria-label="Đang tải trang"></div>
       <span className="text-xs font-semibold text-slate-500">Đang tải trang...</span>
     </div>
   </div>
@@ -50,8 +52,9 @@ const PageLoader: React.FC = () => (
 
 export const AppRoutes: React.FC = () => {
   return (
-    <Suspense fallback={<PageLoader />}>
-      <Routes>
+    <ErrorBoundary>
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
         {/* Guest Auth Routes */}
         <Route path="/login" element={<Navigate to="/auth/login" replace />} />
         <Route element={<GuestRoute />}>
@@ -85,9 +88,11 @@ export const AppRoutes: React.FC = () => {
             <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'ACCOUNTANT']} />}>
               <Route path="/capital" element={<CapitalPage />} />
             </Route>
-            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'ACCOUNTANT', 'AUDITOR']} />}>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'ACCOUNTANT', 'AUDITOR', 'HTX_MEMBER']} />}>
               <Route path="/profit-distribution" element={<ProfitPage />} />
               <Route path="/profit" element={<ProfitPage />} />
+            </Route>
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'ACCOUNTANT', 'AUDITOR']} />}>
               <Route path="/finance" element={<FinancePage />} />
               <Route path="/finance/*" element={<FinancePage />} />
             </Route>
@@ -152,6 +157,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
-    </Suspense>
+      </Suspense>
+    </ErrorBoundary>
   );
 };

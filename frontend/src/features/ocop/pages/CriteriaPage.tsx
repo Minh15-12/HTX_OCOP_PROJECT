@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Award, ShieldCheck, Landmark, Layers, Copy, Edit3, Send, Loader2, Trash2, Archive, Plus, FileUp } from 'lucide-react';
+import { Award, ShieldCheck, Landmark, Layers, Copy, Edit3, Send, Trash2, Archive, Plus, FileUp } from 'lucide-react';
 import { PageHeader } from '@/layouts/PageHeader';
 import { Card } from '@/components/ui/Card';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -25,6 +25,7 @@ import {
 import { SubProductSetSelector } from '../components/criteria/SubProductSetSelector';
 import { CriteriaImportModal } from '../components/criteria/CriteriaImportModal';
 import { CriteriaGroupCard } from '../components/criteria/CriteriaGroupCard';
+import { CriteriaVersionBuilderPanel } from '../components/criteria/CriteriaVersionBuilderPanel';
 import {
   CriteriaVersionFormValues,
   CriteriaVersionManageModal,
@@ -54,8 +55,8 @@ interface CouncilLevelApiItem {
 
 export const CriteriaPage: React.FC = () => {
   const queryClient = useQueryClient();
-  const { hasRole } = useAuthStore();
-  const canManageCriteria = hasRole(['CRITERIA_ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER']);
+  const { hasPermission } = useAuthStore();
+  const canManageCriteria = hasPermission('OCOP_CRITERIA.MANAGE');
   const { showToast } = useToast();
   const [nodeTarget, setNodeTarget] = useState<NodeTarget | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
@@ -263,6 +264,28 @@ export const CriteriaPage: React.FC = () => {
     }));
   }, [versionDetailData]);
 
+  const draftTotalScore = useMemo(() => {
+    if (typeof versionDetailData?.total_score === 'number') {
+      return Math.round(versionDetailData.total_score * 100) / 100;
+    }
+    const groups = versionDetailData?.groups;
+    if (!Array.isArray(groups)) return 0;
+    const sum = groups.reduce(
+      (gSum: number, g: any) =>
+        gSum +
+        (g.criteria || []).reduce(
+          (cSum: number, c: any) =>
+            cSum +
+            (c.indicators || []).reduce((iSum: number, i: any) => iSum + Number(i.max_score ?? 0), 0),
+          0
+        ),
+      0
+    );
+    return Math.round(sum * 100) / 100;
+  }, [versionDetailData]);
+
+  const isDraftScoreReady = Math.abs(draftTotalScore - 100.0) <= 0.001;
+
   const currentCategoryKey =
     selectedCategory in CRITERIA_TREES_BY_CATEGORY ? selectedCategory : 'FOOD';
   const status = activeVersionMeta?.status;
@@ -454,14 +477,14 @@ export const CriteriaPage: React.FC = () => {
                 {isDraft && (
                   <>
                     <button type="button" onClick={() => { setActionFeedback(null); setModalMode('EDIT'); }} className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-amber-50 border-amber-200 text-amber-900">
-                  <Edit3 className="w-3.5 h-3.5" /> Sửa bản nháp
-                </button>
+                      <Edit3 className="w-3.5 h-3.5" /> Sửa bản nháp
+                    </button>
                     <button type="button" disabled={!publishable || publishMutation.isPending} title={publishable ? '' : 'Tổng điểm phải đúng 100.0đ'} onClick={() => setPending({ kind: 'publish' })} className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-emerald-700 border-emerald-700 text-white">
-                  <Send className="w-3.5 h-3.5" /> Phát hành
-                </button>
+                      <Send className="w-3.5 h-3.5" /> Phát hành
+                    </button>
                     <button type="button" onClick={() => setPending({ kind: 'deleteVersion' })} className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed bg-rose-50 border-rose-200 text-rose-800">
-                  <Trash2 className="w-3.5 h-3.5" /> Xóa bản nháp
-                </button>
+                      <Trash2 className="w-3.5 h-3.5" /> Xóa bản nháp
+                    </button>
                   </>
                 )}
                 {status === 'PUBLISHED' && (
@@ -553,6 +576,14 @@ export const CriteriaPage: React.FC = () => {
         }}
       />
 
+      {/* Version Builder: cấu hình quy tắc chấm điểm & điều kiện bắt buộc cho phiên bản nháp */}
+      {canManageCriteria && isDraft && effectiveVersionId && (
+        <CriteriaVersionBuilderPanel
+          versionId={effectiveVersionId}
+          detail={versionDetailData}
+          canManage={canManageCriteria}
+        />
+      )}
       <CriteriaVersionManageModal
         isOpen={modalMode !== null}
         mode={modalMode || 'CLONE'}

@@ -67,7 +67,7 @@ class Phase2InventoryNotificationCrudTest extends TestCase
         ]);
 
         $creator = $this->createCoopUser($coopA, 'AGRICULTURE_OFFICER', ['INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE', 'REPORT.READ']);
-        $storekeeper = $this->createCoopUser($coopA, 'STOREKEEPER', ['INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE', 'REPORT.READ']);
+        $storekeeper = $this->createCoopUser($coopA, 'STOREKEEPER', ['INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE', 'STOCK.APPROVE', 'REPORT.READ']);
         $accountant = $this->createCoopUser($coopA, 'ACCOUNTANT', ['INVENTORY.READ', 'REPORT.READ']);
         $otherCoopStorekeeper = $this->createCoopUser($coopB, 'STOREKEEPER', ['INVENTORY.READ', 'INVENTORY.UPDATE', 'REPORT.READ']);
 
@@ -184,10 +184,10 @@ class Phase2InventoryNotificationCrudTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('data.inventory.pending_bom_issues_count', 1);
 
-        // Creator cannot self-approve (403 SoD)
+        // Creator without STOCK.APPROVE is blocked at RBAC gate (403 FORBIDDEN)
         $this->actingAs($creator, 'sanctum')->postJson("/api/v1/stock-issues/{$issueId}/approve")
             ->assertStatus(403)
-            ->assertJsonPath('error.code', 'SEPARATION_OF_DUTIES_VIOLATION');
+            ->assertJsonPath('error.code', 'FORBIDDEN');
 
         // Warehouse B has no stock -> warehouse-scoped FEFO blocks approval!
         $this->actingAs($storekeeper, 'sanctum')->postJson("/api/v1/stock-issues/{$issueId}/approve")
@@ -249,7 +249,7 @@ class Phase2InventoryNotificationCrudTest extends TestCase
         ]);
 
         $maker = $this->createCoopUser($coop, 'HTX_STAFF', ['INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE', 'INVENTORY.DELETE']);
-        $approver = $this->createCoopUser($coop, 'STOREKEEPER', ['INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE', 'INVENTORY.DELETE']);
+        $approver = $this->createCoopUser($coop, 'STOREKEEPER', ['INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE', 'INVENTORY.DELETE', 'STOCK.APPROVE']);
         $otherUser = $this->createCoopUser($otherCoop, 'HTX_OWNER', ['INVENTORY.CREATE', 'INVENTORY.READ', 'INVENTORY.UPDATE', 'INVENTORY.DELETE']);
 
         // 1. 31 Banned substances check (e.g., Fipronil from TT 75/2025/TT-BNNMT) + account_code persistence

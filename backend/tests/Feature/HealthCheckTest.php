@@ -10,6 +10,8 @@ class HealthCheckTest extends TestCase
     {
         $response = $this->getJson('/api/v1/health');
 
+        $response->assertStatus(200);
+        $response->assertJsonPath('success', true);
         $response->assertHeader('X-Request-ID');
         $response->assertJsonStructure([
             'success',

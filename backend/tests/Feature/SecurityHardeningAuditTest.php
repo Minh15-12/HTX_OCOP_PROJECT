@@ -89,6 +89,9 @@ class SecurityHardeningAuditTest extends TestCase
     /** @test */
     public function signed_file_streaming_succeeds_with_security_headers(): void
     {
+        Storage::fake('local');
+        Storage::fake('s3');
+        config(['filesystems.evidence_disk' => 'local']);
         $data = $this->createCoopAndUser('HTX_OWNER');
 
         $product = ProductModel::create([

@@ -3,6 +3,34 @@
 
 ---
 
+## 0. TÓM TẮT NHANH (QUICK CONTEXT — STACK, LỆNH, QUY ƯỚC & RANH GIỚI)
+
+### Tech Stack
+- **Backend (`backend/`):** PHP 8.2+, Laravel 11, Laravel Sanctum 4 (Bearer Token), Modular Monolith 4 lớp (`Domain` / `Application` / `Infrastructure` / `Presentation`), 10 modules (`Identity`, `Cooperative`, `Agriculture`, `Product`, `Inventory`, `Finance`, `Ocop`, `Audit`, `Notification`, `Report`), PostgreSQL 16 (UUID PK), Redis 7, MinIO S3 (`league/flysystem-aws-s3-v3`), DomPDF 3.1, PhpWord 1.4, Scramble OpenAPI.
+- **Frontend (`frontend/`):** React 18, TypeScript 5.2, Vite 5.1, TailwindCSS 3.4, TanStack React Query 5, React Router 7, Axios, Leaflet, Recharts, Vitest 2, Playwright 1.63, ESLint 10.
+- **Hạ tầng:** Docker Compose (`docker-compose.yml`), API prefix `/api/v1`, Vite dev proxy `:3000 → :8000`.
+
+### Lệnh Thường Dùng
+- **Backend (`cd backend`):**
+  - Test: `php artisan test` (hoặc `./vendor/bin/phpunit` — chạy trên SQLite `:memory:`)
+  - Format / Lint: `./vendor/bin/pint --test` (hoặc `./vendor/bin/pint`)
+  - Kiểm tra & đồng bộ CSDL thật: `php artisan system:db-doctor` (`--fix` không xóa dữ liệu)
+  - Kiểm tra MinIO: `php artisan storage:minio-check`
+  - Dev server: `php artisan serve --host=127.0.0.1 --port=8000`
+- **Frontend (`cd frontend`):**
+  - Dev: `npm run dev`
+  - Type-check & Build: `npm run build` (`tsc && vite build`)
+  - Lint: `npm run lint` (`eslint src --max-warnings 0`)
+  - Unit test: `npm test` (`vitest run`)
+  - E2E test: `npm run test:e2e` (`playwright test`)
+
+### Quy Ước & Ranh Giới Cốt Lõi
+- **Kiến trúc Backend:** Controller chỉ validate (Form Request) → gọi Application Service → trả API Resource/DTO. Mọi truy vấn đa HTX phải cô lập `cooperative_id` từ Auth/Tenant context (không tin `cooperative_id` client gửi), tương thích song song PostgreSQL 16 & SQLite `:memory:`.
+- **Kiến trúc Frontend:** Tổ chức theo feature (`src/features/<domain>/`), tách `hooks/`, `components/`, dùng `apiClient` (`/api/v1`), `cn()`, `formatters.ts`. Cấm silent mocking tại runtime; đủ trạng thái Loading/Empty/Error; chứng từ in đủ 3 phương thức (In / PDF / Excel-CSV) & chống `truncate`.
+- **Ranh giới an toàn:** Không commit `.env`/secret; không thêm thư viện, đổi DB schema hay xóa cứng dữ liệu lịch sử khi chưa được phê duyệt; không tự hiển thị 3 module ngoài phạm vi (`/meetings`, `/ocop/evaluation`, `/ocop/decisions`); chỉ thay đổi phẫu thuật (surgical changes) và chỉ commit/push khi có lệnh hoặc đã hoàn tất kiểm chứng theo yêu cầu phiên làm việc.
+
+---
+
 ## 1. NGUYÊN TẮC TỐI THƯỢNG: ĐỌC TÀI LIỆU KIM CHỈ NAM TRƯỚC KHI TRẢ LỜI HOẶC VIẾT CODE
 Mỗi khi người dùng đặt câu hỏi, giao nhiệm vụ, phân tích lỗi hoặc yêu cầu viết code mới/sửa code:
 1. **BẮT BUỘC ĐỌC VÀ ĐỐI CHIẾU:**
@@ -114,6 +142,21 @@ Mỗi khi người dùng đặt câu hỏi, giao nhiệm vụ, phân tích lỗi
 
 ---
 
+### NGUYÊN TẮC E: BẮT BUỘC ĐỒNG BỘ CSDL THẬT, TƯƠNG THÍCH POSTGRESQL & KIỂM CHỨNG `system:db-doctor` (DATABASE SYNC & PARITY GUARDRAIL)
+1. **Không bao giờ để lệch Schema hoặc Seeder giữa mã nguồn và CSDL PostgreSQL chạy thật:**
+   - PHPUnit chạy trên SQLite `:memory:` nên test xanh **KHÔNG** bảo đảm PostgreSQL thật (`htx_ocop`) đã có cột mới hay quyền mới.
+   - Sau mọi thay đổi liên quan tới `database/migrations/` hoặc `database/seeders/` (đặc biệt `SystemReferenceSeeder`, `MemberSeeder`, `AgrochemicalCatalogSeeder`), **bắt buộc** chạy `php artisan system:db-doctor` (hoặc `php artisan system:db-doctor --fix` để chạy migration pending & đồng bộ seeder idempotent mà không xóa dữ liệu) trước khi bàn giao.
+2. **Bảo đảm tương thích song song SQLite (Test) & PostgreSQL 16 (Runtime):**
+   - Không viết câu SQL phụ thuộc riêng một engine mà không kiểm tra nhánh driver (`DB::connection()->getDriverName()`), đặc biệt với `jsonb`, `ilike`, `uuid`, `EXTRACT`, kiểu `boolean` và các biểu thức `whereRaw`.
+   - Trước khi viết truy vấn, model hoặc test fixture mới, **bắt buộc đọc trực tiếp file migration / `Schema::getColumnListing`** để dùng đúng tên cột và đủ các trường `NOT NULL` (tránh nhầm `warehouse_code`/`code`, `sku`/`material_code`, `plot_id`/`farm_plot_id`, `start_date`/`assigned_date`).
+3. **Chống bản ghi mồ côi & bảo toàn cấu trúc JSONB khi trả API:**
+   - Mọi tài khoản `HTX_MEMBER` mẫu hoặc mới tạo phải có liên kết `members.user_id` hợp lệ; mọi bản ghi nghiệp vụ trọng yếu không được để `cooperative_id = NULL`.
+   - Mọi cột `json`/`jsonb` lưu bản đồ khóa số (như `star_thresholds`: `{"2":35,"3":55,...}`) bắt buộc ép kiểu `(object)` trong API Resource để tránh Laravel `JsonResource` đánh lại chỉ số thành mảng `[35, 55, ...]`.
+4. **An toàn Fallback cho dữ liệu DB trỏ tới dịch vụ lưu trữ ngoài (MinIO/S3):**
+   - Mọi luồng đọc danh sách hoặc kiểm tra `file_reference` từ DB (như `OcopReadinessService`, `EvidenceDownloadService`) bắt buộc bọc `try/catch (\Throwable)` quanh `Storage::disk($remoteDisk)->exists(...)` và fallback an toàn sang disk `local` — cấm để MinIO offline làm sập HTTP 500 các API đọc dữ liệu.
+
+---
+
 # TRỤ CỘT IV: QUY TẮC KỸ THUẬT LẬP TRÌNH BẮT BUỘC CHO AI CODING AGENT
 
 Phạm vi: Backend Laravel, frontend React/TypeScript (nếu phù hợp với stack thực tế), PostgreSQL, API, kiểm thử, bảo mật và tích hợp hệ thống HTX/OCOP.
@@ -182,6 +225,9 @@ Phạm vi: Backend Laravel, frontend React/TypeScript (nếu phù hợp với st
 10. Không chạy lệnh xóa dữ liệu, reset database hoặc seed ghi đè dữ liệu thật nếu chưa được cho phép rõ ràng.
 11. Lưu thời gian theo quy ước thống nhất của hệ thống; xử lý múi giờ khi hiển thị và khi tính ngày nghiệp vụ.
 12. Sử dụng kiểu dữ liệu chính xác cho tiền tệ và số lượng. Không dùng số thực nhị phân để thực hiện phép tính tiền cần độ chính xác kế toán.
+13. Luôn chạy `php artisan system:db-doctor` sau khi thêm migration, sửa seeder hoặc kéo nhánh mới về để bảo đảm CSDL chạy thật không còn pending migration, không lệch `role_permissions` và không có `HTX_MEMBER` mồ côi `user_id`.
+14. Mọi truy vấn `json`/`jsonb`, `ilike`, `whereRaw` phải tương thích cả PostgreSQL 16 (runtime) và SQLite `:memory:` (test); luôn đối chiếu migration trước khi viết tên cột mới hoặc fixture.
+15. Mọi thao tác kiểm tra file đính kèm trên MinIO/S3 từ `file_reference` trong DB phải có `try/catch` fallback về disk `local`, không để dịch vụ lưu trữ ngoài offline gây HTTP 500.
 
 ## 6. Quy tắc bảo mật và phân quyền
 
