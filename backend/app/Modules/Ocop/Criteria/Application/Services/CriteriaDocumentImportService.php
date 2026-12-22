@@ -570,7 +570,7 @@ class CriteriaDocumentImportService
     {
         $code = (string) preg_replace('/\(\s*\*\s*\)/u', '', $code);
 
-        return trim($this->normalizeSpace($code), " :;,");
+        return trim($this->normalizeSpace($code), ' :;,');
     }
 
     private function cleanName(string $name): string

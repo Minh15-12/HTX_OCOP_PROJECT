@@ -2,7 +2,6 @@
 
 namespace Modules\Ocop\Dossier\Application\Services;
 
-use Modules\Ocop\Constants\StarThresholds;
 use Illuminate\Support\Facades\Storage;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 

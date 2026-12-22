@@ -4,6 +4,7 @@ namespace Modules\Report\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Modules\Cooperative\Application\Services\TenantContext;
@@ -507,7 +508,7 @@ class DashboardReportService
     }
 
     /** Trụ radar theo nhóm thực tế của các phiên bản tiêu chí đang dùng (chưa có hồ sơ thì lấy bản phát hành mới nhất). */
-    private function buildRadarPillars(iterable $appIds, \Illuminate\Support\Collection $groupScores): array
+    private function buildRadarPillars(iterable $appIds, Collection $groupScores): array
     {
         $versionIds = DB::table('ocop_applications')->whereIn('id', collect($appIds)->all())->pluck('criteria_version_id')->filter()->unique();
         if ($versionIds->isEmpty()) {

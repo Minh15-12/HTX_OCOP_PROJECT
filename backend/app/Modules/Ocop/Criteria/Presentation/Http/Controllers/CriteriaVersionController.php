@@ -2,20 +2,20 @@
 
 namespace Modules\Ocop\Criteria\Presentation\Http\Controllers;
 
+use App\Shared\Domain\Exceptions\DomainException;
 use App\Shared\Presentation\Http\Controllers\BaseController;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
-use App\Shared\Domain\Exceptions\DomainException;
-use Modules\Ocop\Criteria\Application\Services\CriteriaDocumentImportService;
-use Symfony\Component\HttpFoundation\Response;
 use Modules\Ocop\Criteria\Application\DTOs\CreateCriteriaVersionDTO;
 use Modules\Ocop\Criteria\Application\DTOs\UpdateCriteriaVersionDTO;
+use Modules\Ocop\Criteria\Application\Services\CriteriaDocumentImportService;
 use Modules\Ocop\Criteria\Application\Services\CriteriaVersionService;
 use Modules\Ocop\Criteria\Presentation\Http\Requests\CreateCriteriaVersionRequest;
 use Modules\Ocop\Criteria\Presentation\Http\Requests\UpdateCriteriaVersionRequest;
 use Modules\Ocop\Criteria\Presentation\Http\Resources\CriteriaVersionResource;
+use Symfony\Component\HttpFoundation\Response;
 
 class CriteriaVersionController extends BaseController
 {

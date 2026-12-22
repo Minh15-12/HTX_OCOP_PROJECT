@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
@@ -12,7 +11,6 @@ use Modules\Identity\Infrastructure\Persistence\Models\UserModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriterionModel;
-use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 use Tests\TestCase;
@@ -76,6 +74,7 @@ class OcopCriteriaArchiveDraftCrudTest extends TestCase
                 'name' => 'Bản nháp thử',
             ]);
         $resp->assertStatus(201);
+
         return $resp->json('data.id');
     }
 

@@ -3,7 +3,6 @@
 namespace Modules\Ocop\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
-use Modules\Ocop\Constants\StarThresholds;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\HarvestModel;

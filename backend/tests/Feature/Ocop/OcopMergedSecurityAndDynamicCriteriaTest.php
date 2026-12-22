@@ -181,7 +181,7 @@ class OcopMergedSecurityAndDynamicCriteriaTest extends TestCase
 
         // HTX_OWNER có quyền đọc nhưng tuyệt đối không được nhập/nhân bản/xóa/lưu trữ bộ tiêu chí quốc gia
         $this->withHeaders($htxOwner['headers'])->getJson("/api/v1/ocop/criteria-versions/{$versionId}")->assertStatus(200);
-        $this->withHeaders($htxOwner['headers'])->post("/api/v1/ocop/criteria-versions/import-document", [
+        $this->withHeaders($htxOwner['headers'])->post('/api/v1/ocop/criteria-versions/import-document', [
             'file' => $this->makeCleanDocxUpload(),
             'version_code' => 'OCOP-FORBIDDEN-'.Str::random(4),
             'name' => 'Thử nhập trái phép',

@@ -2,9 +2,10 @@
 
 namespace Tests\Feature;
 
-use Illuminate\Support\Facades\DB;
+use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Identity\Infrastructure\Persistence\Models\PermissionModel;
 use Modules\Identity\Infrastructure\Persistence\Models\RoleModel;
@@ -13,11 +14,11 @@ use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaGroupModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriteriaVersionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\CriterionModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
-use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
-use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
-use App\Shared\Domain\Exceptions\DomainException;
+use Modules\Ocop\Dossier\Application\DTOs\CreateOcopApplicationDTO;
 use Modules\Ocop\Dossier\Application\Services\OcopApplicationService;
 use Modules\Ocop\Dossier\Application\Services\OcopReadinessService;
+use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
+use Modules\Product\Infrastructure\Persistence\Models\ProductModel;
 use Modules\Report\Application\Services\DashboardReportService;
 use Modules\Report\Application\Services\OcopDocumentService;
 use Tests\TestCase;
@@ -119,14 +120,14 @@ class OcopDynamicCriteriaBackendTest extends TestCase
 
     public function test_cannot_create_application_for_draft_or_archived_version(): void
     {
-        app(\Modules\Cooperative\Application\Services\TenantContext::class)->setCooperativeId($this->createAuthUser()['cooperative_id']);
-        $coopId = app(\Modules\Cooperative\Application\Services\TenantContext::class)->getCooperativeId();
+        app(TenantContext::class)->setCooperativeId($this->createAuthUser()['cooperative_id']);
+        $coopId = app(TenantContext::class)->getCooperativeId();
         $product = ProductModel::create(['id' => (string) Str::uuid(), 'cooperative_id' => $coopId, 'product_code' => 'P_BLOCK', 'product_name' => 'Sản phẩm thử', 'category' => 'FRESH', 'status' => 'ACTIVE']);
 
         foreach (['DRAFT', 'ARCHIVED'] as $status) {
             $version = $this->seedVersion($status);
             try {
-                app(OcopApplicationService::class)->createApplication(\Modules\Ocop\Dossier\Application\DTOs\CreateOcopApplicationDTO::fromArray([
+                app(OcopApplicationService::class)->createApplication(CreateOcopApplicationDTO::fromArray([
                     'product_id' => $product->id, 'criteria_version_id' => $version->id, 'cooperative_id' => $coopId, 'target_star' => 3,
                 ]));
                 $this->fail("Đáng lẽ phải chặn phiên bản {$status}");
