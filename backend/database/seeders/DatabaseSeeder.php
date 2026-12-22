@@ -16,6 +16,7 @@ class DatabaseSeeder extends Seeder
             UserSeeder::class,
             MemberSeeder::class,
             OcopSweetPalermoCriteriaSeeder::class,
+            OcopQd148AllProductSetsSeeder::class,
             OcopCriteria2025Qd1489Seeder::class,
             HtxTanTienFullSystemSeeder::class,
             OcopEvidenceAndEvaluationSeeder::class,
