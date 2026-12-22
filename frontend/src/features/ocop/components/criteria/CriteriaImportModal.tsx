@@ -232,11 +232,24 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
                   {(importMeta?.raw_rows ?? []).map((r) => (
                     <tr key={r.row} className={cn('border-b align-top', view.warnedRows.has(r.row) && 'bg-amber-50')}>
                       <td className="px-2 py-1 text-slate-400 w-8">{r.row}</td>
-                      {r.cells.map((c, i) => (
-                        <td key={i} className="px-2 py-1 break-words whitespace-normal">
-                          {c}
-                        </td>
-                      ))}
+                      {r.cells.map((c, i) => {
+                        const isLastCol = i === r.cells.length - 1;
+                        return (
+                          <td
+                            key={i}
+                            className={cn(
+                              'px-2 py-1',
+                              isLastCol
+                                ? 'whitespace-nowrap text-right font-mono font-bold text-slate-700 w-14'
+                                : i === 0
+                                ? 'whitespace-nowrap font-mono font-bold text-slate-700'
+                                : 'break-words whitespace-normal'
+                            )}
+                          >
+                            {c}
+                          </td>
+                        );
+                      })}
                     </tr>
                   ))}
                   {(importMeta?.raw_rows ?? []).length === 0 && (

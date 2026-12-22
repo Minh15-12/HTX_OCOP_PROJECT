@@ -87,7 +87,9 @@ export const DossierDetailHeroHeader: React.FC<DossierDetailHeroHeaderProps> = (
           <div className="space-y-1 text-xs">
             <div className="flex items-center gap-2">
               <h2 className="text-lg font-black text-slate-900 tracking-tight">{dossier.productName}</h2>
-              <span className="pill-badge pill-green text-[10.5px]">QĐ 148 &amp; 1489 Chuẩn 100đ</span>
+              <span className="pill-badge pill-green text-[10.5px]">
+                {dossier.criteriaVersionDetail?.version_code || 'QĐ 148 & 1489'} • Thang 100đ
+              </span>
             </div>
             <p>
               <strong>Mã hồ sơ:</strong>{' '}

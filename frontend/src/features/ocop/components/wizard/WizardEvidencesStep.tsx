@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { UploadedEvidence, WizardFormData } from './wizardTypes';
-import { ALL_INDICATORS } from '../../data/ocopQd148Data';
+import { ALL_INDICATORS, CriteriaGroup } from '../../data/ocopQd148Data';
 import { LiveEvidenceDocumentViewer } from '../evidences/LiveEvidenceDocumentViewer';
 import { useWizardEvidences } from './useWizardEvidences';
 import { WizardExtractModal } from './WizardExtractModal';
@@ -21,6 +21,7 @@ import { WizardVaultModal } from './WizardVaultModal';
 
 interface WizardEvidencesStepProps {
   evidences: UploadedEvidence[];
+  criteriaGroups?: CriteriaGroup[];
   onAddEvidence: (newEv: UploadedEvidence | UploadedEvidence[]) => void;
   onDeleteEvidence: (id: string) => void;
   formData?: WizardFormData;
@@ -30,13 +31,33 @@ interface WizardEvidencesStepProps {
 
 export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
   evidences,
+  criteriaGroups,
   onAddEvidence,
   onDeleteEvidence,
   formData,
   onNext,
   onBack,
 }) => {
-  const vm = useWizardEvidences({ evidences, onAddEvidence, formData });
+  const activeIndicators = React.useMemo(() => {
+    const flat = criteriaGroups?.flatMap((g) => g.indicators) ?? [];
+    return flat.length > 0 ? flat : ALL_INDICATORS;
+  }, [criteriaGroups]);
+
+  const vm = useWizardEvidences({
+    evidences,
+    onAddEvidence,
+    formData,
+    defaultIndicatorCode: activeIndicators[0]?.code,
+  });
+
+  React.useEffect(() => {
+    if (
+      activeIndicators.length > 0 &&
+      !activeIndicators.some((ind) => ind.code === vm.uploadCriterion)
+    ) {
+      vm.setUploadCriterion(activeIndicators[0].code);
+    }
+  }, [activeIndicators, vm.uploadCriterion, vm.setUploadCriterion]);
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-xs space-y-6 animate-fade-in relative">
@@ -147,9 +168,10 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
                 onChange={(e) => vm.setUploadCriterion(e.target.value)}
                 className="w-full p-2.5 bg-white border border-slate-300 rounded-xl text-slate-900 font-bold focus:ring-2 focus:ring-emerald-500 focus:outline-none"
               >
-                {ALL_INDICATORS.map((ind) => (
+                {activeIndicators.map((ind) => (
                   <option key={ind.code} value={ind.code}>
                     {ind.code} - {ind.criterionName}
+                    {ind.isMandatory ? ' (*)' : ''}
                   </option>
                 ))}
               </select>

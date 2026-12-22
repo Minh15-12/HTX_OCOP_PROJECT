@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ocopServiceFull, OcopDossierItem, EvidenceItem } from '../../../../services/ocopService';
 import {
   buildCriteriaGroupsFromDossier,
+  buildStarRulesFromVersion,
   calculateDynamicOcopScores,
 } from '../../utils/dynamicCriteriaHelper';
 import { isEvidenceValidForMandatory } from '../../utils/evidenceHelpers';
@@ -293,7 +294,17 @@ export function useDossierDetailData() {
     return map;
   }, [allEvidences, dynamicIndicators]);
 
-  const calculation = calculateDynamicOcopScores(criteriaGroups, criteriaScores, evidenceCountMap);
+  const versionStarRules = useMemo(
+    () => buildStarRulesFromVersion(dossier?.criteriaVersionDetail),
+    [dossier?.criteriaVersionDetail]
+  );
+
+  const calculation = calculateDynamicOcopScores(
+    criteriaGroups,
+    criteriaScores,
+    evidenceCountMap,
+    versionStarRules
+  );
 
   const handleApplySmartSuggestions = async () => {
     if (!dossier?.id) return;

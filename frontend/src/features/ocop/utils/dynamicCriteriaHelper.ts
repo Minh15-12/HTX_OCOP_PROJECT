@@ -128,8 +128,10 @@ export function buildCriteriaGroupsFromDossier(criteriaVersionDetail: any): Crit
           options:
             parseApiScoringOptions(ind.scoring_options, maxScore) ??
             (template && template.maxScore === maxScore ? template.options : defaultOptions),
-          // Không tự bịa gợi ý cho chỉ tiêu mã mới: gợi ý chỉ đến từ API (liveSuggestion)
-          smartSuggestion: template?.smartSuggestion,
+          // Chỉ giữ gợi ý tĩnh khi maxScore không đổi; khi phiên bản điều chỉnh trọng số hoặc thêm mã mới,
+          // gợi ý đến từ API (liveSuggestion) để tránh hiển thị điểm cũ (VD: 15đ trên chỉ tiêu mới 17đ)
+          smartSuggestion:
+            template && template.maxScore === maxScore ? template.smartSuggestion : undefined,
         });
       });
     });
@@ -144,6 +146,49 @@ export function buildCriteriaGroupsFromDossier(criteriaVersionDetail: any): Crit
       indicators,
     };
   });
+}
+
+/**
+ * Xây dựng bộ quy tắc phân sao (OcopStarRules) từ cấu hình động của phiên bản bộ tiêu chí
+ * (`star_thresholds` & `mandatory_conditions`), chỉ fallback về QĐ 148/1489 khi phiên bản chưa cấu hình.
+ */
+export function buildStarRulesFromVersion(criteriaVersionDetail: any): OcopStarRules {
+  const rawThresholds = criteriaVersionDetail?.star_thresholds;
+  const parsedFive = Number(rawThresholds?.['5'] ?? rawThresholds?.[5]);
+  const parsedFour = Number(rawThresholds?.['4'] ?? rawThresholds?.[4]);
+  const parsedThree = Number(rawThresholds?.['3'] ?? rawThresholds?.[3]);
+
+  const thresholds = {
+    five: Number.isFinite(parsedFive) && parsedFive > 0 ? parsedFive : DEFAULT_STAR_RULES.thresholds.five,
+    four: Number.isFinite(parsedFour) && parsedFour > 0 ? parsedFour : DEFAULT_STAR_RULES.thresholds.four,
+    three: Number.isFinite(parsedThree) && parsedThree > 0 ? parsedThree : DEFAULT_STAR_RULES.thresholds.three,
+  };
+
+  const apiConditions = criteriaVersionDetail?.mandatory_conditions;
+  if (Array.isArray(apiConditions) && apiConditions.length > 0) {
+    const fourStarRequirements = apiConditions
+      .filter((c: any) => {
+        const cfg = c?.configuration || {};
+        const target = String(cfg.target_star || '').toUpperCase();
+        return target === '4_STAR' || target === '4';
+      })
+      .map((c: any) => {
+        const cfg = c?.configuration || {};
+        const code = String(cfg.required_indicator || cfg.indicator_code || '').trim();
+        const minScore = Number(cfg.min_score ?? 0);
+        return code ? { code, minScore: Number.isFinite(minScore) ? minScore : 0 } : null;
+      })
+      .filter(Boolean) as Array<{ code: string; minScore: number }>;
+
+    if (fourStarRequirements.length > 0) {
+      return { thresholds, fourStarRequirements };
+    }
+  }
+
+  return {
+    thresholds,
+    fourStarRequirements: DEFAULT_STAR_RULES.fourStarRequirements,
+  };
 }
 
 /**

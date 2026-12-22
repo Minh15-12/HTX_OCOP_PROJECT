@@ -7,13 +7,19 @@ interface UseWizardEvidencesProps {
   evidences: UploadedEvidence[];
   onAddEvidence: (newEv: UploadedEvidence | UploadedEvidence[]) => void;
   formData?: WizardFormData;
+  defaultIndicatorCode?: string;
 }
 
-export function useWizardEvidences({ evidences, onAddEvidence, formData }: UseWizardEvidencesProps) {
+export function useWizardEvidences({
+  evidences,
+  onAddEvidence,
+  formData,
+  defaultIndicatorCode,
+}: UseWizardEvidencesProps) {
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [simulatedCameraActive, setSimulatedCameraActive] = useState<boolean>(false);
   const [uploadTitle, setUploadTitle] = useState<string>('');
-  const [uploadCriterion, setUploadCriterion] = useState<string>('TC-A.1.1');
+  const [uploadCriterion, setUploadCriterion] = useState<string>(defaultIndicatorCode || 'TC-A.1.1');
   const [previewingEvidence, setPreviewingEvidence] = useState<UploadedEvidence | null>(null);
 
   const [isExtractModalOpen, setIsExtractModalOpen] = useState<boolean>(false);

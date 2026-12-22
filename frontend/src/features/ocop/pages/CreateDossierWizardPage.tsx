@@ -6,6 +6,7 @@ import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { DEFAULT_SUGGESTED_SCORES } from '../data/ocopQd148Data';
 import {
   buildCriteriaGroupsFromDossier,
+  buildStarRulesFromVersion,
   calculateDynamicOcopScores,
 } from '../utils/dynamicCriteriaHelper';
 import { UploadedEvidence, WizardFormData } from '../components/wizard/wizardTypes';
@@ -189,10 +190,15 @@ export const CreateDossierWizardPage: React.FC = () => {
     evidenceCountMap[ev.criterionCode] = (evidenceCountMap[ev.criterionCode] || 0) + 1;
   });
 
-  // Real-time calculation theo cây tiêu chí thật của phiên bản đã chọn
+  // Real-time calculation theo cây tiêu chí và ngưỡng phân sao thật của phiên bản đã chọn
+  const versionStarRules = useMemo(
+    () => buildStarRulesFromVersion(selectedVersionDetail),
+    [selectedVersionDetail]
+  );
+
   const calculation = useMemo(
-    () => calculateDynamicOcopScores(criteriaGroups, scores, evidenceCountMap),
-    [criteriaGroups, scores, evidences]
+    () => calculateDynamicOcopScores(criteriaGroups, scores, evidenceCountMap, versionStarRules),
+    [criteriaGroups, scores, evidences, versionStarRules]
   );
 
   const steps = [
@@ -214,7 +220,7 @@ export const CreateDossierWizardPage: React.FC = () => {
         nextScores[ind.code] = Number(Math.max(0, rawScore).toFixed(1));
       });
     });
-    const nextCalc = calculateDynamicOcopScores(criteriaGroups, nextScores, evidenceCountMap);
+    const nextCalc = calculateDynamicOcopScores(criteriaGroups, nextScores, evidenceCountMap, versionStarRules);
     setScores(nextScores);
     setSmartAppliedNotification(
       `Đã áp dụng mức điểm gợi ý theo phiên bản [${selectedVersion?.version_code || 'OCOP'}] cho ${
@@ -535,6 +541,7 @@ export const CreateDossierWizardPage: React.FC = () => {
         {currentStep === 3 && (
           <WizardEvidencesStep
             evidences={evidences}
+            criteriaGroups={criteriaGroups}
             formData={formData}
             onAddEvidence={handleAddEvidence}
             onDeleteEvidence={handleDeleteEvidence}

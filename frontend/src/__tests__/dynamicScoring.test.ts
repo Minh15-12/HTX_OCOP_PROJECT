@@ -7,6 +7,7 @@ import {
 } from '@/features/ocop/data/ocopQd148Data';
 import {
   buildCriteriaGroupsFromDossier,
+  buildStarRulesFromVersion,
   calculateDynamicOcopScores,
   extractEvidenceRequirementText,
 } from '@/features/ocop/utils/dynamicCriteriaHelper';
@@ -341,6 +342,52 @@ describe('gợi ý và mức điểm của chỉ tiêu', () => {
     const optDesc = groups[0].indicators[0].options[0].description;
     expect(optDesc).not.toContain('[object Object]');
     expect(optDesc).toBe('Văn bản câu chuyện sản phẩm gắn văn hóa Đà Lạt');
+  });
+});
+
+describe('ngưỡng phân sao động & đổi trọng số trên chỉ tiêu cũ', () => {
+  it('áp dụng ngưỡng star_thresholds tùy chỉnh từ phiên bản (VD: 40/60/78/93)', () => {
+    const customVersion = {
+      ...V_4_GROUPS,
+      star_thresholds: { '2': 40, '3': 60, '4': 78, '5': 93 },
+    };
+    const groups = buildCriteriaGroupsFromDossier(customVersion);
+    const rules = buildStarRulesFromVersion(customVersion);
+    const allCodes = groups.flatMap((g) => g.indicators.map((i) => i.code));
+
+    expect(rules.thresholds).toEqual({ three: 60, four: 78, five: 93 });
+
+    // Tổng 75đ: theo chuẩn cũ >=70 là 4 sao, nhưng theo ngưỡng mới 78đ phải là 3 sao
+    const scores75 = { 'Q-1.1': 15, 'Q-1.2': 15, 'Q-2.1': 20, 'Q-3.1': 25, 'Q-4.1': 0, 'Q-4.2': 0 };
+    const r75 = calculateDynamicOcopScores(groups, scores75, evidenceFor(allCodes), rules);
+    expect(r75.totalScore).toBe(75);
+    expect(r75.starRating).toBe(3);
+
+    // Tổng 92đ: dưới ngưỡng 93đ -> 4 sao (không phải 5 sao)
+    const scores92 = { 'Q-1.1': 15, 'Q-1.2': 15, 'Q-2.1': 20, 'Q-3.1': 25, 'Q-4.1': 15, 'Q-4.2': 2 };
+    const r92 = calculateDynamicOcopScores(groups, scores92, evidenceFor(allCodes), rules);
+    expect(r92.totalScore).toBe(92);
+    expect(r92.starRating).toBe(4);
+  });
+
+  it('bỏ gợi ý tĩnh cũ khi max_score của mã TC-* thay đổi (tránh hiện 15đ trên chỉ tiêu mới 17đ)', () => {
+    const groups = buildCriteriaGroupsFromDossier({
+      groups: [
+        {
+          code: 'GA',
+          name: 'Phần A',
+          criteria: [
+            {
+              code: 'TC-A.4',
+              name: 'Bảo vệ môi trường',
+              indicators: [{ code: 'TC-A.4.1', name: 'Hồ sơ BVMT', max_score: 17, mandatory: true }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(groups[0].indicators[0].maxScore).toBe(17);
+    expect(groups[0].indicators[0].smartSuggestion).toBeUndefined();
   });
 });
 
