@@ -9,6 +9,7 @@ import { ocopServiceFull } from '@/services/ocopService';
 import { useToast } from '@/components/ui/ToastNotification';
 import { CriteriaRulesAndThresholdsSection } from './CriteriaRulesAndThresholdsSection';
 import { CriteriaEvidenceChecklistEditor } from './CriteriaEvidenceChecklistEditor';
+import { CriteriaDocumentTemplatePanel } from './CriteriaDocumentTemplatePanel';
 
 const METRIC_KEY_OPTIONS = [
   'FARM_PLOT_OR_LAND_USE',
@@ -552,6 +553,9 @@ export const CriteriaVersionBuilderPanel: React.FC<Props> = ({ versionId, detail
         initialSchema={detail?.evidence_checklist_schema}
         onVersionMutated={invalidate}
       />
+
+      {/* Động cơ Biểu mẫu Kết xuất Có Phiên bản (DOCX Template Engine) */}
+      <CriteriaDocumentTemplatePanel versionId={versionId} />
     </Card>
   );
 };

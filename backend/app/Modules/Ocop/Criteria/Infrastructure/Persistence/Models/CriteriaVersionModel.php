@@ -23,6 +23,7 @@ class CriteriaVersionModel extends Model
         'product_group_code',
         'star_thresholds',
         'evidence_checklist_schema',
+        'custom_fields_schema',
         'status',
     ];
 
@@ -30,6 +31,7 @@ class CriteriaVersionModel extends Model
         'source_reference' => 'array',
         'star_thresholds' => 'array',
         'evidence_checklist_schema' => 'array',
+        'custom_fields_schema' => 'array',
         'effective_from' => 'date',
         'effective_to' => 'date',
     ];
@@ -47,5 +49,10 @@ class CriteriaVersionModel extends Model
     public function mandatoryConditions(): HasMany
     {
         return $this->hasMany(MandatoryConditionModel::class, 'criteria_version_id');
+    }
+
+    public function documentTemplates(): HasMany
+    {
+        return $this->hasMany(DocumentTemplateModel::class, 'criteria_version_id');
     }
 }

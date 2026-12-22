@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 
 import { exportSheetsToExcel } from '@/utils/exportUtils';
+import { apiClient } from '@/services/apiClient';
 import { X, Printer, FileText, Download, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { OcopDossier, EvidenceItem } from '../../../services/ocopService';
 import { buildCriteriaGroupsFromDossier } from '../utils/dynamicCriteriaHelper';
@@ -32,6 +33,39 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
   const { activeCooperative } = useTenantContextStore();
   const [activeForm, setActiveForm] = useState<'all_bundle' | 'bieu01' | 'bieu02' | 'bieu03' | 'phieucham' | 'bangtonghop'>('all_bundle');
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [isExportingDocx, setIsExportingDocx] = useState<boolean>(false);
+
+  const handleExportDocx = async () => {
+    if (!dossier.id) return;
+    setIsExportingDocx(true);
+    try {
+      const formTypeMap: Record<string, string> = {
+        all_bundle: 'FULL_DOSSIER',
+        bieu01: 'FORM_01',
+        bieu02: 'FORM_02',
+        bieu03: 'FORM_03',
+        phieucham: 'FORM_02',
+        bangtonghop: 'FORM_02',
+      };
+      const formType = formTypeMap[activeForm] || 'FORM_02';
+      const res: any = await apiClient.get(`/documents/export-form-docx/${dossier.id}/${formType}`, {
+        responseType: 'blob',
+      });
+      const blob = res instanceof Blob ? res : res?.data instanceof Blob ? res.data : new Blob([res?.data ?? res]);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${dossier.code || 'OCOP'}_${formType}.docx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to export DOCX:', err);
+    } finally {
+      setIsExportingDocx(false);
+    }
+  };
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -301,6 +335,21 @@ export const Qd148DocumentModal: React.FC<Qd148DocumentModalProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportDocx}
+                disabled={isExportingDocx}
+                className="px-3.5 py-2 bg-sky-700 hover:bg-sky-600 border border-sky-500/60 font-black text-xs rounded-xl text-white transition-all shadow-xs flex items-center gap-2 active:scale-98 cursor-pointer disabled:opacity-60"
+                title="Tải tệp Word (.docx) kết xuất từ mẫu biểu có phiên bản"
+              >
+                {isExportingDocx ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <FileText className="w-4 h-4 text-sky-200" />
+                )}
+                Tải Word (.docx)
+              </button>
+
               <button
                 type="button"
                 onClick={handleExportExcel}

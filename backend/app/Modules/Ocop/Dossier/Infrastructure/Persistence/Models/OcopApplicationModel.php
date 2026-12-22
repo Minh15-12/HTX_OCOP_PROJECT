@@ -45,6 +45,7 @@ class OcopApplicationModel extends Model
         'product_snapshot',
         'raw_material_info',
         'checklist_state',
+        'extra_fields',
         'submitted_at',
         'submitted_by',
         'completed_at',
@@ -60,6 +61,7 @@ class OcopApplicationModel extends Model
         'product_snapshot' => 'array',
         'raw_material_info' => 'array',
         'checklist_state' => 'array',
+        'extra_fields' => 'array',
         'submitted_at' => 'datetime',
         'completed_at' => 'datetime',
     ];

@@ -13,6 +13,8 @@ use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
 use Modules\Finance\Infrastructure\Persistence\Models\CashTransactionModel;
+use Modules\Ocop\Criteria\Application\Services\DocumentTemplateService;
+use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\DocumentTemplateModel;
 use Modules\Ocop\Dossier\Application\Services\OcopReadinessService;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Ocop\Evaluation\Infrastructure\Persistence\Models\FinalDecisionModel;
@@ -20,6 +22,7 @@ use Modules\Report\Infrastructure\Persistence\Models\GeneratedDocumentModel;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
 use PhpOffice\PhpWord\Settings;
+use PhpOffice\PhpWord\TemplateProcessor;
 
 class OcopDocumentService
 {
@@ -1203,8 +1206,200 @@ HTML;
         return $dompdf->output();
     }
 
+    /**
+     * Xuất tệp Word (.docx) cho một biểu mẫu OCOP (FORM_01, FORM_02, FORM_03, FULL_DOSSIER).
+     * Ưu tiên dùng mẫu .docx có phiên bản (Versioned Document Template Engine) gắn với criteria_version_id;
+     * fallback về bộ sinh Word mặc định nếu phiên bản chưa tải mẫu tùy biến.
+     *
+     * @return array{content: string, mime_type: string, file_name: string, template_version: string, checksum: string, document_id: string}
+     */
+    public function exportFormDocx(string $applicationId, string $formType, string $requestedBy = 'SYSTEM'): array
+    {
+        $type = strtoupper(trim($formType));
+        if (!in_array($type, DocumentTemplateService::VALID_FORM_TYPES, true)) {
+            throw new DomainException("Loại biểu mẫu [{$formType}] không hợp lệ", 'INVALID_FORM_TYPE', null, 422);
+        }
+
+        $app = $this->getApplicationWithRelations($applicationId);
+        $template = $app->criteria_version_id
+            ? app(DocumentTemplateService::class)->findActiveTemplate($app->criteria_version_id, $type)
+            : null;
+
+        if ($template !== null) {
+            $content = $this->renderFromDocumentTemplate($template, $app);
+            $templateVersion = $template->template_version;
+        } else {
+            $content = $this->renderSingleDocx($app, $type === 'FULL_DOSSIER' ? 'FORM_02' : $type);
+            $versionCode = $app->criteriaVersion?->version_code ?? 'QD148';
+            $templateVersion = "DEFAULT-{$type}-{$versionCode}";
+        }
+
+        $checksum = hash('sha256', $content);
+        $safeCode = preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) ($app->application_number ?: $app->id)) ?: 'OCOP';
+        $fileName = "{$safeCode}_{$type}.docx";
+        $storagePath = "documents/docx/{$app->id}/".Str::random(8)."_{$fileName}";
+
+        try {
+            Storage::disk('local')->put($storagePath, $content);
+        } catch (\Throwable) {
+            // Non-fatal if local archive write fails
+        }
+
+        $doc = GeneratedDocumentModel::create([
+            'id' => (string) Str::uuid(),
+            'document_type' => "OCOP_{$type}_DOCX",
+            'source_entity_type' => 'OcopApplication',
+            'source_entity_id' => $app->id,
+            'template_version' => mb_substr($templateVersion, 0, 100),
+            'source_data_version' => (string) ($app->criteriaVersion?->version_code ?? '1.0'),
+            'file_reference' => $storagePath,
+            'checksum' => $checksum,
+            'generated_at' => now(),
+        ]);
+
+        $this->auditService->log(
+            action: 'OCOP_FORM_DOCX_EXPORTED',
+            entityType: 'GeneratedDocument',
+            entityId: $doc->id,
+            after: [
+                'application_id' => $app->id,
+                'form_type' => $type,
+                'template_version' => $templateVersion,
+                'checksum' => $checksum,
+            ],
+            actorId: $requestedBy,
+            cooperativeId: $app->cooperative_id
+        );
+
+        return [
+            'content' => $content,
+            'mime_type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'file_name' => $fileName,
+            'template_version' => $templateVersion,
+            'checksum' => $checksum,
+            'document_id' => $doc->id,
+        ];
+    }
+
+    private function renderFromDocumentTemplate(DocumentTemplateModel $template, OcopApplicationModel $app): string
+    {
+        $disk = $template->file_disk ?: (string) config('filesystems.evidence_disk', 'local');
+        $ref = (string) $template->file_reference;
+        if ($ref === '' || str_contains($ref, '..') || !str_starts_with($ref, 'document-templates/')) {
+            throw new DomainException('Đường dẫn tệp mẫu kết xuất không hợp lệ', 'INVALID_TEMPLATE_PATH', null, 400);
+        }
+
+        $rawTemplate = null;
+        try {
+            if (Storage::disk($disk)->exists($ref)) {
+                $rawTemplate = Storage::disk($disk)->get($ref);
+            }
+        } catch (\Throwable) {
+            // Fallback to local
+        }
+        if ($rawTemplate === null && $disk !== 'local' && Storage::disk('local')->exists($ref)) {
+            $rawTemplate = Storage::disk('local')->get($ref);
+        }
+        if ($rawTemplate === null) {
+            throw new DomainException('Không tìm thấy tệp mẫu biểu kết xuất trên bộ nhớ', 'DOCUMENT_TEMPLATE_MISSING', null, 404);
+        }
+
+        $prevEscaping = Settings::isOutputEscapingEnabled();
+        Settings::setOutputEscapingEnabled(true);
+        $tmpIn = tempnam(sys_get_temp_dir(), 'ocop_tpl_in_').'.docx';
+        $tmpOut = tempnam(sys_get_temp_dir(), 'ocop_tpl_out_').'.docx';
+
+        try {
+            file_put_contents($tmpIn, $rawTemplate);
+            $processor = new TemplateProcessor($tmpIn);
+            $ctx = $this->gatherLiveOperationalContext($app);
+            $sourceRef = is_array($app->criteriaVersion?->source_reference) ? $app->criteriaVersion->source_reference : [];
+
+            $scalars = [
+                'coop_name' => (string) $ctx['coop_name'],
+                'tax_code' => (string) $ctx['tax_code'],
+                'address' => (string) $ctx['address'],
+                'rep_name' => (string) $ctx['rep_name'],
+                'rep_title' => (string) $ctx['rep_title'],
+                'product_name' => (string) ($app->product?->product_name ?? 'Chưa cập nhật'),
+                'application_number' => (string) ($app->application_number ?? $app->id),
+                'version_code' => (string) ($app->criteriaVersion?->version_code ?? 'QĐ 148/QĐ-TTg'),
+                'legal_basis' => (string) ($sourceRef['legal_basis'] ?? 'Quyết định 148/QĐ-TTg & Quyết định 1489/QĐ-TTg'),
+                'submission_authority' => (string) ($sourceRef['submission_authority'] ?? "UBND {$ctx['province']} / Hội đồng OCOP cấp Tỉnh"),
+                'target_star' => (string) ($app->target_star ?? 4),
+                'total_score' => number_format((float) $app->selfAssessments->sum('score'), 1, '.', ''),
+                'export_date' => now()->format('d/m/Y'),
+            ];
+
+            if (is_array($app->extra_fields)) {
+                foreach ($app->extra_fields as $k => $v) {
+                    if (is_scalar($v)) {
+                        $scalars["extra.{$k}"] = (string) $v;
+                    }
+                }
+            }
+
+            foreach ($scalars as $key => $val) {
+                $processor->setValue($key, $val);
+            }
+
+            $vars = $processor->getVariables();
+            if (in_array('indicator_code', $vars, true)) {
+                $assessmentsByInd = $app->selfAssessments->keyBy('indicator_id');
+                $rows = [];
+                foreach ($app->criteriaVersion?->groups ?? [] as $group) {
+                    foreach ($group->criteria ?? [] as $criterion) {
+                        foreach ($criterion->indicators ?? [] as $indicator) {
+                            $sa = $assessmentsByInd->get($indicator->id);
+                            $rows[] = [
+                                'indicator_code' => (string) $indicator->code,
+                                'indicator_name' => (string) $indicator->name,
+                                'indicator_max' => number_format((float) $indicator->max_score, 1, '.', ''),
+                                'self_score' => number_format((float) ($sa?->score ?? 0), 1, '.', ''),
+                                'explanation' => (string) ($sa?->explanation ?? ''),
+                            ];
+                        }
+                    }
+                }
+                if (!empty($rows)) {
+                    $processor->cloneRowAndSetValues('indicator_code', $rows);
+                }
+            }
+
+            if (in_array('ev_stt', $vars, true)) {
+                $evRows = [];
+                foreach ($this->build14EvidenceAppendixRows($app) as $idx => $ev) {
+                    $evRows[] = [
+                        'ev_stt' => (string) ($idx + 1),
+                        'ev_code' => (string) $ev['short_code'],
+                        'ev_label' => (string) $ev['label'],
+                        'ev_file' => (string) "{$ev['file_name']} ({$ev['status_label']})",
+                        'ev_sha256' => (string) $ev['hash_display'],
+                    ];
+                }
+                if (!empty($evRows)) {
+                    $processor->cloneRowAndSetValues('ev_stt', $evRows);
+                }
+            }
+
+            $processor->saveAs($tmpOut);
+
+            return file_get_contents($tmpOut) ?: '';
+        } finally {
+            Settings::setOutputEscapingEnabled($prevEscaping);
+            @unlink($tmpIn);
+            @unlink($tmpOut);
+        }
+    }
+
     private function renderSingleDocx(OcopApplicationModel $app, string $type): string
     {
+        if ($app->criteria_version_id) {
+            $activeTemplate = app(DocumentTemplateService::class)->findActiveTemplate($app->criteria_version_id, $type);
+            if ($activeTemplate !== null) {
+                return $this->renderFromDocumentTemplate($activeTemplate, $app);
+            }
+        }
         $prevEscaping = Settings::isOutputEscapingEnabled();
         Settings::setOutputEscapingEnabled(true);
 

@@ -44,6 +44,7 @@ use Modules\Ocop\Criteria\Presentation\Http\Controllers\CouncilLevelController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\CriteriaGroupController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\CriteriaVersionController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\CriterionController;
+use Modules\Ocop\Criteria\Presentation\Http\Controllers\DocumentTemplateController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\IndicatorController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\MandatoryConditionController;
 use Modules\Ocop\Criteria\Presentation\Http\Controllers\ScoringRuleController;
@@ -428,6 +429,13 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::patch('/ocop/criteria-versions/{id}', [CriteriaVersionController::class, 'update'])->name('api.ocop.criteria-versions.update');
     Route::post('/ocop/criteria-versions/{id}/publish', [CriteriaVersionController::class, 'publish'])->name('api.ocop.criteria-versions.publish');
     Route::post('/ocop/criteria-versions/{id}/clone', [CriteriaVersionController::class, 'clone'])->name('api.ocop.criteria-versions.clone');
+    Route::get('/ocop/criteria-versions/{id}/document-templates', [DocumentTemplateController::class, 'index'])
+        ->name('api.ocop.criteria-versions.document-templates.index');
+    Route::post('/ocop/criteria-versions/{id}/document-templates', [DocumentTemplateController::class, 'store'])
+        ->middleware('throttle:exports')
+        ->name('api.ocop.criteria-versions.document-templates.store');
+    Route::delete('/ocop/criteria-versions/{id}/document-templates/{templateId}', [DocumentTemplateController::class, 'destroy'])
+        ->name('api.ocop.criteria-versions.document-templates.destroy');
     Route::post('/ocop/criteria-versions/{id}/archive', [CriteriaVersionController::class, 'archive'])->name('api.ocop.criteria-versions.archive');
     Route::delete('/ocop/criteria-versions/{id}', [CriteriaVersionController::class, 'destroy'])->name('api.ocop.criteria-versions.destroy');
     Route::get('/ocop/criteria-versions/{versionId}/groups', [CriteriaGroupController::class, 'indexByVersion'])->name('api.ocop.criteria-versions.groups.index');
@@ -542,6 +550,8 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
         Route::post('/documents/generate/form-01/{applicationId}', [DocumentController::class, 'generateForm01'])->name('api.documents.generate.form-01');
         Route::post('/documents/generate/form-02/{applicationId}', [DocumentController::class, 'generateForm02'])->name('api.documents.generate.form-02');
         Route::post('/documents/generate/form-03/{applicationId}', [DocumentController::class, 'generateForm03'])->name('api.documents.generate.form-03');
+        Route::get('/documents/export-form-docx/{applicationId}/{formType}', [DocumentController::class, 'exportFormDocx'])
+            ->name('api.documents.export-form-docx');
     });
 
     Route::get('/documents/preview/form-01/{applicationId}', [DocumentController::class, 'previewForm01'])->name('api.documents.preview.form-01');

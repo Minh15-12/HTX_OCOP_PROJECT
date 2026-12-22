@@ -95,6 +95,25 @@ class DocumentController extends BaseController
         );
     }
 
+    public function exportFormDocx(string $applicationId, string $formType, Request $request)
+    {
+        if (!Gate::allows('OCOP_APPLICATION.READ') && !Gate::allows('REPORT.EXPORT')) {
+            return $this->error('FORBIDDEN', 'Bạn không có quyền kết xuất biểu mẫu Word (.docx)', status: 403);
+        }
+
+        $requestedBy = auth()->id() ? (string) auth()->id() : 'SYSTEM';
+        $result = $this->documentService->exportFormDocx($applicationId, $formType, $requestedBy);
+        $safeFileName = preg_replace('/[^A-Za-z0-9._-]+/', '_', $result['file_name']) ?: 'ocop_form.docx';
+
+        return response($result['content'], 200, [
+            'Content-Type' => $result['mime_type'],
+            'Content-Disposition' => "attachment; filename=\"{$safeFileName}\"",
+            'X-Template-Version' => $result['template_version'],
+            'X-Document-Checksum' => $result['checksum'],
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
     public function previewForm01(string $applicationId, Request $request)
     {
         if (!Gate::allows('OCOP_APPLICATION.READ') && !Gate::allows('OCOP_EVIDENCE.READ') && !Gate::allows('REPORT.READ')) {
