@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { OcopDossier, EvidenceItem } from '../../../../services/ocopService';
 import {
   buildCriteriaGroupsFromDossier,
+  buildStarRulesFromVersion,
   calculateDynamicOcopScores,
 } from '../../utils/dynamicCriteriaHelper';
 import { formatGroupTitle } from '../../utils/groupTheme';
@@ -36,10 +37,19 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
     [dossier.criteriaVersionDetail]
   );
 
-  const dynamicCalc = useMemo(
-    () => calculateDynamicOcopScores(criteriaGroups, scores, {}),
-    [criteriaGroups, scores]
+  const starRules = useMemo(
+    () => buildStarRulesFromVersion(dossier.criteriaVersionDetail),
+    [dossier.criteriaVersionDetail]
   );
+
+  const dynamicCalc = useMemo(
+    () => calculateDynamicOcopScores(criteriaGroups, scores, {}, starRules),
+    [criteriaGroups, scores, starRules]
+  );
+
+  const legalBasisNote =
+    (dossier.criteriaVersionDetail as any)?.source_reference?.legal_basis ||
+    'Quyết định số 148/QĐ-TTg ngày 24/02/2023 và sửa đổi theo Quyết định số 1489/QĐ-TTg ngày 06/07/2025';
 
   const groupSummaries = dynamicCalc.groupSummaries;
   const totalScore = dynamicCalc.totalScore;
@@ -153,15 +163,35 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
     },
   ];
 
+  const activeEvidenceRequirements = useMemo(() => {
+    const customSchema = (dossier.criteriaVersionDetail as any)?.evidence_checklist_schema;
+    if (Array.isArray(customSchema) && customSchema.length > 0) {
+      return customSchema.map((item: any, idx: number) => ({
+        tt: String(item.stt ?? idx + 1),
+        name: String(item.label || item.code || `Minh chứng ${idx + 1}`),
+        req:
+          String(item.requirement || '').trim() ||
+          (String(item.mandatory_level || '').toUpperCase() === 'OPTIONAL'
+            ? 'Tài liệu khuyến khích bổ sung theo bộ tiêu chí hiện hành'
+            : 'Tài liệu minh chứng bắt buộc theo bộ tiêu chí phiên bản áp dụng'),
+        matchKeywords: Array.isArray(item.keywords) && item.keywords.length > 0
+          ? item.keywords.map((k: any) => String(k).toLowerCase())
+          : [String(item.code || '').toLowerCase(), String(item.label || '').toLowerCase()].filter(Boolean),
+        category: String(item.code || ''),
+      }));
+    }
+    return standardEvidenceRequirements;
+  }, [dossier.criteriaVersionDetail]);
+
   const evidenceRows = useMemo(() => {
     const usedIds = new Set<string>();
 
-    return standardEvidenceRequirements.map((req) => {
+    return activeEvidenceRequirements.map((req: any) => {
       const matched = (evidences || []).find((ev) => {
         if (usedIds.has(ev.id)) return false;
         const titleLower = (ev.title || '').toLowerCase();
         const fileLower = (ev.fileName || '').toLowerCase();
-        const keywordMatch = req.matchKeywords.some((kw) => titleLower.includes(kw) || fileLower.includes(kw));
+        const keywordMatch = req.matchKeywords.some((kw: string) => kw && (titleLower.includes(kw) || fileLower.includes(kw)));
         const categoryMatch = ev.category === req.category;
         return keywordMatch || categoryMatch;
       });
@@ -191,7 +221,7 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
         isAttached: false,
       };
     });
-  }, [evidences]);
+  }, [evidences, activeEvidenceRequirements]);
 
   return (
     <div className="nd30-document nd30-a4-page text-[13pt] text-black">
@@ -199,7 +229,7 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
       <div className="text-right text-[11pt] italic text-slate-700 mb-1">
         BIỂU SỐ 2: BÁO CÁO TỰ ĐÁNH GIÁ VỀ SẢN PHẨM
         <br />
-        <span className="text-[10pt]">(Ban hành kèm theo Quyết định số 148/QĐ-TTg ngày 24/02/2023 và sửa đổi theo Quyết định số 1489/QĐ-TTg ngày 06/07/2025)</span>
+        <span className="text-[10pt]">(Ban hành kèm theo {legalBasisNote})</span>
       </div>
 
       {/* 2-Column Administrative Header */}
@@ -484,7 +514,7 @@ export const BieuMau02PrintView: React.FC<BieuMau02PrintViewProps> = ({
               <tr className="bg-slate-50 font-bold">
                 <th className="border border-black p-1 text-center w-10">TT</th>
                 <th className="border border-black p-1 text-center w-48">Nội dung</th>
-                <th className="border border-black p-1 text-center">Yêu cầu (theo Quyết định số 148/QĐ-TTg)</th>
+                <th className="border border-black p-1 text-center">Yêu cầu ({dossier.criteriaVersionDetail?.version_code || 'QĐ 148/QĐ-TTg'})</th>
                 <th className="border border-black p-1 text-center w-40">Tập tin số hóa & Mã SHA-256</th>
               </tr>
             </thead>

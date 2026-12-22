@@ -101,6 +101,7 @@ class CriteriaDocumentImportService
                     'name' => trim($name),
                     'effective_from' => $effectiveFrom,
                     'effective_to' => $effectiveTo,
+                    'evidence_checklist_schema' => !empty($parsed['evidence_checklist_schema']) ? $parsed['evidence_checklist_schema'] : null,
                     'source_reference' => [
                         'import' => [
                             'source_type' => 'DOCX',
@@ -202,6 +203,7 @@ class CriteriaDocumentImportService
 
         $warnings = [];
         $rawRows = [];
+        $evidenceChecklistSchema = [];
         $rowIndex = 0;
         $groups = [];
         $currentGroup = null;
@@ -221,6 +223,12 @@ class CriteriaDocumentImportService
 
             [$columns, $headerAt] = $this->detectColumns($rows);
             if ($columns === null) {
+                $checklistItems = $this->tryParseChecklistTable($rows);
+                if (!empty($checklistItems)) {
+                    $evidenceChecklistSchema = array_merge($evidenceChecklistSchema, $checklistItems);
+
+                    continue;
+                }
                 if (count($rows) > 1) {
                     $warnings[] = $this->warn(null, null, 'Bảng '.($tableNo + 1).' không có hàng tiêu đề Mã / Tên / Điểm tối đa nên đã bỏ qua.');
                 }
@@ -321,7 +329,81 @@ class CriteriaDocumentImportService
 
         $groups = $this->reconcile($groups, $warnings);
 
-        return ['groups' => $groups, 'warnings' => $warnings, 'raw_rows' => $rawRows];
+        return [
+            'groups' => $groups,
+            'warnings' => $warnings,
+            'raw_rows' => $rawRows,
+            'evidence_checklist_schema' => $evidenceChecklistSchema,
+        ];
+    }
+
+    /**
+     * Nhận diện bảng phụ "Danh mục minh chứng" trong tệp Word để tự nạp vào `evidence_checklist_schema`.
+     *
+     * @param  array<int, array<int, string>>  $rows
+     * @return array<int, array<string, mixed>>
+     */
+    private function tryParseChecklistTable(array $rows): array
+    {
+        $map = null;
+        $headerAt = -1;
+        foreach (array_slice($rows, 0, 3, true) as $i => $cells) {
+            $candidate = [];
+            foreach ($cells as $idx => $text) {
+                $t = mb_strtolower(trim($text));
+                if ($t === '') {
+                    continue;
+                }
+                if (!isset($candidate['code']) && (str_contains($t, 'mã minh chứng') || str_contains($t, 'mã mc') || str_starts_with($t, 'mã'))) {
+                    $candidate['code'] = $idx;
+                } elseif (!isset($candidate['label']) && (str_contains($t, 'minh chứng') || str_contains($t, 'tên tài liệu') || str_contains($t, 'đầu mục') || str_contains($t, 'nội dung'))) {
+                    $candidate['label'] = $idx;
+                } elseif (!isset($candidate['mandatory']) && (str_contains($t, 'bắt buộc') || str_contains($t, 'nhóm') || str_contains($t, 'mức'))) {
+                    $candidate['mandatory'] = $idx;
+                } elseif (!isset($candidate['requirement']) && (str_contains($t, 'yêu cầu') || str_contains($t, 'mô tả') || str_contains($t, 'từ khóa'))) {
+                    $candidate['requirement'] = $idx;
+                }
+            }
+            if (isset($candidate['code'], $candidate['label'])) {
+                $headerJoined = mb_strtolower(implode(' ', $cells));
+                if (str_contains($headerJoined, 'minh chứng') || str_contains($headerJoined, 'tài liệu') || str_contains($headerJoined, 'mc_')) {
+                    $map = $candidate;
+                    $headerAt = $i;
+                    break;
+                }
+            }
+        }
+
+        if ($map === null) {
+            return [];
+        }
+
+        $items = [];
+        $stt = 1;
+        foreach ($rows as $i => $cells) {
+            if ($i <= $headerAt) {
+                continue;
+            }
+            $code = trim((string) ($cells[$map['code']] ?? ''));
+            $label = trim((string) ($cells[$map['label']] ?? ''));
+            if ($code === '' && $label === '') {
+                continue;
+            }
+            $mandatoryRaw = isset($map['mandatory']) ? mb_strtolower(trim((string) ($cells[$map['mandatory']] ?? ''))) : '';
+            $reqText = isset($map['requirement']) ? trim((string) ($cells[$map['requirement']] ?? '')) : '';
+            $isOptional = (bool) preg_match('/(?:^|\s)(?:nhóm\s*b|group\s*b|b)(?:\s|\(|$)|khuyến\s*khích|tùy\s*chọn|optional/iu', $mandatoryRaw);
+
+            $items[] = [
+                'stt' => $stt++,
+                'code' => strtoupper(preg_replace('/\s+/', '_', $code !== '' ? $code : 'MC_CUSTOM_'.$stt)),
+                'label' => $label !== '' ? $label : $code,
+                'mandatory_level' => $isOptional ? 'OPTIONAL' : 'REQUIRED',
+                'requirement' => $reqText !== '' ? $reqText : null,
+                'keywords' => array_values(array_filter([mb_strtolower($code), mb_strtolower($label)])),
+            ];
+        }
+
+        return $items;
     }
 
     /**

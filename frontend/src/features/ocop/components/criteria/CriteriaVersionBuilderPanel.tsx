@@ -8,6 +8,7 @@ import { Select } from '@/components/ui/Select';
 import { ocopServiceFull } from '@/services/ocopService';
 import { useToast } from '@/components/ui/ToastNotification';
 import { CriteriaRulesAndThresholdsSection } from './CriteriaRulesAndThresholdsSection';
+import { CriteriaEvidenceChecklistEditor } from './CriteriaEvidenceChecklistEditor';
 
 const METRIC_KEY_OPTIONS = [
   'FARM_PLOT_OR_LAND_USE',
@@ -544,6 +545,13 @@ export const CriteriaVersionBuilderPanel: React.FC<Props> = ({ versionId, detail
           onVersionMutated={invalidate}
         />
       </div>
+
+      {/* Danh mục minh chứng động của phiên bản (evidence_checklist_schema) */}
+      <CriteriaEvidenceChecklistEditor
+        versionId={versionId}
+        initialSchema={detail?.evidence_checklist_schema}
+        onVersionMutated={invalidate}
+      />
     </Card>
   );
 };

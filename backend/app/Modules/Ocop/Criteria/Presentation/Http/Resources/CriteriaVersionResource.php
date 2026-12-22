@@ -35,6 +35,8 @@ class CriteriaVersionResource extends JsonResource
             'source_reference' => $this->source_reference,
             'product_group_code' => $this->product_group_code,
             'star_thresholds' => is_array($this->star_thresholds) ? (object) $this->star_thresholds : null,
+            'evidence_checklist_schema' => $this->evidence_checklist_schema,
+            'custom_fields_schema' => $this->custom_fields_schema,
             'status' => $this->status,
             'total_score' => $totalScore,
             'groups' => CriteriaGroupResource::collection($this->whenLoaded('groups')),

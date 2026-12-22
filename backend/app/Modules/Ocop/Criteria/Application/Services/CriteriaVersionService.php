@@ -147,6 +147,14 @@ class CriteriaVersionService
             $updates['product_group_code'] = $dto->productGroupCode;
         }
 
+        if ($dto->evidenceChecklistSchema !== null) {
+            $updates['evidence_checklist_schema'] = $dto->evidenceChecklistSchema;
+        }
+
+        if ($dto->customFieldsSchema !== null) {
+            $updates['custom_fields_schema'] = $dto->customFieldsSchema;
+        }
+
         if (!empty($updates)) {
             $version->update($updates);
 

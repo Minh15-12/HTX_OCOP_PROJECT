@@ -12,7 +12,9 @@ class UpdateCriteriaVersionDTO extends BaseDTO
         public readonly ?string $effectiveTo = null,
         public readonly ?array $sourceReference = null,
         public readonly ?string $productGroupCode = null,
-        public readonly ?array $starThresholds = null
+        public readonly ?array $starThresholds = null,
+        public readonly ?array $evidenceChecklistSchema = null,
+        public readonly ?array $customFieldsSchema = null
     ) {}
 
     public static function fromArray(array $data): self
@@ -23,7 +25,9 @@ class UpdateCriteriaVersionDTO extends BaseDTO
             effectiveTo: isset($data['effective_to']) ? (string) $data['effective_to'] : null,
             sourceReference: isset($data['source_reference']) && is_array($data['source_reference']) ? $data['source_reference'] : null,
             productGroupCode: isset($data['product_group_code']) ? (string) $data['product_group_code'] : null,
-            starThresholds: isset($data['star_thresholds']) && is_array($data['star_thresholds']) ? $data['star_thresholds'] : null
+            starThresholds: isset($data['star_thresholds']) && is_array($data['star_thresholds']) ? $data['star_thresholds'] : null,
+            evidenceChecklistSchema: array_key_exists('evidence_checklist_schema', $data) && is_array($data['evidence_checklist_schema']) ? $data['evidence_checklist_schema'] : null,
+            customFieldsSchema: array_key_exists('custom_fields_schema', $data) && is_array($data['custom_fields_schema']) ? $data['custom_fields_schema'] : null
         );
     }
 }

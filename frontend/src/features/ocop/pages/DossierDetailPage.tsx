@@ -117,13 +117,25 @@ export const DossierDetailPage: React.FC = () => {
           { key: 'evidences', label: `2. Kho Minh chứng Số hóa (${vm.allEvidences.length})` },
           {
             key: 'checklist',
-            label: `3. Checklist 14 mục Biểu 02 (${
+            label: `3. Checklist ${
+              (dossier as any)?.readiness?.checklist?.total_count ??
+              (dossier as any)?.readiness?.checklist?.total ??
+              14
+            } mục minh chứng (${
+              (dossier as any)?.readiness?.checklist?.completed_count ??
               (dossier as any)?.readiness?.checklist?.completed ??
               (dossier as any)?.progress?.checklist_completed ??
               0
-            }/${(dossier as any)?.readiness?.checklist?.total ?? 14})`,
+            }/${
+              (dossier as any)?.readiness?.checklist?.total_count ??
+              (dossier as any)?.readiness?.checklist?.total ??
+              14
+            })`,
           },
-          { key: 'package_workflow', label: '4. Bộ Hồ sơ QĐ 148 & Xuất PDF/DOCX/ZIP' },
+          {
+            key: 'package_workflow',
+            label: `4. Bộ Hồ sơ (${(dossier as any)?.criteriaVersionDetail?.version_code || 'OCOP'}) & Xuất PDF/DOCX/ZIP`,
+          },
         ].map((tab) => (
           <button
             key={tab.key}
