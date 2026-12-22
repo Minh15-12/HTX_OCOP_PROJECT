@@ -51,6 +51,17 @@ class OcopEvidenceAutoExtractionService
         'MC_06_BARCODE_QR',
     ];
 
+    /** Bản đồ ánh xạ loại trích xuất → metric_key chuẩn để tự khớp trên bộ tiêu chí tùy biến (VD: 5 trụ cột ESG). */
+    private const EXTRACTION_TYPE_TO_METRIC_KEY = [
+        'FARM_PLOT' => 'FARM_PLOT_OR_LAND_USE',
+        'MEMBER_LIST' => 'MEMBER_LIST_OR_LABOR_CONTRACT',
+        'MEMBER_CHAIN' => 'SUPPLY_CONTRACT',
+        'CAPITAL_EQUITY' => 'MEMBER_LIST_OR_LABOR_CONTRACT',
+        'PHI_JOURNAL' => 'PHI_LOG',
+        'MC_10_ACCOUNTING' => 'ACCOUNTING_LEDGER',
+        'MC_06_BARCODE_QR' => 'PACKAGING_AND_QR_LABEL',
+    ];
+
     public function __construct(
         private readonly AuditService $auditService,
         private readonly ?TenantContextPort $tenantContext = null
@@ -368,8 +379,9 @@ class OcopEvidenceAutoExtractionService
 
         $evidenceModel->update(['current_version_id' => $versionModel->id]);
 
-        // Ưu tiên tra chỉ tiêu theo mã trong đúng phiên bản tiêu chí; nếu mã không khớp (bộ tiêu chí tùy biến)
-        // thì khớp theo semantic_tag trên required_evidence_tags / evidence_requirement.type của chỉ tiêu.
+        // Ưu tiên 1: tra chỉ tiêu theo mã trong đúng phiên bản tiêu chí.
+        // Ưu tiên 2: khớp theo metric_key chuẩn (EXTRACTION_TYPE_TO_METRIC_KEY).
+        // Ưu tiên 3: khớp theo semantic_tag trên required_evidence_tags / evidence_requirement.type.
         $indicatorQuery = IndicatorModel::query();
         if ($application->criteria_version_id) {
             $indicatorQuery->whereHas('criterion.group', function ($sub) use ($application) {
@@ -378,18 +390,28 @@ class OcopEvidenceAutoExtractionService
         }
         $indicator = (clone $indicatorQuery)->where('code', $indicatorCode)->first();
 
-        if (!$indicator && !empty($config['semantic_tag'])) {
-            $tag = $config['semantic_tag'];
-            $indicator = (clone $indicatorQuery)->get()->first(function ($ind) use ($tag) {
+        $expectedMetricKey = self::EXTRACTION_TYPE_TO_METRIC_KEY[$type] ?? null;
+        if (!$indicator && $expectedMetricKey !== null) {
+            $indicator = (clone $indicatorQuery)->where('metric_key', $expectedMetricKey)->first();
+        }
+
+        if (!$indicator && (!empty($config['semantic_tag']) || $expectedMetricKey !== null)) {
+            $tag = $config['semantic_tag'] ?? null;
+            $indicator = (clone $indicatorQuery)->get()->first(function ($ind) use ($tag, $expectedMetricKey) {
                 $tags = is_array($ind->required_evidence_tags) ? $ind->required_evidence_tags : [];
                 $req = is_array($ind->evidence_requirement) ? $ind->evidence_requirement : [];
                 $reqType = $req['type'] ?? null;
 
-                return in_array($tag, $tags, true) || $reqType === $tag;
+                if ($tag && (in_array($tag, $tags, true) || $reqType === $tag)) {
+                    return true;
+                }
+
+                return $expectedMetricKey !== null && ($reqType === $expectedMetricKey || in_array($expectedMetricKey, $tags, true));
             });
         }
 
         if ($indicator) {
+            $indicatorCode = $indicator->code;
             EvidenceLinkModel::firstOrCreate(
                 [
                     'evidence_id' => $evidenceModel->id,

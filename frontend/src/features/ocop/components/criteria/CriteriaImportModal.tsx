@@ -1,12 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Download, FileText, Loader2, Upload } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, Download, FileText, Loader2, Pencil, Upload, X } from 'lucide-react';
 import { Modal } from '@/components/ui/Modal';
 import { cn } from '@/utils/cn';
 import {
   downloadCriteriaSource,
   importCriteriaDocument,
+  saveNode,
   scoreState,
+  type ImportedIndicator,
   type ImportedVersion,
 } from '../../api/criteriaApi';
 import { buildImportView } from '../../utils/criteriaImportView';
@@ -32,6 +34,72 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
   const [name, setName] = useState('');
   const [fileError, setFileError] = useState<string | null>(null);
   const [result, setResult] = useState<ImportedVersion | null>(null);
+  const [editingIndicatorId, setEditingIndicatorId] = useState<string | null>(null);
+  const [inlineForm, setInlineForm] = useState<{ name: string; max_score: string; mandatory: boolean }>({
+    name: '',
+    max_score: '0',
+    mandatory: false,
+  });
+  const [inlineSaving, setInlineSaving] = useState(false);
+  const [inlineError, setInlineError] = useState<string | null>(null);
+
+  const startInlineEdit = (ind: ImportedIndicator) => {
+    setEditingIndicatorId(ind.id);
+    setInlineError(null);
+    setInlineForm({
+      name: ind.name,
+      max_score: String(ind.max_score ?? 0),
+      mandatory: Boolean(ind.mandatory),
+    });
+  };
+
+  const handleSaveInline = async (criterionId: string, ind: ImportedIndicator) => {
+    const scoreNum = Number(inlineForm.max_score);
+    if (!inlineForm.name.trim()) {
+      setInlineError('Tên chỉ tiêu không được để trống.');
+      return;
+    }
+    if (!Number.isFinite(scoreNum) || scoreNum < 0 || scoreNum > 100) {
+      setInlineError('Điểm tối đa phải từ 0 đến 100.');
+      return;
+    }
+    setInlineSaving(true);
+    setInlineError(null);
+    try {
+      await saveNode(
+        { level: 'indicator', parentId: criterionId, node: ind },
+        {
+          name: inlineForm.name.trim(),
+          max_score: scoreNum,
+          mandatory: inlineForm.mandatory,
+        }
+      );
+      setResult((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          groups: (prev.groups ?? []).map((g) => ({
+            ...g,
+            criteria: (g.criteria ?? []).map((c) => ({
+              ...c,
+              indicators: (c.indicators ?? []).map((item) =>
+                item.id === ind.id
+                  ? { ...item, name: inlineForm.name.trim(), max_score: scoreNum, mandatory: inlineForm.mandatory }
+                  : item
+              ),
+            })),
+          })),
+        };
+      });
+      setEditingIndicatorId(null);
+      queryClient.invalidateQueries({ queryKey: ['criteria-versions'] });
+      queryClient.invalidateQueries({ queryKey: ['criteria-version-detail'] });
+    } catch (err) {
+      setInlineError(errorText(err));
+    } finally {
+      setInlineSaving(false);
+    }
+  };
 
   const mutation = useMutation({
     mutationFn: () => importCriteriaDocument({ file: file as File, version_code: versionCode, name }),
@@ -48,6 +116,8 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
     setName('');
     setFileError(null);
     setResult(null);
+    setEditingIndicatorId(null);
+    setInlineError(null);
     mutation.reset();
   };
 
@@ -263,7 +333,17 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
           </section>
 
           <section className="border border-slate-200 rounded-xl overflow-hidden">
-            <h4 className="px-3 py-2 bg-slate-50 border-b text-xs font-black">Bản nháp đã bóc tách</h4>
+            <h4 className="px-3 py-2 bg-slate-50 border-b text-xs font-black flex items-center justify-between gap-2">
+              <span>Bản nháp đã bóc tách</span>
+              <span className="text-[10.5px] font-semibold text-emerald-700">
+                Bấm biểu tượng bút để sửa nhanh điểm ngay tại đây
+              </span>
+            </h4>
+            {inlineError && (
+              <div role="alert" className="mx-2 mt-2 p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-[11px]">
+                {inlineError}
+              </div>
+            )}
             <div className="max-h-[48vh] overflow-auto p-2 space-y-2">
               {(result.groups ?? []).map((g) => (
                 <div key={g.id} className={cn('rounded-lg border p-2', view.warnedCodes.has(g.code) && 'bg-amber-50 border-amber-300')}>
@@ -275,21 +355,94 @@ export const CriteriaImportModal: React.FC<CriteriaImportModalProps> = ({ isOpen
                       <div className="text-[11px] font-bold text-slate-700">
                         {c.code} {c.name}
                       </div>
-                      {(c.indicators ?? []).map((i) => (
-                        <div
-                          key={i.id}
-                          className={cn(
-                            'ml-3 flex justify-between gap-2 text-[11px] py-0.5',
-                            view.warnedCodes.has(i.code) && 'bg-amber-100 rounded px-1'
-                          )}
-                        >
-                          <span className="break-words whitespace-normal">
-                            {i.code} {i.name}
-                            {i.mandatory ? ' (*)' : ''}
-                          </span>
-                          <span className="font-mono shrink-0">{Number(i.max_score).toFixed(1)}đ</span>
-                        </div>
-                      ))}
+                      {(c.indicators ?? []).map((i) => {
+                        const isEditing = editingIndicatorId === i.id;
+                        if (isEditing) {
+                          return (
+                            <div
+                              key={i.id}
+                              className="ml-3 my-1 p-2 rounded-lg border border-emerald-300 bg-emerald-50/70 space-y-1.5 text-[11px]"
+                            >
+                              <div className="font-mono font-bold text-emerald-900">{i.code}</div>
+                              <input
+                                type="text"
+                                aria-label={`Tên chỉ tiêu ${i.code}`}
+                                value={inlineForm.name}
+                                onChange={(e) => setInlineForm((f) => ({ ...f, name: e.target.value }))}
+                                className="w-full border border-slate-300 rounded-md px-2 py-1 text-[11px] bg-white"
+                              />
+                              <div className="flex flex-wrap items-center gap-2">
+                                <label className="inline-flex items-center gap-1">
+                                  <span className="text-slate-600 font-semibold">Điểm:</span>
+                                  <input
+                                    type="number"
+                                    step="0.5"
+                                    min="0"
+                                    max="100"
+                                    aria-label={`Điểm tối đa ${i.code}`}
+                                    value={inlineForm.max_score}
+                                    onChange={(e) => setInlineForm((f) => ({ ...f, max_score: e.target.value }))}
+                                    className="w-20 border border-slate-300 rounded-md px-2 py-1 text-[11px] font-mono bg-white"
+                                  />
+                                </label>
+                                <label className="inline-flex items-center gap-1 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={inlineForm.mandatory}
+                                    onChange={(e) => setInlineForm((f) => ({ ...f, mandatory: e.target.checked }))}
+                                  />
+                                  <span>Bắt buộc (*)</span>
+                                </label>
+                                <div className="ml-auto flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={inlineSaving}
+                                    onClick={() => handleSaveInline(c.id, i)}
+                                    className="px-2 py-1 rounded-md bg-emerald-700 text-white font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  >
+                                    {inlineSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                                    Lưu
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={inlineSaving}
+                                    onClick={() => setEditingIndicatorId(null)}
+                                    className="px-2 py-1 rounded-md border bg-white text-slate-700 font-bold inline-flex items-center gap-1 cursor-pointer"
+                                  >
+                                    <X className="w-3 h-3" /> Hủy
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        }
+                        return (
+                          <div
+                            key={i.id}
+                            className={cn(
+                              'ml-3 flex items-start justify-between gap-2 text-[11px] py-0.5 group',
+                              view.warnedCodes.has(i.code) && 'bg-amber-100 rounded px-1'
+                            )}
+                          >
+                            <span className="break-words whitespace-normal">
+                              {i.code} {i.name}
+                              {i.mandatory ? ' (*)' : ''}
+                            </span>
+                            <span className="inline-flex items-center gap-1.5 shrink-0">
+                              <span className="font-mono font-bold">{Number(i.max_score).toFixed(1)}đ</span>
+                              <button
+                                type="button"
+                                title={`Sửa nhanh chỉ tiêu ${i.code}`}
+                                aria-label={`Sửa nhanh chỉ tiêu ${i.code}`}
+                                onClick={() => startInlineEdit(i)}
+                                className="p-0.5 rounded hover:bg-emerald-100 text-slate-500 hover:text-emerald-800 cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                            </span>
+                          </div>
+                        );
+                      })}
                     </div>
                   ))}
                 </div>

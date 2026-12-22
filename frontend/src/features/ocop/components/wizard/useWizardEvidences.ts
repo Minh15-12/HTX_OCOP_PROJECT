@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { MapPin, Building2, UserCheck, Leaf } from 'lucide-react';
+import { CriteriaGroup } from '../../data/ocopQd148Data';
 import { UploadedEvidence, WizardFormData } from './wizardTypes';
 import { apiClient } from '@/services/apiClient';
 
@@ -8,6 +9,7 @@ interface UseWizardEvidencesProps {
   onAddEvidence: (newEv: UploadedEvidence | UploadedEvidence[]) => void;
   formData?: WizardFormData;
   defaultIndicatorCode?: string;
+  criteriaGroups?: CriteriaGroup[];
 }
 
 export function useWizardEvidences({
@@ -15,6 +17,7 @@ export function useWizardEvidences({
   onAddEvidence,
   formData,
   defaultIndicatorCode,
+  criteriaGroups,
 }: UseWizardEvidencesProps) {
   const [isUploading, setIsUploading] = useState<boolean>(false);
   const [simulatedCameraActive, setSimulatedCameraActive] = useState<boolean>(false);
@@ -43,12 +46,26 @@ export function useWizardEvidences({
   const plotLocation = formData?.rawLocation?.split('(')[0]?.trim() || 'CSDL vùng trồng HTX';
   const quotaYield = formData?.yield || 'theo hồ sơ sản lượng thực tế';
 
+  const resolveTargetCode = React.useCallback(
+    (fallbackCode: string, metricKey: string, semanticTag: string): string => {
+      const flat = criteriaGroups?.flatMap((g) => g.indicators) ?? [];
+      if (flat.length === 0) return fallbackCode;
+      const byCode = flat.find((i) => i.code === fallbackCode);
+      if (byCode) return byCode.code;
+      const byMetric = flat.find(
+        (i) => i.metricKey === metricKey || i.requiredEvidenceTags?.includes(semanticTag)
+      );
+      return byMetric?.code ?? flat[0].code;
+    },
+    [criteriaGroups]
+  );
+
   const extractionSources = useMemo(
     () => [
       {
         id: 'FARM_PLOT',
         title: `Báo cáo số hóa vùng trồng ${plotLocation}${plotCount > 0 ? ` & ${plotCount} thửa đất` : ''} (Mẫu 01-PUC)`,
-        criterionCode: 'TC-A.1.1',
+        criterionCode: resolveTargetCode('TC-A.1.1', 'FARM_PLOT_OR_LAND_USE', 'RAW_MATERIAL_REGION'),
         category: 'Vùng nguyên liệu',
         description: `Trích xuất dữ liệu vùng trồng (${plotArea}) và danh mục thửa đất canh tác VietGAP từ CSDL khi lưu hồ sơ.`,
         icon: MapPin,
@@ -58,7 +75,7 @@ export function useWizardEvidences({
       {
         id: 'MEMBER_CHAIN',
         title: `Báo cáo chuỗi liên kết thu mua & sản lượng thu hoạch (${quotaYield})`,
-        criterionCode: 'TC-A.3.1',
+        criterionCode: resolveTargetCode('TC-A.3.1', 'SUPPLY_CONTRACT', 'VALUE_CHAIN_LINKAGE'),
         category: 'Liên kết chuỗi & Thanh toán',
         description: `Trích xuất hợp đồng liên kết chuỗi giá trị và phiếu thu hoạch thực tế (${quotaYield}) từ CSDL HTX.`,
         icon: Building2,
@@ -68,9 +85,9 @@ export function useWizardEvidences({
       {
         id: 'MEMBER_LIST',
         title: 'Báo cáo số hóa tỷ lệ sử dụng lao động địa phương (tính từ sổ xã viên ACTIVE)',
-        criterionCode: 'TC-A.2.1',
+        criterionCode: resolveTargetCode('TC-A.2.1', 'MEMBER_LIST_OR_LABOR_CONTRACT', 'LOCAL_LABOR'),
         category: 'Lao động địa phương',
-        description: 'Đối soát địa chỉ thường trú của thành viên ACTIVE toàn HTX theo ngưỡng đánh giá QĐ 148/QĐ-TTg.',
+        description: 'Đối soát địa chỉ thường trú của thành viên ACTIVE toàn HTX theo bộ tiêu chí OCOP hiện hành.',
         icon: UserCheck,
         badge: 'Theo Sổ Xã Viên',
         filePrefix: 'local_labor_evidence',
@@ -78,7 +95,7 @@ export function useWizardEvidences({
       {
         id: 'PHI_JOURNAL',
         title: 'Sổ nhật ký canh tác điện tử & Báo cáo kiểm soát thời gian cách ly (PHI)',
-        criterionCode: 'TC-C.2.2',
+        criterionCode: resolveTargetCode('TC-C.2.2', 'PHI_LOG', 'PHI_COMPLIANCE'),
         category: 'An toàn ATTP & VietGAP',
         description:
           'Trích xuất nhật ký canh tác hợp lệ (loại trừ bản ghi REJECTED) và đối soát vi phạm PHI theo VietGAP TCVN 11892-1:2017.',
@@ -87,7 +104,7 @@ export function useWizardEvidences({
         filePrefix: 'phi_journal_evidence',
       },
     ],
-    [plotCount, plotArea, plotLocation, quotaYield]
+    [plotCount, plotArea, plotLocation, quotaYield, resolveTargetCode]
   );
 
   useEffect(() => {

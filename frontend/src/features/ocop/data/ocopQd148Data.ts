@@ -18,6 +18,8 @@ export interface CriterionIndicator {
   maxScore: number;
   isMandatory: boolean;
   mandatoryReason?: string;
+  metricKey?: string;
+  requiredEvidenceTags?: string[];
   options: ScoringOption[];
   plainExplanation: {
     term: string;

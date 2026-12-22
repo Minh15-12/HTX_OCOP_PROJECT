@@ -119,6 +119,15 @@ export function buildCriteriaGroupsFromDossier(criteriaVersionDetail: any): Crit
           maxScore,
           isMandatory,
           mandatoryReason: template?.mandatoryReason,
+          metricKey:
+            (typeof ind.metric_key === 'string' && ind.metric_key.trim() !== ''
+              ? ind.metric_key.trim()
+              : typeof ind.evidence_requirement?.type === 'string'
+              ? ind.evidence_requirement.type.trim()
+              : undefined),
+          requiredEvidenceTags: Array.isArray(ind.required_evidence_tags)
+            ? ind.required_evidence_tags.map(String)
+            : undefined,
           plainExplanation: template?.plainExplanation || {
             term: String(ind.name || code),
             explanation: descriptionText || evidenceText || 'Đánh giá theo bộ tiêu chí OCOP hiện hành.',

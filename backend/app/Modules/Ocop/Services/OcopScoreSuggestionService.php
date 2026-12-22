@@ -136,16 +136,19 @@ class OcopScoreSuggestionService
         $hasLocalRawMaterial = $mandatoryEval['local_raw_material_ratio']['satisfied'];
         $hasPackagingQr = $mandatoryEval['packaging_qr_label']['satisfied'];
         $hasPhiSafety = $mandatoryEval['phi_safety_compliance']['satisfied'];
+        $customBlockingPassed = collect($mandatoryEval['details'] ?? [])
+            ->where('blocking', true)
+            ->every(fn ($d) => ($d['satisfied'] ?? true) === true);
 
         $isCentralTier = ((int) ($application->target_star ?? 4) >= 5) || ($application->eval_level === 'CENTRAL');
 
-        if ($totalScore >= $thresholds['5'] && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr) {
+        if ($totalScore >= $thresholds['5'] && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr && $customBlockingPassed) {
             $predictedStar = $isCentralTier ? '5_STAR' : '4_STAR';
             $predictedStarLabel = $isCentralTier ? '5 Sao OCOP Quốc gia' : '4 Sao OCOP (Tiềm năng 5 Sao Quốc gia)';
-        } elseif ($totalScore >= $thresholds['4'] && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr) {
+        } elseif ($totalScore >= $thresholds['4'] && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr && $customBlockingPassed) {
             $predictedStar = '4_STAR';
             $predictedStarLabel = '4 Sao OCOP';
-        } elseif ($totalScore >= $thresholds['3'] && $hasEnvironment && $hasPhiSafety && $hasPackagingQr && $hasLocalRawMaterial) {
+        } elseif ($totalScore >= $thresholds['3'] && $hasEnvironment && $hasPhiSafety && $hasPackagingQr && $hasLocalRawMaterial && $customBlockingPassed) {
             $predictedStar = '3_STAR';
             $predictedStarLabel = '3 Sao OCOP';
         } elseif ($totalScore >= $thresholds['2']) {
@@ -624,12 +627,24 @@ class OcopScoreSuggestionService
         ];
     }
 
+    /**
+     * Tính điểm gợi ý theo tỷ lệ đạt chuẩn (0..1) nhân với max_score động của chỉ tiêu.
+     * Bảo đảm tương thích ngược 100% với QĐ 148/1489 đồng thời co giãn đúng khi phiên bản mới tăng/giảm trọng số.
+     */
+    private function scaledScore(float $ratio, ?IndicatorModel $indicator, float $defaultMax): float
+    {
+        $max = (float) ($indicator?->max_score ?? $defaultMax);
+
+        return round(max(0.0, min(1.0, $ratio)) * $max, 1);
+    }
+
     private function evaluateLocalRawMaterials(?IndicatorModel $indicator, array $ctx, $rules): array
     {
-        $score = 0.0;
+        $ratio = 0.0;
         if ($ctx['plot_count'] > 0 && $ctx['total_area_ha'] > 0) {
-            $score = $ctx['local_plot_ratio'] >= 100.0 ? 10.0 : ($ctx['local_plot_ratio'] >= 70.0 ? 7.0 : 5.0);
+            $ratio = $ctx['local_plot_ratio'] >= 100.0 ? 1.0 : ($ctx['local_plot_ratio'] >= 70.0 ? 0.7 : 0.5);
         }
+        $score = $this->scaledScore($ratio, $indicator, 10.0);
 
         $reason = $score > 0
             ? "{$ctx['local_plot_ratio']}% diện tích vùng trồng ({$ctx['total_area_ha']} ha, {$ctx['plot_count']} thửa) nằm tại vùng sản xuất địa phương ({$ctx['coop_address']})."
@@ -655,10 +670,11 @@ class OcopScoreSuggestionService
 
     private function evaluateLocalLabor(?IndicatorModel $indicator, array $ctx, $rules): array
     {
-        $score = 0.0;
+        $ratio = 0.0;
         if ($ctx['member_count'] > 0) {
-            $score = $ctx['local_member_ratio'] >= 80.0 ? 5.0 : ($ctx['local_member_ratio'] >= 50.0 ? 3.0 : 1.0);
+            $ratio = $ctx['local_member_ratio'] >= 80.0 ? 1.0 : ($ctx['local_member_ratio'] >= 50.0 ? 0.6 : 0.2);
         }
+        $score = $this->scaledScore($ratio, $indicator, 5.0);
 
         $reason = $ctx['member_count'] > 0
             ? "Hệ thống ghi nhận {$ctx['member_count']} thành viên HTX đang hoạt động (tỷ lệ có hồ sơ thường trú địa phương: {$ctx['local_member_ratio']}%)."
@@ -684,12 +700,13 @@ class OcopScoreSuggestionService
     private function evaluateSupplyChainLinkage(?IndicatorModel $indicator, array $ctx, $rules): array
     {
         $formattedVolume = number_format((float) $ctx['contract_volume_tons'], 2, ',', '.');
-        $score = 0.0;
+        $ratio = 0.0;
         if ($ctx['has_market_evidence'] && $ctx['contract_volume_tons'] > 0) {
-            $score = 10.0;
+            $ratio = 1.0;
         } elseif ($ctx['contract_volume_tons'] > 0 || $ctx['has_market_evidence']) {
-            $score = 7.0;
+            $ratio = 0.7;
         }
+        $score = $this->scaledScore($ratio, $indicator, 10.0);
 
         $reason = $score > 0
             ? "Sản lượng thu hoạch ghi nhận đạt {$formattedVolume} tấn/năm"
@@ -714,7 +731,8 @@ class OcopScoreSuggestionService
 
     private function evaluateEnvironmentProtection(?IndicatorModel $indicator, array $ctx, $rules): array
     {
-        $score = $ctx['has_env_evidence'] ? 15.0 : ($ctx['plot_count'] > 0 ? 6.0 : 0.0);
+        $ratio = $ctx['has_env_evidence'] ? 1.0 : ($ctx['plot_count'] > 0 ? 0.4 : 0.0);
+        $score = $this->scaledScore($ratio, $indicator, 15.0);
         $reason = $ctx['has_env_evidence']
             ? 'HTX đã tải lên hồ sơ cam kết Bảo vệ môi trường & thu gom bao bì thuốc BVTV hợp lệ.'
             : ($score > 0
@@ -739,7 +757,8 @@ class OcopScoreSuggestionService
 
     private function evaluateDistributionChannels(?IndicatorModel $indicator, array $ctx, $rules): array
     {
-        $score = $ctx['has_market_evidence'] ? 8.0 : ($ctx['lot_count'] > 0 || $ctx['contract_volume_tons'] > 0 ? 5.0 : 0.0);
+        $ratio = $ctx['has_market_evidence'] ? 1.0 : ($ctx['lot_count'] > 0 || $ctx['contract_volume_tons'] > 0 ? 0.625 : 0.0);
+        $score = $this->scaledScore($ratio, $indicator, 8.0);
         $reason = $ctx['has_market_evidence']
             ? 'Đã có minh chứng hợp đồng phân phối bán lẻ / kênh xúc tiến thương mại.'
             : ($score > 0 ? 'Đã ghi nhận lô hàng/sản lượng lưu thông, đề nghị bổ sung hợp đồng kênh phân phối.' : 'Chưa ghi nhận dữ liệu kênh phân phối hoặc lô hàng xuất bán.');
@@ -762,9 +781,10 @@ class OcopScoreSuggestionService
 
     private function evaluatePackagingAndQr(?IndicatorModel $indicator, array $ctx, $rules): array
     {
-        $score = ($ctx['has_gtin_or_lot'] || $ctx['has_packaging_evidence'])
-            ? (($ctx['has_gtin_or_lot'] && $ctx['has_product_packaging']) || $ctx['has_packaging_evidence'] ? 7.0 : 5.0)
+        $ratio = ($ctx['has_gtin_or_lot'] || $ctx['has_packaging_evidence'])
+            ? (($ctx['has_gtin_or_lot'] && $ctx['has_product_packaging']) || $ctx['has_packaging_evidence'] ? 1.0 : (5.0 / 7.0))
             : 0.0;
+        $score = $this->scaledScore($ratio, $indicator, 7.0);
 
         $reason = $score > 0
             ? 'Sản phẩm đáp ứng ghi nhãn hàng hóa (NĐ 43/2017/NĐ-CP & NĐ 111/2021/NĐ-CP) và có mã truy xuất GS1 / QR gắn mã lô (TCVN 12850:2019 & TT 17/2021/TT-BNNPTNT).'
@@ -789,7 +809,8 @@ class OcopScoreSuggestionService
 
     private function evaluateProductStory(?IndicatorModel $indicator, array $ctx, $rules): array
     {
-        $score = $ctx['has_story_evidence'] ? 10.0 : ($ctx['has_product_description'] ? 6.0 : 0.0);
+        $ratio = $ctx['has_story_evidence'] ? 1.0 : ($ctx['has_product_description'] ? 0.6 : 0.0);
+        $score = $this->scaledScore($ratio, $indicator, 10.0);
         $reason = $ctx['has_story_evidence']
             ? 'Đã đính kèm tài liệu thuyết minh câu chuyện sản phẩm gắn với vùng trồng và giá trị địa phương.'
             : ($score > 0 ? 'Đã có mô tả nguồn gốc sản phẩm trên hồ sơ, cần đính kèm bản thuyết minh chi tiết (MC_12_PRODUCT_STORY).' : 'Chưa có thuyết minh câu chuyện sản phẩm.');
@@ -813,12 +834,13 @@ class OcopScoreSuggestionService
     private function evaluateSensoryAndBrix(?IndicatorModel $indicator, array $ctx, $rules): array
     {
         $brix = $ctx['brix_average'];
-        $score = ($ctx['has_lab_evidence'] || ($brix !== null && (float) $brix >= 7.0))
-            ? 10.0
-            : ($brix !== null || !empty($ctx['standard_applied']) ? 6.0 : 0.0);
+        $ratio = ($ctx['has_lab_evidence'] || ($brix !== null && (float) $brix >= 7.0))
+            ? 1.0
+            : ($brix !== null || !empty($ctx['standard_applied']) ? 0.6 : 0.0);
+        $score = $this->scaledScore($ratio, $indicator, 10.0);
 
         $brixDisplay = $brix !== null ? (string) $brix : 'Chưa đo';
-        $reason = $score >= 10.0
+        $reason = $ratio >= 1.0
             ? "Hồ sơ kỹ thuật & kiểm nghiệm ISO 17025 xác nhận chỉ tiêu cảm quan/dinh dưỡng đạt chuẩn (Brix: {$brixDisplay})."
             : ($score > 0 ? 'Đã có thông số cơ bản nhưng thiếu phiếu kết quả kiểm nghiệm ATTP chuẩn ISO/IEC 17025.' : 'Chưa cập nhật phiếu kiểm nghiệm chất lượng ATTP & chỉ tiêu cảm quan.');
 
@@ -840,7 +862,8 @@ class OcopScoreSuggestionService
 
     private function evaluateVietGapCertification(?IndicatorModel $indicator, array $ctx, $rules): array
     {
-        $score = $ctx['has_valid_vietgap'] ? 10.0 : (!empty($ctx['standard_applied']) ? 5.0 : 0.0);
+        $ratio = $ctx['has_valid_vietgap'] ? 1.0 : (!empty($ctx['standard_applied']) ? 0.5 : 0.0);
+        $score = $this->scaledScore($ratio, $indicator, 10.0);
         $reason = $ctx['has_valid_vietgap']
             ? "HTX sở hữu Giấy chứng nhận VietGAP/GlobalGAP số hiệu {$ctx['vietgap_cert_number']} (hạn {$ctx['vietgap_valid_until']})."
             : ($score > 0 ? 'Sản phẩm có áp dụng TCCS nhưng chưa ghi nhận số chứng nhận VietGAP còn hiệu lực.' : 'Chưa có chứng nhận VietGAP / hệ thống quản lý chất lượng tiên tiến.');
@@ -865,7 +888,8 @@ class OcopScoreSuggestionService
     private function evaluatePhiQuarantine(?IndicatorModel $indicator, array $ctx, $rules): array
     {
         $hasLogs = $ctx['phi_count'] > 0 || $ctx['farming_log_count'] > 0;
-        $score = $hasLogs && $ctx['phi_compliant_rate'] >= 100.0 ? 5.0 : ($hasLogs && $ctx['phi_compliant_rate'] >= 80.0 ? 3.0 : 0.0);
+        $ratio = $hasLogs && $ctx['phi_compliant_rate'] >= 100.0 ? 1.0 : ($hasLogs && $ctx['phi_compliant_rate'] >= 80.0 ? 0.6 : 0.0);
+        $score = $this->scaledScore($ratio, $indicator, 5.0);
 
         $reason = $hasLogs
             ? "Nhật ký canh tác ghi nhận {$ctx['farming_log_count']} hoạt động với tỷ lệ tuân thủ thời gian cách ly thuốc BVTV (PHI) đạt {$ctx['phi_compliant_rate']}% (TT 17/2021/TT-BNNPTNT & TCVN 12850:2019)."
@@ -890,7 +914,8 @@ class OcopScoreSuggestionService
 
     private function evaluateTrademarkAndIp(?IndicatorModel $indicator, array $ctx, $rules): array
     {
-        $score = (!empty($ctx['trademark_registered']) || $ctx['has_ip_evidence']) ? 10.0 : 0.0;
+        $ratio = (!empty($ctx['trademark_registered']) || $ctx['has_ip_evidence']) ? 1.0 : 0.0;
+        $score = $this->scaledScore($ratio, $indicator, 10.0);
         $trademarkName = $ctx['trademark_registered'] ?: 'Nhãn hiệu theo minh chứng SHTT';
         $reason = $score > 0
             ? "HTX có hồ sơ bảo hộ sở hữu trí tuệ / quyền sử dụng nhãn hiệu '{$trademarkName}'."

@@ -48,6 +48,7 @@ export const WizardEvidencesStep: React.FC<WizardEvidencesStepProps> = ({
     onAddEvidence,
     formData,
     defaultIndicatorCode: activeIndicators[0]?.code,
+    criteriaGroups,
   });
 
   React.useEffect(() => {
