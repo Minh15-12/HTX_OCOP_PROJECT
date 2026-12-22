@@ -5,6 +5,8 @@ namespace Modules\Ocop\Criteria\Application\Services;
 use App\Shared\Domain\Exceptions\DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Ocop\Criteria\Application\DTOs\CreateCriteriaVersionDTO;
@@ -201,75 +203,6 @@ class CriteriaVersionService
         return $version->fresh(['groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']);
     }
 
-    public function archiveVersion(string $id): CriteriaVersionModel
-    {
-        $version = $this->getVersionById($id);
-
-        if ($version->status !== 'PUBLISHED') {
-            throw new DomainException(
-                'Chỉ có thể lưu trữ phiên bản ở trạng thái PUBLISHED',
-                'CRITERIA_VERSION_CANNOT_ARCHIVE',
-                null,
-                400
-            );
-        }
-
-        $before = $version->toArray();
-        $version->update(['status' => 'ARCHIVED']);
-
-        $this->auditService->log(
-            action: 'CRITERIA_VERSION_ARCHIVED',
-            entityType: 'CriteriaVersion',
-            entityId: $version->id,
-            before: $before,
-            after: $version->toArray()
-        );
-
-        return $version->fresh(['groups.criteria.indicators', 'scoringRules', 'mandatoryConditions']);
-    }
-
-    public function deleteVersion(string $id): void
-    {
-        $version = $this->getVersionById($id);
-
-        $domainEntity = new CriteriaVersion(
-            id: $version->id,
-            versionCode: $version->version_code,
-            name: $version->name,
-            status: $version->status
-        );
-        $domainEntity->assertEditable();
-
-        $hasApplication = OcopApplicationModel::where('criteria_version_id', $version->id)->exists();
-        if ($hasApplication) {
-            throw new DomainException(
-                'Không thể xóa phiên bản này vì đã có hồ sơ OCOP tham chiếu',
-                'CRITERIA_VERSION_HAS_APPLICATIONS',
-                null,
-                409
-            );
-        }
-
-        DB::transaction(function () use ($version) {
-            foreach ($version->groups as $group) {
-                foreach ($group->criteria as $criterion) {
-                    IndicatorModel::where('criterion_id', $criterion->id)->delete();
-                }
-                CriterionModel::where('criteria_group_id', $group->id)->delete();
-            }
-            CriteriaGroupModel::where('criteria_version_id', $version->id)->delete();
-            $version->delete();
-        });
-
-        $this->auditService->log(
-            action: 'CRITERIA_VERSION_DELETED',
-            entityType: 'CriteriaVersion',
-            entityId: $version->id,
-            before: ['id' => $version->id, 'version_code' => $version->version_code, 'status' => $version->status],
-            after: null
-        );
-    }
-
     public function cloneVersion(
         string $sourceId,
         string $versionCode,
@@ -451,6 +384,24 @@ class CriteriaVersionService
             $version->mandatoryConditions()->delete();
             $version->delete();
         });
+
+        // Dọn tệp gốc đính kèm của bản nháp nhập từ Word (nếu có) để tránh rác lưu trữ
+        $importMeta = is_array($before['source_reference'] ?? null) ? ($before['source_reference']['import'] ?? null) : null;
+        if (is_array($importMeta)) {
+            $disk = (string) ($importMeta['disk'] ?? '');
+            $path = (string) ($importMeta['path'] ?? '');
+            if ($disk !== '' && $path !== '' && !str_contains($path, '..') && str_starts_with($path, 'criteria-imports/')) {
+                try {
+                    Storage::disk($disk)->delete($path);
+                } catch (\Throwable $e) {
+                    Log::warning('Failed to delete source DOCX for deleted criteria draft', [
+                        'version_id' => $id,
+                        'path' => $path,
+                        'error' => $e->getMessage(),
+                    ]);
+                }
+            }
+        }
 
         $this->auditService->log(
             action: 'CRITERIA_VERSION_DELETED',

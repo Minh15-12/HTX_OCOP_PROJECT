@@ -142,7 +142,7 @@ class OcopCriteriaArchiveDraftCrudTest extends TestCase
         $draftId = $this->createDraftVersion($headers, 'OCOP-ARCHDRAFT-'.Str::random(4));
         $resp = $this->withHeaders($headers)->postJson("/api/v1/ocop/criteria-versions/{$draftId}/archive");
         $resp->assertStatus(400);
-        $resp->assertJsonPath('error.code', 'CRITERIA_VERSION_CANNOT_ARCHIVE');
+        $resp->assertJsonPath('error.code', 'CRITERIA_VERSION_NOT_ARCHIVABLE');
 
         $publishId = $this->createDraftVersion($headers, 'OCOP-ARCHPUB-'.Str::random(4));
         $this->buildTree($headers, $publishId);
@@ -150,7 +150,7 @@ class OcopCriteriaArchiveDraftCrudTest extends TestCase
         $this->withHeaders($headers)->postJson("/api/v1/ocop/criteria-versions/{$publishId}/archive")->assertStatus(200);
         $resp = $this->withHeaders($headers)->postJson("/api/v1/ocop/criteria-versions/{$publishId}/archive");
         $resp->assertStatus(400);
-        $resp->assertJsonPath('error.code', 'CRITERIA_VERSION_CANNOT_ARCHIVE');
+        $resp->assertJsonPath('error.code', 'CRITERIA_VERSION_NOT_ARCHIVABLE');
     }
 
     public function test_delete_draft_version_success(): void
@@ -192,7 +192,7 @@ class OcopCriteriaArchiveDraftCrudTest extends TestCase
         ]);
         $resp = $this->withHeaders($headers)->deleteJson("/api/v1/ocop/criteria-versions/{$versionId}");
         $resp->assertStatus(409);
-        $resp->assertJsonPath('error.code', 'CRITERIA_VERSION_HAS_APPLICATIONS');
+        $resp->assertJsonPath('error.code', 'CRITERIA_VERSION_IN_USE');
         $this->assertDatabaseHas('criteria_versions', ['id' => $versionId]);
     }
 
@@ -204,8 +204,8 @@ class OcopCriteriaArchiveDraftCrudTest extends TestCase
         $this->buildTree($headers, $versionId);
         $this->withHeaders($headers)->postJson("/api/v1/ocop/criteria-versions/{$versionId}/publish")->assertStatus(200);
         $resp = $this->withHeaders($headers)->deleteJson("/api/v1/ocop/criteria-versions/{$versionId}");
-        $resp->assertStatus(400);
-        $resp->assertJsonPath('error.code', 'CRITERIA_VERSION_IMMUTABLE');
+        $resp->assertStatus(409);
+        $resp->assertJsonPath('error.code', 'CRITERIA_VERSION_NOT_DELETABLE');
     }
 
     public function test_delete_archived_version_rejected(): void
@@ -217,8 +217,8 @@ class OcopCriteriaArchiveDraftCrudTest extends TestCase
         $this->withHeaders($headers)->postJson("/api/v1/ocop/criteria-versions/{$versionId}/publish")->assertStatus(200);
         $this->withHeaders($headers)->postJson("/api/v1/ocop/criteria-versions/{$versionId}/archive")->assertStatus(200);
         $resp = $this->withHeaders($headers)->deleteJson("/api/v1/ocop/criteria-versions/{$versionId}");
-        $resp->assertStatus(400);
-        $resp->assertJsonPath('error.code', 'CRITERIA_VERSION_IMMUTABLE');
+        $resp->assertStatus(409);
+        $resp->assertJsonPath('error.code', 'CRITERIA_VERSION_NOT_DELETABLE');
     }
 
     public function test_update_group_on_draft_success(): void

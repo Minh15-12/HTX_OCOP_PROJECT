@@ -136,6 +136,12 @@ export const CreateDossierWizardPage: React.FC = () => {
     setSelectedVersionId((prev) => pickDefaultVersionId(issuableVersions, prev));
   }, [issuableVersions]);
 
+  useEffect(() => {
+    if (selectedVersionId && formData.criteriaVersionId !== selectedVersionId) {
+      setFormData((prev) => ({ ...prev, criteriaVersionId: selectedVersionId }));
+    }
+  }, [selectedVersionId, formData.criteriaVersionId]);
+
   const { data: selectedVersionDetail } = useQuery({
     queryKey: ['criteria-version-detail', selectedVersionId],
     enabled: Boolean(selectedVersionId),
@@ -496,9 +502,23 @@ export const CreateDossierWizardPage: React.FC = () => {
         {currentStep === 1 && (
           <WizardGeneralStep
             formData={formData}
-            setFormData={setFormData}
-            publishedVersions={publishedVersions}
-            isLoadingVersions={isLoadingCriteriaVersions}
+            setFormData={(updater) => {
+              setFormData((prev) => {
+                const next = typeof updater === 'function' ? updater(prev) : updater;
+                if (next.criteriaVersionId && next.criteriaVersionId !== selectedVersionId) {
+                  setSelectedVersionId(next.criteriaVersionId);
+                }
+                return next;
+              });
+            }}
+            publishedVersions={issuableVersions.map((v) => ({
+              id: v.id,
+              version_code: v.version_code || v.id,
+              name: v.name || v.version_code || v.id,
+              status: v.status || 'PUBLISHED',
+              effective_from: v.effective_from ?? undefined,
+            }))}
+            isLoadingVersions={versionsLoading}
             onNext={() => setCurrentStep(2)}
           />
         )}

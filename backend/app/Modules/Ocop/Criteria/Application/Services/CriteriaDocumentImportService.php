@@ -4,6 +4,7 @@ namespace Modules\Ocop\Criteria\Application\Services;
 
 use App\Shared\Domain\Exceptions\DomainException;
 use App\Shared\Infrastructure\Security\MalwareScanGuard;
+use App\Shared\Infrastructure\Security\UploadedFileSecurityValidator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -43,10 +44,15 @@ class CriteriaDocumentImportService
         'application/octet-stream',
     ];
 
+    private readonly UploadedFileSecurityValidator $fileSecurityValidator;
+
     public function __construct(
         private readonly MalwareScanGuard $malwareGuard,
-        private readonly AuditService $auditService
-    ) {}
+        private readonly AuditService $auditService,
+        ?UploadedFileSecurityValidator $fileSecurityValidator = null
+    ) {
+        $this->fileSecurityValidator = $fileSecurityValidator ?? new UploadedFileSecurityValidator;
+    }
 
     /**
      * @return array{version: CriteriaVersionModel, warnings: array<int, array<string, mixed>>}
@@ -64,7 +70,7 @@ class CriteriaDocumentImportService
         }
 
         $path = $file->getRealPath();
-        $this->assertValidDocx($file, (string) $path);
+        $safeOriginalName = $this->assertValidDocx($file, (string) $path);
         // Quét mã độc theo chính sách chung của hệ thống (fail-closed, có ghi audit). Bộ tiêu chí là dữ liệu hệ thống nên không gắn HTX.
         $this->malwareGuard->assertUploadedFileClean($file, null, 'OCOP_CRITERIA_IMPORT');
 
@@ -73,10 +79,22 @@ class CriteriaDocumentImportService
         $versionId = (string) Str::uuid();
         $disk = (string) config('filesystems.evidence_disk', 'local');
         $storedPath = "criteria-imports/{$versionId}/source.docx";
-        Storage::disk($disk)->putFileAs("criteria-imports/{$versionId}", $file, 'source.docx');
+        try {
+            Storage::disk($disk)->putFileAs("criteria-imports/{$versionId}", $file, 'source.docx');
+        } catch (\Throwable $storageError) {
+            if ($disk === 'local') {
+                throw $storageError;
+            }
+            Log::warning('Primary evidence disk unavailable for OCOP criteria import, falling back to local disk', [
+                'disk' => $disk,
+                'error' => $storageError->getMessage(),
+            ]);
+            $disk = 'local';
+            Storage::disk('local')->putFileAs("criteria-imports/{$versionId}", $file, 'source.docx');
+        }
 
         try {
-            $version = DB::transaction(function () use ($parsed, $versionId, $versionCode, $name, $effectiveFrom, $effectiveTo, $file, $disk, $storedPath, $path) {
+            $version = DB::transaction(function () use ($parsed, $versionId, $versionCode, $name, $effectiveFrom, $effectiveTo, $safeOriginalName, $disk, $storedPath, $path) {
                 $version = CriteriaVersionModel::create([
                     'id' => $versionId,
                     'version_code' => $versionCode,
@@ -86,7 +104,7 @@ class CriteriaDocumentImportService
                     'source_reference' => [
                         'import' => [
                             'source_type' => 'DOCX',
-                            'original_name' => $file->getClientOriginalName(),
+                            'original_name' => $safeOriginalName,
                             'disk' => $disk,
                             'path' => $storedPath,
                             'sha256' => hash_file('sha256', (string) $path),
@@ -122,7 +140,7 @@ class CriteriaDocumentImportService
 
     // ------------------------------------------------------------------ validation
 
-    private function assertValidDocx(UploadedFile $file, string $path): void
+    private function assertValidDocx(UploadedFile $file, string $path): string
     {
         if (strtolower((string) $file->getClientOriginalExtension()) !== 'docx') {
             throw new DomainException('Chỉ nhận tệp Word định dạng .docx', 'INVALID_IMPORT_FILE', null, 422);
@@ -134,32 +152,26 @@ class CriteriaDocumentImportService
             throw new DomainException('Tệp vượt quá giới hạn 10 MB', 'IMPORT_FILE_TOO_LARGE', null, 422);
         }
 
-        // Kiểm tra MIME thực của nội dung, không tin tên tệp hay Content-Type do trình duyệt gửi.
-        $finfo = finfo_open(FILEINFO_MIME_TYPE);
-        $mime = $finfo ? (string) finfo_file($finfo, $path) : '';
-        if ($finfo) {
-            finfo_close($finfo);
-        }
-        if (!in_array($mime, self::DOCX_MIMES, true)) {
-            throw new DomainException('Nội dung tệp không phải tài liệu Word hợp lệ', 'INVALID_IMPORT_FILE', null, 422);
+        // Kiểm tra bảo mật OWASP ASVS V12: chữ ký thực, XXE/DTD, VBA Macro, Zip Slip, Zip Bomb và làm sạch tên tệp.
+        $validated = $this->fileSecurityValidator->validateEvidenceFile($file, self::MAX_BYTES);
+        if ($validated['mime_type'] !== UploadedFileSecurityValidator::DOCX_MIME) {
+            throw new DomainException('Nội dung tệp không phải tài liệu Word (.docx) hợp lệ', 'INVALID_IMPORT_FILE', null, 422);
         }
 
         $zip = new \ZipArchive;
-        if ($zip->open($path) !== true) {
+        if ($zip->open($path, \ZipArchive::RDONLY) !== true) {
             throw new DomainException('Không mở được tệp .docx (tệp hỏng hoặc không đúng định dạng)', 'INVALID_IMPORT_FILE', null, 422);
         }
         try {
             $document = $zip->statName('word/document.xml');
-            if ($zip->statName('[Content_Types].xml') === false || $document === false) {
-                throw new DomainException('Tệp không có cấu trúc của tài liệu Word', 'INVALID_IMPORT_FILE', null, 422);
-            }
-            // Chặn zip bomb: nội dung giải nén quá lớn.
-            if (($document['size'] ?? 0) > self::MAX_UNCOMPRESSED_BYTES) {
+            if ($document === false || ($document['size'] ?? 0) > self::MAX_UNCOMPRESSED_BYTES) {
                 throw new DomainException('Nội dung tài liệu quá lớn để xử lý', 'IMPORT_FILE_TOO_LARGE', null, 422);
             }
         } finally {
             $zip->close();
         }
+
+        return $validated['safe_original_name'];
     }
 
     // ------------------------------------------------------------------ parsing

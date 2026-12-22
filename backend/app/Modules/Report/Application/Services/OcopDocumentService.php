@@ -661,7 +661,7 @@ HTML;
 
         foreach ($criteriaRows as $row) {
             $k = $row['key'];
-            $sa = $assessments->get($k);
+            $sa = $assessments->get($k) ?? $assessments->get($row['ind'] ?? '');
             $actualScore = $sa ? (float) $sa->score : 0.0;
             $actualExpl = ($sa && !empty($sa->explanation))
                 ? htmlspecialchars((string) $sa->explanation)
@@ -842,18 +842,19 @@ HTML;
         }
 
         $rows = [];
-        foreach ($version->groups as $group) {
+        foreach ($version->groups->sortBy('display_order') as $group) {
             $partLabel = 'PHẦN '.mb_strtoupper((string) ($group->code ?? ''), 'UTF-8');
-            foreach ($group->criteria as $criterion) {
-                foreach ($criterion->indicators as $indicator) {
+            foreach ($group->criteria->sortBy('display_order') as $criterion) {
+                $single = $criterion->indicators->count() === 1;
+                foreach ($criterion->indicators->sortBy('display_order') as $indicator) {
                     $rows[] = [
                         'group' => $partLabel,
-                        'code' => $criterion->code ?? $indicator->code,
+                        'code' => $single ? ($criterion->code ?? $indicator->code) : $indicator->code,
                         'ind' => $indicator->code,
-                        'name' => $indicator->name,
+                        'name' => $single && !empty($criterion->name) ? $criterion->name : $indicator->name,
                         'max' => (float) $indicator->max_score,
                         'mand' => $indicator->mandatory ? 'Có (*)' : 'Không',
-                        'key' => $indicator->code,
+                        'key' => $indicator->id,
                         'metric_key' => $indicator->metric_key,
                     ];
                 }

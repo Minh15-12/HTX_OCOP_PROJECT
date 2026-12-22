@@ -438,6 +438,13 @@ export interface ScoreCalculationResult {
   scoredCriteriaCount: number;
   validEvidenceCount: number;
   totalIndicatorsCount: number;
+  /** Trường tương thích ngược cho 3 phần đầu (tính động từ groupSummaries[0..2]) */
+  partAScore?: number;
+  partAMax?: number;
+  partBScore?: number;
+  partBMax?: number;
+  partCScore?: number;
+  partCMax?: number;
 }
 
 /** Tính điểm theo bộ tiêu chí QĐ 148 tĩnh (dùng cho luồng tạo hồ sơ). Cùng một engine với bản động. */

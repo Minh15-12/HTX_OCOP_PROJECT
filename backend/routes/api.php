@@ -418,8 +418,12 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/ocop/council-levels', [CouncilLevelController::class, 'index'])->name('api.ocop.council-levels.index');
     Route::get('/ocop/criteria-versions', [CriteriaVersionController::class, 'index'])->name('api.ocop.criteria-versions.index');
     Route::post('/ocop/criteria-versions', [CriteriaVersionController::class, 'store'])->name('api.ocop.criteria-versions.store');
-    Route::post('/ocop/criteria-versions/import-document', [CriteriaVersionController::class, 'importDocument'])->name('api.ocop.criteria-versions.import-document');
-    Route::get('/ocop/criteria-versions/{id}/source-document', [CriteriaVersionController::class, 'sourceDocument'])->name('api.ocop.criteria-versions.source-document');
+    Route::post('/ocop/criteria-versions/import-document', [CriteriaVersionController::class, 'importDocument'])
+        ->middleware('throttle:exports')
+        ->name('api.ocop.criteria-versions.import-document');
+    Route::get('/ocop/criteria-versions/{id}/source-document', [CriteriaVersionController::class, 'sourceDocument'])
+        ->middleware('throttle:exports')
+        ->name('api.ocop.criteria-versions.source-document');
     Route::get('/ocop/criteria-versions/{id}', [CriteriaVersionController::class, 'show'])->name('api.ocop.criteria-versions.show');
     Route::patch('/ocop/criteria-versions/{id}', [CriteriaVersionController::class, 'update'])->name('api.ocop.criteria-versions.update');
     Route::post('/ocop/criteria-versions/{id}/publish', [CriteriaVersionController::class, 'publish'])->name('api.ocop.criteria-versions.publish');

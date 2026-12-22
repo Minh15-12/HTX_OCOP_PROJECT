@@ -157,5 +157,11 @@ export function calculateScoresForGroups(
     scoredCriteriaCount: scoredCount,
     validEvidenceCount,
     totalIndicatorsCount,
+    partAScore: groupSummaries[0]?.actual ?? 0,
+    partAMax: groupSummaries[0]?.max ?? 0,
+    partBScore: groupSummaries[1]?.actual ?? 0,
+    partBMax: groupSummaries[1]?.max ?? 0,
+    partCScore: groupSummaries[2]?.actual ?? 0,
+    partCMax: groupSummaries[2]?.max ?? 0,
   };
 }
