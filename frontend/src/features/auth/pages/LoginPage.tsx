@@ -3,31 +3,10 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { Lock, User, AlertCircle, ArrowRight } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
-import { useAuthStore } from '@/stores/authStore';
+import { useAuthStore, resolveSafeRedirectPath } from '@/stores/authStore';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { apiClient } from '@/services/apiClient';
 import { useToast } from '@/components/ui/ToastNotification';
-
-export const resolveSafeRedirectPath = (
-  queryRedirect: string | null,
-  fromState?: { pathname?: string; search?: string } | null
-): string => {
-  const candidate =
-    queryRedirect ||
-    (fromState?.pathname ? `${fromState.pathname}${fromState.search || ''}` : '');
-
-  if (
-    !candidate ||
-    !candidate.startsWith('/') ||
-    candidate.startsWith('//') ||
-    candidate.startsWith('/\\') ||
-    candidate.startsWith('/auth/') ||
-    candidate === '/login'
-  ) {
-    return '/dashboard';
-  }
-  return candidate;
-};
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();

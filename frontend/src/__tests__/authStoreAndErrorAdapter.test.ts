@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   evaluateHasPermission,
   evaluateHasRole,
+  resolveSafeRedirectPath,
   SYSTEM_ADMIN_FORBIDDEN_BUSINESS_PERMISSIONS,
 } from '../stores/authStore';
 import { parseApiError } from '../services/errorAdapter';
-import { resolveSafeRedirectPath } from '../features/auth/pages/LoginPage';
 import type { User } from '../types/auth';
 
 const makeUser = (overrides: Partial<User>): User => ({

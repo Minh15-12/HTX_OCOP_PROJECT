@@ -14,6 +14,27 @@ export const SYSTEM_ADMIN_FORBIDDEN_BUSINESS_PERMISSIONS = [
   'STOCK.APPROVE',
 ] as const;
 
+export function resolveSafeRedirectPath(
+  queryRedirect: string | null,
+  fromState?: { pathname?: string; search?: string } | null
+): string {
+  const candidate =
+    queryRedirect ||
+    (fromState?.pathname ? `${fromState.pathname}${fromState.search || ''}` : '');
+
+  if (
+    !candidate ||
+    !candidate.startsWith('/') ||
+    candidate.startsWith('//') ||
+    candidate.startsWith('/\\') ||
+    candidate.startsWith('/auth/') ||
+    candidate === '/login'
+  ) {
+    return '/dashboard';
+  }
+  return candidate;
+}
+
 export function evaluateHasRole(user: User | null, roles: string[]): boolean {
   if (!user?.roles || !Array.isArray(user.roles)) {
     return false;

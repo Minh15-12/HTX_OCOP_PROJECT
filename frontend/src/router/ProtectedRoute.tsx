@@ -11,7 +11,12 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ allowedRoles }) 
   const location = useLocation();
 
   if (!isAuthenticated) {
-    return <Navigate to="/auth/login" state={{ from: location }} replace />;
+    const currentPath = `${location.pathname}${location.search}`;
+    const redirectQuery =
+      currentPath && currentPath !== '/' && !currentPath.startsWith('/auth/')
+        ? `?redirect=${encodeURIComponent(currentPath)}`
+        : '';
+    return <Navigate to={`/auth/login${redirectQuery}`} state={{ from: location }} replace />;
   }
 
   if (allowedRoles && allowedRoles.length > 0 && !hasRole(allowedRoles)) {
