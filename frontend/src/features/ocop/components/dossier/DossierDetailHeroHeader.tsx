@@ -143,9 +143,9 @@ export const DossierDetailHeroHeader: React.FC<DossierDetailHeroHeaderProps> = (
           </div>
         </div>
 
-        <div className="flex flex-col items-center justify-center p-4 bg-emerald-50/70 rounded-2xl border border-emerald-100 shrink-0 min-w-[180px]">
-          <div className="relative w-22 h-22 flex items-center justify-center">
-            <svg className="w-full h-full transform -rotate-90">
+        <div className="flex flex-col items-center justify-center p-4 bg-emerald-50/70 rounded-2xl border border-emerald-100 shrink-0 min-w-[190px]">
+          <div className="relative w-[88px] h-[88px] flex items-center justify-center shrink-0">
+            <svg viewBox="0 0 88 88" className="w-full h-full transform -rotate-90">
               <circle cx="44" cy="44" r="35" stroke="#e2e8f0" strokeWidth="7" fill="transparent" />
               <circle
                 cx="44"
