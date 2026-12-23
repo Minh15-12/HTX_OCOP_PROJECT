@@ -11,6 +11,7 @@
     "test:e2e": "playwright test",
     "test:e2e:headed": "playwright test --headed",
     "test:e2e:ui": "playwright test --ui",
+    "demo:record": "node e2e/demo/record_demo_scenes.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

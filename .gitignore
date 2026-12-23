@@ -66,6 +66,7 @@ desktop.ini
 /frontend/src_old/
 /frontend/src_backup/
 /frontend/e2e/screenshots/
+/frontend/e2e/demo/output/
 
 # Test results
 /test-results/
