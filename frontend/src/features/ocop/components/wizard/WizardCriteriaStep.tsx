@@ -8,6 +8,7 @@ import { FarmerCriterionCard } from '../FarmerCriterionCard';
 interface WizardCriteriaStepProps {
   criteriaGroups?: CriteriaGroup[];
   versionCode?: string;
+  targetStar?: number;
   scores: Record<string, number>;
   onSelectScore: (criterionCode: string, score: number) => void;
   onApplyAllSmartSuggestions: () => void;
@@ -21,6 +22,7 @@ interface WizardCriteriaStepProps {
 export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
   criteriaGroups = OCOP_QD148_CRITERIA_DATA,
   versionCode,
+  targetStar = 4,
   scores,
   onSelectScore,
   onApplyAllSmartSuggestions,
@@ -83,7 +85,7 @@ export const WizardCriteriaStep: React.FC<WizardCriteriaStepProps> = ({
       )}
 
       {/* Reactive Real-time Progress Bar & Star Rating Component */}
-      <RealtimeProgressBar calculation={calculation} targetStar={4} />
+      <RealtimeProgressBar calculation={calculation} targetStar={targetStar} />
 
       {/* Group Filter Tabs */}
       <div className="flex gap-2 border-b border-slate-200 pb-2 text-xs font-bold overflow-x-auto">

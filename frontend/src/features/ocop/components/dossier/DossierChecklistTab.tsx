@@ -61,7 +61,7 @@ export const DossierChecklistTab: React.FC<DossierChecklistTabProps> = ({
         <div>
           <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
             <FileCheck2 className="w-4 h-4 text-emerald-600" />
-            Danh mục 14 thành phần hồ sơ (Biểu 02 &amp; Biểu 03 UBND Xã)
+            Danh mục {items.length} thành phần hồ sơ (Biểu 02 &amp; Biểu 03 UBND Xã)
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             Nhóm A: Bắt buộc pháp lý (Hard-Block khi nộp) • Nhóm B: Phụ thuộc hạng sao ({targetStar}★)

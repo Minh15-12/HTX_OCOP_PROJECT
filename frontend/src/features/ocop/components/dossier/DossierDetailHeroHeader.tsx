@@ -1,9 +1,11 @@
 import React from 'react';
-import { Star, FileSpreadsheet, Printer, ChevronLeft, Lock, Package } from 'lucide-react';
+import { Star, FileSpreadsheet, Printer, ChevronLeft, Lock, Package, Archive } from 'lucide-react';
 import type { OcopDossierItem } from '../../../../services/ocopService';
+import { formatPoints } from '../../utils/groupTheme';
 
 interface OcopScoreCalculationSummary {
   totalScore: number;
+  totalMaxScore: number;
   starRating: number;
   starLabel: string;
   completionPercentage: number;
@@ -26,6 +28,16 @@ export const DossierDetailHeroHeader: React.FC<DossierDetailHeroHeaderProps> = (
   onExportExcel,
   onOpenPrintModal,
 }) => {
+  const maxScore = calculation.totalMaxScore > 0 ? calculation.totalMaxScore : (dossier.criteriaMaxScore || 100);
+  const versionDetail = dossier.criteriaVersionDetail;
+  const frameworkLabel =
+    dossier.criteriaFrameworkLabel ||
+    versionDetail?.framework?.legal_document_number ||
+    versionDetail?.framework?.name ||
+    null;
+  const productGroupCode = dossier.criteriaProductGroupCode || versionDetail?.product_group_code || null;
+  const isArchivedVersion = String(versionDetail?.status || dossier.criteriaVersionStatus || '').toUpperCase() === 'ARCHIVED';
+
   return (
     <>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -85,11 +97,21 @@ export const DossierDetailHeroHeader: React.FC<DossierDetailHeroHeaderProps> = (
           </div>
 
           <div className="space-y-1 text-xs">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-lg font-black text-slate-900 tracking-tight">{dossier.productName}</h2>
               <span className="pill-badge pill-green text-[10.5px]">
-                {dossier.criteriaVersionDetail?.version_code || 'QĐ 148 & 1489'} • Thang 100đ
+                {frameworkLabel ? `${frameworkLabel} · ` : ''}
+                {productGroupCode ? `${productGroupCode} · ` : ''}
+                {versionDetail?.version_code || dossier.criteriaVersionCode || 'OCOP'} • Thang {formatPoints(maxScore)}đ
               </span>
+              {isArchivedVersion && (
+                <span
+                  className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-300"
+                  title="Hồ sơ đang giữ nguyên phiên bản bộ tiêu chí lịch sử đã lưu trữ để đảm bảo tính toàn vẹn dữ liệu."
+                >
+                  <Archive className="w-3 h-3 text-amber-600" /> Phiên bản đã lưu trữ
+                </span>
+              )}
             </div>
             <p>
               <strong>Mã hồ sơ:</strong>{' '}
@@ -132,7 +154,7 @@ export const DossierDetailHeroHeader: React.FC<DossierDetailHeroHeaderProps> = (
                 stroke="#059669"
                 strokeWidth="7"
                 strokeDasharray={220}
-                strokeDashoffset={220 - (220 * Math.min(calculation.totalScore, 100)) / 100}
+                strokeDashoffset={220 - (220 * Math.min(calculation.totalScore, maxScore)) / maxScore}
                 strokeLinecap="round"
                 fill="transparent"
               />
@@ -141,7 +163,7 @@ export const DossierDetailHeroHeader: React.FC<DossierDetailHeroHeaderProps> = (
               <span className="text-lg font-black text-emerald-950 font-mono">
                 {calculation.totalScore.toFixed(1).replace('.', ',')}
               </span>
-              <span className="text-[10px] font-bold text-slate-400">/ 100đ</span>
+              <span className="text-[10px] font-bold text-slate-400">/ {formatPoints(maxScore)}đ</span>
             </div>
           </div>
 

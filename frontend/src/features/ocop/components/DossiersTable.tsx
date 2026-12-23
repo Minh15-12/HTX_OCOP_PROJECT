@@ -13,6 +13,10 @@ interface DossiersTableProps {
   setActiveTabFilter: (tab: 'ALL' | 'PROCESSING' | 'COMPLETED' | 'CERTIFIED') => void;
   categoryFilter: string;
   setCategoryFilter: (category: string) => void;
+  categoryOptions?: string[];
+  versionFilter?: string;
+  setVersionFilter?: (version: string) => void;
+  versionOptions?: Array<{ value: string; label: string }>;
   onResetFilters: () => void;
   currentPage: number;
   pageSize: number;
@@ -29,6 +33,10 @@ export const DossiersTable: React.FC<DossiersTableProps> = ({
   setActiveTabFilter,
   categoryFilter,
   setCategoryFilter,
+  categoryOptions = ['Thực phẩm', 'Đồ uống', 'Thảo dược'],
+  versionFilter = 'ALL',
+  setVersionFilter,
+  versionOptions = [],
   onResetFilters,
   currentPage,
   pageSize,
@@ -75,10 +83,24 @@ export const DossiersTable: React.FC<DossiersTableProps> = ({
             className="p-1.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-700"
           >
             <option value="ALL">Tất cả ngành hàng</option>
-            <option value="Thực phẩm">Thực phẩm</option>
-            <option value="Đồ uống">Đồ uống</option>
-            <option value="Thảo dược">Thảo dược</option>
+            {categoryOptions.map((cat) => (
+              <option key={cat} value={cat}>{cat}</option>
+            ))}
           </select>
+
+          {setVersionFilter && versionOptions.length > 0 && (
+            <select
+              value={versionFilter}
+              onChange={(e) => setVersionFilter(e.target.value)}
+              aria-label="Lọc theo phiên bản bộ tiêu chí"
+              className="p-1.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 max-w-[200px]"
+            >
+              <option value="ALL">Tất cả bộ tiêu chí</option>
+              {versionOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          )}
 
           <button
             onClick={onResetFilters}
@@ -129,7 +151,18 @@ export const DossiersTable: React.FC<DossiersTableProps> = ({
                   <td className="py-2.5 px-3 font-mono text-slate-400">
                     {(currentPage - 1) * pageSize + index + 1}
                   </td>
-                  <td className="py-2.5 px-3 font-mono text-slate-600 font-bold">{d.code}</td>
+                  <td className="py-2.5 px-3">
+                    <div className="font-mono text-slate-600 font-bold">{d.code}</div>
+                    {(d.criteriaProductGroupCode || d.criteriaVersionCode) && (
+                      <div
+                        className="text-[10px] font-mono text-emerald-700 mt-0.5 whitespace-nowrap"
+                        title={d.criteriaFrameworkLabel || d.criteriaVersion}
+                      >
+                        {d.criteriaProductGroupCode ? `${d.criteriaProductGroupCode} · ` : ''}
+                        {d.criteriaVersionCode || ''}
+                      </div>
+                    )}
+                  </td>
                   <td className="py-2.5 px-3 font-extrabold text-slate-900">{d.productName}</td>
                   <td className="py-2.5 px-3 text-slate-600 break-words">{d.subjectName}</td>
                   <td className="py-2.5 px-3">

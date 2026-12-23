@@ -46,6 +46,8 @@ interface DossierSelfEvalTabProps {
     production_unit_ids?: string[];
     puc_codes?: string[];
   } | null;
+  targetStar?: number;
+  criteriaVersionCode?: string;
   onEditRawMaterial?: () => void;
   onScoreChange: (code: string, newScore: number) => void;
   onExplanationChange?: (code: string, newExplanation: string) => void;
@@ -66,6 +68,8 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
   scoreSuggestionsMap = {},
   evidences = [],
   rawMaterialInfo,
+  targetStar = 4,
+  criteriaVersionCode,
   onEditRawMaterial,
   onScoreChange,
   onExplanationChange,
@@ -241,7 +245,7 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
       </div>
 
       {/* Reactive Real-time Progress Bar */}
-      <RealtimeProgressBar calculation={calculation} targetStar={4} />
+      <RealtimeProgressBar calculation={calculation} targetStar={targetStar} />
 
       {/* Thẻ tóm tắt theo từng nhóm của phiên bản tiêu chí + Biểu đồ đối chiếu */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
@@ -315,7 +319,7 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
                 : 'Yêu cầu hoàn thành các tiêu chí bắt buộc (*)'}
             </span>
             <p className="text-[11.5px] opacity-80 mt-0.5">
-              Theo QĐ 148, tiêu chí bắt buộc cần có điểm &gt; 0 và minh chứng đính kèm để đủ điều kiện công nhận hạng sao.
+              Theo {criteriaVersionCode || 'bộ tiêu chí áp dụng'}, tiêu chí bắt buộc cần có điểm &gt; 0 và minh chứng đính kèm để đủ điều kiện công nhận hạng sao.
             </p>
           </div>
         </div>
@@ -661,7 +665,7 @@ export const DossierSelfEvalTab: React.FC<DossierSelfEvalTabProps> = ({
           onClick={onOpenPrintModal}
           className="px-6 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs flex items-center gap-2 cursor-pointer"
         >
-          <Printer className="w-4 h-4" /> Xem trước &amp; In Biểu mẫu 02 - QĐ 148
+          <Printer className="w-4 h-4" /> Xem trước &amp; In Biểu mẫu 02{criteriaVersionCode ? ` (${criteriaVersionCode})` : ''}
         </button>
       </div>
     </div>

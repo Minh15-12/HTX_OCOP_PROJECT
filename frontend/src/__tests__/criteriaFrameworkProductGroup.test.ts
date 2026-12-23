@@ -5,7 +5,10 @@ import {
   normalizeProductGroupCode,
   toSubSetId,
 } from '@/features/ocop/utils/productGroupCode';
-import { pickDefaultVersionId } from '@/features/ocop/utils/criteriaVersionSelection';
+import {
+  findMatchingVersionForGroup,
+  pickDefaultVersionId,
+} from '@/features/ocop/utils/criteriaVersionSelection';
 
 describe('productGroupCode & criteria framework version matching', () => {
   it('normalizes mixed product group formats into canonical SPxx without hardcoding 26-set limit', () => {
@@ -40,5 +43,15 @@ describe('productGroupCode & criteria framework version matching', () => {
     expect(pickDefaultVersionId(issuable, '', 'SP11')).toBe('v-sp11');
     expect(pickDefaultVersionId(issuable, 'v-sp01', 'SP11')).toBe('v-sp01');
     expect(pickDefaultVersionId(issuable, '', 'SP20')).toBe('v-sp01');
+  });
+
+  it('finds matching published version for mismatch warning when switching product group', () => {
+    const issuable = [
+      { id: 'v-sp01', version_code: 'QD1489-SP01', product_group_code: 'SP01', status: 'PUBLISHED' },
+      { id: 'v-sp07', version_code: 'QD148-SP07', product_group_code: 'SP07', status: 'PUBLISHED' },
+    ];
+    expect(findMatchingVersionForGroup(issuable, 'sp-07')?.id).toBe('v-sp07');
+    expect(findMatchingVersionForGroup(issuable, 'SP25')).toBeUndefined();
+    expect(findMatchingVersionForGroup(issuable, null)).toBeUndefined();
   });
 });

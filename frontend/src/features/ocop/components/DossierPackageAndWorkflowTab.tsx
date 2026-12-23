@@ -16,6 +16,7 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import { OcopDossierItem, ocopServiceFull } from '@/services/ocopService';
+import { formatPoints } from '../utils/groupTheme';
 
 interface DossierPackageAndWorkflowTabProps {
   dossier: OcopDossierItem;
@@ -56,6 +57,18 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
 
   // Authority level according to QĐ 1489/QĐ-TTg
   const targetStar = dossier.targetStar || 4;
+  const maxScore = Number(calculation.totalMaxScore || dossier.criteriaMaxScore || 100);
+  const totalIndicatorsCount = Number(
+    readinessData?.self_assessment?.total_indicators ??
+      dossier.progress?.total_indicators ??
+      calculation.totalIndicatorsCount ??
+      0
+  );
+  const versionThresholds = dossier.criteriaVersionDetail?.star_thresholds;
+  const minThreeStarScore = (() => {
+    const raw = Number(versionThresholds?.['3'] ?? versionThresholds?.[3]);
+    return Number.isFinite(raw) && raw > 0 ? raw : null;
+  })();
   const authorityLevel =
     targetStar >= 5
       ? 'Hội đồng OCOP Quốc gia (Bộ Nông nghiệp & Môi trường)'
@@ -77,7 +90,10 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
     },
     onError: (err: any) => {
       setFeedbackToast({
-        message: err?.message || err?.response?.data?.message || 'Chưa thể chốt sẵn sàng nộp. Vui lòng hoàn thành đủ 11 chỉ tiêu.',
+        message:
+          err?.message ||
+          err?.response?.data?.message ||
+          `Chưa thể chốt sẵn sàng nộp. Vui lòng hoàn thành đủ ${totalIndicatorsCount > 0 ? `${totalIndicatorsCount} ` : ''}chỉ tiêu.`,
         type: 'error',
       });
       setTimeout(() => setFeedbackToast(null), 5000);
@@ -110,9 +126,9 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
   });
 
   const handleOfficialSubmit = () => {
-    if (calculation.totalScore < 50) {
+    if (minThreeStarScore !== null && calculation.totalScore < minThreeStarScore) {
       setFeedbackToast({
-        message: 'Hồ sơ cần đạt tối thiểu 50.0 điểm tự đánh giá để đủ điều kiện nộp lên Hội đồng OCOP.',
+        message: `Hồ sơ cần đạt tối thiểu ${minThreeStarScore.toFixed(1)} điểm tự đánh giá để đủ điều kiện nộp lên Hội đồng OCOP.`,
         type: 'error',
       });
       return;
@@ -139,7 +155,7 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
             </div>
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-1">
               <div>Mã hồ sơ: <strong className="font-mono text-slate-900">{dossier.code}</strong></div>
-              <div>Tổng điểm tự chấm: <strong className="font-mono text-emerald-800">{calculation.totalScore.toFixed(1)} / 100đ</strong></div>
+              <div>Tổng điểm tự chấm: <strong className="font-mono text-emerald-800">{calculation.totalScore.toFixed(1)} / {formatPoints(maxScore)}đ</strong></div>
               <div>Cơ quan tiếp nhận: <strong className="text-slate-900">{authorityLevel}</strong></div>
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
@@ -206,7 +222,7 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
             {authorityLevel}
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            Mục tiêu: <strong>{targetStar} Sao OCOP</strong> &bull; Điểm tự đánh giá HTX: <strong>{calculation.totalScore.toFixed(1)} / 100đ</strong>
+            Mục tiêu: <strong>{targetStar} Sao OCOP</strong> &bull; Điểm tự đánh giá HTX: <strong>{calculation.totalScore.toFixed(1)} / {formatPoints(maxScore)}đ</strong>
           </p>
         </div>
 
@@ -295,7 +311,7 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
               Biểu số 02: Báo cáo tự đánh giá
             </h5>
             <p className="text-[11.5px] text-slate-500 leading-snug">
-              Báo cáo 4 phần + 11 chỉ tiêu tự chấm kèm căn cứ giải trình và danh mục phụ lục minh chứng.
+              Báo cáo các nhóm tiêu chí ({totalIndicatorsCount > 0 ? `${totalIndicatorsCount} chỉ tiêu` : 'động theo phiên bản'}) kèm căn cứ giải trình và danh mục phụ lục minh chứng.
             </p>
           </div>
 
@@ -415,7 +431,7 @@ export const DossierPackageAndWorkflowTab: React.FC<DossierPackageAndWorkflowTab
               <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             </div>
             <p className="text-[11px] text-slate-600">
-              HTX hoàn thiện 11 chỉ tiêu, gán mã băm SHA-256 minh chứng và xuất Biểu 01, 02, 03.
+              HTX hoàn thiện {totalIndicatorsCount > 0 ? `${totalIndicatorsCount} ` : ''}chỉ tiêu, gán mã băm SHA-256 minh chứng và xuất Biểu 01, 02, 03.
             </p>
           </div>
 

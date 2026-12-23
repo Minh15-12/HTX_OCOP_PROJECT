@@ -31,6 +31,10 @@ export const DossierQuickPreviewDrawer: React.FC<DossierQuickPreviewDrawerProps>
 
   if (!isOpen || !dossier) return null;
 
+  const versionTag = dossier.criteriaVersionCode || dossier.criteriaVersion || 'OCOP';
+  const maxScore = dossier.criteriaMaxScore && dossier.criteriaMaxScore > 0 ? dossier.criteriaMaxScore : 100;
+  const maxScoreLabel = Number.isInteger(maxScore) ? String(maxScore) : maxScore.toFixed(1);
+
   return (
     <>
       {/* Semi-transparent Backdrop */}
@@ -141,7 +145,12 @@ export const DossierQuickPreviewDrawer: React.FC<DossierQuickPreviewDrawerProps>
               <span className="text-slate-500">Mục tiêu OCOP:</span>
               <span className="font-bold text-amber-600 text-right">{dossier.targetStar} sao</span>
               <span className="text-slate-500">Điểm tự chấm:</span>
-              <span className="font-bold text-emerald-700 text-right">{dossier.totalScore} / 100 điểm</span>
+              <span className="font-bold text-emerald-700 text-right">{dossier.totalScore} / {maxScoreLabel} điểm</span>
+              <span className="text-slate-500">Bộ tiêu chí:</span>
+              <span className="font-mono font-bold text-slate-800 text-right break-words">
+                {dossier.criteriaProductGroupCode ? `${dossier.criteriaProductGroupCode} · ` : ''}
+                {versionTag}
+              </span>
             </div>
           </div>
 
@@ -172,15 +181,15 @@ export const DossierQuickPreviewDrawer: React.FC<DossierQuickPreviewDrawerProps>
       {previewTab === 'eval' && (
         <div className="space-y-3 text-xs">
           <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1">
-            <div className="text-[11px] text-emerald-800 font-bold">Tổng điểm tự đánh giá QĐ 148</div>
-            <div className="text-2xl font-black text-emerald-950">{dossier.totalScore} <span className="text-xs font-semibold text-emerald-700">/ 100 điểm</span></div>
+            <div className="text-[11px] text-emerald-800 font-bold">Tổng điểm tự đánh giá ({versionTag})</div>
+            <div className="text-2xl font-black text-emerald-950">{dossier.totalScore} <span className="text-xs font-semibold text-emerald-700">/ {maxScoreLabel} điểm</span></div>
             <p className="text-[10px] text-emerald-700">Dự kiến đạt phân hạng {dossier.targetStar} sao cấp Tỉnh/Trung ương.</p>
           </div>
           <button
             onClick={() => navigate(`/ocop/dossiers/${dossier.id}`)}
             className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl font-bold text-xs flex items-center justify-center gap-1 cursor-pointer"
           >
-            Xem bảng chi tiết 3 phần tiêu chí <ChevronRight className="w-3.5 h-3.5" />
+            Xem bảng chi tiết nhóm tiêu chí <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
@@ -188,7 +197,7 @@ export const DossierQuickPreviewDrawer: React.FC<DossierQuickPreviewDrawerProps>
       {/* Tab 3: Evidences */}
       {previewTab === 'evidences' && (
         <div className="space-y-3 text-xs">
-          <p className="text-[11px] text-slate-500">Tình trạng tài liệu minh chứng theo tiêu chí QĐ 148:</p>
+          <p className="text-[11px] text-slate-500">Tình trạng tài liệu minh chứng theo bộ tiêu chí {versionTag}:</p>
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-slate-600 font-medium">Tiến độ nộp minh chứng:</span>
@@ -220,7 +229,7 @@ export const DossierQuickPreviewDrawer: React.FC<DossierQuickPreviewDrawerProps>
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span className="font-semibold text-slate-800">Biểu mẫu 01: Đơn đề nghị đánh giá</span>
               </div>
-              <span className="text-[10px] text-slate-500 font-mono">QĐ 148</span>
+              <span className="text-[10px] text-slate-500 font-mono">{dossier.criteriaFrameworkLabel || versionTag}</span>
             </div>
             <div className="flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-200">
               <div className="flex items-center gap-2">
@@ -253,7 +262,7 @@ export const DossierQuickPreviewDrawer: React.FC<DossierQuickPreviewDrawerProps>
             onClick={onOpenQd148Modal}
             className="py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl cursor-pointer"
           >
-            Xuất Biểu mẫu QĐ 148
+            Xuất Biểu mẫu ({versionTag})
           </button>
           <button
             onClick={() => navigate(`/ocop/dossiers/${dossier.id}`)}

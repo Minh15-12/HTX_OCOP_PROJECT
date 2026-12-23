@@ -59,3 +59,15 @@ export function pickDefaultVersionId(
   }
   return issuable[0]?.id ?? '';
 }
+
+/** Tìm phiên bản đang phát hành khớp mã bộ sản phẩm (`SPxx`), phục vụ cảnh báo lệch ở Wizard. */
+export function findMatchingVersionForGroup(
+  issuable: CriteriaVersionLite[],
+  preferredProductGroupCode?: string | null
+): CriteriaVersionLite | undefined {
+  const targetGroup = normalizeProductGroupCode(preferredProductGroupCode);
+  if (!targetGroup) return undefined;
+  return issuable.find(
+    (v) => normalizeProductGroupCode(v.product_group_code) === targetGroup
+  );
+}

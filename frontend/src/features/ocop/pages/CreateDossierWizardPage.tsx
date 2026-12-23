@@ -22,6 +22,7 @@ import { ocopServiceFull } from '@/services/ocopService';
 import { apiClient } from '@/services/apiClient';
 import {
   extractVersionList,
+  findMatchingVersionForGroup,
   pickDefaultVersionId,
   selectIssuableVersions,
 } from '../utils/criteriaVersionSelection';
@@ -136,6 +137,19 @@ export const CreateDossierWizardPage: React.FC = () => {
   const inferredProductGroupCode = useMemo(
     () => inferProductGroupCodeFromText(formData.subCategory),
     [formData.subCategory]
+  );
+  const selectedVersionGroupCode = useMemo(
+    () => normalizeProductGroupCode(selectedVersion?.product_group_code),
+    [selectedVersion?.product_group_code]
+  );
+  const matchingVersionForProduct = useMemo(
+    () => findMatchingVersionForGroup(issuableVersions, inferredProductGroupCode),
+    [issuableVersions, inferredProductGroupCode]
+  );
+  const isVersionProductMismatch = Boolean(
+    inferredProductGroupCode &&
+      selectedVersionGroupCode &&
+      inferredProductGroupCode !== selectedVersionGroupCode
   );
 
   useEffect(() => {
@@ -390,10 +404,12 @@ export const CreateDossierWizardPage: React.FC = () => {
           <div>
             <div className="flex items-center gap-2">
               <span className="text-[11.5px] font-mono font-bold text-slate-400">Trang chủ / OCOP / Hồ sơ OCOP</span>
-              <span className="pill-badge pill-blue">QĐ 148 Chuẩn hóa</span>
+              <span className="pill-badge pill-blue">
+                {selectedVersion?.framework?.legal_document_number || selectedVersion?.version_code || 'Bộ tiêu chí động'}
+              </span>
             </div>
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5">
-              Chuẩn bị Hồ sơ Phân hạng OCOP (QĐ 148/QĐ-TTg)
+              Chuẩn bị Hồ sơ Phân hạng OCOP
             </h1>
           </div>
         </div>
@@ -507,6 +523,31 @@ export const CreateDossierWizardPage: React.FC = () => {
         </div>
       )}
 
+      {isVersionProductMismatch && (
+        <div
+          role="alert"
+          className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <span>
+              Nhóm sản phẩm đang chọn thuộc bộ <strong>{inferredProductGroupCode}</strong>, nhưng phiên bản tiêu chí hiện tại áp dụng cho{' '}
+              <strong>{selectedVersionGroupCode}</strong> ({selectedVersion?.version_code}).
+              {!matchingVersionForProduct && ' Hiện chưa có phiên bản đang phát hành khớp trực tiếp với bộ sản phẩm này.'}
+            </span>
+          </div>
+          {matchingVersionForProduct && (
+            <button
+              type="button"
+              onClick={() => setSelectedVersionId(matchingVersionForProduct.id)}
+              className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shrink-0 cursor-pointer transition-colors"
+            >
+              Chuyển sang {matchingVersionForProduct.version_code || inferredProductGroupCode}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Stepper Progress Bar Header */}
       {!noIssuableVersion && (
         <WizardStepper
@@ -521,22 +562,20 @@ export const CreateDossierWizardPage: React.FC = () => {
         {currentStep === 1 && (
           <WizardGeneralStep
             formData={formData}
-            setFormData={(updater) => {
-              setFormData((prev) => {
-                const next = typeof updater === 'function' ? updater(prev) : updater;
-                if (next.criteriaVersionId && next.criteriaVersionId !== selectedVersionId) {
-                  setSelectedVersionId(next.criteriaVersionId);
-                }
-                return next;
-              });
-            }}
-            publishedVersions={issuableVersions.map((v) => ({
-              id: v.id,
-              version_code: v.version_code || v.id,
-              name: v.name || v.version_code || v.id,
-              status: v.status || 'PUBLISHED',
-              effective_from: v.effective_from ?? undefined,
-            }))}
+            setFormData={setFormData}
+            selectedVersionLabel={
+              selectedVersion
+                ? `${
+                    selectedVersion.framework?.legal_document_number || selectedVersion.framework?.code
+                      ? `[${selectedVersion.framework?.legal_document_number || selectedVersion.framework?.code}] `
+                      : ''
+                  }${
+                    normalizeProductGroupCode(selectedVersion.product_group_code)
+                      ? `${normalizeProductGroupCode(selectedVersion.product_group_code)} · `
+                      : ''
+                  }${selectedVersion.version_code || selectedVersion.id} — ${selectedVersion.name || ''}`
+                : undefined
+            }
             isLoadingVersions={versionsLoading}
             onNext={() => setCurrentStep(2)}
           />
@@ -567,6 +606,7 @@ export const CreateDossierWizardPage: React.FC = () => {
           <WizardCriteriaStep
             criteriaGroups={criteriaGroups}
             versionCode={selectedVersion?.version_code ?? undefined}
+            targetStar={Number(formData.targetStar) || 4}
             scores={scores}
             onSelectScore={(code, score) => setScores({ ...scores, [code]: score })}
             onApplyAllSmartSuggestions={handleApplyAllSmartSuggestions}

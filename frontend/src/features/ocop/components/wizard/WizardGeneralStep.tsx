@@ -15,17 +15,10 @@ import {
 } from 'lucide-react';
 import { WizardFormData } from './wizardTypes';
 
-interface PublishedCriteriaVersionOption {
-  id: string;
-  version_code: string;
-  name: string;
-  effective_from?: string | null;
-}
-
 interface WizardGeneralStepProps {
   formData: WizardFormData;
   setFormData: React.Dispatch<React.SetStateAction<WizardFormData>>;
-  publishedVersions?: PublishedCriteriaVersionOption[];
+  selectedVersionLabel?: string;
   isLoadingVersions?: boolean;
   onNext: () => void;
 }
@@ -33,7 +26,7 @@ interface WizardGeneralStepProps {
 export const WizardGeneralStep: React.FC<WizardGeneralStepProps> = ({
   formData,
   setFormData,
-  publishedVersions = [],
+  selectedVersionLabel,
   isLoadingVersions = false,
   onNext,
 }) => {
@@ -107,29 +100,23 @@ export const WizardGeneralStep: React.FC<WizardGeneralStepProps> = ({
           </div>
           <div className="sm:col-span-2 md:col-span-4">
             <label className="block text-slate-700 font-bold mb-1">
-              Phiên bản Bộ tiêu chí OCOP áp dụng (chỉ hiển thị bản đã phát hành PUBLISHED) *
+              Phiên bản Bộ tiêu chí OCOP đang áp dụng
             </label>
             {isLoadingVersions ? (
               <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-slate-500">
                 Đang tải danh sách phiên bản bộ tiêu chí…
               </div>
-            ) : publishedVersions.length === 0 ? (
+            ) : selectedVersionLabel ? (
+              <div className="p-2.5 bg-emerald-50/70 border border-emerald-200 rounded-xl text-emerald-950 font-bold flex flex-wrap items-center justify-between gap-2">
+                <span className="break-words whitespace-normal">{selectedVersionLabel}</span>
+                <span className="text-[10.5px] font-medium text-emerald-700">
+                  Thay đổi ở thanh chọn phiên bản phía trên
+                </span>
+              </div>
+            ) : (
               <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 font-bold">
                 Chưa có phiên bản bộ tiêu chí nào ở trạng thái phát hành (PUBLISHED). Vui lòng phát hành một bộ tiêu chí trước khi tạo hồ sơ mới.
               </div>
-            ) : (
-              <select
-                value={formData.criteriaVersionId || publishedVersions[0]?.id || ''}
-                onChange={(e) => setFormData({ ...formData, criteriaVersionId: e.target.value })}
-                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-emerald-900 font-bold focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none"
-              >
-                {publishedVersions.map((ver) => (
-                  <option key={ver.id} value={ver.id}>
-                    {ver.version_code} — {ver.name}
-                    {ver.effective_from ? ` (Hiệu lực từ ${ver.effective_from})` : ''}
-                  </option>
-                ))}
-              </select>
             )}
           </div>
         </div>

@@ -33,6 +33,11 @@ export interface OcopDossierItem {
   submittedBy?: string;
   selfScore?: number;
   criteriaVersion?: string;
+  criteriaVersionCode?: string;
+  criteriaVersionStatus?: string;
+  criteriaProductGroupCode?: string;
+  criteriaFrameworkLabel?: string;
+  criteriaMaxScore?: number;
   criteriaVersionDetail?: any;
   mandatoryPassed?: boolean;
   rawMaterialInfo?: {
@@ -123,6 +128,27 @@ export const mapApiOcopDossierToFrontend = (item: any, index: number = 0): OcopD
 
   const st = statusMap[item.status] || { label: item.status || 'Khởi tạo', color: 'blue' };
 
+  const rawVersion = item.criteria_version || null;
+  let computedMaxScore: number | undefined;
+  if (typeof rawVersion?.total_score === 'number' && rawVersion.total_score > 0) {
+    computedMaxScore = rawVersion.total_score;
+  } else if (Array.isArray(rawVersion?.groups) && rawVersion.groups.length > 0) {
+    let sum = 0;
+    rawVersion.groups.forEach((g: any) => {
+      (g.criteria || []).forEach((c: any) => {
+        (c.indicators || []).forEach((ind: any) => {
+          sum += Number(ind.max_score ?? 0);
+        });
+      });
+    });
+    if (sum > 0) computedMaxScore = Math.round(sum * 100) / 100;
+  }
+  const frameworkLabel =
+    rawVersion?.framework?.legal_document_number ||
+    rawVersion?.framework?.name ||
+    rawVersion?.framework?.code ||
+    undefined;
+
   return {
     id: item.id,
     stt: index + 1,
@@ -161,8 +187,13 @@ export const mapApiOcopDossierToFrontend = (item: any, index: number = 0): OcopD
     establishedDate: item.cooperative?.established_date || item.established_date || 'Chưa cập nhật',
     submittedBy: item.submitted_by_name || item.submittedBy,
     selfScore: Number(item.total_self_assessment_score || item.self_score || item.selfScore || 0),
-    criteriaVersion: item.criteria_version?.name || item.criteria_version_name || item.criteriaVersion || 'QĐ 148/QĐ-TTg',
-    criteriaVersionDetail: item.criteria_version || null,
+    criteriaVersion: rawVersion?.name || item.criteria_version_name || item.criteriaVersion || 'QĐ 148/QĐ-TTg',
+    criteriaVersionCode: rawVersion?.version_code || undefined,
+    criteriaVersionStatus: rawVersion?.status || undefined,
+    criteriaProductGroupCode: rawVersion?.product_group_code || undefined,
+    criteriaFrameworkLabel: frameworkLabel,
+    criteriaMaxScore: computedMaxScore,
+    criteriaVersionDetail: rawVersion,
     mandatoryPassed: item.mandatory_passed ?? true,
     rawMaterialInfo: item.raw_material_info ?? item.product_snapshot?.raw_material_info ?? null,
     productSnapshot: item.product_snapshot ?? null,
@@ -320,7 +351,28 @@ export const ocopServiceFull = {
 
       const isVerified = item.status === 'VERIFIED' || item.status === 'ACTIVE';
 
-      return {
+      const rawVersion = item.criteria_version || null;
+  let computedMaxScore: number | undefined;
+  if (typeof rawVersion?.total_score === 'number' && rawVersion.total_score > 0) {
+    computedMaxScore = rawVersion.total_score;
+  } else if (Array.isArray(rawVersion?.groups) && rawVersion.groups.length > 0) {
+    let sum = 0;
+    rawVersion.groups.forEach((g: any) => {
+      (g.criteria || []).forEach((c: any) => {
+        (c.indicators || []).forEach((ind: any) => {
+          sum += Number(ind.max_score ?? 0);
+        });
+      });
+    });
+    if (sum > 0) computedMaxScore = Math.round(sum * 100) / 100;
+  }
+  const frameworkLabel =
+    rawVersion?.framework?.legal_document_number ||
+    rawVersion?.framework?.name ||
+    rawVersion?.framework?.code ||
+    undefined;
+
+  return {
         id: item.id,
         title: item.title || item.name || 'Minh chứng OCOP',
         category,

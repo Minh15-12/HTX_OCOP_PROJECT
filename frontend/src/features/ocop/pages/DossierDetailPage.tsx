@@ -118,18 +118,20 @@ export const DossierDetailPage: React.FC = () => {
           {
             key: 'checklist',
             label: `3. Checklist ${
+              (dossier as any)?.readiness?.checklist?.items?.length ??
               (dossier as any)?.readiness?.checklist?.total_count ??
               (dossier as any)?.readiness?.checklist?.total ??
-              14
+              0
             } mục minh chứng (${
               (dossier as any)?.readiness?.checklist?.completed_count ??
               (dossier as any)?.readiness?.checklist?.completed ??
               (dossier as any)?.progress?.checklist_completed ??
               0
             }/${
+              (dossier as any)?.readiness?.checklist?.items?.length ??
               (dossier as any)?.readiness?.checklist?.total_count ??
               (dossier as any)?.readiness?.checklist?.total ??
-              14
+              0
             })`,
           },
           {
@@ -161,6 +163,8 @@ export const DossierDetailPage: React.FC = () => {
           scoreSuggestionsMap={vm.scoreSuggestionsMap}
           evidences={vm.allEvidences}
           rawMaterialInfo={dossier.rawMaterialInfo}
+          targetStar={Number((dossier as any)?.targetStar || 4)}
+          criteriaVersionCode={dossier.criteriaVersionCode || (dossier as any)?.criteriaVersionDetail?.version_code}
           onEditRawMaterial={() => vm.setIsRawMaterialModalOpen(true)}
           onScoreChange={vm.handleScoreChange}
           onExplanationChange={vm.handleExplanationChange}
@@ -196,7 +200,8 @@ export const DossierDetailPage: React.FC = () => {
           onSaveChecklist={async (updates) => {
             if (!dossier.id) return;
             await ocopServiceFull.updateDossierChecklist(dossier.id, updates);
-            vm.setToastMessage('Đã lưu tiến độ Checklist 14 mục Biểu 02!');
+            const totalItems = (dossier as any)?.readiness?.checklist?.items?.length ?? Object.keys(updates).length;
+            vm.setToastMessage(`Đã lưu tiến độ Checklist ${totalItems} mục Biểu 02!`);
             vm.queryClient.invalidateQueries({ queryKey: ['ocop-dossier', vm.id] });
           }}
         />

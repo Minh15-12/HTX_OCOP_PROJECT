@@ -31,6 +31,7 @@ class OcopApplicationService
         $query = OcopApplicationModel::with([
             'cooperative',
             'product',
+            'criteriaVersion.framework',
             'criteriaVersion.groups.criteria.indicators',
             'criteriaVersion.mandatoryConditions',
             'criteriaVersion.scoringRules',
@@ -80,6 +81,7 @@ class OcopApplicationService
         $app = OcopApplicationModel::withoutTenantScope()->with([
             'cooperative',
             'product',
+            'criteriaVersion.framework',
             'criteriaVersion.groups.criteria.indicators',
             'selfAssessments.indicator',
             'evidences.currentVersion',
@@ -218,7 +220,7 @@ class OcopApplicationService
             return $created;
         });
 
-        return $app->load(['cooperative', 'product', 'criteriaVersion.groups.criteria.indicators']);
+        return $app->load(['cooperative', 'product', 'criteriaVersion.framework', 'criteriaVersion.groups.criteria.indicators']);
     }
 
     public function updateApplication(string $id, UpdateOcopApplicationDTO $dto): OcopApplicationModel
@@ -314,7 +316,7 @@ class OcopApplicationService
                 );
             }
 
-            return $lockedApp->fresh(['cooperative', 'product', 'criteriaVersion']);
+            return $lockedApp->fresh(['cooperative', 'product', 'criteriaVersion.framework']);
         });
     }
 
@@ -484,7 +486,7 @@ class OcopApplicationService
             cooperativeId: $app->cooperative_id
         );
 
-        return $app->fresh(['cooperative', 'product', 'criteriaVersion', 'selfAssessments']);
+        return $app->fresh(['cooperative', 'product', 'criteriaVersion.framework', 'selfAssessments']);
     }
 
     public function submitApplication(string $id, ?string $actorId = null): OcopApplicationModel
@@ -534,7 +536,7 @@ class OcopApplicationService
                 cooperativeId: $lockedApp->cooperative_id
             );
 
-            return $lockedApp->fresh(['cooperative', 'product', 'criteriaVersion.groups.criteria.indicators', 'selfAssessments', 'evidences.currentVersion', 'evidences.indicators']);
+            return $lockedApp->fresh(['cooperative', 'product', 'criteriaVersion.framework', 'criteriaVersion.groups.criteria.indicators', 'selfAssessments', 'evidences.currentVersion', 'evidences.indicators']);
         });
     }
 

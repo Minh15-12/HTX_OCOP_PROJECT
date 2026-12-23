@@ -17,6 +17,7 @@ export const DossiersPage: React.FC = () => {
   const [search, setSearch] = useState<string>('');
   const [activeTabFilter, setActiveTabFilter] = useState<'ALL' | 'PROCESSING' | 'COMPLETED' | 'CERTIFIED'>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [versionFilter, setVersionFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
@@ -45,14 +46,37 @@ export const DossiersPage: React.FC = () => {
     loadData();
   }, [loadData]);
 
+  const categoryOptions = React.useMemo(() => {
+    const base = new Set<string>(['Thực phẩm', 'Đồ uống', 'Thảo dược']);
+    dossiers.forEach((d) => {
+      const first = d.productCategory?.split('(')[0]?.trim();
+      if (first) base.add(first);
+    });
+    return Array.from(base);
+  }, [dossiers]);
+
+  const versionOptions = React.useMemo(() => {
+    const map = new Map<string, string>();
+    dossiers.forEach((d) => {
+      const code = d.criteriaVersionCode;
+      if (code && !map.has(code)) {
+        const groupPrefix = d.criteriaProductGroupCode ? `${d.criteriaProductGroupCode} · ` : '';
+        map.set(code, `${groupPrefix}${code}`);
+      }
+    });
+    return Array.from(map.entries()).map(([value, label]) => ({ value, label }));
+  }, [dossiers]);
+
   const filteredDossiers = React.useMemo(() => {
     return dossiers.filter((d) => {
       const matchesSearch =
         d.productName.toLowerCase().includes(search.toLowerCase()) ||
         d.code.toLowerCase().includes(search.toLowerCase()) ||
-        d.subjectName.toLowerCase().includes(search.toLowerCase());
+        d.subjectName.toLowerCase().includes(search.toLowerCase()) ||
+        (d.criteriaVersionCode || '').toLowerCase().includes(search.toLowerCase());
 
       const matchesCategory = categoryFilter === 'ALL' || d.productCategory.includes(categoryFilter);
+      const matchesVersion = versionFilter === 'ALL' || d.criteriaVersionCode === versionFilter;
       const matchesStatus = statusFilter === 'ALL' || d.status === statusFilter;
 
       let matchesTab = true;
@@ -64,13 +88,13 @@ export const DossiersPage: React.FC = () => {
         matchesTab = d.status === 'CERTIFIED';
       }
 
-      return matchesSearch && matchesCategory && matchesStatus && matchesTab;
+      return matchesSearch && matchesCategory && matchesVersion && matchesStatus && matchesTab;
     });
-  }, [dossiers, search, categoryFilter, statusFilter, activeTabFilter]);
+  }, [dossiers, search, categoryFilter, versionFilter, statusFilter, activeTabFilter]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [search, activeTabFilter, categoryFilter, statusFilter]);
+  }, [search, activeTabFilter, categoryFilter, versionFilter, statusFilter]);
 
   const handleExportExcel = () => {
     const exportData = filteredDossiers.map((d) => ({
@@ -88,6 +112,7 @@ export const DossiersPage: React.FC = () => {
   const handleResetFilters = () => {
     setSearch('');
     setCategoryFilter('ALL');
+    setVersionFilter('ALL');
     setStatusFilter('ALL');
     setActiveTabFilter('ALL');
     setCurrentPage(1);
@@ -192,6 +217,10 @@ export const DossiersPage: React.FC = () => {
           setActiveTabFilter={setActiveTabFilter}
           categoryFilter={categoryFilter}
           setCategoryFilter={setCategoryFilter}
+          categoryOptions={categoryOptions}
+          versionFilter={versionFilter}
+          setVersionFilter={setVersionFilter}
+          versionOptions={versionOptions}
           onResetFilters={handleResetFilters}
           currentPage={currentPage}
           pageSize={pageSize}
