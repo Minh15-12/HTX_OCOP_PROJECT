@@ -245,6 +245,7 @@ Phạm vi: Backend Laravel, frontend React/TypeScript (nếu phù hợp với st
 7. Dùng factory và dữ liệu test riêng biệt; không phụ thuộc dữ liệu thật của người dùng.
 8. Chạy các test liên quan trước, sau đó chạy toàn bộ test khả thi.
 9. Phân biệt rõ test đã chạy, test chưa chạy, test bị lỗi môi trường và test thất bại do mã nguồn.
+10. **Kiểm thử trực tiếp trên trình duyệt & đồng bộ Frontend Docker:** Khi người dùng yêu cầu kiểm thử (sau các thay đổi giao diện), ưu tiên kiểm thử trực tiếp trên trình duyệt tại ứng dụng đang chạy (ví dụ `http://localhost:3001`), kiểm tra lỗi console/network, và **sau khi hoàn tất hoặc sửa lỗi phát sinh trong quá trình kiểm thử trình duyệt, bắt buộc cập nhật lại container Docker frontend (`htx-ocop-frontend`)** để bản chạy trên Docker luôn khớp mã nguồn mới nhất.
 
 ## 9. Quy tắc tích hợp frontend
 
