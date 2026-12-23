@@ -478,7 +478,7 @@ class DashboardReportService
         $fourStarCount = $decisions->whereIn('final_classification', ['FOUR_STAR', '4_STAR'])->count();
         $fiveStarCount = $decisions->whereIn('final_classification', ['FIVE_STAR', '5_STAR'])->count();
         $starDist = [
-            ['star' => '3 sao', 'label' => '3 sao (Cấp Huyện/Tỉnh)', 'count' => $threeStarCount, 'color' => '#0284c7'],
+            ['star' => '3 sao', 'label' => '3 sao (Cấp Tỉnh - QĐ 1489)', 'count' => $threeStarCount, 'color' => '#0284c7'],
             ['star' => '4 sao', 'label' => '4 sao (Cấp Tỉnh)', 'count' => $fourStarCount, 'color' => '#059669'],
             ['star' => '5 sao', 'label' => '5 sao (Quốc gia)', 'count' => $fiveStarCount, 'color' => '#7c3aed'],
         ];

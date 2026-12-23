@@ -1,10 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { RefreshCw, Users, Receipt, Sprout, Award } from 'lucide-react';
+import { RefreshCw, Users, Receipt, Sprout, Award, Package, AlertCircle, ShieldAlert } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { reportApi } from '@/services/reportApi';
 import { getMembersFromApi } from '@/services/memberService';
 import { financeApi } from '@/services/financeApi';
 import { fetchCropSeasons } from '@/services/cropSeasonApi';
+import { inventoryApi } from '@/services/inventoryApi';
+import { ocopServiceFull } from '@/services/ocopService';
 import { useToast } from '@/components/ui/ToastNotification';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useAuthStore } from '@/stores/authStore';
@@ -12,10 +14,11 @@ import { useAuthStore } from '@/stores/authStore';
 import { MembersEquityReportTab } from '../components/MembersEquityReportTab';
 import { FinanceCashbookReportTab } from '../components/FinanceCashbookReportTab';
 import { CropVietgapReportTab } from '../components/CropVietgapReportTab';
+import { InventoryStockReportTab } from '../components/InventoryStockReportTab';
 import { OcopReadinessReportTab } from '../components/OcopReadinessReportTab';
 import { FinancialStatementsReportTab } from '../components/FinancialStatementsReportTab';
 
-type ReportTab = 'members' | 'finance' | 'bctc' | 'agriculture' | 'ocop';
+type ReportTab = 'members' | 'finance' | 'bctc' | 'agriculture' | 'inventory' | 'ocop';
 
 export const ReportsPage: React.FC = () => {
   const { showToast } = useToast();
@@ -26,6 +29,7 @@ export const ReportsPage: React.FC = () => {
   const canReadMembers = hasPermission('MEMBER.READ');
   const canReadFinance = hasPermission('FINANCE.READ');
   const canReadAgriculture = hasPermission('AGRICULTURE.READ');
+  const canReadInventory = hasPermission(['INVENTORY.READ', 'MATERIAL.READ', 'REPORT.READ']);
   const canReadOcop = hasPermission(['OCOP_APPLICATION.READ', 'REPORT.READ']);
 
   const allowedTabs = useMemo<ReportTab[]>(() => {
@@ -34,14 +38,19 @@ export const ReportsPage: React.FC = () => {
     if (canReadFinance) tabs.push('finance');
     if (canReadFinance || canReadReport) tabs.push('bctc');
     if (canReadAgriculture) tabs.push('agriculture');
+    if (canReadInventory) tabs.push('inventory');
     if (canReadOcop) tabs.push('ocop');
-    return tabs.length > 0 ? tabs : ['ocop'];
-  }, [canReadMembers, canReadFinance, canReadReport, canReadAgriculture, canReadOcop]);
+    return tabs;
+  }, [canReadMembers, canReadFinance, canReadReport, canReadAgriculture, canReadInventory, canReadOcop]);
 
-  const [activeTab, setActiveTab] = useState<ReportTab>(() => allowedTabs[0]);
+  const [activeTab, setActiveTab] = useState<ReportTab | null>(() => allowedTabs[0] ?? null);
 
   useEffect(() => {
-    if (!allowedTabs.includes(activeTab)) {
+    if (allowedTabs.length === 0) {
+      if (activeTab !== null) setActiveTab(null);
+      return;
+    }
+    if (!activeTab || !allowedTabs.includes(activeTab)) {
       setActiveTab(allowedTabs[0]);
     }
   }, [allowedTabs, activeTab]);
@@ -49,6 +58,7 @@ export const ReportsPage: React.FC = () => {
   const [isExportingCashBook, setIsExportingCashBook] = useState(false);
   const [isExportingDebts, setIsExportingDebts] = useState(false);
   const [isExportingFarmingLogs, setIsExportingFarmingLogs] = useState(false);
+  const [isExportingInventory, setIsExportingInventory] = useState(false);
 
   const [cashReportFilters, setCashReportFilters] = useState<{
     year?: number | '';
@@ -65,37 +75,89 @@ export const ReportsPage: React.FC = () => {
   });
 
   // Queries (scoped strictly to permissions the user holds)
-  const { data: metrics, isLoading: loadingMetrics, refetch: refetchMetrics } = useQuery({
+  const {
+    data: metrics,
+    isLoading: loadingMetrics,
+    isError: errorMetrics,
+    refetch: refetchMetrics,
+  } = useQuery({
     queryKey: ['reportMetrics'],
     queryFn: () => reportApi.getDashboardMetrics(),
     enabled: canReadReport,
   });
 
-  const { data: members = [], isLoading: loadingMembers, refetch: refetchMembers } = useQuery({
+  const {
+    data: members = [],
+    isLoading: loadingMembers,
+    isError: errorMembers,
+    refetch: refetchMembers,
+  } = useQuery({
     queryKey: ['members'],
     queryFn: () => getMembersFromApi(),
     enabled: canReadMembers,
   });
 
-  const { data: cashResult, isLoading: loadingCash, refetch: refetchCash } = useQuery({
+  const {
+    data: cashResult,
+    isLoading: loadingCash,
+    isError: errorCash,
+    refetch: refetchCash,
+  } = useQuery({
     queryKey: ['reportCashTransactions', cashReportFilters],
     queryFn: () => financeApi.getCashTransactionsWithMeta({ per_page: 200, ...cashReportFilters }),
     enabled: canReadFinance,
   });
   const cashList = cashResult?.items || [];
+  const cashTotalCount = cashResult?.meta?.total ?? cashList.length;
   const cashPeriodSummary = cashResult?.periodSummary || null;
 
-  const { data: seasons = [], isLoading: loadingSeasons, refetch: refetchSeasons } = useQuery({
+  const {
+    data: seasons = [],
+    isLoading: loadingSeasons,
+    isError: errorSeasons,
+    refetch: refetchSeasons,
+  } = useQuery({
     queryKey: ['cropSeasons'],
-    queryFn: () => fetchCropSeasons().catch(() => []),
+    queryFn: () => fetchCropSeasons(),
     enabled: canReadAgriculture,
   });
+
+  const {
+    data: materials = [],
+    isLoading: loadingMaterials,
+    isError: errorMaterials,
+    refetch: refetchMaterials,
+  } = useQuery({
+    queryKey: ['reportInventoryMaterials'],
+    queryFn: () => inventoryApi.getMaterials(),
+    enabled: canReadInventory,
+  });
+
+  const {
+    data: dossiers = [],
+    isLoading: loadingDossiers,
+    isError: errorDossiers,
+    refetch: refetchDossiers,
+  } = useQuery({
+    queryKey: ['reportOcopDossiers'],
+    queryFn: () => ocopServiceFull.getDossiersList(),
+    enabled: canReadOcop,
+  });
+
+  const activeTabHasError =
+    (activeTab === 'members' && (errorMetrics || errorMembers)) ||
+    (activeTab === 'finance' && (errorMetrics || errorCash)) ||
+    (activeTab === 'agriculture' && (errorMetrics || errorSeasons)) ||
+    (activeTab === 'inventory' && (errorMetrics || errorMaterials)) ||
+    (activeTab === 'ocop' && (errorMetrics || errorDossiers));
 
   const handleRefreshAll = () => {
     if (canReadReport) refetchMetrics();
     if (canReadMembers) refetchMembers();
     if (canReadFinance) refetchCash();
     if (canReadAgriculture) refetchSeasons();
+    if (canReadInventory) refetchMaterials();
+    if (canReadOcop) refetchDossiers();
     showToast('Đã làm mới dữ liệu báo cáo thống kê', 'success');
   };
 
@@ -147,6 +209,18 @@ export const ReportsPage: React.FC = () => {
     }
   };
 
+  const handleExportInventoryStock = async () => {
+    try {
+      setIsExportingInventory(true);
+      await reportApi.exportInventoryStockExcel();
+      showToast('Xuất báo cáo tồn kho vật tư (FEFO) Excel thành công!', 'success');
+    } catch (err: any) {
+      showToast(err?.message || 'Không thể xuất báo cáo tồn kho vật tư. Vui lòng thử lại.', 'error');
+    } finally {
+      setIsExportingInventory(false);
+    }
+  };
+
   return (
     <div className="space-y-5 pb-16 animate-fade-in font-sans">
       {/* Top Header */}
@@ -156,7 +230,7 @@ export const ReportsPage: React.FC = () => {
             <span className="text-[11.5px] font-mono font-bold text-slate-400">
               {activeCooperative?.legal_name || 'Hợp tác xã'} / Báo cáo Quản trị
             </span>
-            <span className="pill-badge pill-blue">Luật HTX 2023 & OCOP QĐ 148</span>
+            <span className="pill-badge pill-blue">Luật HTX 2023 &amp; OCOP QĐ 148/1489</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight mt-0.5">
             Trung tâm Báo cáo - Thống kê Hoạt động HTX & OCOP
@@ -210,7 +284,7 @@ export const ReportsPage: React.FC = () => {
             <Receipt className="w-4 h-4 text-blue-600" />
             <span>Sổ Quỹ Tiền Mặt & Dòng Tiền</span>
             <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
-              {cashList.length}
+              {cashTotalCount}
             </span>
           </button>
         )}
@@ -248,6 +322,24 @@ export const ReportsPage: React.FC = () => {
           </button>
         )}
 
+        {canReadInventory && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('inventory')}
+            className={`py-2.5 px-4 text-xs font-bold border-b-2 transition-all shrink-0 cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'inventory'
+                ? 'border-emerald-700 text-emerald-800'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Package className="w-4 h-4 text-teal-600" />
+            <span>Tồn Kho Vật Tư (FEFO)</span>
+            <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
+              {metrics?.inventory?.total_materials ?? materials.length}
+            </span>
+          </button>
+        )}
+
         {canReadOcop && (
           <button
             type="button"
@@ -261,11 +353,39 @@ export const ReportsPage: React.FC = () => {
             <Award className="w-4 h-4 text-amber-500" />
             <span>Tiến Độ Đánh Giá & Xếp Hạng OCOP</span>
             <span className="text-[10.5px] px-1.5 py-0.2 rounded-full bg-slate-100 text-slate-600 font-mono">
-              {metrics?.products?.total_products ?? metrics?.totalOcopProducts ?? 0}
+              {metrics?.ocopApplications?.total_applications ?? dossiers.length}
             </span>
           </button>
         )}
       </div>
+
+      {/* Forbidden state when user holds no report tab permissions */}
+      {allowedTabs.length === 0 && (
+        <div className="bg-white border border-rose-200 rounded-2xl p-8 text-center space-y-2 shadow-2xs">
+          <ShieldAlert className="w-8 h-8 text-rose-600 mx-auto" />
+          <h2 className="text-sm font-black text-slate-900">Không có quyền truy cập báo cáo</h2>
+          <p className="text-xs text-slate-500">
+            Tài khoản hiện tại chưa được cấp quyền xem bất kỳ nhóm báo cáo thống kê nào. Vui lòng liên hệ Quản trị viên HTX.
+          </p>
+        </div>
+      )}
+
+      {/* Truthful API Error Banner */}
+      {activeTabHasError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+          <div className="flex items-center gap-2 font-medium">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>Không thể tải đầy đủ dữ liệu cho tab báo cáo này. Vui lòng kiểm tra kết nối và thử lại.</span>
+          </div>
+          <button
+            type="button"
+            onClick={handleRefreshAll}
+            className="px-3 py-1 rounded-lg bg-white border border-rose-300 text-rose-700 font-bold hover:bg-rose-100 cursor-pointer"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
 
       {/* Tab Contents */}
       {activeTab === 'members' && (
@@ -303,10 +423,21 @@ export const ReportsPage: React.FC = () => {
         />
       )}
 
+      {activeTab === 'inventory' && (
+        <InventoryStockReportTab
+          metrics={metrics}
+          materials={materials}
+          isLoading={loadingMetrics || loadingMaterials}
+          onExportExcel={handleExportInventoryStock}
+          isExportingExcel={isExportingInventory}
+        />
+      )}
+
       {activeTab === 'ocop' && (
         <OcopReadinessReportTab
           metrics={metrics}
-          isLoading={loadingMetrics}
+          dossiers={dossiers}
+          isLoading={loadingMetrics || loadingDossiers}
         />
       )}
 

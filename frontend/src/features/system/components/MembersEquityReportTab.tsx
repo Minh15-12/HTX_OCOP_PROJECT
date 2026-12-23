@@ -1,11 +1,25 @@
-import React from 'react';
-import { Users, FileSpreadsheet, Printer, ShieldCheck, AlertTriangle, TrendingUp, CheckCircle2 } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Users, FileSpreadsheet, Printer, ShieldCheck, AlertTriangle, TrendingUp, CheckCircle2, Download, Loader2 } from 'lucide-react';
 import { DashboardMetrics } from '@/services/reportApi';
 import { Member } from '@/types/memberTypes';
-import { openInteractivePrintWindow } from '@/utils/pdfExportUtils';
+import { exportPdfFromElement, openInteractivePrintWindow } from '@/utils/pdfExportUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { escapeHtml, formatDate, getVietnamDateString } from '@/utils/formatters';
+
+const MEMBER_STATUS_MAP: Record<string, { label: string; cls: string }> = {
+  ACTIVE: { label: 'Đang hoạt động', cls: 'pill-green' },
+  PROSPECTIVE: { label: 'Chờ duyệt', cls: 'pill-amber' },
+  SUSPENDED: { label: 'Tạm đình chỉ', cls: 'pill-amber' },
+  LEAVING: { label: 'Đang rời HTX', cls: 'pill-slate' },
+  TERMINATED: { label: 'Đã chấm dứt', cls: 'pill-rose' },
+  REJECTED: { label: 'Từ chối', cls: 'pill-rose' },
+};
+
+const getMemberStatusInfo = (rawStatus?: string) => {
+  const status = (rawStatus || '').toUpperCase();
+  return MEMBER_STATUS_MAP[status] || { label: rawStatus || 'Chưa xác định', cls: 'pill-slate' };
+};
 
 interface MembersEquityReportTabProps {
   metrics: DashboardMetrics | undefined;
@@ -24,6 +38,11 @@ export const MembersEquityReportTab: React.FC<MembersEquityReportTabProps> = ({
 }) => {
   const { activeCooperative } = useTenantContextStore();
   const coopName = activeCooperative?.legal_name || 'Hợp tác xã Nông nghiệp';
+  const reportRef = useRef<HTMLDivElement>(null);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+
+  const expectedTotalMembers = metrics?.totalMembers ?? members.length;
+  const isTruncatedList = expectedTotalMembers > members.length;
 
   const totalCommitted = members.reduce((sum, m) => sum + (m.committed_capital || 0), 0);
   const totalContributed = metrics?.members?.total_capital_contribution ?? members.reduce((sum, m) => sum + (m.contributed_capital || 0), 0);
@@ -51,7 +70,7 @@ export const MembersEquityReportTab: React.FC<MembersEquityReportTabProps> = ({
         <td>${escapeHtml(m.phone || '—')}</td>
         <td>${m.member_type === 'CHINH_THUC' ? 'Xã viên chính thức' : 'Xã viên liên kết'}</td>
         <td style="text-align:right; font-family:monospace;">${(m.contributed_capital || 0).toLocaleString('vi-VN')} ₫</td>
-        <td style="text-align:center;">${m.status === 'ACTIVE' ? 'Đang hoạt động' : 'Tạm ngưng'}</td>
+        <td style="text-align:center;">${escapeHtml(getMemberStatusInfo(m.status).label)}</td>
       </tr>
     `).join('');
 
@@ -126,8 +145,33 @@ export const MembersEquityReportTab: React.FC<MembersEquityReportTabProps> = ({
     });
   };
 
+  const handleExportPdf = async () => {
+    if (!reportRef.current || isExportingPdf) return;
+    try {
+      setIsExportingPdf(true);
+      await exportPdfFromElement(
+        reportRef.current,
+        `bao_cao_xa_vien_${getVietnamDateString()}`,
+        { orientation: 'landscape' }
+      );
+    } catch (err) {
+      console.error('Lỗi xuất PDF báo cáo xã viên:', err);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
   return (
-    <div className="space-y-5 animate-fade-in">
+    <div ref={reportRef} className="space-y-5 animate-fade-in">
+      {isTruncatedList && (
+        <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-xs print:hidden">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="break-words whitespace-normal">
+            Đang hiển thị <strong>{members.length}/{expectedTotalMembers}</strong> xã viên trong bảng chi tiết.
+            Vui lòng dùng nút <strong>Xuất Sổ Xã Viên Excel</strong> để tải đầy đủ toàn bộ danh sách từ máy chủ.
+          </div>
+        </div>
+      )}
       {/* 4 Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs">
@@ -155,11 +199,11 @@ export const MembersEquityReportTab: React.FC<MembersEquityReportTabProps> = ({
           {isLoading ? (
             <Skeleton className="h-8 w-32 mt-2" />
           ) : (
-            <div className="text-xl font-black text-emerald-700 mt-1 truncate">
+            <div className="text-xl font-black text-emerald-700 mt-1 break-words whitespace-normal font-mono">
               {totalContributed.toLocaleString('vi-VN')} ₫
             </div>
           )}
-          <div className="text-[11px] text-slate-400 mt-1 font-medium truncate">
+          <div className="text-[11px] text-slate-400 mt-1 font-medium break-words whitespace-normal">
             Cam kết: {totalCommitted.toLocaleString('vi-VN')} ₫
           </div>
         </div>
@@ -214,20 +258,31 @@ export const MembersEquityReportTab: React.FC<MembersEquityReportTabProps> = ({
               Dữ liệu được cập nhật tự động từ Sổ đăng ký xã viên và Giấy chứng nhận phần vốn góp.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
             <button
+              type="button"
               onClick={onExportExcel}
               disabled={isExportingExcel}
               className="px-3.5 py-1.5 rounded-xl border border-emerald-300 bg-white hover:bg-emerald-50 text-emerald-800 font-bold text-xs inline-flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer disabled:opacity-50"
             >
               <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-              {isExportingExcel ? 'Đang xuất...' : 'Xuất Sổ Xã Viên Excel'}
+              {isExportingExcel ? 'Đang xuất...' : 'Xuất Sổ Xã Viên (.xlsx)'}
             </button>
             <button
+              type="button"
+              onClick={handleExportPdf}
+              disabled={isExportingPdf}
+              className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {isExportingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+              Tải PDF (.pdf)
+            </button>
+            <button
+              type="button"
               onClick={handlePrint}
               className="px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs inline-flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
             >
-              <Printer className="w-4 h-4" /> In / Lưu PDF
+              <Printer className="w-4 h-4" /> In trực tiếp
             </button>
           </div>
         </div>
@@ -276,16 +331,7 @@ export const MembersEquityReportTab: React.FC<MembersEquityReportTabProps> = ({
                     </td>
                     <td className="py-2.5 px-3 text-center">
                       {(() => {
-                        const status = (m.status || '').toUpperCase();
-                        const badgeMap: Record<string, { label: string; cls: string }> = {
-                          ACTIVE: { label: 'Đang hoạt động', cls: 'pill-green' },
-                          PROSPECTIVE: { label: 'Chờ duyệt', cls: 'pill-amber' },
-                          SUSPENDED: { label: 'Tạm đình chỉ', cls: 'pill-amber' },
-                          LEAVING: { label: 'Đang rời HTX', cls: 'pill-slate' },
-                          TERMINATED: { label: 'Đã chấm dứt', cls: 'pill-rose' },
-                          REJECTED: { label: 'Từ chối', cls: 'pill-rose' },
-                        };
-                        const info = badgeMap[status] || { label: m.status || 'Chưa xác định', cls: 'pill-slate' };
+                        const info = getMemberStatusInfo(m.status);
                         return <span className={`pill-badge ${info.cls} text-[10px]`}>{info.label}</span>;
                       })()}
                     </td>

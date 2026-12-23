@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useMemo, useState, useRef } from 'react';
 import { Printer, Download, Loader2, DollarSign, Receipt, Calendar, RotateCcw } from 'lucide-react';
 import { DashboardMetrics } from '@/services/reportApi';
 import { CashTransaction, PeriodSummary } from '@/services/financeApi';
@@ -51,6 +51,17 @@ export const FinanceCashbookReportTab: React.FC<FinanceCashbookReportTabProps> =
   const { activeCooperative } = useTenantContextStore();
   const reportRef = useRef<HTMLDivElement>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [fundChannelFilter, setFundChannelFilter] = useState<'ALL' | 'CASH_111' | 'BANK_112'>('ALL');
+
+  const yearOptions = useMemo(() => {
+    const currentYear = new Date().getFullYear();
+    return Array.from({ length: 6 }, (_, i) => currentYear + 1 - i);
+  }, []);
+
+  const filteredTransactions = useMemo(() => {
+    if (fundChannelFilter === 'ALL') return cashTransactions;
+    return cashTransactions.filter((tx) => tx.fundChannel === fundChannelFilter);
+  }, [cashTransactions, fundChannelFilter]);
 
   const postedTransactions = cashTransactions.filter(
     (c) => c.status === 'POSTED' && !c.reversalOfId
@@ -154,10 +165,13 @@ export const FinanceCashbookReportTab: React.FC<FinanceCashbookReportTabProps> =
             <span className="font-bold text-[11px] uppercase text-slate-400">Kỳ báo cáo:</span>
             <select
               value={filters?.year || ''}
+              aria-label="Chọn năm báo cáo"
               onChange={(e) =>
                 onFiltersChange({
                   ...filters,
                   year: e.target.value ? Number(e.target.value) : '',
+                  quarter: e.target.value ? filters?.quarter : '',
+                  month: e.target.value ? filters?.month : '',
                   date_from: '',
                   date_to: '',
                 })
@@ -165,13 +179,15 @@ export const FinanceCashbookReportTab: React.FC<FinanceCashbookReportTabProps> =
               className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-700 cursor-pointer"
             >
               <option value="">Tất cả năm</option>
-              <option value={2026}>Năm 2026</option>
-              <option value={2025}>Năm 2025</option>
-              <option value={2024}>Năm 2024</option>
-              <option value={2023}>Năm 2023</option>
+              {yearOptions.map((y) => (
+                <option key={y} value={y}>
+                  Năm {y}
+                </option>
+              ))}
             </select>
             <select
               value={filters?.quarter || ''}
+              aria-label="Chọn quý báo cáo"
               disabled={!filters?.year}
               onChange={(e) =>
                 onFiltersChange({
@@ -190,11 +206,43 @@ export const FinanceCashbookReportTab: React.FC<FinanceCashbookReportTabProps> =
               <option value={3}>Quý 3</option>
               <option value={4}>Quý 4</option>
             </select>
+            <select
+              value={filters?.month || ''}
+              aria-label="Chọn tháng báo cáo"
+              disabled={!filters?.year}
+              onChange={(e) =>
+                onFiltersChange({
+                  ...filters,
+                  quarter: '',
+                  month: e.target.value ? Number(e.target.value) : '',
+                  date_from: '',
+                  date_to: '',
+                })
+              }
+              className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-700 cursor-pointer disabled:opacity-40"
+            >
+              <option value="">Tất cả tháng</option>
+              {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
+                <option key={m} value={m}>
+                  Tháng {m}
+                </option>
+              ))}
+            </select>
+            <select
+              value={fundChannelFilter}
+              aria-label="Lọc kênh quỹ"
+              onChange={(e) => setFundChannelFilter(e.target.value as 'ALL' | 'CASH_111' | 'BANK_112')}
+              className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              <option value="ALL">Tất cả kênh quỹ</option>
+              <option value="CASH_111">TK 111 (Tiền mặt)</option>
+              <option value="BANK_112">TK 112 (Ngân hàng)</option>
+            </select>
             <input
               type="date"
               value={filters?.date_from || ''}
               onChange={(e) =>
-                onFiltersChange({ ...filters, year: '', quarter: '', date_from: e.target.value })
+                onFiltersChange({ ...filters, year: '', quarter: '', month: '', date_from: e.target.value })
               }
               className="px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs text-slate-700"
             />
@@ -203,16 +251,17 @@ export const FinanceCashbookReportTab: React.FC<FinanceCashbookReportTabProps> =
               type="date"
               value={filters?.date_to || ''}
               onChange={(e) =>
-                onFiltersChange({ ...filters, year: '', quarter: '', date_to: e.target.value })
+                onFiltersChange({ ...filters, year: '', quarter: '', month: '', date_to: e.target.value })
               }
               className="px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs text-slate-700"
             />
-            {(filters?.year || filters?.date_from || filters?.date_to) && (
+            {(filters?.year || filters?.month || filters?.date_from || filters?.date_to || fundChannelFilter !== 'ALL') && (
               <button
                 type="button"
-                onClick={() =>
-                  onFiltersChange({ year: '', quarter: '', month: '', date_from: '', date_to: '' })
-                }
+                onClick={() => {
+                  setFundChannelFilter('ALL');
+                  onFiltersChange({ year: '', quarter: '', month: '', date_from: '', date_to: '' });
+                }}
                 className="text-[11px] font-bold text-rose-600 hover:underline ml-1 cursor-pointer"
               >
                 Xóa lọc
@@ -256,6 +305,11 @@ export const FinanceCashbookReportTab: React.FC<FinanceCashbookReportTabProps> =
         </div>
 
         {/* Summary Cards */}
+        {fundChannelFilter !== 'ALL' && (
+          <div className="px-3 py-2 rounded-xl bg-blue-50 border border-blue-200 text-[11.5px] text-blue-800 font-medium">
+            Bảng chi tiết đang lọc theo <strong>{fundChannelFilter === 'BANK_112' ? 'TK 112 (Ngân hàng)' : 'TK 111 (Tiền mặt)'}</strong> ({filteredTransactions.length}/{cashTransactions.length} chứng từ). Các thẻ tổng hợp bên dưới phản ánh toàn bộ kỳ báo cáo.
+          </div>
+        )}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
           <div className="p-3 bg-slate-50 rounded-xl border border-slate-200">
             <span className="text-[10.5px] font-bold uppercase text-slate-500">Tồn đầu kỳ</span>
@@ -302,14 +356,14 @@ export const FinanceCashbookReportTab: React.FC<FinanceCashbookReportTabProps> =
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {cashTransactions.length === 0 ? (
+              {filteredTransactions.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-8 text-center text-slate-400">
-                    Không có chứng từ thu/chi nào trong kỳ đã chọn.
+                    Không có chứng từ thu/chi nào phù hợp bộ lọc đã chọn.
                   </td>
                 </tr>
               ) : (
-                cashTransactions.map((tx) => {
+                filteredTransactions.map((tx) => {
                   const isIncome = tx.transactionType === 'INCOME';
                   const isReversed = tx.status === 'REVERSED' || Boolean(tx.reversalOfId);
                   return (

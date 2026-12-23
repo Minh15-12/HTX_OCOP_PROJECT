@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sprout, Calendar, Printer, ShieldCheck, MapPin, Wheat, CheckCircle2, FileSpreadsheet } from 'lucide-react';
+import { Sprout, Calendar, Printer, ShieldCheck, MapPin, Wheat, FileSpreadsheet, AlertTriangle } from 'lucide-react';
 import { DashboardMetrics } from '@/services/reportApi';
 import { CropSeason } from '@/services/cropSeasonApi';
 import { openInteractivePrintWindow } from '@/utils/pdfExportUtils';
@@ -29,6 +29,24 @@ export const CropVietgapReportTab: React.FC<CropVietgapReportTabProps> = ({
   const totalPlots = metrics?.agriculture?.total_plots ?? metrics?.totalFarmPlots ?? 0;
   const activeSeasonsCount = metrics?.agriculture?.active_crop_seasons ?? metrics?.totalActiveSeasons ?? 0;
   const totalHarvestKg = metrics?.agriculture?.total_harvest_kg ?? metrics?.totalHarvestKg ?? 0;
+  const pendingLogsCount = Number(metrics?.agriculture?.pending_farming_logs_count ?? 0);
+
+  const getPlannedYieldKg = (s: CropSeason): number => {
+    const raw =
+      (s as any).puc_quota_kg ??
+      (s as any).buyer_contract_info?.contract_volume_kg ??
+      s.plan_information?.target_yield_kg ??
+      0;
+    return Number(raw) || 0;
+  };
+
+  const SEASON_STATUS_MAP: Record<string, { label: string; cls: string }> = {
+    ACTIVE: { label: 'Đang canh tác', cls: 'pill-green' },
+    COMPLETED: { label: 'Hoàn tất', cls: 'pill-blue' },
+    CLOSED: { label: 'Đã khóa sổ', cls: 'pill-slate' },
+    PLANNED: { label: 'Kế hoạch', cls: 'pill-amber' },
+    CANCELLED: { label: 'Đã hủy', cls: 'pill-rose' },
+  };
 
   const handlePrint = () => {
     const vnDate = getVietnamDateString();
@@ -38,9 +56,9 @@ export const CropVietgapReportTab: React.FC<CropVietgapReportTabProps> = ({
         <td style="font-family:monospace; font-weight:bold;">${escapeHtml(s.id.slice(0, 8).toUpperCase())}</td>
         <td style="font-weight:bold;">${escapeHtml(s.name)} (${escapeHtml(s.crop)})</td>
         <td>${escapeHtml(s.start_date || '—')} đến ${escapeHtml(s.expected_end_date || '—')}</td>
-        <td style="text-align:right;">${(s.plan_information?.target_yield_kg || 0).toLocaleString('vi-VN')} kg</td>
+        <td style="text-align:right;">${getPlannedYieldKg(s).toLocaleString('vi-VN')} kg</td>
         <td style="text-align:center;"><span style="color:#0f766e; font-weight:bold;">TCVN 11892-1:2017</span></td>
-        <td style="text-align:center;">${s.status === 'ACTIVE' ? 'Đang canh tác' : 'Hoàn tất'}</td>
+        <td style="text-align:center;">${escapeHtml(SEASON_STATUS_MAP[String(s.status || '').toUpperCase()]?.label || s.status || '—')}</td>
       </tr>
     `).join('');
 
@@ -186,6 +204,16 @@ export const CropVietgapReportTab: React.FC<CropVietgapReportTabProps> = ({
         </div>
       </div>
 
+      {/* Pending logs alert if any */}
+      {pendingLogsCount > 0 && (
+        <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-2xl text-xs text-amber-900 flex items-center gap-2 font-bold">
+          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>
+            Hiện có <strong className="font-mono">{pendingLogsCount}</strong> nhật ký canh tác đang chờ kỹ sư hậu kiểm (ICS/PHI). Nên kiểm duyệt trước khi xuất báo cáo OCOP chính thức.
+          </span>
+        </div>
+      )}
+
       {/* Action Toolbar & Table */}
       <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
@@ -242,26 +270,27 @@ export const CropVietgapReportTab: React.FC<CropVietgapReportTabProps> = ({
                 seasons.map((s) => (
                   <tr key={s.id} className="hover:bg-slate-50 transition-colors">
                     <td className="py-2.5 px-3 font-mono font-bold text-slate-800">
-                      {s.id.slice(0, 8).toUpperCase()}
+                      {(s as any).unit_code || s.id.slice(0, 8).toUpperCase()}
                     </td>
-                    <td className="py-2.5 px-3 font-bold text-slate-900">
+                    <td className="py-2.5 px-3 font-bold text-slate-900 break-words whitespace-normal">
                       {s.name} <span className="text-slate-500 font-normal">({s.crop})</span>
                     </td>
-                    <td className="py-2.5 px-3 text-slate-600">
+                    <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">
                       {s.start_date || '—'} đến {s.expected_end_date || '—'}
                     </td>
-                    <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-800">
-                      {(s.plan_information?.target_yield_kg || 0).toLocaleString('vi-VN')} kg
+                    <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-800 whitespace-nowrap">
+                      {getPlannedYieldKg(s).toLocaleString('vi-VN')} kg
                     </td>
                     <td className="py-2.5 px-3 text-center">
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 font-bold text-[10.5px] border border-emerald-200">
                         <ShieldCheck className="w-3 h-3 text-emerald-600" /> VietGAP TCVN
                       </span>
                     </td>
-                    <td className="py-2.5 px-3 text-center">
-                      <span className={`pill-badge ${s.status === 'ACTIVE' ? 'pill-green' : 'pill-gray'} text-[10px]`}>
-                        {s.status === 'ACTIVE' ? 'Đang canh tác' : 'Đã kết thúc'}
-                      </span>
+                    <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                      {(() => {
+                        const info = SEASON_STATUS_MAP[String(s.status || '').toUpperCase()] || { label: s.status || '—', cls: 'pill-gray' };
+                        return <span className={`pill-badge ${info.cls} text-[10px]`}>{info.label}</span>;
+                      })()}
                     </td>
                   </tr>
                 ))

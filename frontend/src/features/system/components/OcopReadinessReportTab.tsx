@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Award, Star, FileText, CheckCircle2, Printer, ExternalLink, FileSpreadsheet } from 'lucide-react';
+import { Award, Star, FileText, CheckCircle2, Printer, ExternalLink, FileSpreadsheet, Eye } from 'lucide-react';
 import { DashboardMetrics } from '@/services/reportApi';
+import type { OcopDossierItem } from '@/services/ocopService';
 import { openInteractivePrintWindow } from '@/utils/pdfExportUtils';
 import { exportToExcel } from '@/utils/exportUtils';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
@@ -10,11 +11,13 @@ import { escapeHtml, formatDate, getVietnamDateString } from '@/utils/formatters
 
 interface OcopReadinessReportTabProps {
   metrics: DashboardMetrics | undefined;
+  dossiers?: OcopDossierItem[];
   isLoading: boolean;
 }
 
 export const OcopReadinessReportTab: React.FC<OcopReadinessReportTabProps> = ({
   metrics,
+  dossiers = [],
   isLoading,
 }) => {
   const navigate = useNavigate();
@@ -23,18 +26,54 @@ export const OcopReadinessReportTab: React.FC<OcopReadinessReportTabProps> = ({
 
   const totalProducts = metrics?.products?.total_products ?? metrics?.totalOcopProducts ?? 0;
   const statusCounts = metrics?.ocopApplications?.status_breakdown ?? metrics?.ocopStatusCounts ?? {};
-  const totalApps = metrics?.ocopApplications?.total_applications ?? 0;
+  const totalApps = metrics?.ocopApplications?.total_applications ?? dossiers.length;
+
+  const inProgressCount =
+    (statusCounts['DRAFT'] || 0) +
+    (statusCounts['SELF_EVALUATING'] || 0) +
+    (statusCounts['SELF_ASSESSING'] || 0) +
+    (statusCounts['READY_FOR_SUBMISSION'] || 0) +
+    (statusCounts['NEED_REVISION'] || 0);
+  const submittedCount = (statusCounts['SUBMITTED'] || 0) + (statusCounts['IN_EVALUATION'] || 0);
+  const approvedCount = (statusCounts['APPROVED'] || 0) + (statusCounts['CERTIFIED'] || 0);
+
+  const starCounts = useMemo(() => {
+    const map: Record<number, number> = { 3: 0, 4: 0, 5: 0 };
+    dossiers.forEach((d) => {
+      const s = Number(d.targetStar);
+      if (s === 3 || s === 4 || s === 5) map[s] += 1;
+    });
+    return map;
+  }, [dossiers]);
 
   const handleExportExcel = () => {
+    if (dossiers.length > 0) {
+      exportToExcel(
+        dossiers.map((d, idx) => ({
+          STT: idx + 1,
+          'Mã hồ sơ': d.code,
+          'Sản phẩm OCOP': d.productName,
+          'Bộ tiêu chí': `${d.criteriaProductGroupCode ? `${d.criteriaProductGroupCode} · ` : ''}${d.criteriaVersionCode || d.criteriaVersion || ''}`,
+          'Mục tiêu sao': `${d.targetStar} sao`,
+          'Điểm tự đánh giá': d.totalScore,
+          'Tiến độ (%)': d.progressPercent,
+          'Trạng thái': d.statusLabel,
+          'Ngày trích xuất': formatDate(getVietnamDateString()),
+        })),
+        'bao_cao_tien_do_ocop',
+        'TienDo_OCOP'
+      );
+      return;
+    }
     exportToExcel(
       [
         {
           'Đơn vị HTX': coopName,
           'Tổng sản phẩm OCOP': totalProducts,
           'Tổng hồ sơ đánh giá': totalApps,
-          'Đang tự đánh giá': statusCounts['DRAFT'] || statusCounts['IN_PROGRESS'] || 0,
-          'Đã nộp hội đồng (Tỉnh/TW)': statusCounts['SUBMITTED'] || 0,
-          'Đã có QĐ công nhận': statusCounts['APPROVED'] || statusCounts['COUNCIL_REVIEW'] || 0,
+          'Đang lập / tự đánh giá': inProgressCount,
+          'Đã nộp hội đồng (Tỉnh/TW)': submittedCount,
+          'Đã phê duyệt / công nhận': approvedCount,
           'Căn cứ pháp lý': 'QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg',
           'Ngày trích xuất': formatDate(getVietnamDateString()),
         },
@@ -61,15 +100,15 @@ export const OcopReadinessReportTab: React.FC<OcopReadinessReportTabProps> = ({
           </div>
           <div style="padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc;">
             <div style="font-size: 11px; color: #64748b;">Hồ sơ đã nộp thẩm định</div>
-            <div style="font-size: 18px; font-weight: bold; color: #0f172a;">${statusCounts['SUBMITTED'] || 0} hồ sơ</div>
+            <div style="font-size: 18px; font-weight: bold; color: #0f172a;">${submittedCount} hồ sơ</div>
           </div>
           <div style="padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc;">
-            <div style="font-size: 11px; color: #64748b;">Hồ sơ đang tự đánh giá</div>
-            <div style="font-size: 18px; font-weight: bold; color: #2563eb;">${statusCounts['DRAFT'] || statusCounts['IN_PROGRESS'] || 0} hồ sơ</div>
+            <div style="font-size: 11px; color: #64748b;">Hồ sơ đang lập / tự đánh giá</div>
+            <div style="font-size: 18px; font-weight: bold; color: #2563eb;">${inProgressCount} hồ sơ</div>
           </div>
           <div style="padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc;">
-            <div style="font-size: 11px; color: #64748b;">Đã có QĐ công nhận</div>
-            <div style="font-size: 18px; font-weight: bold; color: #16a34a;">${statusCounts['APPROVED'] || statusCounts['COUNCIL_REVIEW'] || 0} hồ sơ</div>
+            <div style="font-size: 11px; color: #64748b;">Đã phê duyệt / công nhận</div>
+            <div style="font-size: 18px; font-weight: bold; color: #16a34a;">${approvedCount} hồ sơ</div>
           </div>
         </div>
 
@@ -147,32 +186,38 @@ export const OcopReadinessReportTab: React.FC<OcopReadinessReportTabProps> = ({
 
         <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs">
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Đã nộp hội đồng thẩm định</span>
+            <span>Đã nộp thẩm định / Đã duyệt</span>
             <CheckCircle2 className="w-4 h-4 text-purple-600" />
           </div>
           {isLoading ? (
             <Skeleton className="h-8 w-20 mt-2" />
           ) : (
             <div className="text-2xl font-black text-purple-700 mt-1">
-              {statusCounts['SUBMITTED'] || 0} <span className="text-xs font-bold text-slate-500">hồ sơ</span>
+              {submittedCount} <span className="text-xs font-bold text-slate-500">chờ duyệt</span>
+              <span className="text-sm font-black text-emerald-700 ml-2">/ {approvedCount} xong</span>
             </div>
           )}
           <div className="text-[11px] text-slate-400 mt-1 font-medium">
-            Đang chờ chấm điểm cấp Tỉnh / Trung ương
+            Đang lập / tự đánh giá: {inProgressCount} hồ sơ
           </div>
         </div>
 
         <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-2xs">
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Cơ cấu phân hạng mục tiêu</span>
+            <span>Cơ cấu mục tiêu sao thực tế</span>
             <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
           </div>
-          <div className="text-sm font-black text-slate-900 mt-2 flex items-center gap-2">
-            <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-xs">4 Sao (Chủ lực)</span>
-            <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-bold text-xs">3 Sao</span>
-          </div>
+          {isLoading ? (
+            <Skeleton className="h-8 w-28 mt-2" />
+          ) : (
+            <div className="text-xs font-black text-slate-900 mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-bold">3★: {starCounts[3]}</span>
+              <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">4★: {starCounts[4]}</span>
+              <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 font-bold">5★: {starCounts[5]}</span>
+            </div>
+          )}
           <div className="text-[11px] text-slate-400 mt-1 font-medium">
-            Phân hạng theo tiêu chuẩn QĐ 148 & 1489
+            Tổng hợp trực tiếp từ hồ sơ OCOP hiện có
           </div>
         </div>
       </div>
@@ -249,6 +294,93 @@ export const OcopReadinessReportTab: React.FC<OcopReadinessReportTabProps> = ({
             <div className="text-[11px] font-bold text-purple-900 pt-1 border-t border-purple-200/60">
               Thẩm quyền: Hội đồng OCOP Quốc gia
             </div>
+          </div>
+        </div>
+
+        {/* Live per-dossier progress table */}
+        <div className="pt-2 space-y-2.5">
+          <h4 className="text-xs font-black uppercase text-slate-700">
+            Tiến độ chi tiết từng hồ sơ OCOP ({dossiers.length})
+          </h4>
+          <div className="overflow-x-auto border border-slate-200 rounded-xl">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase">
+                <tr>
+                  <th className="py-2.5 px-3">Mã hồ sơ</th>
+                  <th className="py-2.5 px-3 min-w-[180px]">Sản phẩm OCOP</th>
+                  <th className="py-2.5 px-3">Bộ tiêu chí</th>
+                  <th className="py-2.5 px-3 text-right">Điểm tự chấm</th>
+                  <th className="py-2.5 px-3">Tiến độ</th>
+                  <th className="py-2.5 px-3 text-center">Trạng thái</th>
+                  <th className="py-2.5 px-3 text-right">Xem</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                {isLoading ? (
+                  <tr>
+                    <td colSpan={7} className="py-6 text-center text-slate-400">Đang tải danh sách hồ sơ OCOP...</td>
+                  </tr>
+                ) : dossiers.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-6 text-center text-slate-400">Chưa có hồ sơ OCOP nào.</td>
+                  </tr>
+                ) : (
+                  dossiers.map((d) => (
+                    <tr key={d.id} className="hover:bg-slate-50">
+                      <td className="py-2.5 px-3 font-mono font-bold text-slate-800 whitespace-nowrap">{d.code}</td>
+                      <td className="py-2.5 px-3 font-bold text-slate-900 break-words whitespace-normal">{d.productName}</td>
+                      <td className="py-2.5 px-3 font-mono text-[11px] text-emerald-800 whitespace-nowrap">
+                        {d.criteriaProductGroupCode ? `${d.criteriaProductGroupCode} · ` : ''}
+                        {d.criteriaVersionCode || d.criteriaVersion || '—'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 whitespace-nowrap">
+                        {d.totalScore.toFixed(1)}đ
+                      </td>
+                      <td className="py-2.5 px-3 min-w-[120px]">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                d.progressPercent >= 100
+                                  ? 'bg-emerald-600'
+                                  : d.progressPercent >= 60
+                                  ? 'bg-sky-500'
+                                  : 'bg-amber-500'
+                              }`}
+                              style={{ width: `${Math.min(d.progressPercent, 100)}%` }}
+                            />
+                          </div>
+                          <span className="font-mono font-bold text-[11px] text-slate-700 w-11 text-right">
+                            {d.progressPercent}%
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                        <span className={`pill-badge text-[10px] ${
+                          d.status === 'APPROVED' || d.status === 'CERTIFIED'
+                            ? 'pill-green'
+                            : d.status === 'SUBMITTED' || d.status === 'IN_EVALUATION'
+                            ? 'pill-blue'
+                            : 'pill-amber'
+                        }`}>
+                          {d.statusLabel}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/ocop/dossiers/${d.id}`)}
+                          className="p-1 text-slate-500 hover:text-emerald-700 cursor-pointer"
+                          title="Mở chi tiết hồ sơ"
+                        >
+                          <Eye className="w-4 h-4 inline" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
