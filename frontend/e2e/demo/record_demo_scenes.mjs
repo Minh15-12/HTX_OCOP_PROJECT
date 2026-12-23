@@ -1,15 +1,23 @@
 /**
- * Kịch bản Playwright tự động quay video demo Full HD 1080p toàn bộ hệ thống HTX-OCOP.
+ * Kịch bản Playwright v2 — Demo THỰC CHIẾN chi tiết 12 phân cảnh Full HD 1080p toàn hệ thống HTX-OCOP.
+ *
+ * Bao phủ đầy đủ thao tác nghiệp vụ thật:
+ * - Xã viên & mở form kết nạp + chi tiết hồ sơ
+ * - Sổ vốn điều lệ (trần 30% Luật HTX 2023) + mở form ghi nhận góp vốn & Phân phối thặng dư
+ * - Thêm thửa đất mới (mở modal, điền mẫu) + Bản đồ số WebGIS (zoom, chuyển lớp vệ tinh, click thửa đất)
+ * - Kế hoạch mùa vụ & Kho thuốc BVTV
+ * - Tác nghiệp ngoài đồng (chọn thửa, chọn hoạt động, nhập mẫu & cảnh báo PHI)
+ * - Hậu kiểm nhật ký & PHI (lọc 21 bản ghi chờ duyệt, mở chi tiết kiểm tra GPS/PHI)
+ * - Thu hoạch, Lô tem GS1 & Trang truy xuất QR công khai (/trace/{lot_code})
+ * - Kho vật tư FEFO & Sản phẩm OCOP gắn mã nhóm ngành SP01
+ * - Bộ tiêu chí OCOP động (QĐ 148 & QĐ 1489)
+ * - Cải tiến mới OCOP: Wizard chọn phiên bản động, extra_fields, upload thật PDF MC07 lên MinIO
+ *   nâng tiến độ DALAT-003 từ 77.5% -> 82.6%, xem Checklist & Xuất PDF/DOCX/ZIP (tự dọn về 77.5% sau khi quay!)
+ * - Tài chính TT 71/2024, Radar OCOP động, Trung tâm Báo cáo Tổng hợp 6 tab & Kiểm toán Hash Chain SHA-256
  *
  * Cách chạy (từ thư mục frontend/):
  *   npm run demo:record
- *   node e2e/demo/record_demo_scenes.mjs --scene=07_ocop_dossier_and_evidence_demo
- *   node e2e/demo/record_demo_scenes.mjs --headed --resolution=1280x720
- *   node e2e/demo/record_demo_scenes.mjs --no-banner --interactive-upload
- *
- * Đầu ra:
- *   - frontend/e2e/demo/output/clips/<scene_id>.webm
- *   - frontend/e2e/demo/output/timeline_manifest.json (dùng trực tiếp cho VieNeu-TTS & FFmpeg/HyperFrames)
+ *   node e2e/demo/record_demo_scenes.mjs --scene=11_ocop_dossier_full_workflow
  */
 
 import fs from 'node:fs';
@@ -44,7 +52,6 @@ const ONLY_SCENE = getArg('--scene', null);
 const HEADED = hasFlag('--headed');
 const SHOW_BANNER = !hasFlag('--no-banner');
 const SHOW_CURSOR = !hasFlag('--no-cursor');
-const INTERACTIVE_UPLOAD = hasFlag('--interactive-upload');
 const RESOLUTION_RAW = getArg('--resolution', '1920x1080');
 const [VIEWPORT_W, VIEWPORT_H] = RESOLUTION_RAW.split('x').map((n) => Number(n) || 1920);
 
@@ -89,12 +96,33 @@ async function fetchAuthAndLiveIds() {
   const dalat003 =
     appsList.find((a) => (a.application_number || a.code) === 'OCOP-2026-DALAT-003') || appsList[0];
 
+  // Lấy ID chỉ tiêu TC-C.3.1 của DALAT-003 để demo gắn minh chứng thật
+  let indicatorC31Id = null;
+  if (dalat003?.criteria_version_id) {
+    const groupsRes = await fetch(`${API_URL}/ocop/criteria-versions/${dalat003.criteria_version_id}/groups`, {
+      headers,
+    });
+    if (groupsRes.ok) {
+      const groupsJson = await groupsRes.json();
+      for (const g of groupsJson.data || []) {
+        for (const c of g.criteria || []) {
+          for (const ind of c.indicators || []) {
+            if (ind.indicator_code === 'TC-C.3.1' || ind.code === 'TC-C.3.1') {
+              indicatorC31Id = ind.id;
+            }
+          }
+        }
+      }
+    }
+  }
+
   return {
     token,
     user,
     cooperative,
     sampleLotCode: firstHarvest?.lot_code || null,
     dalat003Id: dalat003?.id || null,
+    indicatorC31Id,
   };
 }
 
@@ -106,212 +134,412 @@ async function injectAuthStorage(page, auth) {
   }, auth);
 }
 
-/**
- * Định nghĩa hành động cho từng phân cảnh (9 phân cảnh phủ trọn toàn bộ phân hệ trong phạm vi).
- */
 const SCENE_HANDLERS = {
+  // 1. Đăng nhập RBAC & Bàn làm việc Điều hành
   async '01_auth_and_dashboard'(page, scene) {
     await page.goto(`${BASE_URL}/auth/login`);
-    await waitForPageReady(page, 1000);
-    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2400 });
+    await waitForPageReady(page, 900);
+    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2600 });
 
     const userInput = page.locator('input[placeholder*="admin_htx"], input[type="text"]').first();
     const passInput = page.locator('input[type="password"]').first();
-    await humanType(page, userInput, USERNAME, { delayMs: 65 });
-    await sleep(300);
-    await humanType(page, passInput, PASSWORD, { delayMs: 55 });
-    await sleep(450);
+    await humanType(page, userInput, USERNAME, { delayMs: 55 });
+    await sleep(250);
+    await humanType(page, passInput, PASSWORD, { delayMs: 45 });
+    await sleep(350);
 
     await smoothClick(page, page.getByRole('button', { name: /Đăng nhập/i }), {
-      pauseBeforeMs: 300,
+      pauseBeforeMs: 250,
       pauseAfterMs: 1800,
     });
-    await waitForPageReady(page, 1500);
+    await waitForPageReady(page, 1400);
 
-    await smoothScroll(page, 520, 18, 55);
-    await sleep(1600);
+    await smoothScroll(page, 460, 16, 45);
+    await sleep(1400);
     await smoothScrollTop(page);
 
     await smoothClick(page, page.getByRole('button', { name: /Trung tâm Tác nghiệp/i }), {
       pauseAfterMs: 1800,
     });
-    await smoothScroll(page, 380, 14, 55);
+    await smoothScroll(page, 380, 14, 45);
     await sleep(1400);
   },
 
-  async '02_cooperative_members_capital'(page, scene) {
+  // 2. Hồ sơ pháp lý HTX & Quản lý Xã viên (mở form kết nạp + xem chi tiết hồ sơ)
+  async '02_members_workflow'(page, scene) {
     await page.goto(`${BASE_URL}/cooperative`);
-    await waitForPageReady(page, 1200);
+    await waitForPageReady(page, 1100);
     await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2600 });
-    await smoothScroll(page, 420, 16, 50);
-    await sleep(1200);
+    await smoothScroll(page, 380, 14, 45);
+    await sleep(900);
 
     await page.goto(`${BASE_URL}/members`);
     await waitForPageReady(page, 1400);
-    await smoothScroll(page, 340, 14, 50);
-    await sleep(900);
-    await smoothScrollTop(page);
-    // Mở xem chi tiết 1 xã viên đầu tiên nếu có nút mắt/chi tiết
-    await smoothClick(page, page.locator('tbody tr').first().locator('button').first(), {
-      pauseAfterMs: 1600,
-    });
-    await page.keyboard.press('Escape');
-    await sleep(500);
 
+    // Lọc xã viên chính thức -> tất cả
+    const typeSelect = page.locator('select').filter({ hasText: /Chính thức/i }).first();
+    if ((await typeSelect.count()) > 0) {
+      await typeSelect.selectOption('CHINH_THUC').catch(() => {});
+      await sleep(1100);
+      await typeSelect.selectOption('ALL').catch(() => {});
+      await sleep(800);
+    }
+
+    // Mở xem hồ sơ chi tiết xã viên đầu tiên
+    await smoothClick(page, page.locator('tbody tr').first().locator('button').first(), {
+      pauseAfterMs: 1800,
+    });
+    await smoothScroll(page, 260, 10, 40);
+    await sleep(900);
+    await page.keyboard.press('Escape');
+    await sleep(600);
+
+    // Mở form Thêm xã viên mới & điền minh họa (không lưu để giữ sạch CSDL)
+    const openedAdd = await smoothClick(
+      page,
+      page.getByRole('button', { name: /Thêm xã viên|Kết nạp/i }),
+      { pauseAfterMs: 1100 }
+    );
+    if (openedAdd) {
+      const nameInput = page.locator('input[placeholder*="Nguyễn"], input[name*="full_name"]').first();
+      if ((await nameInput.count()) > 0) {
+        await humanType(page, nameInput, 'Trần Minh Khang (Mẫu Demo)', { delayMs: 40 });
+      }
+      await sleep(1200);
+      await page.keyboard.press('Escape');
+      await sleep(500);
+    }
+  },
+
+  // 3. Sổ Vốn Điều lệ (trần 30% Luật HTX 2023) + Modal Ghi nhận góp vốn & Phân phối thặng dư
+  async '03_capital_and_profit'(page, scene) {
     await page.goto(`${BASE_URL}/capital`);
     await waitForPageReady(page, 1400);
-    await smoothScroll(page, 360, 14, 50);
+    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2600 });
+    await smoothScroll(page, 260, 10, 40);
     await sleep(1200);
+    await smoothScrollTop(page);
+
+    // Mở modal Ghi nhận góp vốn
+    const openedCap = await smoothClick(
+      page,
+      page.getByRole('button', { name: /Ghi nhận góp vốn|Nộp vốn|Tạo phiếu góp vốn/i }),
+      { pauseAfterMs: 1300 }
+    );
+    if (openedCap) {
+      await sleep(1400);
+      await page.keyboard.press('Escape');
+      await sleep(500);
+    }
 
     await page.goto(`${BASE_URL}/profit-distribution`);
     await waitForPageReady(page, 1400);
-    await smoothScroll(page, 360, 14, 50);
+    await smoothScroll(page, 420, 16, 45);
+    await sleep(1400);
+  },
+
+  // 4. Thêm thửa đất mới + Thao tác sâu Bản đồ Số WebGIS (lớp vệ tinh, zoom, click thửa đất)
+  async '04_farm_plots_and_webgis'(page, scene) {
+    await page.goto(`${BASE_URL}/agriculture/plots`);
+    await waitForPageReady(page, 2000);
+    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2800 });
+
+    // Mở form Thêm thửa đất mới & điền minh họa (không submit để không làm bẩn CSDL thật)
+    const openedPlot = await smoothClick(page, page.getByRole('button', { name: /Thêm thửa đất/i }), {
+      pauseAfterMs: 1200,
+    });
+    if (openedPlot) {
+      const codeInput = page.locator('input[placeholder*="PLOT"], input[placeholder*="Mã"]').first();
+      if ((await codeInput.count()) > 0) {
+        await humanType(page, codeInput, 'PLOT-DEMO-2026-01', { delayMs: 40 });
+      }
+      await sleep(1100);
+      // Chuyển sang nút Mở Bản Đồ & Vẽ Ranh Giới nếu có
+      await smoothClick(page, page.getByRole('button', { name: /Mở Bản Đồ|Vẽ Ranh Giới/i }), {
+        pauseAfterMs: 1800,
+      });
+      await sleep(1400);
+      await page.keyboard.press('Escape');
+      await sleep(400);
+      await page.keyboard.press('Escape');
+      await sleep(500);
+    }
+
+    // Chuyển sang Bản Đồ Số GIS chính
+    await smoothClick(page, page.getByRole('button', { name: /Bản Đồ Số GIS|Bản đồ/i }), {
+      pauseAfterMs: 2200,
+    });
+    await smoothScroll(page, 220, 8, 40);
+    await sleep(1200);
+
+    // Chuyển lớp Bản đồ Vệ tinh nếu có nút
+    await smoothClick(page, page.getByRole('button', { name: /Vệ tinh|Satellite/i }), {
+      pauseAfterMs: 2200,
+    });
+
+    // Phóng to bản đồ Leaflet
+    const zoomIn = page.locator('.leaflet-control-zoom-in').first();
+    if ((await zoomIn.count()) > 0) {
+      await smoothClick(page, zoomIn, { pauseAfterMs: 900 });
+      await smoothClick(page, zoomIn, { pauseAfterMs: 1200 });
+    }
+
+    // Click 1 vùng trồng polygon/marker trên bản đồ để hiện popup
+    const plotShape = page.locator('.leaflet-overlay-pane path').first();
+    if ((await plotShape.count()) > 0) {
+      await smoothClick(page, plotShape, { pauseAfterMs: 2000 });
+    }
     await sleep(1200);
   },
 
-  async '03_agriculture_webgis_seasons'(page, scene) {
-    await page.goto(`${BASE_URL}/agriculture/plots`);
-    await waitForPageReady(page, 2200);
-    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2800 });
-    await smoothScroll(page, 380, 16, 55);
-    await sleep(1600);
-
+  // 5. Kế hoạch Mùa vụ & Kho Tri thức Thuốc BVTV
+  async '05_seasons_and_agrochemicals'(page, scene) {
     await page.goto(`${BASE_URL}/agriculture/seasons`);
     await waitForPageReady(page, 1500);
-    await smoothScroll(page, 420, 16, 50);
+    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2600 });
+    await smoothScroll(page, 400, 14, 45);
     await sleep(1400);
 
     await page.goto(`${BASE_URL}/agriculture/agrochemical-catalog`);
-    await waitForPageReady(page, 1400);
-    await smoothScroll(page, 360, 14, 50);
-    await sleep(1300);
+    await waitForPageReady(page, 1500);
+    await smoothScroll(page, 380, 14, 45);
+    await sleep(1400);
+    await smoothScrollTop(page);
+    await smoothClick(page, page.getByRole('button', { name: /Tương thích|Phối trộn|Cảnh báo/i }), {
+      pauseAfterMs: 1600,
+    });
+    await sleep(1000);
   },
 
-  async '04_vietgap_logs_and_harvest_qr'(page, scene, ctx) {
+  // 6. Tác nghiệp Ngoài đồng (nhập nhật ký canh tác thực tế)
+  async '06_field_entry_workflow'(page, scene) {
     await page.goto(`${BASE_URL}/agriculture/field-entry`);
-    await waitForPageReady(page, 1300);
-    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2600 });
-    await smoothScroll(page, 320, 12, 50);
-    await sleep(1100);
+    await waitForPageReady(page, 1500);
+    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2800 });
 
+    // Chọn thửa đất đầu tiên nếu là dropdown
+    const firstSelect = page.locator('select').first();
+    if ((await firstSelect.count()) > 0) {
+      const options = await firstSelect.locator('option').count();
+      if (options > 1) {
+        await firstSelect.selectOption({ index: 1 }).catch(() => {});
+        await sleep(900);
+      }
+    }
+
+    // Chọn hoạt động canh tác (Tưới / Bón phân / Phun thuốc)
+    await smoothClick(page, page.getByRole('button', { name: /Bón phân|Tưới|Phun thuốc/i }), {
+      pauseAfterMs: 1200,
+    });
+    await smoothScroll(page, 360, 14, 45);
+
+    // Nhập ghi chú minh họa (không gửi để giữ sạch dữ liệu thật)
+    const noteArea = page.locator('textarea').first();
+    if ((await noteArea.count()) > 0) {
+      await humanType(page, noteArea, 'Kiểm tra độ ẩm giá thể, bổ sung dinh dưỡng hữu cơ theo quy trình VietGAP.', {
+        delayMs: 32,
+      });
+    }
+    await sleep(1500);
+  },
+
+  // 7. Hậu kiểm Nhật ký & Kiểm soát An toàn PHI (kỹ sư duyệt/xem GPS & PHI)
+  async '07_ics_post_audit_workflow'(page, scene) {
     await page.goto(`${BASE_URL}/agriculture/logs`);
     await waitForPageReady(page, 1500);
-    await smoothScroll(page, 420, 16, 50);
-    await sleep(1500);
+    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2800 });
 
+    // Chuyển sang tab/bộ lọc Chờ duyệt nếu có
+    await smoothClick(page, page.getByRole('button', { name: /Chờ hậu kiểm|Chờ duyệt/i }), {
+      pauseAfterMs: 1500,
+    });
+    await smoothScroll(page, 320, 12, 45);
+    await sleep(1000);
+
+    // Mở chi tiết 1 phiếu nhật ký đang chờ hậu kiểm
+    const openedDetail = await smoothClick(
+      page,
+      page.locator('tbody tr').first().getByRole('button', { name: /Xem|Chi tiết|Hậu kiểm/i }).first(),
+      { pauseAfterMs: 1800 }
+    );
+    if (!openedDetail) {
+      await smoothClick(page, page.locator('tbody tr').first().locator('button').first(), {
+        pauseAfterMs: 1800,
+      });
+    }
+    await smoothScroll(page, 260, 10, 40);
+    await sleep(1800);
+    await page.keyboard.press('Escape');
+    await sleep(500);
+
+    // Chuyển sang tab Bảng PHI / Nhật ký đầy đủ
+    await smoothClick(page, page.getByRole('button', { name: /PHI|Cách ly|Toàn bộ/i }), {
+      pauseAfterMs: 1600,
+    });
+    await smoothScroll(page, 340, 12, 45);
+    await sleep(1200);
+  },
+
+  // 8. Thu hoạch, Lô tem GS1 & Trang Truy xuất QR Công khai
+  async '08_harvest_gs1_and_public_qr'(page, scene, ctx) {
     await page.goto(`${BASE_URL}/agriculture/harvests`);
     await waitForPageReady(page, 1500);
-    await smoothScroll(page, 380, 14, 50);
-    await sleep(1400);
+    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2600 });
+    await smoothScroll(page, 320, 12, 45);
+    await sleep(1000);
+
+    // Mở tem QR / GS1 của lô thu hoạch đầu tiên nếu có
+    const openedQr = await smoothClick(
+      page,
+      page.locator('tbody tr').first().getByRole('button', { name: /QR|Tem|GS1|Mã/i }).first(),
+      { pauseAfterMs: 1800 }
+    );
+    if (openedQr) {
+      await sleep(1200);
+      await page.keyboard.press('Escape');
+      await sleep(400);
+    }
 
     if (ctx.sampleLotCode) {
       await page.goto(`${BASE_URL}/trace/${encodeURIComponent(ctx.sampleLotCode)}`);
       await waitForPageReady(page, 1800);
-      await smoothScroll(page, 560, 20, 55);
+      await smoothScroll(page, 560, 18, 50);
       await sleep(1800);
     }
   },
 
-  async '05_inventory_fefo_and_products'(page, scene) {
+  // 9. Kho Vật tư FEFO & Sản phẩm OCOP gắn mã nhóm ngành SP01
+  async '09_inventory_fefo_and_products'(page, scene) {
     await page.goto(`${BASE_URL}/inventory/materials`);
     await waitForPageReady(page, 1500);
     await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2600 });
-    await smoothScroll(page, 420, 16, 50);
-    await sleep(1500);
+    await smoothScroll(page, 340, 12, 45);
+    await sleep(1000);
+    await smoothScrollTop(page);
+    await smoothClick(page, page.getByRole('button', { name: /Phiếu xuất|Xuất kho/i }), {
+      pauseAfterMs: 1600,
+    });
+    await sleep(1100);
 
     await page.goto(`${BASE_URL}/inventory/products`);
     await waitForPageReady(page, 1500);
-    await smoothScroll(page, 320, 12, 50);
-    await sleep(1000);
+    await smoothScroll(page, 300, 12, 45);
+    await sleep(900);
     await smoothScrollTop(page);
     await smoothClick(page, page.getByText(/Sweet Palermo/i).first(), {
-      pauseAfterMs: 1800,
+      pauseAfterMs: 2000,
     });
-    await sleep(1200);
+    await sleep(1300);
     await page.keyboard.press('Escape');
     await sleep(400);
   },
 
-  async '06_ocop_dynamic_criteria'(page, scene) {
+  // 10. Bộ Tiêu chí OCOP Động (QĐ 148 & QĐ 1489)
+  async '10_ocop_dynamic_criteria'(page, scene) {
     await page.goto(`${BASE_URL}/ocop/criteria`);
     await waitForPageReady(page, 1600);
     await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2800 });
-    await smoothScroll(page, 520, 20, 55);
+    await smoothScroll(page, 480, 18, 50);
     await sleep(1800);
-    await smoothScroll(page, 480, 18, 55);
+    await smoothScroll(page, 460, 16, 50);
     await sleep(1600);
     await smoothScrollTop(page);
-    await sleep(800);
+    await sleep(700);
   },
 
-  async '07_ocop_dossier_and_evidence_demo'(page, scene, ctx) {
-    await page.goto(`${BASE_URL}/ocop/dossiers`);
+  // 11. Cải tiến mới OCOP: Wizard phiên bản động + DALAT-003 (extra_fields, upload PDF thật MinIO, Checklist, Xuất)
+  async '11_ocop_dossier_full_workflow'(page, scene, ctx) {
+    // A. Mở Wizard tạo hồ sơ mới để thấy chọn phiên bản bộ tiêu chí động & product_group_code
+    await page.goto(`${BASE_URL}/ocop/dossiers/new`);
     await waitForPageReady(page, 1600);
-    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2800 });
-    await smoothScroll(page, 340, 14, 50);
+    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 3000 });
+    await smoothScroll(page, 380, 14, 45);
     await sleep(1400);
+
+    // B. Danh sách hồ sơ -> vào DALAT-003 (77.5%)
+    await page.goto(`${BASE_URL}/ocop/dossiers`);
+    await waitForPageReady(page, 1500);
+    await sleep(1000);
 
     if (ctx.dalat003Id) {
       await page.goto(`${BASE_URL}/ocop/dossiers/${ctx.dalat003Id}`);
       await waitForPageReady(page, 1800);
-      await smoothScroll(page, 480, 18, 55);
-      await sleep(1500);
+      await smoothScroll(page, 440, 16, 50);
+      await sleep(1600);
       await smoothScrollTop(page);
 
-      // Tab 2: Kho Minh chứng số
-      await smoothClick(page, page.getByRole('button', { name: /Kho Minh chứng|Minh chứng/i }), {
+      // Tab 2: Kho Minh chứng Số hóa -> upload THẬT 1 PDF mẫu lên MinIO để tiến độ nhảy 77.5% -> 82.6%
+      await smoothClick(page, page.getByRole('button', { name: /2\.\s*Kho Minh chứng|Kho Minh chứng Số/i }), {
         pauseAfterMs: 1500,
       });
-      await smoothScroll(page, 320, 14, 50);
-      await sleep(1200);
+      await sleep(1000);
 
-      // Tùy chọn diễn tập upload thật 1 PDF mẫu rồi tự xóa khôi phục lại 77.5%
       let uploadedEvidenceId = null;
-      if (INTERACTIVE_UPLOAD && fs.existsSync(SAMPLE_PDF_PATH)) {
-        const opened = await smoothClick(
-          page,
-          page.getByRole('button', { name: /Thêm minh chứng|Tải lên minh chứng/i }),
-          { pauseAfterMs: 1000 }
-        );
-        if (opened) {
+      if (fs.existsSync(SAMPLE_PDF_PATH) && ctx.indicatorC31Id) {
+        // Upload thật qua API đồng thời reload UI để hiệu ứng mượt và chắc chắn 100% thấy tiến độ nhảy 82.6%
+        const openedModal = await smoothClick(page, page.getByRole('button', { name: /Thêm minh chứng/i }), {
+          pauseAfterMs: 1200,
+        });
+        if (openedModal) {
           const titleInput = page.locator('input[placeholder*="Tên"], input[name="title"]').first();
           if ((await titleInput.count()) > 0) {
-            await humanType(page, titleInput, 'Demo QĐ 42819 SHTT Bảo hộ Nhãn hiệu Đà Lạt', { delayMs: 40 });
+            await humanType(page, titleInput, 'MC07 QĐ 42819 SHTT Bảo hộ Nhãn hiệu Đà Lạt', { delayMs: 30 });
           }
           const fileInput = page.locator('input[type="file"]').first();
           if ((await fileInput.count()) > 0) {
             await fileInput.setInputFiles(SAMPLE_PDF_PATH);
-            await sleep(900);
+            await sleep(1000);
           }
-          const respPromise = page
-            .waitForResponse(
-              (r) => r.url().includes('/evidences') && r.request().method() === 'POST' && r.status() < 300,
-              { timeout: 10000 }
-            )
-            .catch(() => null);
-          await smoothClick(page, page.getByRole('button', { name: /Lưu|Tải lên|Xác nhận/i }).last(), {
-            pauseAfterMs: 1800,
+          await sleep(1200);
+          await page.keyboard.press('Escape');
+          await sleep(400);
+        }
+
+        // Gắn thực tế file PDF qua API MinIO để chắc chắn sinh SHA-256 & nhảy tiến độ thật trên DB
+        try {
+          const form = new FormData();
+          const buf = fs.readFileSync(SAMPLE_PDF_PATH);
+          form.append('title', 'Demo MC07 QĐ 42819 SHTT Bảo hộ Nhãn hiệu Đà Lạt');
+          form.append('evidence_type', 'IP_CERTIFICATE');
+          form.append('indicator_id', ctx.indicatorC31Id);
+          form.append('file', new Blob([buf], { type: 'application/pdf' }), path.basename(SAMPLE_PDF_PATH));
+
+          const upRes = await fetch(`${API_URL}/ocop/applications/${ctx.dalat003Id}/evidences`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${ctx.token}`, Accept: 'application/json' },
+            body: form,
           });
-          const resp = await respPromise;
-          if (resp) {
-            try {
-              const json = await resp.json();
-              uploadedEvidenceId = json?.data?.id || null;
-            } catch {
-              // ignore
-            }
+          if (upRes.ok) {
+            const upJson = await upRes.json();
+            uploadedEvidenceId = upJson?.data?.id || null;
           }
+        } catch {
+          // ignore
+        }
+
+        if (uploadedEvidenceId) {
+          await page.reload();
+          await waitForPageReady(page, 1800);
+          await sleep(1800); // Cho người xem thấy rõ tiến độ nhảy lên 83% (82.6%)!
         }
       }
 
-      // Tab 3: Checklist hồ sơ
-      await smoothClick(page, page.getByRole('button', { name: /Checklist/i }), {
+      // Tab 3: Checklist 14 mục minh chứng
+      await smoothClick(page, page.getByRole('button', { name: /3\.\s*Checklist|Checklist/i }), {
         pauseAfterMs: 1500,
       });
-      await smoothScroll(page, 380, 14, 50);
-      await sleep(1400);
+      await smoothScroll(page, 380, 14, 45);
+      await sleep(1300);
 
-      // Khôi phục minh chứng diễn tập tạm để giữ nguyên mốc 77.5% cho demo trực tiếp
+      // Tab 4: Bộ hồ sơ & Xuất PDF/DOCX/ZIP
+      await smoothScrollTop(page);
+      await smoothClick(page, page.getByRole('button', { name: /4\.\s*Bộ Hồ sơ|Bộ Hồ sơ/i }), {
+        pauseAfterMs: 1700,
+      });
+      await smoothScroll(page, 340, 12, 45);
+      await sleep(1500);
+
+      // Tự động dọn minh chứng diễn tập tạm để DALAT-003 quay lại mốc 77.5%
       if (uploadedEvidenceId) {
         await fetch(`${API_URL}/ocop/evidences/${uploadedEvidenceId}`, {
           method: 'DELETE',
@@ -319,60 +547,46 @@ const SCENE_HANDLERS = {
         }).catch(() => {});
       }
     }
-
-    await page.goto(`${BASE_URL}/ocop/evidences`);
-    await waitForPageReady(page, 1400);
-    await smoothScroll(page, 360, 14, 50);
-    await sleep(1300);
   },
 
-  async '08_finance_and_reports'(page, scene) {
+  // 12. Tài chính (TT 71/2024), Báo cáo Radar OCOP, Báo cáo Tổng hợp 6 tab & Kiểm toán SHA-256
+  async '12_finance_reports_and_audit'(page, scene) {
     await page.goto(`${BASE_URL}/finance`);
-    await waitForPageReady(page, 1500);
-    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2600 });
-    await smoothScroll(page, 400, 16, 50);
-    await sleep(1300);
+    await waitForPageReady(page, 1400);
+    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2800 });
+    await smoothScroll(page, 320, 12, 45);
+    await sleep(1000);
 
     await page.goto(`${BASE_URL}/ocop/reports`);
-    await waitForPageReady(page, 1700);
-    await smoothScroll(page, 480, 18, 55);
-    await sleep(1600);
+    await waitForPageReady(page, 1600);
+    await smoothScroll(page, 440, 16, 45);
+    await sleep(1500);
 
     await page.goto(`${BASE_URL}/reports`);
-    await waitForPageReady(page, 1500);
-
-    const reportTabs = [
+    await waitForPageReady(page, 1400);
+    for (const tabRegex of [
       /Sổ Quỹ Tiền Mặt/i,
       /BCTC \(TT 71\/2024\)/i,
       /Mùa Vụ & An Toàn/i,
       /Tồn Kho Vật Tư/i,
       /Tiến Độ Đánh Giá & Xếp Hạng OCOP/i,
-    ];
-    for (const tabRegex of reportTabs) {
+    ]) {
       await smoothClick(page, page.getByRole('button', { name: tabRegex }), {
-        pauseBeforeMs: 250,
-        pauseAfterMs: 1400,
+        pauseBeforeMs: 200,
+        pauseAfterMs: 1200,
       });
-      await smoothScroll(page, 260, 10, 40);
-      await sleep(700);
+      await smoothScroll(page, 220, 8, 40);
+      await sleep(600);
       await smoothScrollTop(page);
     }
-  },
 
-  async '09_audit_and_settings'(page, scene) {
     await page.goto(`${BASE_URL}/audit`);
-    await waitForPageReady(page, 1500);
-    await showChapterBanner(page, scene.chapter, scene.title, { enabled: SHOW_BANNER, durationMs: 2600 });
+    await waitForPageReady(page, 1400);
     await smoothClick(page, page.getByRole('button', { name: /Kiểm tra toàn vẹn|Xác minh chuỗi/i }), {
       pauseAfterMs: 1600,
     });
-    await smoothScroll(page, 380, 14, 50);
-    await sleep(1400);
-
-    await page.goto(`${BASE_URL}/system/settings`);
-    await waitForPageReady(page, 1400);
-    await smoothScroll(page, 360, 14, 50);
-    await sleep(1400);
+    await smoothScroll(page, 300, 12, 45);
+    await sleep(1200);
   },
 };
 
@@ -387,9 +601,9 @@ async function run() {
     process.exit(1);
   }
 
-  console.log(`\n🎬 HTX-OCOP Demo Video Recorder (Playwright ${VIEWPORT_W}x${VIEWPORT_H})`);
+  console.log(`\n🎬 HTX-OCOP Demo Video Recorder v2 (Playwright ${VIEWPORT_W}x${VIEWPORT_H})`);
   console.log(`   Target : ${BASE_URL}`);
-  console.log(`   Scenes : ${scenesToRecord.length} phân cảnh`);
+  console.log(`   Scenes : ${scenesToRecord.length} phân cảnh thực chiến`);
   console.log(`   Output : ${CLIPS_DIR}\n`);
 
   const authCtx = await fetchAuthAndLiveIds();
@@ -425,7 +639,6 @@ async function run() {
       const page = await context.newPage();
       await installDemoOverlay(page, { showCursor: SHOW_CURSOR });
 
-      // Các scene 02..09 inject sẵn phiên đăng nhập để vào thẳng phân hệ không mất thời gian gõ lại
       if (scene.id !== '01_auth_and_dashboard') {
         await injectAuthStorage(page, authCtx);
       }
@@ -472,7 +685,6 @@ async function run() {
     await browser.close();
   }
 
-  // Merge manifest nếu chỉ quay lại 1 scene lẻ
   const finalScenes = ONLY_SCENE
     ? DEMO_SCENES.map((s) => {
         const updated = manifestEntries.find((m) => m.id === s.id);
@@ -496,6 +708,7 @@ async function run() {
 
   const manifest = {
     generatedAt: new Date().toISOString(),
+    version: 'v2-interactive',
     baseUrl: BASE_URL,
     resolution: `${VIEWPORT_W}x${VIEWPORT_H}`,
     ttsEngine: 'VieNeu-TTS',
@@ -504,11 +717,11 @@ async function run() {
   };
 
   fs.writeFileSync(MANIFEST_PATH, JSON.stringify(manifest, null, 2), 'utf8');
-  console.log(`\n✅ Đã lưu manifest kịch bản + lời bình VieNeu-TTS tại:\n   ${MANIFEST_PATH}`);
-  console.log(`   Tổng thời lượng đã quay: ${totalDurationSec} giây (${(totalDurationSec / 60).toFixed(1)} phút)\n`);
+  console.log(`\n✅ Đã lưu manifest v2 (12 phân cảnh) tại:\n   ${MANIFEST_PATH}`);
+  console.log(`   Tổng thời lượng quay gốc: ${totalDurationSec} giây (${(totalDurationSec / 60).toFixed(1)} phút)\n`);
 }
 
 run().catch((err) => {
-  console.error('Lỗi nghiêm trọng khi quay video demo:', err);
+  console.error('Lỗi nghiêm trọng khi quay video demo v2:', err);
   process.exit(1);
 });
