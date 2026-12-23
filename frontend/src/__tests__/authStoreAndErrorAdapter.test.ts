@@ -5,6 +5,7 @@ import {
   SYSTEM_ADMIN_FORBIDDEN_BUSINESS_PERMISSIONS,
 } from '../stores/authStore';
 import { parseApiError } from '../services/errorAdapter';
+import { resolveSafeRedirectPath } from '../features/auth/pages/LoginPage';
 import type { User } from '../types/auth';
 
 const makeUser = (overrides: Partial<User>): User => ({
@@ -94,5 +95,22 @@ describe('errorAdapter parseApiError (H13)', () => {
     expect(err.status).toBe(422);
     expect(err.code).toBe('VALIDATION_FAILED');
     expect(err.fieldErrors?.display_name).toContain('Tên hiển thị không hợp lệ');
+  });
+});
+
+describe('resolveSafeRedirectPath', () => {
+  it('preserves safe internal routes from query or router state', () => {
+    expect(resolveSafeRedirectPath('/reports?tab=ocop', null)).toBe('/reports?tab=ocop');
+    expect(resolveSafeRedirectPath(null, { pathname: '/ocop/dossiers', search: '?status=DRAFT' })).toBe(
+      '/ocop/dossiers?status=DRAFT'
+    );
+  });
+
+  it('rejects open redirects and auth loops back to /dashboard', () => {
+    expect(resolveSafeRedirectPath('https://evil.example', null)).toBe('/dashboard');
+    expect(resolveSafeRedirectPath('//evil.example/phish', null)).toBe('/dashboard');
+    expect(resolveSafeRedirectPath('/auth/login', null)).toBe('/dashboard');
+    expect(resolveSafeRedirectPath('/login', null)).toBe('/dashboard');
+    expect(resolveSafeRedirectPath(null, null)).toBe('/dashboard');
   });
 });

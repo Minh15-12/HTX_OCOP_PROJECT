@@ -130,13 +130,21 @@ apiClient.interceptors.response.use(
 
     if (error.response?.status === 401 && !isGuestAuthEndpoint) {
       tokenStorage.clearAll();
-      if (
-        !isRedirectingToLogin &&
-        typeof window !== 'undefined' &&
-        !window.location.pathname.startsWith('/auth/')
-      ) {
-        isRedirectingToLogin = true;
-        window.location.href = '/auth/login?reason=session_expired';
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('auth-user-updated'));
+        window.dispatchEvent(new CustomEvent('tenant-context-updated', { detail: null }));
+        if (!isRedirectingToLogin && !window.location.pathname.startsWith('/auth/')) {
+          isRedirectingToLogin = true;
+          const currentPath = `${window.location.pathname}${window.location.search}`;
+          const safeRedirect =
+            currentPath.startsWith('/') &&
+            !currentPath.startsWith('//') &&
+            !currentPath.startsWith('/auth/') &&
+            currentPath !== '/login'
+              ? `&redirect=${encodeURIComponent(currentPath)}`
+              : '';
+          window.location.href = `/auth/login?reason=session_expired${safeRedirect}`;
+        }
       }
     }
     const formattedError = parseApiError(error);
