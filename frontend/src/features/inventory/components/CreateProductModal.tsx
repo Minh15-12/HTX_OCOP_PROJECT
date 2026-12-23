@@ -1,8 +1,12 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Package, Award, QrCode, Sparkles, Image as ImageIcon, X, MapPin, AlertTriangle, CheckSquare, Square } from 'lucide-react';
 import { CreateProductPayload, OCOP_STANDARDS_CATEGORIES } from '@/services/productApi';
 import { FarmPlot, ProductionUnit } from '@/services/farmPlotApi';
 import { getVietnamDateString } from '@/utils/formatters';
+import { apiClient } from '@/services/apiClient';
+import { extractVersionList, selectIssuableVersions } from '@/features/ocop/utils/criteriaVersionSelection';
+import { findSubProductSet, normalizeProductGroupCode } from '@/features/ocop/utils/productGroupCode';
 
 /**
  * Thuật toán tính chữ số kiểm tra (check digit) GTIN-13 theo chuẩn GS1 Modulo 10
@@ -64,6 +68,27 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  const { data: versionsRes } = useQuery({
+    queryKey: ['ocop-criteria-versions-issuable'],
+    queryFn: async () => apiClient.get('/ocop/criteria-versions', { params: { per_page: 100 } }),
+    enabled: isOpen,
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const productGroupOptions = useMemo(() => {
+    const issuable = selectIssuableVersions(extractVersionList(versionsRes));
+    const map = new Map<string, { code: string; label: string }>();
+    issuable.forEach((v) => {
+      const code = normalizeProductGroupCode(v.product_group_code);
+      if (!code || map.has(code)) return;
+      const meta = findSubProductSet(code);
+      const name = meta?.name?.replace(/^Bộ sản phẩm:\s*/i, '') || v.name || v.version_code || code;
+      map.set(code, { code, label: `${code} — ${name}` });
+    });
+    return Array.from(map.values()).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+  }, [versionsRes]);
+
   if (!isOpen) return null;
 
   const handleDecisionDateChange = (val: string) => {
@@ -209,6 +234,9 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
                     {cat}
                   </option>
                 ))}
+                {form.category && !OCOP_STANDARDS_CATEGORIES.includes(form.category) && (
+                  <option value={form.category}>{form.category}</option>
+                )}
               </select>
             </div>
             <div>
@@ -221,6 +249,33 @@ export const CreateProductModal: React.FC<CreateProductModalProps> = ({
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold text-emerald-800"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block font-bold text-slate-700 mb-1">
+              Mã bộ sản phẩm OCOP liên kết (tự khớp khi lập hồ sơ)
+            </label>
+            <select
+              value={normalizeProductGroupCode(form.product_group_code) || ''}
+              onChange={(e) => setForm({ ...form, product_group_code: e.target.value || '' })}
+              className="w-full px-3 py-2 border border-slate-300 rounded-xl font-medium text-slate-900"
+            >
+              <option value="">-- Chưa gán bộ sản phẩm cụ thể --</option>
+              {productGroupOptions.map((opt) => (
+                <option key={opt.code} value={opt.code}>
+                  {opt.label}
+                </option>
+              ))}
+              {form.product_group_code &&
+                normalizeProductGroupCode(form.product_group_code) &&
+                !productGroupOptions.some(
+                  (opt) => opt.code === normalizeProductGroupCode(form.product_group_code)
+                ) && (
+                  <option value={normalizeProductGroupCode(form.product_group_code) || ''}>
+                    {normalizeProductGroupCode(form.product_group_code)}
+                  </option>
+                )}
+            </select>
           </div>
 
           {/* Nhóm 2: Quyết định công nhận sao (Chỉ hiển thị khi CERTIFIED) */}

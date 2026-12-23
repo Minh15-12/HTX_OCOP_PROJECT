@@ -8,6 +8,7 @@ import { DossierEvidencesTab } from '../components/DossierEvidencesTab';
 import { DossierPackageAndWorkflowTab } from '../components/DossierPackageAndWorkflowTab';
 import { DossierReadinessAlertsBanner } from '../components/dossier/DossierReadinessAlertsBanner';
 import { DossierChecklistTab } from '../components/dossier/DossierChecklistTab';
+import { DossierExtraFieldsSection } from '../components/dossier/DossierExtraFieldsSection';
 import { LiveEvidenceDocumentViewer } from '../components/evidences/LiveEvidenceDocumentViewer';
 import { AddEvidenceModal } from '../components/AddEvidenceModal';
 import { DossierDetailHeroHeader } from '../components/dossier/DossierDetailHeroHeader';
@@ -155,7 +156,15 @@ export const DossierDetailPage: React.FC = () => {
       </div>
 
       {vm.activeTab === 'self_eval' && (
-        <DossierSelfEvalTab
+        <div className="space-y-5">
+          <DossierExtraFieldsSection
+            dossierId={dossier.id}
+            schema={dossier.criteriaVersionDetail?.custom_fields_schema}
+            initialValues={dossier.extraFields}
+            isReadOnly={vm.isReadOnly}
+            onSaved={() => vm.queryClient.invalidateQueries({ queryKey: ['ocop-dossier', vm.id] })}
+          />
+          <DossierSelfEvalTab
           calculation={vm.calculation}
           criteriaGroups={vm.criteriaGroups}
           criteriaScores={vm.criteriaScores}
@@ -179,6 +188,7 @@ export const DossierDetailPage: React.FC = () => {
           isReadOnly={vm.isReadOnly}
           onSaveDraft={vm.handleSaveDraft}
         />
+        </div>
       )}
 
       {vm.activeTab === 'evidences' && (

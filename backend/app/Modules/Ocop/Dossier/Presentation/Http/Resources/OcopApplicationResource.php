@@ -63,6 +63,7 @@ class OcopApplicationResource extends JsonResource
             'commune_confirmed_at' => $this->commune_confirmed_at?->toIso8601String(),
             'commune_evidence_id' => $this->commune_evidence_id,
             'raw_material_info' => $this->raw_material_info,
+            'extra_fields' => is_array($this->extra_fields) ? (object) $this->extra_fields : null,
             'product_snapshot' => $this->product_snapshot,
             'star_rating' => $starRating,
             'total_self_assessment_score' => $totalScore ?? $readiness['self_assessment']['total_score'],

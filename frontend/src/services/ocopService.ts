@@ -39,6 +39,7 @@ export interface OcopDossierItem {
   criteriaFrameworkLabel?: string;
   criteriaMaxScore?: number;
   criteriaVersionDetail?: any;
+  extraFields?: Record<string, string | number | boolean | null> | null;
   mandatoryPassed?: boolean;
   rawMaterialInfo?: {
     location_text?: string | null;
@@ -194,6 +195,7 @@ export const mapApiOcopDossierToFrontend = (item: any, index: number = 0): OcopD
     criteriaFrameworkLabel: frameworkLabel,
     criteriaMaxScore: computedMaxScore,
     criteriaVersionDetail: rawVersion,
+    extraFields: item.extra_fields && typeof item.extra_fields === 'object' ? item.extra_fields : null,
     mandatoryPassed: item.mandatory_passed ?? true,
     rawMaterialInfo: item.raw_material_info ?? item.product_snapshot?.raw_material_info ?? null,
     productSnapshot: item.product_snapshot ?? null,

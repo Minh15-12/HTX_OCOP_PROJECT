@@ -83,7 +83,8 @@ export const ProductsPage: React.FC = () => {
   const [createForm, setCreateForm] = useState<CreateProductPayload>({
     product_code: `PRD-${Date.now().toString().slice(-4)}`,
     product_name: '',
-    category: 'Rau củ quả tươi cao cấp',
+    category: OCOP_STANDARDS_CATEGORIES[0],
+    product_group_code: '',
     specification: '',
     brand: activeCooperative?.legal_name || '',
     production_unit_id: '',
@@ -292,6 +293,7 @@ export const ProductsPage: React.FC = () => {
       product_code: prod.product_code,
       product_name: prod.product_name,
       category: prod.category,
+      product_group_code: prod.product_group_code || '',
       specification: normalizedSpec,
       brand: prod.brand || activeCooperative?.legal_name || '',
       puc_code: prod.puc_code || '',
@@ -400,7 +402,8 @@ export const ProductsPage: React.FC = () => {
               setCreateForm({
                 product_code: `PRD-${Date.now().toString().slice(-4)}`,
                 product_name: '',
-                category: 'Rau củ quả tươi cao cấp',
+                category: OCOP_STANDARDS_CATEGORIES[0],
+                product_group_code: '',
                 specification: '',
                 brand: activeCooperative?.legal_name || '',
                 production_unit_id: '',

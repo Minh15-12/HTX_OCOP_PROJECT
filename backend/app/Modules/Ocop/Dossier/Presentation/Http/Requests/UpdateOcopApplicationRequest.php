@@ -31,6 +31,8 @@ class UpdateOcopApplicationRequest extends FormRequest
             'raw_material_info.production_unit_ids' => ['nullable', 'array'],
             'raw_material_info.production_unit_ids.*' => ['uuid'],
             'raw_material_info.sync_to_product' => ['nullable', 'boolean'],
+            'extra_fields' => ['nullable', 'array', 'max:60'],
+            'extra_fields.*' => ['nullable'],
         ];
     }
 }

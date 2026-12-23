@@ -16,6 +16,7 @@ class UpdateProductRequest extends FormRequest
         return [
             'product_name' => ['sometimes', 'string', 'max:255'],
             'category' => ['sometimes', 'string', 'max:100'],
+            'product_group_code' => ['nullable', 'string', 'max:50'],
             'specification' => ['nullable'],
             'brand' => ['nullable', 'string', 'max:255'],
             'puc_code' => ['nullable', 'string', 'max:500'],

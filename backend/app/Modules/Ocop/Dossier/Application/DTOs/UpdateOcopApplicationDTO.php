@@ -15,7 +15,8 @@ class UpdateOcopApplicationDTO extends BaseDTO
         public readonly ?string $submissionDeadline = null,
         public readonly ?string $communeConfirmationStatus = null,
         public readonly ?string $communeEvidenceId = null,
-        public readonly ?array $rawMaterialInfo = null
+        public readonly ?array $rawMaterialInfo = null,
+        public readonly ?array $extraFields = null
     ) {}
 
     public static function fromArray(array $data): self
@@ -29,7 +30,8 @@ class UpdateOcopApplicationDTO extends BaseDTO
             submissionDeadline: isset($data['submission_deadline']) ? (string) $data['submission_deadline'] : null,
             communeConfirmationStatus: isset($data['commune_confirmation_status']) ? (string) $data['commune_confirmation_status'] : null,
             communeEvidenceId: isset($data['commune_evidence_id']) ? (string) $data['commune_evidence_id'] : null,
-            rawMaterialInfo: isset($data['raw_material_info']) && is_array($data['raw_material_info']) ? $data['raw_material_info'] : null
+            rawMaterialInfo: isset($data['raw_material_info']) && is_array($data['raw_material_info']) ? $data['raw_material_info'] : null,
+            extraFields: array_key_exists('extra_fields', $data) && is_array($data['extra_fields']) ? $data['extra_fields'] : null
         );
     }
 }

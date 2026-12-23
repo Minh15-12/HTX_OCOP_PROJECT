@@ -18,6 +18,7 @@ export interface ProductItem {
   product_code: string;
   product_name: string;
   category: string;
+  product_group_code?: string | null;
   specification?: string;
   brand?: string;
   puc_code?: string;
@@ -79,6 +80,7 @@ export interface CreateProductPayload {
   product_code: string;
   product_name: string;
   category: string;
+  product_group_code?: string | null;
   specification?: string;
   brand?: string;
   puc_code?: string;
@@ -138,6 +140,7 @@ const mapApiProductItem = (item: any): ProductItem => ({
   product_code: item.product_code || item.code || item.id,
   product_name: item.product_name || item.name || 'Sản phẩm OCOP',
   category: item.category || item.quality_information?.category || 'Nông sản OCOP',
+  product_group_code: item.product_group_code || null,
   specification:
     typeof item.specification === 'string'
       ? item.specification
@@ -204,6 +207,7 @@ export const productApi = {
       product_code: payload.product_code,
       product_name: payload.product_name,
       category: payload.category,
+      product_group_code: payload.product_group_code ? payload.product_group_code.trim() : null,
       specification: spec,
       brand: payload.brand || '',
       puc_code: payload.puc_code,
@@ -248,6 +252,9 @@ export const productApi = {
     const backendPayload: Record<string, any> = {
       ...(payload.product_name !== undefined ? { product_name: payload.product_name } : {}),
       ...(payload.category !== undefined ? { category: payload.category } : {}),
+      ...(payload.product_group_code !== undefined
+        ? { product_group_code: payload.product_group_code ? payload.product_group_code.trim() : null }
+        : {}),
       ...(spec !== undefined ? { specification: spec } : {}),
       ...(payload.brand !== undefined ? { brand: payload.brand } : {}),
       ...(payload.puc_code !== undefined ? { puc_code: payload.puc_code } : {}),

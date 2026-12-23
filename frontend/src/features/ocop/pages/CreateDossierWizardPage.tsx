@@ -98,6 +98,7 @@ export const CreateDossierWizardPage: React.FC = () => {
     selectedProductId: incomingProduct?.id || '',
     productName: incomingProduct?.product_name || '',
     productCode: incomingProduct?.product_code || '',
+    productGroupCode: incomingProduct?.product_group_code || '',
     category: incomingProduct?.category || 'Thực phẩm (Rau củ quả, lương thực, thịt trứng, thủy sản, đồ ăn nhanh)',
     subCategory: incomingProduct?.specification?.sub_category || incomingProduct?.sub_category || 'Rau, củ, quả, hạt tươi',
     rawLocation: incomingProduct?.puc_code || incomingProduct?.farm_plot_name || '',
@@ -135,8 +136,10 @@ export const CreateDossierWizardPage: React.FC = () => {
   const noIssuableVersion = !versionsLoading && !versionsError && issuableVersions.length === 0;
   const selectedVersion = issuableVersions.find((v) => v.id === selectedVersionId);
   const inferredProductGroupCode = useMemo(
-    () => inferProductGroupCodeFromText(formData.subCategory),
-    [formData.subCategory]
+    () =>
+      normalizeProductGroupCode(formData.productGroupCode) ||
+      inferProductGroupCodeFromText(formData.subCategory),
+    [formData.productGroupCode, formData.subCategory]
   );
   const selectedVersionGroupCode = useMemo(
     () => normalizeProductGroupCode(selectedVersion?.product_group_code),
@@ -585,6 +588,7 @@ export const CreateDossierWizardPage: React.FC = () => {
           <WizardProductStep
             formData={formData}
             setFormData={setFormData}
+            issuableVersions={issuableVersions}
             onNext={() => setCurrentStep(3)}
             onBack={() => setCurrentStep(1)}
           />

@@ -27,6 +27,8 @@ import { FarmPlotMultiSelectModal } from './FarmPlotMultiSelectModal';
 import { ProductQuickPickerModal } from './ProductQuickPickerModal';
 import { ProductItem, productApi } from '@/services/productApi';
 import { fetchAllPlots, FarmPlot } from '@/services/farmPlotApi';
+import type { CriteriaVersionLite } from '../../utils/criteriaVersionSelection';
+import { inferProductGroupCodeFromText, normalizeProductGroupCode, toSubSetId } from '../../utils/productGroupCode';
 
 function summarizeSelectedPlots(matchedPlots: FarmPlot[]) {
   if (matchedPlots.length === 0) return null;
@@ -60,6 +62,7 @@ function summarizeSelectedPlots(matchedPlots: FarmPlot[]) {
 interface WizardProductStepProps {
   formData: WizardFormData;
   setFormData: React.Dispatch<React.SetStateAction<WizardFormData>>;
+  issuableVersions?: CriteriaVersionLite[];
   onNext: () => void;
   onBack: () => void;
 }
@@ -67,6 +70,7 @@ interface WizardProductStepProps {
 export const WizardProductStep: React.FC<WizardProductStepProps> = ({
   formData,
   setFormData,
+  issuableVersions = [],
   onNext,
   onBack,
 }) => {
@@ -82,10 +86,23 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
     staleTime: 5 * 60 * 1000,
   });
 
-  // Tìm nhóm ngành và bộ sản phẩm tương ứng trong 26 bộ
+  // Tìm nhóm ngành và bộ sản phẩm tương ứng trong danh mục + các bộ động từ DB
   const { group: selectedGroup, set: selectedSet, availableSets } = useMemo(() => {
     return findOcopCategoryMeta(formData.category, formData.subCategory);
   }, [formData.category, formData.subCategory]);
+
+  const dynamicExtraSets = useMemo(() => {
+    const knownCodes = new Set(
+      OCOP_6_NHOM_NGANH_HANG.flatMap((g) => g.sets.map((s) => `SP${String(s.setNumber).padStart(2, '0')}`))
+    );
+    const map = new Map<string, { code: string; name: string }>();
+    issuableVersions.forEach((v) => {
+      const code = normalizeProductGroupCode(v.product_group_code);
+      if (!code || knownCodes.has(code) || map.has(code)) return;
+      map.set(code, { code, name: v.name || v.version_code || code });
+    });
+    return Array.from(map.values()).sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
+  }, [issuableVersions]);
 
   const handleCategoryChange = (catName: string) => {
     const meta = findOcopCategoryMeta(catName);
@@ -94,13 +111,24 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
       ...prev,
       category: catName,
       subCategory: firstSet,
+      productGroupCode: inferProductGroupCodeFromText(firstSet) || '',
     }));
   };
 
-  const handleSubCategoryChange = (setName: string) => {
+  const handleSubCategoryChange = (val: string) => {
+    const dynamicMatch = dynamicExtraSets.find((d) => d.code === val);
+    if (dynamicMatch) {
+      setFormData((prev) => ({
+        ...prev,
+        subCategory: dynamicMatch.name,
+        productGroupCode: dynamicMatch.code,
+      }));
+      return;
+    }
     setFormData((prev) => ({
       ...prev,
-      subCategory: setName,
+      subCategory: val,
+      productGroupCode: inferProductGroupCodeFromText(val) || '',
     }));
   };
 
@@ -176,7 +204,20 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
 
   const handleProductSelected = (product: ProductItem) => {
     const meta = findOcopCategoryMeta(product.category);
-    const firstSet = meta.availableSets[0]?.name || '';
+    const normalizedProdCode = normalizeProductGroupCode(product.product_group_code);
+    const matchedStaticSet = normalizedProdCode
+      ? OCOP_6_NHOM_NGANH_HANG.flatMap((g) => g.sets).find(
+          (s) => `sp-${String(s.setNumber).padStart(2, '0')}` === toSubSetId(normalizedProdCode)
+        )
+      : undefined;
+    const matchedDynamicSet = normalizedProdCode
+      ? dynamicExtraSets.find((d) => d.code === normalizedProdCode)
+      : undefined;
+    const resolvedSubCategory =
+      matchedStaticSet?.name || matchedDynamicSet?.name || meta.availableSets[0]?.name || '';
+    const resolvedCategory = matchedStaticSet
+      ? OCOP_6_NHOM_NGANH_HANG.find((g) => g.code === matchedStaticSet.groupCode)?.name || product.category
+      : product.category;
 
     const packaging =
       typeof product.specification === 'string'
@@ -210,8 +251,9 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
       selectedProductId: product.id,
       productName: product.product_name,
       productCode: product.product_code,
-      category: product.category,
-      subCategory: firstSet,
+      productGroupCode: normalizedProdCode || inferProductGroupCodeFromText(resolvedSubCategory) || '',
+      category: resolvedCategory,
+      subCategory: resolvedSubCategory,
       rawLocation:
         plotSummary?.locationText ||
         product.puc_code ||
@@ -374,23 +416,27 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
               </select>
             </div>
 
-            {/* Dropdown 26 Bộ tiêu chí chuyên biệt */}
+            {/* Dropdown Bộ tiêu chí chuyên biệt (động theo DB + danh mục QĐ 148) */}
             <div className="md:col-span-2">
               <label className="block text-slate-700 font-bold mb-1 flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5 text-emerald-600" />
-                  Bộ tiêu chí sản phẩm (26 bộ chuyên biệt theo QĐ 148/QĐ-TTg) *
+                  Bộ tiêu chí sản phẩm (động theo các phiên bản đã phát hành) *
                 </span>
-                {selectedSet && (
+                {(formData.productGroupCode || selectedSet) && (
                   <span className="text-[10.5px] font-mono font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                    Bộ thứ {selectedSet.setNumber}/26 ({selectedSet.id})
+                    Mã bộ: {normalizeProductGroupCode(formData.productGroupCode) || `SP${String(selectedSet?.setNumber ?? 0).padStart(2, '0')}`}
                   </span>
                 )}
               </label>
               <select
-                value={formData.subCategory || ''}
+                value={
+                  dynamicExtraSets.some((d) => d.code === normalizeProductGroupCode(formData.productGroupCode))
+                    ? normalizeProductGroupCode(formData.productGroupCode) || ''
+                    : formData.subCategory || ''
+                }
                 onChange={(e) => handleSubCategoryChange(e.target.value)}
-                disabled={!formData.category}
+                disabled={!formData.category && dynamicExtraSets.length === 0}
                 className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-xl text-emerald-900 font-bold focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
               >
                 <option value="">
@@ -400,9 +446,18 @@ export const WizardProductStep: React.FC<WizardProductStepProps> = ({
                 </option>
                 {availableSets.map((s) => (
                   <option key={s.id} value={s.name}>
-                    Bộ {s.setNumber.toString().padStart(2, '0')}: {s.name}
+                    SP{s.setNumber.toString().padStart(2, '0')}: {s.name}
                   </option>
                 ))}
+                {dynamicExtraSets.length > 0 && (
+                  <optgroup label="Bộ tiêu chí mở rộng từ CSDL">
+                    {dynamicExtraSets.map((d) => (
+                      <option key={d.code} value={d.code}>
+                        {d.code}: {d.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
 
               {/* Chi tiết hướng dẫn bộ sản phẩm theo QĐ 148 */}

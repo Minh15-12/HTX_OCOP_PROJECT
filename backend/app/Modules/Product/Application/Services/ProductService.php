@@ -13,6 +13,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\LotModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Audit\Application\Services\AuditService;
 use Modules\Cooperative\Application\Services\TenantContext;
+use Modules\Ocop\Criteria\Domain\Support\ProductGroupCode;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 use Modules\Product\Application\DTOs\AttachProductLotDTO;
 use Modules\Product\Application\DTOs\CreateProductDTO;
@@ -43,6 +44,13 @@ class ProductService
 
         if (!empty($filters['status'])) {
             $query->where('status', $filters['status']);
+        }
+
+        if (!empty($filters['product_group_code'])) {
+            $variants = ProductGroupCode::variants((string) $filters['product_group_code']);
+            if (!empty($variants)) {
+                $query->whereIn('product_group_code', $variants);
+            }
         }
 
         if (!empty($filters['ocop_status'])) {
@@ -150,6 +158,7 @@ class ProductService
             'product_code' => $domainEntity->productCode,
             'product_name' => $domainEntity->productName,
             'category' => $domainEntity->category,
+            'product_group_code' => ProductGroupCode::normalize($dto->productGroupCode),
             'specification' => $domainEntity->specification,
             'brand' => $domainEntity->brand,
             'puc_code' => $origin['puc_code'],
@@ -191,6 +200,9 @@ class ProductService
         }
         if ($dto->category !== null) {
             $updates['category'] = $dto->category;
+        }
+        if ($dto->hasProductGroupCode) {
+            $updates['product_group_code'] = ProductGroupCode::normalize($dto->productGroupCode);
         }
         if ($dto->specification !== null) {
             $updates['specification'] = $dto->specification;

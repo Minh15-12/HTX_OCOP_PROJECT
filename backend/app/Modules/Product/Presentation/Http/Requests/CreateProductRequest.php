@@ -17,6 +17,7 @@ class CreateProductRequest extends FormRequest
             'product_code' => ['required', 'string', 'max:50'],
             'product_name' => ['required', 'string', 'max:255'],
             'category' => ['required', 'string', 'max:100'],
+            'product_group_code' => ['nullable', 'string', 'max:50'],
             'specification' => ['nullable'],
             'brand' => ['nullable', 'string', 'max:255'],
             'puc_code' => ['nullable', 'string', 'max:500'],

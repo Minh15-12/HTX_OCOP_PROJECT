@@ -183,6 +183,7 @@ class OcopApplicationService
                 'subject_snapshot' => $subjectSnapshot,
                 'product_snapshot' => $productSnapshot,
                 'raw_material_info' => $rawMaterialNormalized,
+                'extra_fields' => $dto->extraFields !== null ? $this->sanitizeExtraFields($dto->extraFields) : null,
                 'checklist_state' => OcopReadinessService::defaultChecklistState(),
             ]);
 
@@ -301,6 +302,11 @@ class OcopApplicationService
                     }
                     $lockedApp->product->update($prodUpdates);
                 }
+            }
+
+            if ($dto->extraFields !== null) {
+                $existingExtra = is_array($lockedApp->extra_fields) ? $lockedApp->extra_fields : [];
+                $updates['extra_fields'] = array_merge($existingExtra, $this->sanitizeExtraFields($dto->extraFields));
             }
 
             if (!empty($updates)) {
@@ -657,6 +663,27 @@ class OcopApplicationService
         );
 
         return $this->getApplicationById($id);
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, scalar|null>
+     */
+    private function sanitizeExtraFields(array $input): array
+    {
+        $clean = [];
+        foreach ($input as $key => $value) {
+            if (!is_string($key) || !preg_match('/^[a-zA-Z0-9_]{1,60}$/', $key)) {
+                continue;
+            }
+            if ($value === null || is_bool($value) || is_int($value) || is_float($value)) {
+                $clean[$key] = $value;
+            } elseif (is_string($value)) {
+                $clean[$key] = mb_substr(trim($value), 0, 2000);
+            }
+        }
+
+        return $clean;
     }
 
     private function assertEvidenceBelongsToCooperative(string $evidenceId, string $cooperativeId): void

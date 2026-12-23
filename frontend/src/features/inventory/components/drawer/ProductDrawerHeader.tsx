@@ -81,10 +81,18 @@ export const ProductDrawerHeader: React.FC<ProductDrawerHeaderProps> = ({
             </div>
           )}
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="font-mono text-xs font-bold text-emerald-300 bg-emerald-900/60 px-2 py-0.5 rounded border border-emerald-500/30">
                 {product.product_code}
               </span>
+              {product.product_group_code && (
+                <span
+                  className="font-mono text-[11px] font-bold text-sky-200 bg-sky-900/60 px-2 py-0.5 rounded border border-sky-400/40"
+                  title={`Bộ sản phẩm OCOP: ${product.product_group_code}`}
+                >
+                  {product.product_group_code}
+                </span>
+              )}
               {renderStatusBadge()}
             </div>
             <h2 className="text-lg font-black tracking-tight text-white mt-1">

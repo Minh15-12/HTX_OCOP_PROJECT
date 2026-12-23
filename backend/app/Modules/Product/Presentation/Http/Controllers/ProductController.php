@@ -27,7 +27,7 @@ class ProductController extends BaseController
             return ApiResponse::error('FORBIDDEN', 'Bạn không có quyền xem danh mục sản phẩm', status: 403);
         }
 
-        $filters = $request->only(['category', 'status', 'search']);
+        $filters = $request->only(['category', 'product_group_code', 'status', 'ocop_status', 'search']);
         $perPage = (int) $request->input('per_page', 15);
         $sort = (string) $request->input('sort', '-created_at');
 
@@ -74,6 +74,7 @@ class ProductController extends BaseController
             productCode: $request->input('product_code'),
             productName: $request->input('product_name'),
             category: $request->input('category'),
+            productGroupCode: $request->input('product_group_code'),
             specification: $spec,
             brand: $request->input('brand'),
             pucCode: $request->input('puc_code'),
@@ -116,6 +117,7 @@ class ProductController extends BaseController
         $dto = new UpdateProductDTO(
             productName: $request->input('product_name'),
             category: $request->input('category'),
+            productGroupCode: $request->input('product_group_code'),
             specification: $spec,
             brand: $request->input('brand'),
             pucCode: $request->input('puc_code'),
@@ -136,7 +138,8 @@ class ProductController extends BaseController
             hasProductionUnitId: $request->exists('production_unit_id'),
             hasProductionUnitIds: $request->exists('production_unit_ids'),
             hasFarmPlotId: $request->exists('farm_plot_id'),
-            hasFarmPlotIds: $request->exists('farm_plot_ids')
+            hasFarmPlotIds: $request->exists('farm_plot_ids'),
+            hasProductGroupCode: $request->exists('product_group_code')
         );
 
         $product = $this->productService->updateProduct($id, $dto);

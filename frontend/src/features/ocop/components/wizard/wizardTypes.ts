@@ -52,6 +52,7 @@ export interface WizardFormData {
   submitImmediately?: boolean;
   productName: string;
   productCode: string;
+  productGroupCode?: string;
   category: string;
   subCategory?: string;
   rawLocation: string;

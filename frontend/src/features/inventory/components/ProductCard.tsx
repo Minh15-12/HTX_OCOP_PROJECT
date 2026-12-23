@@ -86,10 +86,20 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     >
       <div>
         {/* Header Card: Mã SKU & Trạng thái OCOP */}
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-mono font-black text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
-            {product.product_code}
-          </span>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-mono font-black text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md">
+              {product.product_code}
+            </span>
+            {product.product_group_code && (
+              <span
+                className="text-[10px] font-mono font-bold text-sky-800 bg-sky-50 border border-sky-200 px-1.5 py-0.5 rounded-md"
+                title={`Bộ sản phẩm OCOP: ${product.product_group_code}`}
+              >
+                {product.product_group_code}
+              </span>
+            )}
+          </div>
           {renderStatusBadge()}
         </div>
 

@@ -25,6 +25,7 @@ class ProductModel extends Model
         'product_code',
         'product_name',
         'category',
+        'product_group_code',
         'specification',
         'brand',
         'puc_code',
