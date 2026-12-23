@@ -7,8 +7,9 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci && npm install -D @rollup/rollup-linux-x64-musl
 
-# Copy source code and build
+# Copy source code and build (force same-origin API path behind Nginx proxy)
 COPY . .
+ENV VITE_API_BASE_URL=/api/v1
 RUN npm run build
 
 # Production stage
@@ -28,7 +29,7 @@ RUN echo 'server { \
     add_header X-Content-Type-Options "nosniff" always; \
     add_header Referrer-Policy "strict-origin-when-cross-origin" always; \
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=(self)" always; \
-    add_header Content-Security-Policy "default-src '\''self'\''; script-src '\''self'\'' '\''unsafe-inline'\''; style-src '\''self'\'' '\''unsafe-inline'\''; img-src '\''self'\'' data: blob: https:; font-src '\''self'\'' data:; connect-src '\''self'\'' https:; frame-ancestors '\''self'\'';" always; \
+    add_header Content-Security-Policy "default-src '\''self'\''; script-src '\''self'\'' '\''unsafe-inline'\''; style-src '\''self'\'' '\''unsafe-inline'\'' https://fonts.googleapis.com; img-src '\''self'\'' data: blob: https:; font-src '\''self'\'' data: https://fonts.gstatic.com; connect-src '\''self'\'' https:; frame-ancestors '\''self'\'';" always; \
     location /api/ { \
         proxy_pass http://backend:8000/api/; \
         proxy_read_timeout 180s; \
