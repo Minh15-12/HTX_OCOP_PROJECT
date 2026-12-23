@@ -42,7 +42,7 @@ export const MembersEquityReportTab: React.FC<MembersEquityReportTabProps> = ({
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   const expectedTotalMembers = metrics?.totalMembers ?? members.length;
-  const isTruncatedList = expectedTotalMembers > members.length;
+  const isTruncatedList = !isLoading && expectedTotalMembers > members.length;
 
   const totalCommitted = members.reduce((sum, m) => sum + (m.committed_capital || 0), 0);
   const totalContributed = metrics?.members?.total_capital_contribution ?? members.reduce((sum, m) => sum + (m.contributed_capital || 0), 0);

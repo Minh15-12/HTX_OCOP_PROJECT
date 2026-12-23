@@ -252,7 +252,8 @@ export const ReportsPage: React.FC = () => {
       </div>
 
       {/* Navigation Tabs Bar (filtered by role permissions) */}
-      <div className="flex border-b border-slate-200 bg-white rounded-t-2xl px-4 pt-2 overflow-x-auto scrollbar-none">
+      {allowedTabs.length > 0 && (
+        <div className="flex flex-wrap gap-x-1 gap-y-1 border-b border-slate-200 bg-white rounded-t-2xl px-3 pt-2">
         {canReadMembers && (
           <button
             type="button"
@@ -357,7 +358,8 @@ export const ReportsPage: React.FC = () => {
             </span>
           </button>
         )}
-      </div>
+        </div>
+      )}
 
       {/* Forbidden state when user holds no report tab permissions */}
       {allowedTabs.length === 0 && (
