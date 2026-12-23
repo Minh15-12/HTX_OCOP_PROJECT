@@ -213,11 +213,15 @@ export const DashboardPage: React.FC = () => {
     statuses.reduce((acc, s) => acc + Number(ocopStatusMap?.[s] ?? 0), 0);
 
   const ocopDraftCount = ocopStatusMap
-    ? sumStatuses(['DRAFT', 'READY_FOR_SUBMISSION'])
-    : ocopApplications.filter((a: any) => ['DRAFT', 'READY_FOR_SUBMISSION'].includes(a.status)).length;
+    ? sumStatuses(['DRAFT', 'SELF_EVALUATING', 'SELF_ASSESSING', 'READY_FOR_SUBMISSION', 'NEED_REVISION'])
+    : ocopApplications.filter((a: any) =>
+        ['DRAFT', 'SELF_EVALUATING', 'SELF_ASSESSING', 'READY_FOR_SUBMISSION', 'NEED_REVISION'].includes(a.status)
+      ).length;
   const ocopEvaluatingCount = ocopStatusMap
-    ? sumStatuses(['SUBMITTED', 'IN_REVIEW', 'EVALUATED'])
-    : ocopApplications.filter((a: any) => ['SUBMITTED', 'IN_REVIEW', 'EVALUATED'].includes(a.status)).length;
+    ? sumStatuses(['SUBMITTED', 'IN_REVIEW', 'IN_EVALUATION', 'EVALUATED'])
+    : ocopApplications.filter((a: any) =>
+        ['SUBMITTED', 'IN_REVIEW', 'IN_EVALUATION', 'EVALUATED'].includes(a.status)
+      ).length;
   const ocopCertifiedCount = ocopStatusMap
     ? sumStatuses(['APPROVED', 'CERTIFIED'])
     : ocopApplications.filter((a: any) => ['APPROVED', 'CERTIFIED'].includes(a.status)).length;
@@ -380,7 +384,7 @@ export const DashboardPage: React.FC = () => {
     );
     const lowStockItems = materials.filter((m) => m.stockQty < m.minSafetyStock);
     const draftOcopApps = ocopApplications.filter((a: any) =>
-      ['DRAFT', 'READY_FOR_SUBMISSION'].includes(a.status)
+      ['DRAFT', 'SELF_EVALUATING', 'SELF_ASSESSING', 'READY_FOR_SUBMISSION', 'NEED_REVISION'].includes(a.status)
     );
 
     const liveTasks = deriveActionableTasks({

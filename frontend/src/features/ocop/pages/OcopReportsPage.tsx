@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
-  BarChart3, Download, Calendar, Filter, Star, CheckCircle2, FileText, Award, 
+  Download, Star, CheckCircle2, FileText, Award, 
   TrendingUp, RefreshCw, Eye, DollarSign, FileSpreadsheet, ShieldCheck,
-  AlertTriangle, Printer, Clock, Sparkles, ChevronRight, Info
+  AlertTriangle, Printer, Clock, Sparkles, ChevronRight, Loader2
 } from 'lucide-react';
 import { 
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, 
@@ -16,6 +16,7 @@ import { reportApi, OcopAnalyticsData } from '@/services/reportApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useToast } from '@/components/ui/ToastNotification';
 import { exportToExcel } from '@/utils/exportUtils';
+import { exportPdfFromElement } from '@/utils/pdfExportUtils';
 import { getVietnamDateString } from '@/utils/formatters';
 
 export const OcopReportsPage: React.FC = () => {
@@ -27,11 +28,14 @@ export const OcopReportsPage: React.FC = () => {
   const [selectedDossierForDoc, setSelectedDossierForDoc] = useState<any>(null);
   const [filterStar, setFilterStar] = useState<string>('ALL');
   const [selectedCriteriaVersionId, setSelectedCriteriaVersionId] = useState<string>('');
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const reportBodyRef = useRef<HTMLDivElement>(null);
 
   // 1. Fetch Real OCOP Strategic Analytics (cô lập theo phiên bản bộ tiêu chí)
   const { 
     data: analytics, 
-    isLoading: loadingAnalytics, 
+    isLoading: loadingAnalytics,
+    isError: errorAnalytics,
     refetch: refetchAnalytics 
   } = useQuery<OcopAnalyticsData>({
     queryKey: ['ocopAnalytics', selectedCriteriaVersionId],
@@ -42,6 +46,7 @@ export const OcopReportsPage: React.FC = () => {
   const { 
     data: realDossiers = [], 
     isLoading: loadingDossiers,
+    isError: errorDossiers,
     refetch: refetchDossiers
   } = useQuery<OcopDossierItem[]>({
     queryKey: ['ocop-dossiers-for-reports'],
@@ -107,12 +112,53 @@ export const OcopReportsPage: React.FC = () => {
   const coopName = activeCooperative?.legal_name || analytics?.cooperative_name || 'Hợp tác xã';
   const metrics = analytics?.summary_metrics;
   const radarData = analytics?.radar_pillars || [];
+  const radarMaxDomain = Math.max(40, ...radarData.map((p) => Number(p.maxScore || p.fullMark || 0)));
   const starDist = analytics?.star_distribution || [];
   const gapAnalysis = analytics?.gap_analysis || [];
   const certLifecycle = analytics?.certification_lifecycle;
+  const isPageLoading = loadingAnalytics || loadingDossiers;
+  const hasPageError = errorAnalytics || errorDossiers;
+
+  const handleExportPdf = async () => {
+    if (!reportBodyRef.current || isExportingPdf) return;
+    try {
+      setIsExportingPdf(true);
+      await exportPdfFromElement(
+        reportBodyRef.current,
+        `bao_cao_phan_tich_ocop_${getVietnamDateString()}`,
+        { orientation: 'landscape' }
+      );
+      showToast('Xuất báo cáo phân tích OCOP PDF thành công!', 'success');
+    } catch {
+      showToast('Không thể xuất file PDF. Vui lòng thử lại hoặc dùng nút In trực tiếp.', 'error');
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
 
   return (
-    <div className="space-y-6 pb-20 animate-fade-in text-slate-800">
+    <div ref={reportBodyRef} className="space-y-6 pb-20 animate-fade-in text-slate-800">
+      {hasPageError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 print:hidden"
+        >
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>Không thể tải đầy đủ dữ liệu phân tích OCOP từ máy chủ. Vui lòng thử lại.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              refetchAnalytics();
+              refetchDossiers();
+            }}
+            className="px-3 py-1 bg-white border border-rose-300 text-rose-700 font-bold rounded-lg hover:bg-rose-100 cursor-pointer"
+          >
+            Thử lại
+          </button>
+        </div>
+      )}
       {/* 1. Dynamic Page Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-xs">
         <div>
@@ -173,11 +219,32 @@ export const OcopReportsPage: React.FC = () => {
           <button
             type="button"
             onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer active:scale-95"
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer active:scale-95 print:hidden"
             title="Tải bảng tính Excel đối soát số liệu"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
             <span>Xuất Excel</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportPdf}
+            disabled={isExportingPdf}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-50 print:hidden"
+            title="Tải file PDF báo cáo phân tích"
+          >
+            {isExportingPdf ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+            <span>Tải PDF</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer print:hidden"
+            title="In trực tiếp"
+          >
+            <Printer className="w-4 h-4 text-slate-600" />
+            <span>In</span>
           </button>
 
           <button
@@ -189,9 +256,9 @@ export const OcopReportsPage: React.FC = () => {
                 showToast('Chưa có hồ sơ OCOP nào được tạo.', 'warning');
               }
             }}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs transition-all cursor-pointer active:scale-98"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-xs rounded-xl shadow-xs transition-all cursor-pointer active:scale-98 print:hidden"
           >
-            <Download className="w-4 h-4" /> Xuất Biểu mẫu A4 (QĐ 148)
+            <Download className="w-4 h-4" /> Biểu mẫu A4 (QĐ 148/1489)
           </button>
         </div>
       </div>
@@ -278,11 +345,15 @@ export const OcopReportsPage: React.FC = () => {
           <div className="flex items-center justify-between border-b border-slate-100 pb-2">
             <div>
               <h3 className="font-extrabold text-slate-900 text-xs uppercase tracking-wider">
-                Đánh giá 3 Trụ cột QĐ 148
+                Đánh giá theo nhóm tiêu chí ({radarData.length || 3} trụ cột)
               </h3>
-              <p className="text-[10px] text-slate-500">Phần A (40đ) • Phần B (25đ) • Phần C (35đ)</p>
+              <p className="text-[10px] text-slate-500">
+                {radarData.length > 0
+                  ? radarData.map((p) => `${p.subject.replace(/\s*\(.*\)/, '')} (${p.maxScore}đ)`).join(' • ')
+                  : 'Theo bộ tiêu chí phiên bản đang chọn'}
+              </p>
             </div>
-            <span className="pill-badge pill-green text-[10px]">Dữ liệu thật</span>
+            <span className="pill-badge pill-green text-[10px]">{isPageLoading ? 'Đang tải...' : 'Dữ liệu thật'}</span>
           </div>
 
           <div className="h-60">
@@ -290,7 +361,7 @@ export const OcopReportsPage: React.FC = () => {
               <RadarChart cx="50%" cy="50%" outerRadius="68%" data={radarData}>
                 <PolarGrid stroke="#e2e8f0" />
                 <PolarAngleAxis dataKey="subject" tick={{ fontSize: 9.5, fontWeight: 700 }} />
-                <PolarRadiusAxis angle={30} domain={[0, 40]} tick={{ fontSize: 8.5 }} />
+                <PolarRadiusAxis angle={30} domain={[0, radarMaxDomain]} tick={{ fontSize: 8.5 }} />
                 <Radar 
                   name="Điểm tự chấm HTX" 
                   dataKey="score" 
@@ -356,7 +427,7 @@ export const OcopReportsPage: React.FC = () => {
             <div className="flex justify-between">
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-sky-600" />
-                3 sao (Đạt chuẩn cơ sở/tỉnh):
+                3 sao (Cấp Tỉnh - QĐ 1489):
               </span>
               <span className="font-mono text-sky-800">{starDist.find((s: any) => String(s.star).includes('3'))?.count ?? 0} sản phẩm</span>
             </div>
@@ -473,7 +544,7 @@ export const OcopReportsPage: React.FC = () => {
                   </tr>
                 ) : (
                   filteredDossiers.map((d, index) => {
-                    const isCert = d.status === 'APPROVED' || d.status === 'CERTIFIED';
+                    const maxScore = d.criteriaMaxScore || 100;
                     return (
                       <tr key={d.id} className="hover:bg-slate-50/80 transition-colors">
                         <td className="py-3 px-3 font-mono text-slate-400">{index + 1}</td>
@@ -485,7 +556,7 @@ export const OcopReportsPage: React.FC = () => {
                             {d.productName}
                           </div>
                           <div className="text-[10px] text-slate-500">
-                            {d.productCategory} • Quy chuẩn VietGAP
+                            {d.productCategory} • {d.criteriaVersionCode || d.criteriaVersion || 'OCOP'}
                           </div>
                         </td>
                         <td className="py-3 px-3">
@@ -498,7 +569,7 @@ export const OcopReportsPage: React.FC = () => {
                           <span className="font-mono font-black text-emerald-900 text-sm">
                             {d.totalScore > 0 ? d.totalScore : '—'}
                           </span>
-                          <span className="text-[10px] text-slate-400 block">/100đ</span>
+                          <span className="text-[10px] text-slate-400 block">/{maxScore}đ</span>
                         </td>
                         <td className="py-3 px-3">
                           <span className={`pill-badge pill-${d.statusColor} text-[10px]`}>
@@ -522,7 +593,7 @@ export const OcopReportsPage: React.FC = () => {
                                 setIsDocModalOpen(true);
                               }}
                               className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-600 hover:text-emerald-800 transition-colors"
-                              title="Xuất Biểu mẫu QĐ 148"
+                              title="Xuất Biểu mẫu QĐ 148/1489"
                             >
                               <FileText className="w-4 h-4" />
                             </button>
@@ -555,7 +626,9 @@ export const OcopReportsPage: React.FC = () => {
                   .sort((a, b) => (b.totalScore || 0) - (a.totalScore || 0))
                   .slice(0, 4)
                   .map((d, idx) => {
-                    const score = Math.min(100, Math.max(0, Number(d.totalScore || 0)));
+                    const maxScore = d.criteriaMaxScore || 100;
+                    const score = Math.min(maxScore, Math.max(0, Number(d.totalScore || 0)));
+                    const pct = maxScore > 0 ? Math.min(100, Math.round((score / maxScore) * 100)) : 0;
                     return (
                       <div key={d.id} className="space-y-1">
                         <div className="flex justify-between font-bold gap-2">
@@ -563,15 +636,15 @@ export const OcopReportsPage: React.FC = () => {
                             {idx + 1}. {d.productName} ({d.targetStar} sao)
                           </span>
                           <span className="font-mono text-emerald-800 shrink-0">
-                            {score.toFixed(1)}/100đ
+                            {score.toFixed(1)}/{maxScore}đ
                           </span>
                         </div>
                         <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                           <div
                             className={`h-full rounded-full ${
-                              score >= 70 ? 'bg-emerald-600' : score >= 50 ? 'bg-amber-500' : 'bg-slate-400'
+                              pct >= 70 ? 'bg-emerald-600' : pct >= 50 ? 'bg-amber-500' : 'bg-slate-400'
                             }`}
-                            style={{ width: `${score}%` }}
+                            style={{ width: `${pct}%` }}
                           />
                         </div>
                       </div>
@@ -627,7 +700,7 @@ export const OcopReportsPage: React.FC = () => {
                 Phân tích Khoảng trống Tiêu chí (Gap Analysis) & Kế hoạch hành động
               </h3>
               <p className="text-[10px] text-slate-500">
-                Các chỉ tiêu bị trừ điểm hoặc thiếu minh chứng theo chuẩn QĐ 148 cần hoàn thiện trước khi nộp
+                Các chỉ tiêu bị trừ điểm hoặc thiếu minh chứng theo chuẩn QĐ 148 &amp; QĐ 1489 cần hoàn thiện trước khi nộp
               </p>
             </div>
           </div>

@@ -26,7 +26,7 @@ export const DashboardOcopBreakdown: React.FC<DashboardOcopBreakdownProps> = ({
           <h3 className="font-bold text-[14.5px] text-slate-900">
             Tiến độ hồ sơ OCOP theo trạng thái
           </h3>
-          <p className="text-[11.8px] text-slate-500">Đợt đánh giá phân hạng QĐ 148</p>
+          <p className="text-[11.8px] text-slate-500">Đợt đánh giá phân hạng QĐ 148 &amp; QĐ 1489</p>
         </div>
         <button
           onClick={() => navigate('/ocop/dossiers')}
@@ -39,7 +39,7 @@ export const DashboardOcopBreakdown: React.FC<DashboardOcopBreakdownProps> = ({
         {ocopTotal === 0 ? (
           <div className="py-8 text-center text-slate-500">
             <p className="text-sm font-semibold text-slate-700">Chưa có hồ sơ OCOP nào trong hệ thống</p>
-            <p className="text-xs text-slate-400 mt-1">Bắt đầu tạo hồ sơ đăng ký đánh giá phân hạng sản phẩm theo QĐ 148</p>
+            <p className="text-xs text-slate-400 mt-1">Bắt đầu tạo hồ sơ đăng ký đánh giá phân hạng sản phẩm theo QĐ 148 &amp; QĐ 1489</p>
             <button
               onClick={() => navigate('/ocop/dossiers')}
               className="mt-3 px-3.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold transition cursor-pointer"
@@ -59,7 +59,7 @@ export const DashboardOcopBreakdown: React.FC<DashboardOcopBreakdownProps> = ({
           <tbody className="divide-y divide-slate-100">
             <tr>
               <td className="py-3 px-3">
-                <span className="pill-badge pill-amber">Chờ nộp minh chứng</span>
+                <span className="pill-badge pill-amber">Đang lập / tự đánh giá</span>
               </td>
               <td className="py-3 px-3 font-bold text-slate-800">
                 {`${ocopDraftCount} hồ sơ`}
@@ -80,7 +80,7 @@ export const DashboardOcopBreakdown: React.FC<DashboardOcopBreakdownProps> = ({
             </tr>
             <tr>
               <td className="py-3 px-3">
-                <span className="pill-badge pill-blue">Đang chấm điểm</span>
+                <span className="pill-badge pill-blue">Đã nộp / Đang thẩm định</span>
               </td>
               <td className="py-3 px-3 font-bold text-slate-800">
                 {`${ocopEvaluatingCount} hồ sơ`}
