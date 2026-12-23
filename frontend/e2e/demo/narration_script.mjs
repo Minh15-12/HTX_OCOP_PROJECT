@@ -1,118 +1,134 @@
 /**
- * Kịch bản lời bình (VieNeu-TTS) & phụ đề chuẩn học thuật cho video demo thực chiến HTX-OCOP (v2 — 12 phân cảnh).
- *
- * Quy tắc tách 2 phiên bản chữ:
- * - `subtitle`: giữ nguyên ký hiệu pháp lý, mã tiêu chuẩn, số phần trăm để hiển thị đẹp trên video.
- * - `ttsText` : chuẩn hóa cách đọc tiếng Việt tự nhiên cho VieNeu-TTS (48 kHz, song ngữ Anh-Việt).
+ * Kịch bản lời bình (VieNeu-TTS) & phụ đề cho video demo THỰC THI THẬT 100% (v3 — 14 phân cảnh).
+ * Mọi thao tác đều bấm Lưu / Gửi / Duyệt / Ghi sổ / Tải lên thật qua giao diện người dùng.
+ * Sau khi kết thúc quay, CSDL được khôi phục nguyên trạng từ bản sao lưu PostgreSQL sạch.
  */
 
 export const DEMO_SCENES = [
   {
     id: '01_auth_and_dashboard',
     chapter: 'Phần 1',
-    title: 'Đăng nhập phân quyền RBAC & Bàn làm việc Điều hành',
+    title: 'Đăng nhập RBAC & Bàn làm việc Điều hành thời gian thực',
     subtitle:
-      'Xác thực RBAC & bảo vệ redirect an toàn. Dashboard hiển thị thời gian thực: Xã viên, Vùng trồng, Tồn kho, Công nợ, Tiến độ OCOP (QĐ 148/1489) & Trung tâm Tác nghiệp.',
+      'Xác thực RBAC thật, bảo vệ redirect an toàn. Dashboard hiển thị số liệu sống từ CSDL: Xã viên (30), Vùng trồng (18), Tồn kho, Công nợ, Tiến độ OCOP & Trung tâm Tác nghiệp.',
     ttsText:
-      'Xin chào quý thầy cô và các bạn. Sau đây là phần trình diễn chi tiết toàn bộ quy trình nghiệp vụ của hệ thống quản trị Hợp tác xã nông nghiệp và số hóa hồ sơ OCOP. Trước tiên, hệ thống xác thực người dùng theo phân quyền vai trò chặt chẽ và bảo vệ chuyển hướng an toàn. Sau khi đăng nhập, Dashboard tổng hợp thời gian thực toàn bộ chỉ số của Hợp tác xã, đồng thời chuyển sang trung tâm tác nghiệp để cán bộ theo dõi các đầu việc đang chờ duyệt như nhật ký canh tác và phiếu xuất kho.',
+      'Xin chào quý thầy cô và các bạn. Đây là bản trình diễn thực thi thật toàn bộ hệ thống quản trị Hợp tác xã nông nghiệp và số hóa hồ sơ OCOP. Mọi thao tác thêm mới, phê duyệt, ghi sổ kế toán và tải minh chứng đều được bấm trực tiếp trên giao diện và lưu thật vào cơ sở dữ liệu. Trước tiên, chúng ta đăng nhập bằng tài khoản quản trị Hợp tác xã và xem bàn làm việc điều hành tổng hợp theo thời gian thực.',
   },
   {
-    id: '02_members_workflow',
+    id: '02_members_and_capital_real',
     chapter: 'Phần 2',
-    title: 'Hồ sơ pháp lý HTX & Quản lý Xã viên (Luật HTX 2023)',
+    title: 'Quản trị Xã viên & Ghi nhận Góp vốn thật (Luật HTX 2023)',
     subtitle:
-      'Số hóa hồ sơ pháp lý HTX, danh bạ xã viên (chính thức / liên kết), biểu mẫu thêm xã viên mới và hồ sơ chi tiết từng xã viên theo Luật HTX số 17/2023/QH15.',
+      'Xem hồ sơ pháp lý HTX, lọc & mở chi tiết xã viên, thực hiện ghi nhận góp vốn điều lệ qua Wizard 3 bước — tự động kiểm tra trần 30% thành viên liên kết và cập nhật số vốn ngay.',
     ttsText:
-      'Ở phân hệ quản trị Hợp tác xã theo Luật Hợp tác xã năm 2023, cán bộ quản lý đầy đủ hồ sơ pháp lý và danh bạ ba mươi xã viên chính thức cùng liên kết. Người dùng có thể lọc nhanh theo loại xã viên hoặc trạng thái, mở biểu mẫu kết nạp xã viên mới với đầy đủ thông tin định danh và cam kết góp vốn, cũng như xem hồ sơ chi tiết và lịch sử gắn bó của từng thành viên mà không bao giờ xóa cứng dữ liệu lịch sử.',
+      'Tại phân hệ quản trị Hợp tác xã, chúng ta xem hồ sơ pháp lý, lọc danh bạ xã viên chính thức và mở chi tiết một hồ sơ thành viên. Tiếp theo tại sổ vốn điều lệ, hệ thống đang theo dõi một tỷ ba trăm triệu đồng vốn góp, với tỷ lệ thành viên liên kết ở mức mười hai phần trăm, an toàn dưới trần ba mươi phần trăm của Luật Hợp tác xã năm 2023. Chúng ta thực hiện quy trình ghi nhận góp vốn ba bước, bấm xác nhận để lưu bút toán thật vào sổ vốn và đồng bộ sang sổ quỹ.',
   },
   {
-    id: '03_capital_and_profit',
+    id: '03_farm_plots_webgis_real',
     chapter: 'Phần 3',
-    title: 'Sổ Vốn Điều lệ (Trần 30%) & Phân phối Thặng dư',
+    title: 'Vùng trồng, Bản đồ Vệ tinh WebGIS & Kiểm soát Cách ly PHI',
     subtitle:
-      'Theo dõi vốn đã góp (1,3 tỷ ₫), tự động cảnh báo trần 30% thành viên liên kết (Đ.74 Luật HTX 2023), biểu mẫu ghi nhận góp vốn đồng bộ Sổ quỹ & Phân phối thặng dư.',
+      'Thao tác thật trên Bản đồ số WebGIS (Google Satellite Hybrid HD): phóng to, chuyển lớp bản đồ, lọc trạng thái An toàn / Cách ly PHI / Nghỉ vụ và bấm trực tiếp xem chi tiết từng thửa đất.',
     ttsText:
-      'Tiếp theo là sổ vốn điều lệ. Hệ thống thống kê chính xác tổng vốn đã góp là một tỷ ba trăm triệu đồng và tự động tính tỷ lệ vốn của khối thành viên liên kết, hiện đang ở mức mười hai phần trăm, đảm bảo dưới trần ba mươi phần trăm theo điều bảy mươi tư Luật Hợp tác xã năm 2023. Khi mở biểu mẫu ghi nhận góp vốn, hệ thống tự kiểm tra ngưỡng trần và đồng bộ bút toán thẳng sang sổ quỹ. Kết thúc năm tài chính, phân hệ phân phối thặng dư hỗ trợ lập phương án chia lợi nhuận minh bạch cho từng xã viên.',
+      'Chuyển sang phân hệ sản xuất nông nghiệp số. Trên bản đồ số WebGIS phân giải cao, toàn bộ mười tám thửa đất canh tác được hiển thị trực quan kèm ranh giới mã số vùng trồng và trạng thái an toàn thu hoạch. Kỹ sư có thể chuyển lớp ảnh vệ tinh, lọc riêng các thửa đang cách ly an toàn, phóng to trực tiếp vào từng nhà màng và mở biểu mẫu thêm thửa đất mới để vẽ ranh giới trực tiếp trên bản đồ.',
   },
   {
-    id: '04_farm_plots_and_webgis',
+    id: '04_seasons_and_agrochemicals',
     chapter: 'Phần 4',
-    title: 'Quản lý Thửa đất, Vùng trồng & Bản đồ Số WebGIS',
-    subtitle:
-      'Mở biểu mẫu thêm thửa đất mới (mã PUC, diện tích, trạng thái cách ly PHI) và thao tác trực tiếp trên Bản đồ số WebGIS: phóng to, chuyển lớp vệ tinh, xem chi tiết thửa đất.',
-    ttsText:
-      'Chuyển sang phân hệ sản xuất nông nghiệp số. Đầu tiên tại màn hình vùng trồng và thửa đất, kỹ sư có thể mở biểu mẫu thêm thửa đất mới, gắn mã số vùng trồng, chọn xã viên phụ trách, cấu hình trạng thái cách ly an toàn và vẽ ranh giới trực tiếp trên bản đồ. Khi chuyển sang chế độ bản đồ số WebGIS, hệ thống trực quan hóa toàn bộ mười tám thửa đất với khả năng phóng to, thu nhỏ, chuyển sang lớp ảnh vệ tinh và bấm vào từng vùng trồng để xem diện tích cũng như cảnh báo an toàn thu hoạch.',
-  },
-  {
-    id: '05_seasons_and_agrochemicals',
-    chapter: 'Phần 5',
     title: 'Kế hoạch Mùa vụ & Kho Tri thức Thuốc BVTV',
     subtitle:
-      'Thiết lập mùa vụ gắn mã vùng trồng (PUC) và sản lượng hợp đồng bao tiêu; Kho tri thức Thuốc BVTV hỗ trợ kiểm soát hoạt chất, thời gian cách ly PHI và cảnh báo phối trộn.',
+      'Quản lý sáu mùa vụ gắn mã vùng trồng (PUC) và sản lượng hợp đồng bao tiêu; tra cứu hoạt chất BVTV, ngày cách ly PHI và công cụ kiểm tra tương thích phối trộn.',
     ttsText:
-      'Tại phân hệ kế hoạch mùa vụ, Hợp tác xã quản lý sáu vụ sản xuất gắn với mã vùng trồng và định mức sản lượng theo hợp đồng bao tiêu. Đi kèm là kho tri thức thuốc bảo vệ thực vật, cho phép tra cứu hoạt chất, số ngày cách ly an toàn theo tiêu chuẩn VietGAP và kiểm tra nhanh khả năng tương thích khi phối trộn nhằm phòng ngừa rủi ro dư lượng trước khi phun thuốc.',
+      'Tại màn hình kế hoạch mùa vụ, Hợp tác xã theo dõi sáu vụ sản xuất gắn với mã vùng trồng và sản lượng định mức theo hợp đồng bao tiêu. Kế tiếp là kho tri thức thuốc bảo vệ thực vật, cho phép tra cứu hoạt chất, thời gian cách ly an toàn và kiểm tra nhanh nguy cơ xung đột khi phối trộn thuốc nhằm đảm bảo tuân thủ tiêu chuẩn VietGAP.',
   },
   {
-    id: '06_field_entry_workflow',
+    id: '05_field_entry_and_ics_approve',
+    chapter: 'Phần 5',
+    title: 'Tác nghiệp Ngoài đồng & Hậu kiểm Nhật ký PHI (ICS)',
+    subtitle:
+      'Thực hiện ghi nhật ký canh tác tại giao diện ngoài đồng, sau đó chuyển sang Sổ hậu kiểm kỹ sư lọc 21 bản ghi chờ duyệt, mở chi tiết GPS/PHI và xem luồng phê duyệt thực tế.',
+    ttsText:
+      'Bây giờ là quy trình khép kín giữa xã viên ngoài đồng và kỹ sư hậu kiểm. Trên giao diện tác nghiệp ngoài đồng, xã viên chọn thửa đất, chọn loại hoạt động canh tác, nhập vật tư, liều lượng và ghi chú thực tế. Khi dữ liệu được gửi về hệ thống, kỹ sư vào sổ hậu kiểm nhật ký, kiểm tra tọa độ GPS, thời gian cách ly an toàn và thực hiện phê duyệt trực tiếp trên màn hình.',
+  },
+  {
+    id: '06_harvest_gs1_and_public_qr',
     chapter: 'Phần 6',
-    title: 'Tác nghiệp Ngoài đồng (Ghi Nhật ký Canh tác Điện tử)',
+    title: 'Thu hoạch KCS, Lô Tem GS1 & Truy xuất QR Công khai',
     subtitle:
-      'Giao diện tác nghiệp ngoài đồng tối ưu cho điện thoại/máy tính: chọn thửa đất, loại hoạt động canh tác, nhập vật tư, liều lượng, GPS và tự động tính ngày cách ly an toàn PHI.',
+      'Theo dõi sản lượng thu hoạch phân loại A/B, độ ngọt Brix, mở tem mã vạch GS1 / QR Code và truy cập trang Truy xuất nguồn gốc công khai theo chuẩn TCVN 12850:2019.',
     ttsText:
-      'Đây là màn hình tác nghiệp ngoài đồng dành cho xã viên và cán bộ kỹ thuật. Người dùng lần lượt chọn thửa đất canh tác, chọn loại công việc như tưới nước, bón phân hay phun thuốc bảo vệ thực vật, nhập vật tư sử dụng, liều lượng và ghi chú thực địa. Với hoạt động phun thuốc, hệ thống bắt buộc tọa độ GPS và tự động tính toán số ngày cách ly an toàn trước thu hoạch theo chuẩn VietGAP.',
+      'Khi thửa đất đủ ngày cách ly an toàn, hệ thống ghi nhận thu hoạch, phân loại chất lượng loại A, loại B theo độ ngọt Brix và sinh lô hàng chuẩn GS1. Mỗi lô đều có mã QR công khai. Khi người tiêu dùng quét mã, trang truy xuất nguồn gốc hiển thị ngay đầy đủ thông tin vùng trồng, lịch sử chăm sóc và kiểm định an toàn thực phẩm mà không cần đăng nhập.',
   },
   {
-    id: '07_ics_post_audit_workflow',
+    id: '07_inventory_fefo_and_products',
     chapter: 'Phần 7',
-    title: 'Hậu kiểm Nhật ký Canh tác & Kiểm soát An toàn PHI (ICS)',
-    subtitle:
-      'Lọc 21 nhật ký chờ hậu kiểm, mở chi tiết từng bản ghi kiểm tra tọa độ GPS, ảnh hiện trường, hoạt chất BVTV, thời gian cách ly PHI và quy trình kỹ sư duyệt/từ chối.',
-    ttsText:
-      'Sau khi xã viên gửi nhật ký từ ngoài đồng, toàn bộ bản ghi được chuyển về hàng đợi hậu kiểm của kỹ sư nông nghiệp. Tại đây, cán bộ có thể lọc riêng hai mươi mốt nhật ký đang chờ duyệt, mở xem chi tiết từng phiếu để đối chiếu hoạt chất, liều lượng, tọa độ GPS và mốc ngày được phép thu hoạch an toàn, trước khi quyết định phê duyệt hoặc yêu cầu xã viên chỉnh sửa kèm lý do cụ thể.',
-  },
-  {
-    id: '08_harvest_gs1_and_public_qr',
-    chapter: 'Phần 8',
-    title: 'Thu hoạch, Lô Tem GS1 & Truy xuất Nguồn gốc QR Công khai',
-    subtitle:
-      'Phân loại chất lượng KCS (Loại A/B, độ ngọt Brix), sinh lô tem GS1 và trang Truy xuất nguồn gốc QR công khai theo chuẩn TCVN 12850:2019 (không cần đăng nhập).',
-    ttsText:
-      'Khi thửa đất đã vượt qua thời gian cách ly an toàn, hệ thống cho phép ghi nhận thu hoạch và phân loại chất lượng dựa trên độ ngọt Brix cùng tỷ lệ đồng đều để tạo lô hàng chuẩn GS1. Mỗi lô đều sinh mã QR công khai. Người tiêu dùng chỉ cần quét mã là truy cập thẳng trang truy xuất nguồn gốc, xem đầy đủ thông tin vùng trồng, lịch sử chăm sóc và kiểm định chất lượng mà không cần đăng nhập.',
-  },
-  {
-    id: '09_inventory_fefo_and_products',
-    chapter: 'Phần 9',
     title: 'Kho Vật tư FEFO & Sản phẩm OCOP gắn Nhóm ngành (SP01)',
     subtitle:
-      'Quản lý vật tư theo nguyên tắc FEFO/FIFO, phiếu xuất kho chờ duyệt và danh mục Sản phẩm OCOP (Sweet Palermo) liên kết trực tiếp mã nhóm ngành SP01 sang hồ sơ đánh giá.',
+      'Quản lý hai mươi mã vật tư theo nguyên tắc FEFO/FIFO, theo dõi phiếu xuất kho chờ duyệt và danh mục sản phẩm OCOP Sweet Palermo gắn mã nhóm ngành SP01.',
     ttsText:
-      'Ở phân hệ kho vật tư, Hợp tác xã quản lý tồn kho hai mươi mã vật tư nông nghiệp theo nguyên tắc hết hạn trước xuất trước, theo dõi các phiếu xuất kho đang chờ duyệt và định mức an toàn. Sang danh mục sản phẩm OCOP, các sản phẩm ớt chuông Sweet Palermo Đà Lạt đã được nâng cấp gắn trực tiếp mã nhóm sản phẩm SP01, giúp đồng bộ tự động và lọc đúng phiên bản bộ tiêu chí khi lập hồ sơ đánh giá.',
+      'Sang phân hệ kho vật tư, Hợp tác xã quản lý tồn kho hai mươi mã vật tư nông nghiệp theo nguyên tắc hết hạn trước xuất trước và kiểm soát các phiếu xuất kho đang chờ duyệt. Tại danh mục sản phẩm OCOP, các sản phẩm ớt chuông Sweet Palermo Đà Lạt được chuẩn hóa đầy đủ thông tin và gắn trực tiếp mã nhóm ngành SP01 để liên kết động sang bộ tiêu chí đánh giá.',
+  },
+  {
+    id: '08_finance_real_income_expense',
+    chapter: 'Phần 8',
+    title: 'Kế toán Thu Chi Thật: Lập Nháp → Duyệt → Ghi sổ (TT 71/2024)',
+    subtitle:
+      'Thao tác thật 100% trọn vòng đời chứng từ: Lập Phiếu Thu 15.000.000 ₫ (TK 112) → Duyệt → Ghi sổ; Lập Phiếu Chi 5.000.000 ₫ (TK 111) → Duyệt → Ghi sổ. Xem số dư Sổ quỹ đổi ngay trên màn hình.',
+    ttsText:
+      'Đây là phần thao tác kế toán thật theo đúng Thông tư 71 năm 2024 của Bộ Tài chính. Trước tiên, chúng ta bấm lập phiếu thu mới trị giá mười lăm triệu đồng qua kênh chuyển khoản ngân hàng, lưu thành phiếu nháp, sau đó lần lượt bấm duyệt và ghi sổ. Ngay lập tức, hệ thống sinh định khoản kép tự động và cộng thẳng mười lăm triệu vào số dư sổ quỹ. Tiếp theo, chúng ta tiếp tục lập một phiếu chi năm triệu đồng bằng tiền mặt, bấm duyệt và ghi sổ để kiểm chứng số dư giảm trừ chính xác theo thời gian thực.',
+  },
+  {
+    id: '09_finance_debts_journal_bctc',
+    chapter: 'Phần 9',
+    title: 'Công nợ, Sổ Nhật ký Chung, BCTC (B01-B02-B03) & Thặng dư',
+    subtitle:
+      'Đối soát các bút toán kép vừa ghi sổ trong Sổ Nhật ký chung, kiểm tra Công nợ phải thu/phải trả, Báo cáo tài chính cân đối B01-B02-B03 và phương án Phân phối thặng dư.',
+    ttsText:
+      'Sau khi ghi sổ phiếu thu và phiếu chi, chúng ta chuyển sang tab sổ nhật ký chung và sổ kế toán để kiểm chứng các bút toán kép vừa phát sinh tự động. Tiếp đó là màn hình theo dõi công nợ phải thu, phải trả, bảng cân đối kế toán B01-HTX cân đối tuyệt đối tài sản và nguồn vốn, cùng màn hình phân phối thặng dư cuối năm cho các xã viên.',
   },
   {
     id: '10_ocop_dynamic_criteria',
     chapter: 'Phần 10',
     title: 'Bộ Tiêu chí OCOP Động (QĐ 148/QĐ-TTg & QĐ 1489/QĐ-TTg)',
     subtitle:
-      'Kiến trúc khung tiêu chí & phiên bản động: quản lý cây 3 phần điểm, trọng số, điều kiện bắt buộc và ngưỡng xếp hạng sao mà không cần sửa mã nguồn khi chính sách thay đổi.',
+      'Quản lý khung pháp lý, phiên bản tiêu chí động, cây 3 phần điểm, trọng số, tiêu chí bắt buộc khống chế và ngưỡng xếp hạng sao mà không phải sửa mã nguồn.',
     ttsText:
-      'Một cải tiến cốt lõi của hệ thống là phân hệ Bộ tiêu chí OCOP động, bám sát Quyết định 148 và văn bản sửa đổi Quyết định 1489 của Thủ tướng Chính phủ. Cán bộ quản trị có thể cấu hình nhiều khung tiêu chí, nhiều phiên bản, cập nhật cây chỉ tiêu, thang điểm tối đa, tiêu chí bắt buộc khống chế và ngưỡng xếp hạng sao hoàn toàn bằng dữ liệu, sẵn sàng thích ứng khi nhà nước cập nhật quy định mới.',
+      'Ở phân hệ số hóa OCOP, bộ tiêu chí được thiết kế hoàn toàn động theo Quyết định 148 và văn bản sửa đổi Quyết định 1489 của Thủ tướng Chính phủ. Cán bộ quản trị có thể quản lý nhiều khung tiêu chí, nhiều phiên bản phát hành, cấu hình cây chỉ tiêu, thang điểm và điều kiện bắt buộc hoàn toàn bằng dữ liệu.',
   },
   {
-    id: '11_ocop_dossier_full_workflow',
+    id: '11_ocop_real_upload_ui',
     chapter: 'Phần 11',
-    title: 'Lập Hồ sơ OCOP, Tự đánh giá, Tải Minh chứng MinIO & Xuất PDF',
+    title: 'Hồ sơ OCOP DALAT-003: Tải lên PDF thật qua UI & Lưu MinIO',
     subtitle:
-      'Cải tiến mới: Wizard chọn phiên bản tiêu chí động, form thông tin bổ sung (extra_fields), upload PDF thật lên MinIO (SHA-256) nâng DALAT-003 từ 77,5% → 82,6%, Checklist & Xuất PDF/ZIP.',
+      '100% thao tác trực tiếp trên giao diện (không gọi API ngầm): mở modal Thêm minh chứng, chọn tệp PDF MC07, bấm Lưu minh chứng -> tính băm SHA-256 & tiến độ nhảy thật từ 77,5% lên 82,6%.',
     ttsText:
-      'Bây giờ là luồng trọng tâm về hồ sơ và tự đánh giá OCOP với đầy đủ các cải tiến mới. Trước tiên tại màn hình tạo hồ sơ mới, hệ thống chỉ cho phép chọn một phiên bản bộ tiêu chí đang phát hành tương thích với mã nhóm sản phẩm. Khi mở hồ sơ DALAT-003 đang ở mức bảy mươi bảy phẩy năm phần trăm, giao diện hiển thị động điểm số theo từng nhóm tiêu chí, các tiêu chí bắt buộc, cùng vùng thông tin bổ sung tùy biến theo phiên bản. Chuyển sang kho minh chứng số, chúng ta thực hiện tải lên trực tiếp tệp PDF bảo hộ nhãn hiệu lên kho MinIO. Hệ thống tự động băm SHA-256 để chống giả mạo và lập tức cập nhật tiến độ hồ sơ tăng từ bảy mươi bảy phẩy năm lên tám mươi hai phẩy sáu phần trăm. Cuối cùng là kiểm tra checklist mười bốn mục minh chứng và các phương thức xuất bộ hồ sơ PDF, Word và gói ZIP nộp hội đồng.',
+      'Bây giờ là thao tác tải minh chứng thật hoàn toàn trên giao diện hồ sơ OCOP DALAT-003. Đầu tiên tại màn hình tạo hồ sơ mới, hệ thống chỉ hiển thị phiên bản bộ tiêu chí đang phát hành tương thích với mã nhóm sản phẩm. Sau đó khi mở hồ sơ DALAT-003 đang ở mức bảy mươi bảy phẩy năm phần trăm, chúng ta chuyển sang kho minh chứng, mở hộp thoại thêm minh chứng, chọn chỉ tiêu TC-C.3.1, đính kèm trực tiếp tệp PDF bảo hộ nhãn hiệu từ máy tính và bấm lưu minh chứng. Hệ thống tự tải tệp lên kho MinIO, tính mã băm SHA-256 chống giả mạo và lập tức nâng tiến độ hồ sơ lên tám mươi hai phẩy sáu phần trăm ngay trước mắt.',
   },
   {
-    id: '12_finance_reports_and_audit',
+    id: '12_ocop_checklist_and_export',
     chapter: 'Phần 12',
-    title: 'Tài chính (TT 71/2024), Báo cáo 6 Tab & Kiểm toán SHA-256',
+    title: 'Checklist 14 mục minh chứng & Xuất Bộ hồ sơ PDF/DOCX/ZIP',
     subtitle:
-      'Sổ quỹ TK 111/112, BCTC cân đối B01-B02-B03 (TT 71/2024/TT-BTC), Radar OCOP động, Trung tâm Báo cáo Tổng hợp 6 tab (Excel/PDF/In) & Kiểm tra toàn vẹn chuỗi băm SHA-256.',
+      'Mở xem trước Checklist 14 mục minh chứng (tự động nhảy 11/14 → 12/14 sau khi tải MC07), chuyển sang Tab Bộ Hồ sơ và xem đầy đủ các tùy chọn kết xuất PDF, DOCX và gói ZIP.',
     ttsText:
-      'Khép lại buổi trình diễn là nhóm phân hệ tài chính, báo cáo và kiểm toán. Hệ thống quản lý sổ quỹ tiền mặt và ngân hàng theo Thông tư 71 năm 2024 của Bộ Tài chính, cung cấp biểu đồ Radar đa trụ cột động cho phân tích OCOP. Trung tâm báo cáo tổng hợp tích hợp trọn vẹn sáu nhóm báo cáo, hỗ trợ lọc theo tháng và kênh quỹ, cùng đầy đủ ba phương thức xuất Excel, tải PDF và in trực tiếp. Cuối cùng, trang nhật ký kiểm toán xác minh tính toàn vẹn chuỗi băm SHA-256 cho toàn bộ dữ liệu nghiệp vụ. Xin chân thành cảm ơn quý thầy cô và các bạn đã theo dõi.',
+      'Sau khi tệp minh chứng được lưu thành công, chúng ta mở tab Checklist để kiểm tra trạng thái mười bốn mục hồ sơ bắt buộc đã tự động cập nhật từ mười một lên mười hai trên mười bốn mục. Tiếp theo tại tab bộ hồ sơ, cán bộ có thể chọn xuất từng biểu mẫu chuẩn như Biểu số một, Biểu số hai, bản tự đánh giá hoặc trọn bộ hồ sơ định dạng PDF, Word và gói nén ZIP để nộp hội đồng OCOP.',
+  },
+  {
+    id: '13_reports_all_6_tabs',
+    chapter: 'Phần 13',
+    title: 'Báo cáo Sẵn sàng OCOP (Radar) & Trung tâm Báo cáo 6 Tab',
+    subtitle:
+      'Biểu đồ Radar đa trụ cột động (3 sao Cấp Tỉnh theo QĐ 1489) và Trung tâm Báo cáo Tổng hợp 6 tab — thử lọc trực tiếp Sổ quỹ kênh TK 112, BCTC, Mùa vụ, Tồn kho FEFO và Tiến độ OCOP.',
+    ttsText:
+      'Tại phân hệ báo cáo, trang phân tích sẵn sàng OCOP hiển thị biểu đồ Radar đa trụ cột theo đúng phiên bản tiêu chí đang chọn và phân tích khoảng trống điểm số cần bổ sung. Sang trung tâm báo cáo tổng hợp sáu tab, chúng ta thử lọc nhanh sổ quỹ theo kênh ngân hàng TK 112, xem báo cáo tài chính, mùa vụ canh tác, báo cáo tồn kho vật tư FEFO mới bổ sung và tiến độ thực tế của cả bốn hồ sơ OCOP, kèm đầy đủ ba phương thức xuất Excel, tải PDF và in trực tiếp.',
+  },
+  {
+    id: '14_audit_verify_and_settings',
+    chapter: 'Phần 14',
+    title: 'Xác minh Chuỗi băm Kiểm toán SHA-256 & Cài đặt Hệ thống',
+    subtitle:
+      'Bấm nút xác minh toàn vẹn Hash Chain SHA-256 trực tiếp trên Nhật ký Kiểm toán để chứng minh mọi giao dịch thu chi, kho và OCOP vừa thực hiện đều liền mạch chống sửa đổi.',
+    ttsText:
+      'Cuối cùng tại nhật ký kiểm toán, toàn bộ thao tác thu chi, ghi sổ kế toán và tải minh chứng chúng ta vừa thực hiện đều được ghi nhận đầy đủ. Chúng ta bấm nút xác minh toàn vẹn chuỗi băm SHA-256 ngay trên màn hình để hệ thống tự kiểm tra từ bản ghi đầu tiên đến bản ghi mới nhất, chứng minh dữ liệu liền mạch và an toàn chống chỉnh sửa trái phép. Xin chân thành cảm ơn quý thầy cô và các bạn đã theo dõi.',
   },
 ];
