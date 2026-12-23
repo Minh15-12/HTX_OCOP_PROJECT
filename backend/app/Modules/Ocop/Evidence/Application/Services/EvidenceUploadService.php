@@ -290,7 +290,7 @@ class EvidenceUploadService
         // Prevent deleting vault evidence currently referenced by a submitted/locked dossier copy
         $lockedDerivativeExists = EvidenceModel::withoutTenantScope()
             ->where('source_evidence_id', $evidence->id)
-            ->whereHas('application', fn ($q) => $q->withoutGlobalScope('tenant')->whereNotIn('status', ['DRAFT', 'SELF_ASSESSING', 'NEED_REVISION']))
+            ->whereHas('application', fn ($q) => $q->withoutGlobalScope('tenant')->whereNotIn('status', ['DRAFT', 'SELF_ASSESSING', 'SELF_EVALUATING', 'NEED_REVISION']))
             ->exists();
         if ($lockedDerivativeExists) {
             throw new DomainException(

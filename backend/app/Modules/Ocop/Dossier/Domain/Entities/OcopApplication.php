@@ -24,7 +24,7 @@ class OcopApplication
 
     public function isEditable(): bool
     {
-        return in_array($this->status, ['DRAFT', 'SELF_ASSESSING', 'NEED_REVISION'], true);
+        return in_array($this->status, ['DRAFT', 'SELF_ASSESSING', 'SELF_EVALUATING', 'NEED_REVISION'], true);
     }
 
     public function assertEditable(): void
@@ -41,7 +41,7 @@ class OcopApplication
 
     public function assertSubmittable(): void
     {
-        if (!in_array($this->status, ['DRAFT', 'SELF_ASSESSING', 'NEED_REVISION', 'READY_FOR_SUBMISSION'], true)) {
+        if (!in_array($this->status, ['DRAFT', 'SELF_ASSESSING', 'SELF_EVALUATING', 'NEED_REVISION', 'READY_FOR_SUBMISSION'], true)) {
             throw new DomainException(
                 'Hồ sơ OCOP đã ở trạng thái khóa (đã nộp/đang xử lý) và không thể nộp lại',
                 'DOSSIER_READ_ONLY_LOCKED',
