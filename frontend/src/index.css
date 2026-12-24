@@ -181,4 +181,130 @@
   }
 }
 
+/* =========================================================================
+   Tank-Mix Virtual Laboratory Animations
+   ========================================================================= */
+@keyframes labWaveSlide {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes labBubbleRise {
+  0% {
+    transform: translateY(0) scale(0.75);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.85;
+  }
+  85% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateY(-92px) scale(1.15);
+    opacity: 0;
+  }
+}
+
+@keyframes labStirBar {
+  0%, 100% {
+    transform: scaleX(1);
+  }
+  50% {
+    transform: scaleX(0.22);
+  }
+}
+
+@keyframes labPrecipitateFall {
+  0% {
+    transform: translateY(-38px);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(8px);
+    opacity: 0.85;
+  }
+}
+
+@keyframes labVaporRise {
+  0% {
+    transform: translateY(0) scale(0.9);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.55;
+  }
+  100% {
+    transform: translateY(-34px) scale(1.25);
+    opacity: 0;
+  }
+}
+
+@keyframes labPourStream {
+  0% {
+    stroke-dashoffset: 48;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.lab-wave {
+  animation: labWaveSlide 3.6s linear infinite;
+}
+
+.lab-wave-fast {
+  animation: labWaveSlide 1.4s linear infinite;
+}
+
+.lab-bubble {
+  animation: labBubbleRise 2.8s ease-in infinite;
+}
+
+.lab-stir-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: labStirBar 0.45s ease-in-out infinite;
+}
+
+.lab-stir-idle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: labStirBar 1.8s ease-in-out infinite;
+}
+
+.lab-precipitate {
+  animation: labPrecipitateFall 2.4s ease-in infinite;
+}
+
+.lab-vapor {
+  animation: labVaporRise 2.4s ease-out infinite;
+}
+
+.lab-pour {
+  stroke-dasharray: 8 6;
+  animation: labPourStream 0.65s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lab-wave,
+  .lab-wave-fast,
+  .lab-bubble,
+  .lab-stir-spin,
+  .lab-stir-idle,
+  .lab-precipitate,
+  .lab-vapor,
+  .lab-pour {
+    animation: none !important;
+  }
+}
+
+
 

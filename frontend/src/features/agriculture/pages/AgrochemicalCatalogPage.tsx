@@ -207,6 +207,7 @@ export const AgrochemicalCatalogPage: React.FC = () => {
         {catalog.activeTab === 'simulator' && (
           <TankMixSimulatorPanel
             ingredients={catalog.ingredients}
+            rules={catalog.rules}
             activeVersion={catalog.activePublishedVersion}
           />
         )}

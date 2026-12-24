@@ -375,6 +375,17 @@ export interface WalesStep {
   formulation: string;
 }
 
+export interface TankMixDoseMetric {
+  material_name: string;
+  plot_area_ha: number;
+  implied_rate_per_ha: number;
+  recommended_min?: number | null;
+  recommended_max?: number | null;
+  dose_unit?: string | null;
+  max_ratio?: number | null;
+  min_ratio?: number | null;
+}
+
 export interface TankMixCheckResult {
   overall_severity: CompatibilitySeverity;
   catalog_version?: {
@@ -388,6 +399,7 @@ export interface TankMixCheckResult {
   has_unknown_material: boolean;
   requires_jar_test: boolean;
   warnings: CompatibilityWarning[];
+  dose_metrics?: TankMixDoseMetric[];
   wales_order: WalesStep[];
   resolved_items: Array<{
     index: number;
@@ -399,7 +411,18 @@ export interface TankMixCheckResult {
     formulation?: string | null;
     compatibility_tags: string[];
     server_phi_days: number;
+    quantity_applied?: number;
+    unit?: string;
     is_unknown_material: boolean;
+    is_restricted_material?: boolean;
+    banned_match?: {
+      canonical_name: string;
+      legal_document_no?: string;
+    } | null;
+    recommended_dose_min?: number | null;
+    recommended_dose_max?: number | null;
+    dose_unit?: string | null;
+    category?: string | null;
   }>;
 }
 
