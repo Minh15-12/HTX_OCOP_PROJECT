@@ -5,6 +5,7 @@ namespace Modules\Agriculture\Application\Services;
 use App\Shared\Domain\Constants\ProhibitedPesticides;
 use App\Shared\Domain\Exceptions\DomainException;
 use App\Shared\Infrastructure\Security\MalwareScanGuard;
+use App\Shared\Infrastructure\Security\UploadedFileSecurityValidator;
 use Carbon\Carbon;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -772,12 +773,17 @@ class AgrochemicalCatalogService
             );
         }
 
+        $validated = app(UploadedFileSecurityValidator::class)->validateCircularDocumentFile(
+            $file,
+            UploadedFileSecurityValidator::MAX_CIRCULAR_BYTES
+        );
+
         $binary = (string) file_get_contents($file->getRealPath());
         if ($binary === '') {
             throw new DomainException('Tệp Thông tư tải lên rỗng hoặc không đọc được.', 'EMPTY_UPLOAD_FILE', null, 422);
         }
 
-        $originalName = preg_replace('/[\r\n\x00-\x1F"]+/', '_', (string) $file->getClientOriginalName()) ?: 'thong-tu-bvtv.pdf';
+        $originalName = $validated['safe_original_name'];
 
         app(MalwareScanGuard::class)->assertBinaryClean(
             binary: $binary,
@@ -787,12 +793,8 @@ class AgrochemicalCatalogService
             fileName: $originalName
         );
 
-        $mimeType = (string) ($file->getMimeType() ?: 'application/pdf');
-        $ext = match ($mimeType) {
-            'application/msword' => 'doc',
-            'application/vnd.openxmlformats-officedocument.wordprocessingml.document' => 'docx',
-            default => 'pdf',
-        };
+        $mimeType = $validated['mime_type'];
+        $ext = $validated['extension'];
 
         $sha256 = hash('sha256', $binary);
         $safeCode = preg_replace('/[^A-Za-z0-9_-]+/', '_', (string) $version->version_code) ?: 'circular';

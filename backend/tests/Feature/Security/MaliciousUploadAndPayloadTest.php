@@ -4,6 +4,7 @@ namespace Tests\Feature\Security;
 
 use App\Shared\Domain\Exceptions\DomainException;
 use App\Shared\Infrastructure\Export\OpenXmlSpreadsheetService;
+use App\Shared\Infrastructure\Security\UploadedFileSecurityValidator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
@@ -470,5 +471,98 @@ class MaliciousUploadAndPayloadTest extends TestCase
         $freshApp = OcopApplicationModel::withoutTenantScope()->findOrFail($ctxA['app']->id);
         $this->assertEquals($ctxA['coop']->id, $freshApp->cooperative_id);
         $this->assertEquals('DRAFT', $freshApp->status);
+    }
+
+    // =========================================================================
+    // GROUP D: HARDENED OWASP ASVS V12 REGRESSIONS (ALL-XML XXE, CIRCULAR, POLYGLOT)
+    // =========================================================================
+
+    public function test_rejects_docx_with_xxe_hidden_in_secondary_xml_or_rels_entry(): void
+    {
+        $validator = new UploadedFileSecurityValidator;
+
+        // XXE payload hidden in word/_rels/document.xml.rels (outside [Content_Types].xml & word/document.xml)
+        $relsXxeEntries = $this->validDocxEntries();
+        $relsXxeEntries['word/_rels/document.xml.rels'] = '<?xml version="1.0" encoding="UTF-8"?>'
+            .'<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+            .'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>';
+
+        $relsDocx = $this->buildZipUpload('hidden_rels_xxe.docx', $relsXxeEntries);
+
+        try {
+            $validator->validateEvidenceFile($relsDocx);
+            $this->fail('Expected ERR_DOCX_XXE_FORBIDDEN for XXE hidden in .rels entry');
+        } catch (DomainException $e) {
+            $this->assertSame('ERR_DOCX_XXE_FORBIDDEN', $e->getErrorCode());
+        }
+
+        // XXE payload hidden in word/styles.xml
+        $stylesXxeEntries = $this->validDocxEntries();
+        $stylesXxeEntries['word/styles.xml'] = '<?xml version="1.0" encoding="UTF-8"?>'
+            .'<!DOCTYPE styles [<!ENTITY ext SYSTEM "http://127.0.0.1/ssrf">]>'
+            .'<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>';
+
+        $stylesDocx = $this->buildZipUpload('hidden_styles_xxe.docx', $stylesXxeEntries);
+
+        try {
+            $validator->validateEvidenceFile($stylesDocx);
+            $this->fail('Expected ERR_DOCX_XXE_FORBIDDEN for XXE hidden in word/styles.xml');
+        } catch (DomainException $e) {
+            $this->assertSame('ERR_DOCX_XXE_FORBIDDEN', $e->getErrorCode());
+        }
+    }
+
+    public function test_circular_document_validator_rejects_active_js_pdf_and_xxe_docx(): void
+    {
+        $validator = new UploadedFileSecurityValidator;
+
+        $validPdf = UploadedFile::fake()->createWithContent(
+            'TT75_2025.pdf',
+            "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF"
+        );
+        $meta = $validator->validateCircularDocumentFile($validPdf);
+        $this->assertSame('application/pdf', $meta['mime_type']);
+        $this->assertSame('pdf', $meta['extension']);
+
+        $jsPdf = UploadedFile::fake()->createWithContent(
+            'evil_circular.pdf',
+            "%PDF-1.4\n1 0 obj\n<< /Type /Action /S /JavaScript /JS (app.alert(1)) >>\nendobj\n%%EOF"
+        );
+        try {
+            $validator->validateCircularDocumentFile($jsPdf);
+            $this->fail('Expected ERR_UNSAFE_PDF_ACTIVE_CONTENT for JS-embedded circular PDF');
+        } catch (DomainException $e) {
+            $this->assertSame('ERR_UNSAFE_PDF_ACTIVE_CONTENT', $e->getErrorCode());
+        }
+
+        $xxeEntries = $this->validDocxEntries();
+        $xxeEntries['docProps/core.xml'] = '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a SYSTEM "file:///etc/hosts">]><core/>';
+        $xxeDocx = $this->buildZipUpload('evil_circular.docx', $xxeEntries);
+
+        try {
+            $validator->validateCircularDocumentFile($xxeDocx);
+            $this->fail('Expected ERR_DOCX_XXE_FORBIDDEN for XXE circular DOCX');
+        } catch (DomainException $e) {
+            $this->assertSame('ERR_DOCX_XXE_FORBIDDEN', $e->getErrorCode());
+        }
+    }
+
+    public function test_farming_log_attachment_rejects_png_polyglot_with_embedded_php(): void
+    {
+        $service = new FarmingLogAttachmentService;
+
+        // Valid minimal 1x1 PNG binary + trailing PHP polyglot tag
+        $validPng = base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+            true
+        );
+        $polyglotDataUrl = 'data:image/png;base64,'.base64_encode($validPng."\n<?php echo 'pwn'; ?>");
+
+        try {
+            $service->parseAndValidateDataUrl($polyglotDataUrl);
+            $this->fail('Expected ERR_MALICIOUS_FILE_SIGNATURE for PNG polyglot containing <?php');
+        } catch (DomainException $e) {
+            $this->assertSame('ERR_MALICIOUS_FILE_SIGNATURE', $e->getErrorCode());
+        }
     }
 }

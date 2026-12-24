@@ -15,6 +15,8 @@ use ZipArchive;
  */
 class UploadedFileSecurityValidator
 {
+    public const DOC_MIME = 'application/msword';
+
     public const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
     /** @var array<string, string> */
@@ -27,13 +29,21 @@ class UploadedFileSecurityValidator
 
     public const MAX_EVIDENCE_BYTES = 52428800; // 50 MB
 
+    public const MAX_CIRCULAR_BYTES = 20971520; // 20 MB
+
     private const DOCX_MAX_ENTRIES = 1000;
 
     private const DOCX_MAX_UNCOMPRESSED_BYTES = 157286400; // 150 MB
 
+    private const DOCX_MAX_XML_ENTRY_BYTES = 20971520; // 20 MB per XML entry
+
     private const DOCX_MAX_COMPRESSION_RATIO = 100.0;
 
     private const DOCX_RATIO_CHECK_THRESHOLD_BYTES = 10485760; // 10 MB
+
+    private const STREAM_SCAN_CHUNK_BYTES = 1048576; // 1 MB chunked scan
+
+    private const STREAM_SCAN_OVERLAP_BYTES = 64;
 
     /**
      * Validate an uploaded OCOP evidence file and return canonical server-verified metadata.
@@ -90,6 +100,91 @@ class UploadedFileSecurityValidator
             'safe_original_name' => $safeOriginalName,
             'file_size' => $fileSize,
         ];
+    }
+
+    /**
+     * Validate an uploaded official circular document (PDF, DOCX, or legacy OLE2 DOC)
+     * using magic-byte detection and structural OWASP ASVS V12 checks.
+     *
+     * @return array{mime_type: string, extension: string, safe_original_name: string, file_size: int}
+     */
+    public function validateCircularDocumentFile(UploadedFile $file, int $maxBytes = self::MAX_CIRCULAR_BYTES): array
+    {
+        $realPath = $file->getRealPath();
+        if ($realPath === false || !is_file($realPath) || !is_readable($realPath)) {
+            throw new DomainException(
+                'Không thể đọc tệp Thông tư tải lên để kiểm tra an toàn.',
+                'ERR_FILE_UNREADABLE',
+                null,
+                422
+            );
+        }
+
+        $fileSize = filesize($realPath);
+        if ($fileSize === false || $fileSize <= 0) {
+            throw new DomainException(
+                'Tệp Thông tư tải lên rỗng hoặc không đọc được.',
+                'EMPTY_UPLOAD_FILE',
+                null,
+                422
+            );
+        }
+
+        if ($fileSize > $maxBytes) {
+            throw new DomainException(
+                'Kích thước tệp Thông tư vượt quá giới hạn cho phép.',
+                'FILE_TOO_LARGE',
+                null,
+                422
+            );
+        }
+
+        $headBytes = $this->readFileHead($realPath, 8192);
+        $this->assertNoDangerousExecutableSignature($headBytes);
+
+        $finfo = new \finfo(FILEINFO_MIME_TYPE);
+        $detectedMime = strtolower(trim((string) $finfo->file($realPath)));
+        $rawOriginalExt = strtolower((string) $file->getClientOriginalExtension());
+
+        if ($detectedMime === 'application/pdf') {
+            $this->assertValidPdf($realPath, $headBytes);
+
+            return [
+                'mime_type' => 'application/pdf',
+                'extension' => 'pdf',
+                'safe_original_name' => $this->sanitizeFilename((string) $file->getClientOriginalName(), 'pdf'),
+                'file_size' => $fileSize,
+            ];
+        }
+
+        if ($detectedMime === self::DOCX_MIME || ($detectedMime === 'application/zip' && $rawOriginalExt === 'docx')) {
+            $this->assertValidSafeDocx($realPath);
+
+            return [
+                'mime_type' => self::DOCX_MIME,
+                'extension' => 'docx',
+                'safe_original_name' => $this->sanitizeFilename((string) $file->getClientOriginalName(), 'docx'),
+                'file_size' => $fileSize,
+            ];
+        }
+
+        if ($detectedMime === self::DOC_MIME || ($detectedMime === 'application/x-ole-storage' && $rawOriginalExt === 'doc')) {
+            $this->assertValidLegacyDoc($realPath, $headBytes);
+
+            return [
+                'mime_type' => self::DOC_MIME,
+                'extension' => 'doc',
+                'safe_original_name' => $this->sanitizeFilename((string) $file->getClientOriginalName(), 'doc'),
+                'file_size' => $fileSize,
+            ];
+        }
+
+        throw new DomainException(
+            "Nội dung tệp Thông tư không hợp lệ hoặc không được hỗ trợ ({$detectedMime}). Chỉ chấp nhận PDF, DOC, DOCX.",
+            'ERR_INVALID_FILE_CONTENT',
+            null,
+            422
+        );
     }
 
     /**
@@ -212,13 +307,8 @@ class UploadedFileSecurityValidator
             );
         }
 
-        // Screen PDF for embedded PHP polyglot tags or active JavaScript/Launch actions
-        $content = file_get_contents($realPath);
-        if ($content === false) {
-            throw new DomainException('Không thể đọc nội dung tệp PDF.', 'ERR_FILE_UNREADABLE', null, 422);
-        }
-
-        if (stripos($content, '<?php') !== false) {
+        // Stream-scan PDF in fixed-size chunks to avoid memory exhaustion on large files (<= 50MB)
+        if ($this->fileMatchesPattern($realPath, '/<\?(?:php|=)/i')) {
             throw new DomainException(
                 'Phát hiện mã kịch bản nhúng bất thường trong tệp PDF.',
                 'ERR_MALICIOUS_FILE_SIGNATURE',
@@ -227,10 +317,32 @@ class UploadedFileSecurityValidator
             );
         }
 
-        if (preg_match('/\/(?:JavaScript|JS|Launch)\b/i', $content) === 1) {
+        if ($this->fileMatchesPattern($realPath, '/\/(?:JavaScript|JS|Launch)\b/i')) {
             throw new DomainException(
                 'Tệp PDF chứa hành động thực thi hoặc JavaScript nhúng không được phép.',
                 'ERR_UNSAFE_PDF_ACTIVE_CONTENT',
+                null,
+                422
+            );
+        }
+    }
+
+    private function assertValidLegacyDoc(string $realPath, string $headBytes): void
+    {
+        // OLE2 Compound Document magic header: D0 CF 11 E0 A1 B1 1A E1
+        if (!str_starts_with($headBytes, "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1")) {
+            throw new DomainException(
+                'Tệp Word (.doc) không có chữ ký định dạng OLE2 hợp lệ.',
+                'ERR_INVALID_DOC_HEADER',
+                null,
+                422
+            );
+        }
+
+        if ($this->fileMatchesPattern($realPath, '/<\?(?:php|=)/i')) {
+            throw new DomainException(
+                'Phát hiện mã kịch bản nhúng bất thường trong tệp Word.',
+                'ERR_MALICIOUS_FILE_SIGNATURE',
                 null,
                 422
             );
@@ -267,8 +379,7 @@ class UploadedFileSecurityValidator
 
     private function assertNoEmbeddedPhpTag(string $realPath): void
     {
-        $content = file_get_contents($realPath);
-        if ($content !== false && stripos($content, '<?php') !== false) {
+        if ($this->fileMatchesPattern($realPath, '/<\?(?:php|=)/i')) {
             throw new DomainException(
                 'Phát hiện mã kịch bản nhúng bất thường trong tệp hình ảnh.',
                 'ERR_MALICIOUS_FILE_SIGNATURE',
@@ -306,6 +417,7 @@ class UploadedFileSecurityValidator
             $hasWordDocument = false;
             $totalUncompressed = 0;
             $compressedFileSize = max(1, (int) filesize($realPath));
+            $xmlEntriesToInspect = [];
 
             for ($i = 0; $i < $numFiles; $i++) {
                 $stat = $zip->statIndex($i);
@@ -370,6 +482,18 @@ class UploadedFileSecurityValidator
                 } elseif ($entryName === 'word/document.xml') {
                     $hasWordDocument = true;
                 }
+
+                if (str_ends_with($lowerEntry, '.xml') || str_ends_with($lowerEntry, '.rels')) {
+                    if ($entrySize > self::DOCX_MAX_XML_ENTRY_BYTES) {
+                        throw new DomainException(
+                            'Thành phần XML trong tệp DOCX vượt quá kích thước an toàn (nguy cơ Zip Bomb).',
+                            'ERR_DOCX_ZIP_BOMB',
+                            null,
+                            422
+                        );
+                    }
+                    $xmlEntriesToInspect[] = $entryName;
+                }
             }
 
             if (
@@ -393,8 +517,8 @@ class UploadedFileSecurityValidator
                 );
             }
 
-            // Inspect [Content_Types].xml and word/document.xml for macro-enabled MIME or XXE DTD declarations
-            foreach (['[Content_Types].xml', 'word/document.xml'] as $xmlEntry) {
+            // Inspect EVERY .xml and .rels entry inside the OOXML archive for macro-enabled MIME or XXE DTD declarations
+            foreach ($xmlEntriesToInspect as $xmlEntry) {
                 $xmlBody = $zip->getFromName($xmlEntry);
                 if (!is_string($xmlBody)) {
                     throw new DomainException('Không thể đọc cấu trúc XML trong tệp DOCX.', 'ERR_INVALID_DOCX_STRUCTURE', null, 422);
@@ -420,6 +544,37 @@ class UploadedFileSecurityValidator
             }
         } finally {
             $zip->close();
+        }
+    }
+
+    private function fileMatchesPattern(string $realPath, string $regex): bool
+    {
+        $handle = fopen($realPath, 'rb');
+        if ($handle === false) {
+            throw new DomainException('Không thể đọc nội dung tệp để kiểm tra an toàn.', 'ERR_FILE_UNREADABLE', null, 422);
+        }
+
+        try {
+            $tail = '';
+            while (!feof($handle)) {
+                $chunk = fread($handle, self::STREAM_SCAN_CHUNK_BYTES);
+                if ($chunk === false || $chunk === '') {
+                    break;
+                }
+
+                $window = $tail.$chunk;
+                if (preg_match($regex, $window) === 1) {
+                    return true;
+                }
+
+                $tail = strlen($window) > self::STREAM_SCAN_OVERLAP_BYTES
+                    ? substr($window, -self::STREAM_SCAN_OVERLAP_BYTES)
+                    : $window;
+            }
+
+            return false;
+        } finally {
+            fclose($handle);
         }
     }
 

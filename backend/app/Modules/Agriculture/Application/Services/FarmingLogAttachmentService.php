@@ -372,6 +372,16 @@ class FarmingLogAttachmentService
             );
         }
 
+        // Reject polyglot images with embedded PHP script tags (OWASP ASVS V12.2)
+        if (stripos($binary, '<?php') !== false || stripos($binary, '<?=') !== false) {
+            throw new DomainException(
+                'Phát hiện mã kịch bản nhúng bất thường trong tệp hình ảnh đính kèm.',
+                'ERR_MALICIOUS_FILE_SIGNATURE',
+                null,
+                422
+            );
+        }
+
         return [
             'binary' => $binary,
             'mime' => $detectedMime,
