@@ -70,10 +70,25 @@ export async function getE2EAuth(
 }
 
 export async function injectE2EAuth(page: Page, auth: { token: string; user: any }): Promise<void> {
-  await page.addInitScript(({ token, user }) => {
-    localStorage.setItem('htx_ocop_token', token);
+  const baseUrl = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3000';
+  const apiOrigin = new URL(E2E_API_BASE).origin;
+  const targetUrls = Array.from(new Set([baseUrl, apiOrigin]));
+
+  await page.context().addCookies(
+    targetUrls.map((url) => ({
+      name: 'htx_ocop_auth',
+      value: auth.token,
+      url,
+      httpOnly: true,
+      sameSite: 'Lax' as const,
+    }))
+  );
+
+  await page.addInitScript(({ user }) => {
+    localStorage.removeItem('htx_ocop_token');
+    localStorage.setItem('htx_ocop_session_active', '1');
     if (user) {
       localStorage.setItem('htx_ocop_user', JSON.stringify(user));
     }
-  }, auth);
+  }, { user: auth.user });
 }

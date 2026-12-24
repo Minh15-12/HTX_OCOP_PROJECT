@@ -87,11 +87,11 @@ jobs:
             npm install --no-save --no-package-lock --no-audit --no-fund "@rollup/rollup-linux-x64-gnu@${ROLLUP_VER}" "@esbuild/linux-x64@${ESBUILD_VER}"
           fi
 
-      - name: TypeScript, ESLint & Vitest Check
+      - name: TypeScript, ESLint & Vitest Coverage Gate Check
         run: |
           npx tsc --noEmit
           npm run lint
-          npm test
+          npm run test:coverage
 
       - name: Production Vite Build
         run: npm run build
@@ -209,3 +209,83 @@ jobs:
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  e2e-critical-smoke:
+    name: Playwright Critical Security & Dashboard E2E (PostgreSQL 16)
+    needs: [ backend-tests, frontend-build ]
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: htx_ocop_e2e
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, ctype, iconv, intl, pdo_pgsql, pgsql, bcmath, gd, zip
+          coverage: none
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Backend & Seed E2E PostgreSQL Database
+        working-directory: backend
+        env:
+          APP_ENV: local
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: htx_ocop_e2e
+          DB_USERNAME: postgres
+          DB_PASSWORD: postgres
+        run: |
+          composer install --no-interaction --prefer-dist --optimize-autoloader
+          cp -n .env.example .env || true
+          php artisan key:generate --force
+          php artisan migrate:fresh --seed --force
+          php artisan system:db-doctor
+
+      - name: Install Frontend & Playwright Chromium
+        working-directory: frontend
+        run: |
+          npm ci || npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Run Critical Playwright E2E Suite (Auth Recovery, Dashboard, HttpOnly Cookie & 2FA)
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: htx_ocop_e2e
+          DB_USERNAME: postgres
+          DB_PASSWORD: postgres
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:3000
+          PLAYWRIGHT_API_URL: http://127.0.0.1:8000/api/v1
+        run: |
+          (cd backend && php artisan serve --host=127.0.0.1 --port=8000 &)
+          (cd frontend && npm run dev -- --host 127.0.0.1 --port 3000 &)
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/v1/health && curl -fsS http://127.0.0.1:3000/ >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          cd frontend
+          npx playwright test e2e/auth_recovery_and_dashboard.spec.ts e2e/security_httponly_and_2fa.spec.ts
