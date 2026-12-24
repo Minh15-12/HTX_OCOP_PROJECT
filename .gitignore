@@ -71,6 +71,8 @@ desktop.ini
 # Test results
 /test-results/
 /frontend/test-results/
+/frontend/coverage/
+/backend/coverage/
 
 # SSL Certificates & Keys
 /docker/ssl/*
