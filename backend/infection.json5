@@ -1,0 +1,23 @@
+{
+  "$schema": "https://raw.githubusercontent.com/infection/infection/0.29.0/resources/schema.json",
+  "source": {
+    "directories": [
+      "app/Shared/Infrastructure/Security",
+      "app/Modules/Identity/Application/Services",
+      "app/Modules/Finance/Application/Services"
+    ]
+  },
+  "logs": {
+    "text": "coverage/infection.log",
+    "summary": "coverage/infection-summary.log"
+  },
+  "mutators": {
+    "@default": true
+  },
+  "minMsi": 75,
+  "minCoveredMsi": 80,
+  "testFramework": "phpunit",
+  "phpUnit": {
+    "configDir": "."
+  }
+}

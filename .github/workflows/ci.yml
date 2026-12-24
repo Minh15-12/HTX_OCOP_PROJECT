@@ -38,7 +38,7 @@ jobs:
         with:
           php-version: '8.3'
           extensions: mbstring, xml, ctype, iconv, intl, pdo_pgsql, pgsql, pdo_sqlite, sqlite3, bcmath, gd, zip
-          coverage: none
+          coverage: pcov
 
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist --optimize-autoloader
@@ -61,6 +61,21 @@ jobs:
           DB_USERNAME: postgres
           DB_PASSWORD: postgres
         run: php artisan test --exclude-group=legacy-skip
+
+      - name: Generate Backend PCOV Coverage Summary (Core Security, Finance & Unit)
+        env:
+          APP_ENV: testing
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ':memory:'
+        run: |
+          mkdir -p coverage
+          php -d pcov.enabled=1 -d pcov.directory=app vendor/bin/phpunit \
+            tests/Unit \
+            tests/Feature/Security \
+            tests/Feature/SurplusDistributionLifecycleTest.php \
+            tests/Feature/AuditHashChainIntegrityTest.php \
+            --coverage-text=coverage/summary.txt
+          head -n 20 coverage/summary.txt
 
   frontend-build:
     name: Frontend TypeScript, ESLint & Vite Build

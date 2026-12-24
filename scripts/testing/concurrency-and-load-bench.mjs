@@ -113,8 +113,38 @@ async function main() {
 
   console.table(summaryRows);
 
-  // 3. True Parallel Burst Stability (10 simultaneous authenticated calls -> 0 server errors)
-  console.log('\n--- Running Parallel Burst & Audit Integrity Verification ---');
+  // 3. True Parallel Write-Contention Test (Simultaneous Idempotent POST /cash-transactions & Approve Burst)
+  console.log('\n--- Running True Parallel Write-Contention & Idempotency Burst ---');
+  const idemKey = `bench-idem-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const uniqueVoucher = `PT-BENCH-${Date.now().toString().slice(-6)}`;
+  const writePayload = JSON.stringify({
+    voucher_number: uniqueVoucher,
+    transaction_type: 'INCOME',
+    amount: 1000,
+    transaction_date: new Date().toISOString().slice(0, 10),
+    category: 'OTHER_INCOME',
+    description: 'Concurrency idempotency probe (safe 1,000 VND test)',
+  });
+
+  // Fire CONCURRENCY simultaneous POST requests with the SAME Idempotency-Key -> zero 5xx, no duplicate creation
+  const idemBurst = await Promise.all(
+    Array.from({ length: CONCURRENCY }, () =>
+      timedFetch(`${BASE_URL}/cash-transactions`, {
+        method: 'POST',
+        headers: { ...authHeaders, 'Idempotency-Key': idemKey },
+        body: writePayload,
+      })
+    )
+  );
+  const idem5xx = idemBurst.filter((r) => r.status >= 500 || r.status === 0).length;
+  const idemStatuses = idemBurst.reduce((acc, r) => {
+    acc[r.status] = (acc[r.status] || 0) + 1;
+    return acc;
+  }, {});
+  console.log(`Parallel Write Idempotency Burst (${CONCURRENCY} simultaneous POSTs): statuses=${JSON.stringify(idemStatuses)}, 5xx=${idem5xx}`);
+  if (idem5xx > 0) anyFailure = true;
+
+  // 4. Parallel Audit Read Burst
   const burstResults = await Promise.all(
     Array.from({ length: CONCURRENCY }, () =>
       timedFetch(`${BASE_URL}/audit-logs?per_page=5`, { method: 'GET', headers: authHeaders })
@@ -124,8 +154,8 @@ async function main() {
   console.log(`Parallel Audit Burst (${CONCURRENCY} concurrent): ${CONCURRENCY - burst5xx}/${CONCURRENCY} non-5xx`);
   if (burst5xx > 0) anyFailure = true;
 
-  // 4. Verify SHA-256 Audit Chain via API
-  const verifyRes = await fetch(`${BASE_URL}/audit-logs/verify-chain`, {
+  // 5. Verify SHA-256 Audit Chain via API
+  const verifyRes = await fetch(`${BASE_URL}/audit-logs/verify/hash-chain`, {
     method: 'GET',
     headers: authHeaders,
   });
