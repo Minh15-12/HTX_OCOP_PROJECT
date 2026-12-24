@@ -1,0 +1,123 @@
+{
+  "description": "Shared Golden Cross-Engine Parity Vectors for OCOP Dynamic Scoring (PHP OcopReadinessService <-> TypeScript ocopScoring.ts)",
+  "vectors": [
+    {
+      "id": "V01_BOUNDARY_BELOW_3_STAR",
+      "description": "Exact boundary 49.9 points -> 0 stars (below 50.0 threshold)",
+      "thresholds": { "3": 50, "4": 70, "5": 90 },
+      "groups": [
+        { "code": "GA", "name": "Phần A", "max": 40, "indicators": [{ "code": "TC-A.1", "max": 40, "mandatory": true, "score": 20.0, "hasEvidence": true }] },
+        { "code": "GB", "name": "Phần B", "max": 25, "indicators": [{ "code": "TC-B.1", "max": 25, "mandatory": false, "score": 10.0, "hasEvidence": true }] },
+        { "code": "GC", "name": "Phần C", "max": 35, "indicators": [{ "code": "TC-C.1", "max": 35, "mandatory": false, "score": 19.9, "hasEvidence": true }] }
+      ],
+      "expected": { "totalScore": 49.9, "groupScores": { "GA": 20.0, "GB": 10.0, "GC": 19.9 }, "starRating": 0 }
+    },
+    {
+      "id": "V02_BOUNDARY_EXACT_3_STAR",
+      "description": "Exact boundary 50.0 points -> 3 stars",
+      "thresholds": { "3": 50, "4": 70, "5": 90 },
+      "groups": [
+        { "code": "GA", "name": "Phần A", "max": 40, "indicators": [{ "code": "TC-A.1", "max": 40, "mandatory": true, "score": 20.0, "hasEvidence": true }] },
+        { "code": "GB", "name": "Phần B", "max": 25, "indicators": [{ "code": "TC-B.1", "max": 25, "mandatory": false, "score": 10.0, "hasEvidence": true }] },
+        { "code": "GC", "name": "Phần C", "max": 35, "indicators": [{ "code": "TC-C.1", "max": 35, "mandatory": false, "score": 20.0, "hasEvidence": true }] }
+      ],
+      "expected": { "totalScore": 50.0, "groupScores": { "GA": 20.0, "GB": 10.0, "GC": 20.0 }, "starRating": 3 }
+    },
+    {
+      "id": "V03_BOUNDARY_BELOW_4_STAR",
+      "description": "Exact boundary 69.9 points -> 3 stars (just below 70.0)",
+      "thresholds": { "3": 50, "4": 70, "5": 90 },
+      "groups": [
+        { "code": "GA", "name": "Phần A", "max": 40, "indicators": [{ "code": "TC-A.1", "max": 40, "mandatory": true, "score": 30.0, "hasEvidence": true }] },
+        { "code": "GB", "name": "Phần B", "max": 25, "indicators": [{ "code": "TC-B.1", "max": 25, "mandatory": false, "score": 15.0, "hasEvidence": true }] },
+        { "code": "GC", "name": "Phần C", "max": 35, "indicators": [{ "code": "TC-C.1", "max": 35, "mandatory": false, "score": 24.9, "hasEvidence": true }] }
+      ],
+      "expected": { "totalScore": 69.9, "groupScores": { "GA": 30.0, "GB": 15.0, "GC": 24.9 }, "starRating": 3 }
+    },
+    {
+      "id": "V04_BOUNDARY_EXACT_4_STAR",
+      "description": "Exact boundary 70.0 points with mandatory met -> 4 stars",
+      "thresholds": { "3": 50, "4": 70, "5": 90 },
+      "groups": [
+        { "code": "GA", "name": "Phần A", "max": 40, "indicators": [{ "code": "TC-A.1", "max": 40, "mandatory": true, "score": 30.0, "hasEvidence": true }] },
+        { "code": "GB", "name": "Phần B", "max": 25, "indicators": [{ "code": "TC-B.1", "max": 25, "mandatory": false, "score": 15.0, "hasEvidence": true }] },
+        { "code": "GC", "name": "Phần C", "max": 35, "indicators": [{ "code": "TC-C.1", "max": 35, "mandatory": false, "score": 25.0, "hasEvidence": true }] }
+      ],
+      "expected": { "totalScore": 70.0, "groupScores": { "GA": 30.0, "GB": 15.0, "GC": 25.0 }, "starRating": 4 }
+    },
+    {
+      "id": "V05_BOUNDARY_BELOW_5_STAR",
+      "description": "Exact boundary 89.9 points -> 4 stars (just below 90.0)",
+      "thresholds": { "3": 50, "4": 70, "5": 90 },
+      "groups": [
+        { "code": "GA", "name": "Phần A", "max": 40, "indicators": [{ "code": "TC-A.1", "max": 40, "mandatory": true, "score": 36.0, "hasEvidence": true }] },
+        { "code": "GB", "name": "Phần B", "max": 25, "indicators": [{ "code": "TC-B.1", "max": 25, "mandatory": false, "score": 22.0, "hasEvidence": true }] },
+        { "code": "GC", "name": "Phần C", "max": 35, "indicators": [{ "code": "TC-C.1", "max": 35, "mandatory": false, "score": 31.9, "hasEvidence": true }] }
+      ],
+      "expected": { "totalScore": 89.9, "groupScores": { "GA": 36.0, "GB": 22.0, "GC": 31.9 }, "starRating": 4 }
+    },
+    {
+      "id": "V06_BOUNDARY_EXACT_5_STAR",
+      "description": "Exact boundary 90.0 points with mandatory met -> 5 stars",
+      "thresholds": { "3": 50, "4": 70, "5": 90 },
+      "groups": [
+        { "code": "GA", "name": "Phần A", "max": 40, "indicators": [{ "code": "TC-A.1", "max": 40, "mandatory": true, "score": 36.0, "hasEvidence": true }] },
+        { "code": "GB", "name": "Phần B", "max": 25, "indicators": [{ "code": "TC-B.1", "max": 25, "mandatory": false, "score": 22.0, "hasEvidence": true }] },
+        { "code": "GC", "name": "Phần C", "max": 35, "indicators": [{ "code": "TC-C.1", "max": 35, "mandatory": false, "score": 32.0, "hasEvidence": true }] }
+      ],
+      "expected": { "totalScore": 90.0, "groupScores": { "GA": 36.0, "GB": 22.0, "GC": 32.0 }, "starRating": 5 }
+    },
+    {
+      "id": "V07_DYNAMIC_4_GROUPS_CUSTOM_THRESHOLDS",
+      "description": "Dynamic 4-group criteria (30/25/25/20) with custom thresholds 55/75/92 -> 76.5 gives 4 stars",
+      "thresholds": { "3": 55, "4": 75, "5": 92 },
+      "groups": [
+        { "code": "G1", "name": "Nhóm 1", "max": 30, "indicators": [{ "code": "I-1", "max": 30, "mandatory": true, "score": 24.5, "hasEvidence": true }] },
+        { "code": "G2", "name": "Nhóm 2", "max": 25, "indicators": [{ "code": "I-2", "max": 25, "mandatory": false, "score": 19.0, "hasEvidence": true }] },
+        { "code": "G3", "name": "Nhóm 3", "max": 25, "indicators": [{ "code": "I-3", "max": 25, "mandatory": false, "score": 18.0, "hasEvidence": true }] },
+        { "code": "G4", "name": "Nhóm 4", "max": 20, "indicators": [{ "code": "I-4", "max": 20, "mandatory": false, "score": 15.0, "hasEvidence": true }] }
+      ],
+      "expected": { "totalScore": 76.5, "groupScores": { "G1": 24.5, "G2": 19.0, "G3": 18.0, "G4": 15.0 }, "starRating": 4 }
+    },
+    {
+      "id": "V08_CUSTOM_THRESHOLDS_BELOW_RAISED_3_STAR",
+      "description": "52.0 points passes default 50 but fails raised custom 3-star threshold of 55 -> 0 stars",
+      "thresholds": { "3": 55, "4": 75, "5": 92 },
+      "groups": [
+        { "code": "GA", "name": "Phần A", "max": 50, "indicators": [{ "code": "TC-A.1", "max": 50, "mandatory": false, "score": 27.0, "hasEvidence": true }] },
+        { "code": "GB", "name": "Phần B", "max": 50, "indicators": [{ "code": "TC-B.1", "max": 50, "mandatory": false, "score": 25.0, "hasEvidence": true }] }
+      ],
+      "expected": { "totalScore": 52.0, "groupScores": { "GA": 27.0, "GB": 25.0 }, "starRating": 0 }
+    },
+    {
+      "id": "V09_PERFECT_100_SCORE",
+      "description": "Perfect 100.0 points across multi-indicator groups -> 5 stars",
+      "thresholds": { "3": 50, "4": 70, "5": 90 },
+      "groups": [
+        {
+          "code": "GA",
+          "name": "Phần A",
+          "max": 40,
+          "indicators": [
+            { "code": "TC-A.1", "max": 20, "mandatory": true, "score": 20.0, "hasEvidence": true },
+            { "code": "TC-A.2", "max": 20, "mandatory": false, "score": 20.0, "hasEvidence": true }
+          ]
+        },
+        { "code": "GB", "name": "Phần B", "max": 25, "indicators": [{ "code": "TC-B.1", "max": 25, "mandatory": false, "score": 25.0, "hasEvidence": true }] },
+        { "code": "GC", "name": "Phần C", "max": 35, "indicators": [{ "code": "TC-C.1", "max": 35, "mandatory": true, "score": 35.0, "hasEvidence": true }] }
+      ],
+      "expected": { "totalScore": 100.0, "groupScores": { "GA": 40.0, "GB": 25.0, "GC": 35.0 }, "starRating": 5 }
+    },
+    {
+      "id": "V10_ZERO_SCORE",
+      "description": "All indicators scored 0.0 -> total 0.0 and 0 stars",
+      "thresholds": { "3": 50, "4": 70, "5": 90 },
+      "groups": [
+        { "code": "GA", "name": "Phần A", "max": 40, "indicators": [{ "code": "TC-A.1", "max": 40, "mandatory": false, "score": 0.0, "hasEvidence": false }] },
+        { "code": "GB", "name": "Phần B", "max": 25, "indicators": [{ "code": "TC-B.1", "max": 25, "mandatory": false, "score": 0.0, "hasEvidence": false }] },
+        { "code": "GC", "name": "Phần C", "max": 35, "indicators": [{ "code": "TC-C.1", "max": 35, "mandatory": false, "score": 0.0, "hasEvidence": false }] }
+      ],
+      "expected": { "totalScore": 0.0, "groupScores": { "GA": 0.0, "GB": 0.0, "GC": 0.0 }, "starRating": 0 }
+    }
+  ]
+}
