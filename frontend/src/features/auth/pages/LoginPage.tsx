@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { Lock, User, AlertCircle, ArrowRight } from 'lucide-react';
+import { Lock, User, AlertCircle, ArrowRight, ShieldCheck, KeyRound } from 'lucide-react';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { useAuthStore, resolveSafeRedirectPath } from '@/stores/authStore';
@@ -19,6 +19,10 @@ export const LoginPage: React.FC = () => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
+  const [requires2fa, setRequires2fa] = useState(false);
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
+  const [totpCode, setTotpCode] = useState('');
+  const [recoveryCode, setRecoveryCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -31,17 +35,44 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
+    if (requires2fa) {
+      if (!useRecoveryCode && !totpCode.trim()) {
+        setErrorMsg('Vui lòng nhập mã xác thực 6 chữ số từ ứng dụng Authenticator.');
+        return;
+      }
+      if (useRecoveryCode && !recoveryCode.trim()) {
+        setErrorMsg('Vui lòng nhập mã khôi phục 2FA.');
+        return;
+      }
+    }
+
     setIsLoading(true);
     setErrorMsg(null);
 
     try {
-      // Call Backend API
-      const res: any = await apiClient.post('/auth/login', {
+      const payload: Record<string, unknown> = {
         username: username.trim(),
         password: password.trim(),
-      });
+        remember: rememberMe,
+      };
+      if (requires2fa) {
+        if (useRecoveryCode) {
+          payload.recovery_code = recoveryCode.trim();
+        } else {
+          payload.totp_code = totpCode.trim();
+        }
+      }
+
+      // Call Backend API (sets HttpOnly + SameSite cookie automatically)
+      const res: any = await apiClient.post('/auth/login', payload);
 
       const loginData = res.data || res;
+      if (loginData?.requires_2fa) {
+        setRequires2fa(true);
+        showToast('Tài khoản đã bật 2FA. Vui lòng nhập mã xác thực 6 chữ số.', 'info');
+        return;
+      }
+
       if (loginData?.token && loginData?.user) {
         setAuth(loginData.user, loginData.token, rememberMe);
         const resolvedCoop = loginData.cooperative || loginData.user?.cooperative;
@@ -117,6 +148,51 @@ export const LoginPage: React.FC = () => {
           onChange={(e) => setPassword(e.target.value)}
           leftIcon={<Lock className="w-4 h-4" />}
         />
+
+        {requires2fa && (
+          <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-3 animate-fade-in">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-emerald-800 text-xs font-bold">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>Xác thực 2 lớp (2FA)</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setUseRecoveryCode((prev) => !prev);
+                  setErrorMsg(null);
+                }}
+                className="text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+              >
+                {useRecoveryCode ? 'Dùng mã 6 số Authenticator' : 'Dùng mã khôi phục'}
+              </button>
+            </div>
+
+            {!useRecoveryCode ? (
+              <Input
+                label="Mã xác thực 6 chữ số (TOTP)"
+                requiredAsterisk
+                placeholder="123456"
+                inputMode="numeric"
+                maxLength={6}
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                leftIcon={<KeyRound className="w-4 h-4" />}
+                autoFocus
+              />
+            ) : (
+              <Input
+                label="Mã khôi phục 1 lần"
+                requiredAsterisk
+                placeholder="XXXX-XXXX"
+                value={recoveryCode}
+                onChange={(e) => setRecoveryCode(e.target.value.toUpperCase())}
+                leftIcon={<KeyRound className="w-4 h-4" />}
+                autoFocus
+              />
+            )}
+          </div>
+        )}
 
         <div className="flex items-center justify-between text-xs text-slate-500 mt-1">
           <label className="flex items-center gap-1.5 cursor-pointer">

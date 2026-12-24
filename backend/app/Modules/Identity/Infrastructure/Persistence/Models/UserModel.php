@@ -28,16 +28,26 @@ class UserModel extends Authenticatable
         'status',
         'must_change_password',
         'last_login_at',
+        'failed_login_attempts',
+        'locked_until',
+        'totp_secret',
+        'totp_enabled_at',
+        'totp_recovery_codes',
     ];
 
     protected $hidden = [
         'password',
         'remember_token',
+        'totp_secret',
+        'totp_recovery_codes',
     ];
 
     protected $casts = [
         'email_verified_at' => 'datetime',
         'last_login_at' => 'datetime',
+        'locked_until' => 'datetime',
+        'totp_enabled_at' => 'datetime',
+        'failed_login_attempts' => 'integer',
         'must_change_password' => 'boolean',
         'password' => 'hashed',
     ];

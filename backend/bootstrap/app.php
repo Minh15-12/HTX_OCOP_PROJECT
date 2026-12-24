@@ -1,6 +1,7 @@
 <?php
 
 use App\Shared\Infrastructure\Exceptions\GlobalExceptionHandler;
+use App\Shared\Presentation\Http\Middleware\AttachAuthCookieToken;
 use App\Shared\Presentation\Http\Middleware\IdempotencyMiddleware;
 use App\Shared\Presentation\Http\Middleware\RequestIdMiddleware;
 use App\Shared\Presentation\Http\Middleware\SecurityHeadersMiddleware;
@@ -33,6 +34,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 | Request::HEADER_X_FORWARDED_AWS_ELB
         );
 
+        $middleware->prepend(AttachAuthCookieToken::class);
         $middleware->append(RequestIdMiddleware::class);
         $middleware->append(SecurityHeadersMiddleware::class);
 

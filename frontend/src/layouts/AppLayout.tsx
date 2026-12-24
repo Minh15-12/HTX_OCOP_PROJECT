@@ -39,7 +39,7 @@ export const AppLayout: React.FC = () => {
         return;
       }
 
-      if (now - lastRefreshRef.current >= REFRESH_INTERVAL_MS && tokenStorage.getToken()) {
+      if (now - lastRefreshRef.current >= REFRESH_INTERVAL_MS && tokenStorage.hasSession()) {
         lastRefreshRef.current = now;
         await refreshAuthSession();
       }

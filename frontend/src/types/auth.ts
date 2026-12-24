@@ -16,6 +16,7 @@ export interface User {
   member_code?: string | null;
   status: string;
   must_change_password?: boolean;
+  two_factor_enabled?: boolean;
   roles: any[];
   permissions?: string[];
 }
@@ -27,8 +28,9 @@ export interface AuthState {
 }
 
 export interface LoginResponseData {
-  user: User;
-  token: string;
+  requires_2fa?: boolean;
+  user: User | null;
+  token: string | null;
   cooperative?: {
     id: string;
     cooperative_code: string;

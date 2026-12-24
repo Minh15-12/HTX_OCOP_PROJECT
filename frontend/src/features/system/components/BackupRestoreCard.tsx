@@ -64,8 +64,13 @@ export const BackupRestoreCard: React.FC = () => {
     try {
       const token = tokenStorage.getToken();
       const baseUrl = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+      const headers: Record<string, string> = { 'X-Requested-With': 'XMLHttpRequest' };
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
       const resp = await fetch(`${baseUrl}/system/backups/${encodeURIComponent(filename)}/download`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: 'include',
+        headers,
       });
       if (!resp.ok) {
         throw new Error(`HTTP ${resp.status}`);

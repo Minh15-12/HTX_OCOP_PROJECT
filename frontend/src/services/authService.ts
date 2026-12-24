@@ -14,10 +14,54 @@ export interface ResetPasswordPayload {
   password_confirmation: string;
 }
 
+export interface TwoFactorStatus {
+  enabled: boolean;
+  enabled_at: string | null;
+  recovery_codes_remaining: number;
+  recommended_for_role: boolean;
+  issuer: string;
+}
+
+export interface TwoFactorSetupData {
+  secret: string;
+  otpauth_uri: string;
+  issuer: string;
+  account: string;
+  digits: number;
+  period: number;
+}
+
 export const authService = {
   async changePassword(payload: ChangePasswordPayload): Promise<boolean> {
     await apiClient.post('/auth/change-password', payload);
     return true;
+  },
+
+  async getTwoFactorStatus(): Promise<TwoFactorStatus> {
+    const res: any = await apiClient.get('/auth/2fa/status');
+    return res?.data || res;
+  },
+
+  async setupTwoFactor(): Promise<TwoFactorSetupData> {
+    const res: any = await apiClient.post('/auth/2fa/setup');
+    return res?.data || res;
+  },
+
+  async confirmTwoFactor(payload: {
+    current_password: string;
+    code: string;
+  }): Promise<{ enabled: boolean; enabled_at: string | null; recovery_codes: string[] }> {
+    const res: any = await apiClient.post('/auth/2fa/confirm', payload);
+    return res?.data || res;
+  },
+
+  async disableTwoFactor(payload: {
+    current_password: string;
+    totp_code?: string;
+    recovery_code?: string;
+  }): Promise<{ enabled: boolean }> {
+    const res: any = await apiClient.post('/auth/2fa/disable', payload);
+    return res?.data || res;
   },
 
   async forgotPassword(identifier: string): Promise<{ message: string; delivery_mode?: string }> {

@@ -98,6 +98,10 @@ Route::prefix('auth')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout'])->name('api.auth.logout');
         Route::post('/refresh', [AuthController::class, 'refresh'])->name('api.auth.refresh');
         Route::post('/change-password', [AuthController::class, 'changePassword'])->name('api.auth.change-password');
+        Route::get('/2fa/status', [AuthController::class, 'twoFactorStatus'])->name('api.auth.2fa.status');
+        Route::post('/2fa/setup', [AuthController::class, 'twoFactorSetup'])->name('api.auth.2fa.setup');
+        Route::post('/2fa/confirm', [AuthController::class, 'twoFactorConfirm'])->name('api.auth.2fa.confirm');
+        Route::post('/2fa/disable', [AuthController::class, 'twoFactorDisable'])->name('api.auth.2fa.disable');
     });
 });
 

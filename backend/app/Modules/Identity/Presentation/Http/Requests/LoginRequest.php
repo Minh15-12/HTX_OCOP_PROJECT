@@ -16,6 +16,9 @@ class LoginRequest extends FormRequest
         return [
             'username' => ['required', 'string', 'max:255'],
             'password' => ['required', 'string', 'min:6'],
+            'remember' => ['sometimes', 'boolean'],
+            'totp_code' => ['sometimes', 'nullable', 'string', 'max:16'],
+            'recovery_code' => ['sometimes', 'nullable', 'string', 'max:32'],
         ];
     }
 

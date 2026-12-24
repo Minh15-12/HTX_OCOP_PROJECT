@@ -61,6 +61,24 @@ else
   check_fail "Frontend package.json still references legacy xlsx/exceljs or misses fflate"
 fi
 
+if grep -q "script-src " frontend/Dockerfile && ! grep -E "script-src[^;]*unsafe-inline" frontend/Dockerfile; then
+  check_pass "Frontend Nginx CSP disallows unsafe-inline scripts"
+else
+  check_fail "Frontend Nginx CSP must disallow unsafe-inline in script-src"
+fi
+
+if grep -q "AttachAuthCookieToken" backend/bootstrap/app.php; then
+  check_pass "Backend registers HttpOnly cookie auth middleware (OWASP ASVS V3.4)"
+else
+  check_fail "Backend must register AttachAuthCookieToken middleware"
+fi
+
+if grep -q "REVOKE UPDATE, DELETE, TRUNCATE" docker/postgres/hardening-least-privilege.sql; then
+  check_pass "PostgreSQL least-privilege hardening script revokes UPDATE/DELETE/TRUNCATE on audit_events"
+else
+  check_fail "Missing PostgreSQL least-privilege audit_events hardening script"
+fi
+
 echo ""
 echo "=== 2. Live Runtime Checks (if services are reachable) ==="
 

@@ -6,6 +6,7 @@ import {
   SYSTEM_ADMIN_FORBIDDEN_BUSINESS_PERMISSIONS,
 } from '../stores/authStore';
 import { parseApiError } from '../services/errorAdapter';
+import { tokenStorage } from '../services/tokenStorage';
 import type { User } from '../types/auth';
 
 const makeUser = (overrides: Partial<User>): User => ({
@@ -112,5 +113,48 @@ describe('resolveSafeRedirectPath', () => {
     expect(resolveSafeRedirectPath('/auth/login', null)).toBe('/dashboard');
     expect(resolveSafeRedirectPath('/login', null)).toBe('/dashboard');
     expect(resolveSafeRedirectPath(null, null)).toBe('/dashboard');
+  });
+});
+
+describe('tokenStorage HttpOnly cookie security (OWASP ASVS V3.4)', () => {
+  it('never writes raw auth token into localStorage or sessionStorage', () => {
+    const store = new Map<string, string>();
+    const mockStorage = {
+      get length() {
+        return store.size;
+      },
+      key: (idx: number) => Array.from(store.keys())[idx] ?? null,
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      },
+      clear: () => store.clear(),
+    } as Storage;
+
+    const prevLocal = globalThis.localStorage;
+    const prevSession = globalThis.sessionStorage;
+    Object.defineProperty(globalThis, 'localStorage', { value: mockStorage, configurable: true });
+    Object.defineProperty(globalThis, 'sessionStorage', { value: mockStorage, configurable: true });
+
+    try {
+      mockStorage.setItem('htx_ocop_token', 'legacy-leaked-secret');
+      tokenStorage.setToken('super-secret-sanctum-token-123', true);
+
+      expect(tokenStorage.hasSession()).toBe(true);
+      expect(tokenStorage.getToken()).toBe('super-secret-sanctum-token-123');
+      expect(mockStorage.getItem('htx_ocop_token')).toBeNull();
+      expect(mockStorage.getItem('htx_ocop_session_active')).toBe('1');
+      expect(Array.from(store.values()).join('|')).not.toContain('super-secret-sanctum-token-123');
+
+      tokenStorage.clearAll();
+      expect(tokenStorage.hasSession()).toBe(false);
+      expect(tokenStorage.getToken()).toBeNull();
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', { value: prevLocal, configurable: true });
+      Object.defineProperty(globalThis, 'sessionStorage', { value: prevSession, configurable: true });
+    }
   });
 });

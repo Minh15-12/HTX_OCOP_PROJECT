@@ -69,12 +69,14 @@ export function evaluateHasPermission(user: User | null, permissions: string | s
 export function useAuthStore() {
   const [user, setUserState] = useState<User | null>(() => tokenStorage.getUser());
   const [token, setTokenState] = useState<string | null>(() => tokenStorage.getToken());
-  const isAuthenticated = Boolean(token && user);
+  const [hasSession, setHasSession] = useState<boolean>(() => tokenStorage.hasSession());
+  const isAuthenticated = Boolean(hasSession && user);
 
   useEffect(() => {
     const handleSync = () => {
       setUserState(tokenStorage.getUser());
       setTokenState(tokenStorage.getToken());
+      setHasSession(tokenStorage.hasSession());
     };
     window.addEventListener('auth-user-updated', handleSync);
     window.addEventListener('storage', handleSync);
@@ -89,6 +91,7 @@ export function useAuthStore() {
     tokenStorage.setToken(newToken, remember);
     setUserState(newUser);
     setTokenState(newToken);
+    setHasSession(true);
     window.dispatchEvent(new CustomEvent('auth-user-updated'));
   }, []);
 
@@ -102,6 +105,7 @@ export function useAuthStore() {
     tokenStorage.clearAll();
     setUserState(null);
     setTokenState(null);
+    setHasSession(false);
     window.dispatchEvent(new CustomEvent('auth-user-updated'));
     window.dispatchEvent(new CustomEvent('tenant-context-updated', { detail: null }));
   }, []);

@@ -7,6 +7,7 @@ import { useTaskNotificationStore } from '@/stores/taskNotificationStore';
 import { useCropSeasonContextStore } from '@/stores/cropSeasonContextStore';
 import { CommandPaletteModal } from './CommandPaletteModal';
 import { ChangePasswordModal } from '@/features/auth/components/ChangePasswordModal';
+import { TwoFactorModal } from '@/features/auth/components/TwoFactorModal';
 import { useNavigate } from 'react-router-dom';
 import { fetchCropSeasons, CropSeason } from '@/services/cropSeasonApi';
 import { apiClient } from '@/services/apiClient';
@@ -48,6 +49,7 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
+  const [twoFactorOpen, setTwoFactorOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<'all' | 'tasks' | 'notifs'>('all');
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -534,6 +536,23 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
                 <span>Đổi mật khẩu</span>
               </button>
               <button
+                onClick={() => {
+                  setDropdownOpen(false);
+                  setTwoFactorOpen(true);
+                }}
+                className="w-full flex items-center justify-between gap-2 px-4 py-2 text-[12.5px] font-medium text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer border-b border-slate-100"
+              >
+                <span className="flex items-center gap-2">
+                  <ShieldAlert className="w-4 h-4 text-emerald-600" />
+                  <span>Bảo mật 2FA (TOTP)</span>
+                </span>
+                {user?.two_factor_enabled && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">
+                    BẬT
+                  </span>
+                )}
+              </button>
+              <button
                 onClick={async () => {
                   try {
                     await apiClient.post('/auth/logout');
@@ -562,6 +581,11 @@ export const Header: React.FC<HeaderProps> = ({ onToggleSidebar }) => {
       <ChangePasswordModal
         isOpen={changePasswordOpen}
         onClose={() => setChangePasswordOpen(false)}
+      />
+
+      <TwoFactorModal
+        isOpen={twoFactorOpen}
+        onClose={() => setTwoFactorOpen(false)}
       />
 
       <Modal

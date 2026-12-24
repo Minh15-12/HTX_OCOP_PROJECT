@@ -14,9 +14,11 @@ let isRedirectingToLogin = false;
 
 export const apiClient: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
   },
   timeout: 15000,
 });
@@ -24,7 +26,7 @@ export const apiClient: AxiosInstance = axios.create({
 export const createIdempotencyKey = (): string => uuidv4();
 
 export async function refreshAuthSession(): Promise<boolean> {
-  if (!tokenStorage.getToken()) return false;
+  if (!tokenStorage.hasSession()) return false;
   if (inFlightRefreshPromise) return inFlightRefreshPromise;
 
   const lockId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -100,9 +102,15 @@ export async function refreshAuthSession(): Promise<boolean> {
 // Request Interceptor
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
+    config.withCredentials = true;
+    config.headers['X-Requested-With'] = 'XMLHttpRequest';
+
+    // Prefer HttpOnly cookie on browser reload; only attach Authorization header when an in-memory token exists
     const token = tokenStorage.getToken();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
+      isRedirectingToLogin = false;
+    } else if (tokenStorage.hasSession()) {
       isRedirectingToLogin = false;
     }
 
