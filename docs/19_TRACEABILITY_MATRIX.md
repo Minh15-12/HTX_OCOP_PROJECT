@@ -1022,3 +1022,34 @@ Nhiệm vụ của Document 20:
 9. Chuẩn bị nền tảng cho backend implementation.
 
 **Không viết migration code trước khi schema dependency được chốt.**
+
+---
+
+# 40. Verified Automated Test & Evidence Traceability Matrix (Actual Implementation — 12/2026)
+
+> Phần này ánh xạ **1-1** từ từng nhóm quy tắc pháp lý, nghiệp vụ, bảo mật OWASP, đồng thời (concurrency) và vận hành thực tế đã triển khai sang **tệp kiểm thử tự động thực tế** trong repository nhằm phục vụ kiểm toán chất lượng và bảo vệ đề tài.
+
+## 40.1. Thống kê quy mô kiểm thử đã xác minh
+
+| Tầng kiểm thử | Công cụ / Hạ tầng | Quy mô thực tế | Ghi chú xác minh |
+| :--- | :--- | :--- | :--- |
+| **Backend Unit Tests** | PHPUnit 10.5 + PCOV 1.0 | **7 tệp** (`backend/tests/Unit/`) | Gồm biên chia lợi nhuận Hamilton (`SurplusAllocationBoundaryTest`), RFC 6238 TOTP & Unicode filename (`TotpAndFilenameSecurityUnitTest`), Tank-Mix, Import DOCX |
+| **Backend Feature & Security Tests** | PHPUnit 10.5 (SQLite `:memory:` cục bộ & PostgreSQL 16 trên CI) | **95 tệp** (`backend/tests/Feature/`, gồm **5 tệp** chuyên sâu trong `Feature/Security/`) | Tổng **102 tệp PHPUnit**; kiểm chứng cả trạng thái CSDL thực tế (tồn kho, sổ quỹ, bút toán, hash-chain) |
+| **Frontend Unit & Coverage Gate** | Vitest 2.1 + `@vitest/coverage-v8` | **21 tệp (124 tests)** | Coverage gate lõi (`Lines: 76.39%`, `Branches: 78.98%`, `Functions: 88.33%`), `eslint --max-warnings 0`, `tsc --noEmit` |
+| **Frontend E2E Browser Tests** | Playwright 1.63 (Chromium) | **23 tệp `.spec.ts`** (`frontend/e2e/`) | Đã tích hợp job `e2e-critical-smoke` vào `.github/workflows/ci.yml` trên PostgreSQL 16 |
+| **Load / Concurrency / DR & DAST** | Node Parallel Bench, k6, OWASP ZAP, Semgrep, Trivy, Gitleaks, ClamAV | Bộ script tại `scripts/testing/` & `scripts/security/` | Tự động hóa trên `.github/workflows/ci.yml` và `.github/workflows/security-dast.yml` |
+
+## 40.2. Ma trận ánh xạ 1-1 Quy tắc cốt lõi → Mã kiểm thử
+
+| Mã Quy tắc / Chuẩn | Yêu cầu nghiệp vụ / Pháp lý / Bảo mật | Tệp & Kịch bản Kiểm thử (Automated Evidence) | Kết quả |
+| :--- | :--- | :--- | :---: |
+| **R-LEG-001** (Luật HTX 17/2023) | Vòng đời xã viên FSM, bảo toàn dữ liệu lịch sử (Soft Delete `TERMINATED`), góp vốn bằng tiền & quyền sử dụng đất | `backend/tests/Feature/MemberTest.php`<br>`backend/tests/Feature/CapitalContributionTest.php`<br>`frontend/e2e/members_capital_full_e2e.spec.ts` | `VERIFIED` |
+| **R-LEG-002** (TT 71/2024/TT-BTC) | Sổ quỹ không âm (TK 111/112), bút toán kép cân đối Nợ=Có, kết chuyển TK 911 & BCTC B01/B02 | `backend/tests/Feature/FinanceCashNegativePreventionTest.php`<br>`backend/tests/Feature/FinancialStatementLedgerParityTest.php`<br>`backend/tests/Feature/AccountingStateTransitionAndDecisionTableTest.php` | `VERIFIED` |
+| **R-FIN-003** (Phân phối thặng dư) | Vòng đời phân phối lợi nhuận, bù trừ công nợ tự động, làm tròn Hamilton 0 đồng lệch trên tỷ lệ nguyên tố / 50 tỷ | `backend/tests/Feature/SurplusDistributionLifecycleTest.php`<br>`backend/tests/Feature/SurplusReconciliationTest.php`<br>`backend/tests/Unit/Finance/SurplusAllocationBoundaryTest.php` | `VERIFIED` |
+| **R-AGR-001** (TCVN 12850 & VietGAP) | Nhật ký canh tác, Tank-Mix chống xung đột hoạt chất, kiểm soát thời gian cách ly **PHI Guard**, ICS 3 làn, truy xuất QR công khai | `backend/tests/Unit/Agriculture/TankMixCompatibilityServiceTest.php`<br>`backend/tests/Feature/Agriculture/IcsTriageV2AlgorithmAndTenantTest.php`<br>`backend/tests/Feature/Agriculture/AgrochemicalCatalogVersioningTest.php`<br>`frontend/e2e/phi_verification.spec.ts` | `VERIFIED` |
+| **R-OCOP-001** (QĐ 148 & QĐ 1489) | Động cơ tiêu chí OCOP đa phiên bản (`DRAFT`/`PUBLISHED`/`ARCHIVED`), 26 bộ sản phẩm (`SP01–SP26`), Import `.docx`, Split-View, bảo toàn hồ sơ cũ | `backend/tests/Feature/Ocop/OcopMergedSecurityAndDynamicCriteriaTest.php`<br>`backend/tests/Feature/OcopCriteriaArchiveDraftCrudTest.php`<br>`backend/tests/Feature/OcopDynamicCriteriaBackendTest.php`<br>`frontend/src/__tests__/dynamicScoring.test.ts`<br>`frontend/e2e/ocop_merged_split_view_and_clone.spec.ts` | `VERIFIED` |
+| **R-SEC-001** (OWASP A01 / SoD) | Cô lập đa người thuê (Tenant Isolation) xuyên suốt DB/API/Export; phân tách trách nhiệm (`SYSTEM_ADMIN` không duyệt chi/kho/OCOP) | `backend/tests/Feature/CrossTenantIsolationTest.php`<br>`backend/tests/Feature/TenantIsolationTest.php`<br>`backend/tests/Feature/RolePersonaAuthorizationTest.php`<br>`backend/tests/Feature/StockApprovalRbacAndNotificationTest.php`<br>`backend/tests/Feature/Security/H1H4SecurityHardeningTest.php` | `VERIFIED` |
+| **R-SEC-002** (OWASP ASVS V2 & V3) | Cookie `HttpOnly + SameSite=Lax` + chống CSRF (không lưu token vào `localStorage`), Account Lockout 423, RFC 6238 TOTP 2FA (chống replay & mã khôi phục) | `backend/tests/Feature/Security/AuthCookieLockoutAndTwoFactorTest.php`<br>`backend/tests/Unit/Identity/TotpAndFilenameSecurityUnitTest.php`<br>`frontend/src/__tests__/authStoreAndErrorAdapter.test.ts`<br>`frontend/e2e/security_httponly_and_2fa.spec.ts` | `VERIFIED` |
+| **R-SEC-003** (OWASP ASVS V12) | Kiểm tra magic-byte, chặn PDF `/JavaScript`, chặn `.docx` Zip-Bomb/Zip-Slip/Macro/XXE toàn bộ `.xml`/`.rels`, quét ClamAV Fail-Closed, chặn ảnh polyglot `<?php` | `backend/tests/Feature/Security/MaliciousUploadAndPayloadTest.php`<br>`backend/tests/Feature/Security/MalwareScanningEicarTest.php` | `VERIFIED` |
+| **R-SEC-004** (Audit & Concurrency) | Chống trừ kho 2 lần, chống chi vượt quỹ, chuỗi băm SHA-256 `audit_events` chống chỉnh sửa (PostgreSQL append-only trigger + script `hardening-least-privilege.sql`) | `backend/tests/Feature/Security/ConcurrencyAndIntegrityStressTest.php`<br>`backend/tests/Feature/AuditHashChainIntegrityTest.php`<br>`backend/tests/Feature/IdempotencyTest.php`<br>`scripts/testing/concurrency-and-load-bench.mjs` | `VERIFIED` |
+| **R-OPS-001** (Vận hành, Tải & DR) | Đồng bộ PostgreSQL thật (`system:db-doctor`), kiểm tra cấu hình Nginx/CSP (`verify-infra-hardening.sh`), kịch bản tải k6 & diễn tập Backup → Restore → `audit:verify-chain` | `scripts/testing/run-coverage.ps1`<br>`scripts/testing/k6-load-test.js`<br>`scripts/testing/verify-backup-restore-drill.sh` / `.ps1`<br>`scripts/security/verify-infra-hardening.sh` | `VERIFIED` |
