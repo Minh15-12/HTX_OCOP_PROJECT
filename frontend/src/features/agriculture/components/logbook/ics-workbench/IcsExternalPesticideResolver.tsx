@@ -1,12 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, Link2, Loader2, ShieldCheck, Sparkles } from 'lucide-react';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  FlaskConical,
+  Link2,
+  Loader2,
+  ShieldCheck,
+  Sparkles,
+} from 'lucide-react';
 import type { AgrochemicalIngredient, FarmingLog, FarmingLogItem } from '@/types/agriculture';
 import {
   fetchCatalogIngredients,
   promoteIngredientToCoopDictionary,
 } from '@/services/agrochemicalApi';
 import { useToast } from '@/components/ui/ToastNotification';
+import {
+  COMPATIBILITY_TAG_OPTIONS,
+  FORMULATION_OPTIONS,
+} from '../../../constants/agrochemicalTaxonomy';
 
 interface ExternalCheckState {
   labelVerified: boolean;
@@ -21,6 +34,24 @@ interface IcsExternalPesticideResolverProps {
   externalState: ExternalCheckState;
   onChangeExternalState: (next: ExternalCheckState) => void;
   onResolved: () => void;
+}
+
+type CategoryOption = 'CHEMICAL' | 'BIO' | 'MINERAL' | 'FERTILIZER' | 'ADJUVANT';
+
+const CATEGORY_OPTIONS: Array<{ value: CategoryOption; label: string }> = [
+  { value: 'CHEMICAL', label: 'Hóa học' },
+  { value: 'BIO', label: 'Sinh học / Vi sinh' },
+  { value: 'MINERAL', label: 'Khoáng (Đồng/Lưu huỳnh/Dầu)' },
+  { value: 'FERTILIZER', label: 'Phân bón lá' },
+  { value: 'ADJUVANT', label: 'Phụ gia / Bám dính' },
+];
+
+function inferFormulationFromName(name?: string | null): string {
+  if (!name) return '';
+  const m = String(name).match(/\b(WP|WG|WDG|SC|SL|EC|EW|OD|DC|SG|GR)\b/i);
+  if (!m) return '';
+  const code = m[1].toUpperCase();
+  return code === 'WDG' ? 'WG' : code;
 }
 
 export const IcsExternalPesticideResolver: React.FC<IcsExternalPesticideResolverProps> = ({
@@ -41,6 +72,11 @@ export const IcsExternalPesticideResolver: React.FC<IcsExternalPesticideResolver
   const [mode, setMode] = useState<'NEW' | 'MAP'>('NEW');
   const [canonicalDrafts, setCanonicalDrafts] = useState<Record<string, string>>({});
   const [phiDrafts, setPhiDrafts] = useState<Record<string, number>>({});
+  const [categoryDrafts, setCategoryDrafts] = useState<Record<string, CategoryOption>>({});
+  const [formulationDrafts, setFormulationDrafts] = useState<Record<string, string>>({});
+  const [resistanceDrafts, setResistanceDrafts] = useState<Record<string, string>>({});
+  const [tagsDrafts, setTagsDrafts] = useState<Record<string, string[]>>({});
+  const [expandedTechByItem, setExpandedTechByItem] = useState<Record<string, boolean>>({});
   const [createMaterialFlag, setCreateMaterialFlag] = useState<boolean>(false);
   const [selectedExistingIngByItem, setSelectedExistingIngByItem] = useState<Record<string, string>>({});
   const [ingSearch, setIngSearch] = useState('');
@@ -49,13 +85,30 @@ export const IcsExternalPesticideResolver: React.FC<IcsExternalPesticideResolver
   useEffect(() => {
     const nextNames: Record<string, string> = {};
     const nextPhis: Record<string, number> = {};
+    const nextCategories: Record<string, CategoryOption> = {};
+    const nextFormulations: Record<string, string> = {};
+    const nextResistance: Record<string, string> = {};
+    const nextTags: Record<string, string[]> = {};
+    const nextExpanded: Record<string, boolean> = {};
+
     for (const it of unknownItems) {
       const k = it.id || it.material_name;
       nextNames[k] = (it.active_ingredient || it.material_name || '').trim();
       nextPhis[k] = Number(it.phi_days || 7);
+      nextCategories[k] = 'CHEMICAL';
+      nextFormulations[k] = inferFormulationFromName(it.material_name);
+      nextResistance[k] = (it.resistance_group || '').trim();
+      nextTags[k] = Array.isArray(it.compatibility_tags_snapshot) ? [...it.compatibility_tags_snapshot] : [];
+      nextExpanded[k] = false;
     }
+
     setCanonicalDrafts(nextNames);
     setPhiDrafts(nextPhis);
+    setCategoryDrafts(nextCategories);
+    setFormulationDrafts(nextFormulations);
+    setResistanceDrafts(nextResistance);
+    setTagsDrafts(nextTags);
+    setExpandedTechByItem(nextExpanded);
     setSelectedExistingIngByItem({});
     setIngSearch('');
   }, [log.id]);
@@ -84,10 +137,22 @@ export const IcsExternalPesticideResolver: React.FC<IcsExternalPesticideResolver
     return null;
   }
 
+  const toggleTag = (key: string, tagCode: string) => {
+    setTagsDrafts((prev) => {
+      const cur = prev[key] || [];
+      const next = cur.includes(tagCode) ? cur.filter((t) => t !== tagCode) : [...cur, tagCode];
+      return { ...prev, [key]: next };
+    });
+  };
+
   const handlePromoteNew = async (it: FarmingLogItem) => {
     const key = it.id || it.material_name;
     const canonical = (canonicalDrafts[key] || it.active_ingredient || it.material_name || '').trim();
     const phi = Math.max(0, Number(phiDrafts[key] ?? it.phi_days ?? 7) || 0);
+    const category = categoryDrafts[key] || 'CHEMICAL';
+    const formulation = (formulationDrafts[key] || '').trim() || undefined;
+    const resistanceGroup = (resistanceDrafts[key] || it.resistance_group || '').trim() || undefined;
+    const compatibilityTags = tagsDrafts[key] || [];
 
     if (!canonical) {
       showToast('Vui lòng nhập tên hoạt chất chuẩn trước khi lưu.', 'warning');
@@ -100,7 +165,10 @@ export const IcsExternalPesticideResolver: React.FC<IcsExternalPesticideResolver
         canonical_name: canonical,
         aliases: [it.material_name],
         regulatory_status: 'ALLOWED',
-        resistance_group: it.resistance_group || undefined,
+        category,
+        formulation,
+        resistance_group: resistanceGroup,
+        compatibility_tags: compatibilityTags,
         default_phi_days: phi,
         farming_log_item_id: it.id,
         create_material: createMaterialFlag,
@@ -111,7 +179,7 @@ export const IcsExternalPesticideResolver: React.FC<IcsExternalPesticideResolver
       const recalcTier = res?.resolved_farming_log?.ics_risk_tier;
       showToast(
         recalcTier
-          ? `Đã chuẩn hóa "${it.material_name}" (PHI ${phi} ngày) và cập nhật lại Tank-Mix/PHI.`
+          ? `Đã chuẩn hóa "${it.material_name}" (PHI ${phi} ngày${formulation ? ` • ${formulation}` : ''}) và cập nhật lại Tank-Mix/PHI.`
           : `Đã chuẩn hóa "${it.material_name}" vào Từ điển HTX!`,
         'success'
       );
@@ -197,6 +265,10 @@ export const IcsExternalPesticideResolver: React.FC<IcsExternalPesticideResolver
           {unknownItems.map((it, i) => {
             const key = it.id || it.material_name;
             const isBusy = submittingKey === key;
+            const selectedTags = tagsDrafts[key] || [];
+            const isTechOpen = Boolean(expandedTechByItem[key]);
+            const curFormulation = formulationDrafts[key] || '';
+
             return (
               <div key={key || i} className="bg-white p-2 rounded-lg border border-amber-200 space-y-1.5">
                 <div className="font-black text-slate-900 break-words whitespace-normal">
@@ -207,37 +279,143 @@ export const IcsExternalPesticideResolver: React.FC<IcsExternalPesticideResolver
                 </div>
 
                 {mode === 'NEW' ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={canonicalDrafts[key] ?? ''}
-                      onChange={(e) => setCanonicalDrafts((p) => ({ ...p, [key]: e.target.value }))}
-                      placeholder="Tên hoạt chất chuẩn..."
-                      className="flex-1 min-w-[140px] rounded border border-slate-300 px-2 py-1 text-[10.5px]"
-                    />
-                    <label className="inline-flex items-center gap-1 font-bold text-[10px] text-slate-700">
-                      PHI:
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <input
-                        type="number"
-                        min={0}
-                        max={365}
-                        value={phiDrafts[key] ?? 7}
-                        onChange={(e) =>
-                          setPhiDrafts((p) => ({ ...p, [key]: parseInt(e.target.value, 10) || 0 }))
-                        }
-                        className="w-12 rounded border border-slate-300 px-1.5 py-0.5 font-mono text-center"
+                        type="text"
+                        value={canonicalDrafts[key] ?? ''}
+                        onChange={(e) => setCanonicalDrafts((p) => ({ ...p, [key]: e.target.value }))}
+                        placeholder="Tên hoạt chất chuẩn..."
+                        className="flex-1 min-w-[140px] rounded border border-slate-300 px-2 py-1 text-[10.5px]"
                       />
-                      ngày
-                    </label>
+                      <label className="inline-flex items-center gap-1 font-bold text-[10px] text-slate-700">
+                        PHI:
+                        <input
+                          type="number"
+                          min={0}
+                          max={365}
+                          value={phiDrafts[key] ?? 7}
+                          onChange={(e) =>
+                            setPhiDrafts((p) => ({ ...p, [key]: parseInt(e.target.value, 10) || 0 }))
+                          }
+                          className="w-12 rounded border border-slate-300 px-1.5 py-0.5 font-mono text-center"
+                        />
+                        ngày
+                      </label>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handlePromoteNew(it)}
+                        className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-[10px] cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
+                      >
+                        {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+                        <span>{isBusy ? 'Đang xử lý...' : 'Chuẩn hóa & Kiểm tra lại'}</span>
+                      </button>
+                    </div>
+
+                    {/* Nút mở rộng Thông số kỹ thuật Tank-Mix & W-A-L-E-S */}
                     <button
                       type="button"
-                      disabled={isBusy}
-                      onClick={() => handlePromoteNew(it)}
-                      className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-black text-[10px] cursor-pointer disabled:opacity-50 inline-flex items-center gap-1"
+                      onClick={() =>
+                        setExpandedTechByItem((prev) => ({ ...prev, [key]: !prev[key] }))
+                      }
+                      className="w-full flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-slate-50 hover:bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-700 cursor-pointer transition"
                     >
-                      {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-                      <span>{isBusy ? 'Đang xử lý...' : 'Chuẩn hóa & Kiểm tra lại'}</span>
+                      <span className="inline-flex items-center gap-1">
+                        <FlaskConical className="w-3 h-3 text-emerald-700 shrink-0" />
+                        <span>
+                          Thông số kỹ thuật Tank-Mix &amp; W-A-L-E-S
+                          {curFormulation || selectedTags.length > 0
+                            ? ` (${[curFormulation ? `Dạng ${curFormulation}` : '', selectedTags.length > 0 ? `${selectedTags.length} nhãn tương kỵ` : ''].filter(Boolean).join(' • ')})`
+                            : ' (Dạng thuốc, Nhóm, Nhãn tương kỵ)'}
+                        </span>
+                      </span>
+                      {isTechOpen ? <ChevronUp className="w-3 h-3 shrink-0" /> : <ChevronDown className="w-3 h-3 shrink-0" />}
                     </button>
+
+                    {isTechOpen && (
+                      <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-2 text-[10px]">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                          <div>
+                            <label className="block font-bold text-slate-600 mb-0.5">Nhóm chế phẩm</label>
+                            <select
+                              value={categoryDrafts[key] || 'CHEMICAL'}
+                              onChange={(e) =>
+                                setCategoryDrafts((p) => ({
+                                  ...p,
+                                  [key]: e.target.value as CategoryOption,
+                                }))
+                              }
+                              className="w-full rounded border border-slate-300 bg-white px-1.5 py-1 text-[10.5px] font-semibold"
+                            >
+                              {CATEGORY_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block font-bold text-slate-600 mb-0.5">Dạng thuốc (W-A-L-E-S)</label>
+                            <select
+                              value={curFormulation}
+                              onChange={(e) =>
+                                setFormulationDrafts((p) => ({ ...p, [key]: e.target.value }))
+                              }
+                              className="w-full rounded border border-slate-300 bg-white px-1.5 py-1 text-[10.5px] font-semibold"
+                            >
+                              <option value="">-- Chưa chọn --</option>
+                              {FORMULATION_OPTIONS.map((opt) => (
+                                <option key={opt.code} value={opt.code}>
+                                  {opt.code} — {opt.label.split('—')[1]?.trim() || opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block font-bold text-slate-600 mb-0.5">Mã kháng (IRAC/FRAC)</label>
+                            <input
+                              type="text"
+                              value={resistanceDrafts[key] ?? ''}
+                              onChange={(e) =>
+                                setResistanceDrafts((p) => ({ ...p, [key]: e.target.value }))
+                              }
+                              placeholder="VD: IRAC 5, FRAC 11..."
+                              className="w-full rounded border border-slate-300 bg-white px-1.5 py-1 text-[10.5px] font-mono"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="font-bold text-slate-600 mb-1">
+                            Nhãn đặc tính tương kỵ ({selectedTags.length} đã chọn — giúp máy tự bắt tương kỵ ngay):
+                          </div>
+                          <div className="flex flex-wrap gap-1 max-h-[115px] overflow-y-auto custom-form-scrollbar pr-0.5">
+                            {COMPATIBILITY_TAG_OPTIONS.map((tag) => {
+                              const active = selectedTags.includes(tag.code);
+                              return (
+                                <button
+                                  key={tag.code}
+                                  type="button"
+                                  title={tag.hint}
+                                  onClick={() => toggleTag(key, tag.code)}
+                                  className={`px-1.5 py-0.5 rounded-md border text-[9.5px] font-bold cursor-pointer transition ${
+                                    active
+                                      ? 'bg-emerald-700 text-white border-emerald-700'
+                                      : 'bg-white text-slate-700 border-slate-300 hover:bg-emerald-50 hover:border-emerald-300'
+                                  }`}
+                                >
+                                  {active ? '✓ ' : '+ '}
+                                  {tag.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-1.5">
