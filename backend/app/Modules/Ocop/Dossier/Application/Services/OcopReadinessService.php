@@ -3,6 +3,7 @@
 namespace Modules\Ocop\Dossier\Application\Services;
 
 use Illuminate\Support\Facades\Storage;
+use Modules\Ocop\Constants\StarThresholds;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
 
 class OcopReadinessService
@@ -131,17 +132,13 @@ class OcopReadinessService
             }
         }
 
-        // Ngưỡng phân sao đọc động từ phiên bản tiêu chí; fallback QĐ 148/QĐ 1489
+        // Ngưỡng phân sao đọc động hoàn toàn từ phiên bản tiêu chí (hỗ trợ 1..N sao: 1–3, 1–5, 1–6..10 sao)
         $thresholds = $this->resolveStarThresholds($app->criteriaVersion?->star_thresholds);
-        $estimatedStar = 0;
-        if ($totalScore >= $thresholds['5']) {
-            $estimatedStar = 5;
-        } elseif ($totalScore >= $thresholds['4']) {
-            $estimatedStar = 4;
-        } elseif ($totalScore >= $thresholds['3']) {
-            $estimatedStar = 3;
-        }
-        $targetStar = (int) ($app->target_star ?? ($estimatedStar >= 3 ? $estimatedStar : 4));
+        $qualifyingFloor = StarThresholds::qualifyingFloor($thresholds);
+        $estimatedStar = StarThresholds::resolveHighestStar($totalScore, $thresholds, $qualifyingFloor['star']);
+        $maxStarLevel = StarThresholds::maxStar($thresholds);
+        $defaultTarget = $estimatedStar >= $qualifyingFloor['star'] ? $estimatedStar : min(4, $maxStarLevel);
+        $targetStar = (int) ($app->target_star ?? $defaultTarget);
 
         // 2. Evidence health & physical file existence on configured disk (MinIO/S3) or local fallback
         $evidenceDisk = config('filesystems.evidence_disk', 'local');
@@ -399,11 +396,7 @@ class OcopReadinessService
                 'message' => "Có {$rejectedCount} minh chứng bị từ chối và {$missingFileCount} minh chứng thiếu tệp vật lý.",
             ];
         }
-        $requiredScoreForTarget = match (true) {
-            $targetStar >= 5 => (float) ($thresholds['5'] ?? 90.0),
-            $targetStar >= 4 => (float) ($thresholds['4'] ?? 70.0),
-            default => (float) ($thresholds['3'] ?? 50.0),
-        };
+        $requiredScoreForTarget = StarThresholds::thresholdForStar($targetStar, $thresholds);
         if ($totalScore < $requiredScoreForTarget || !empty($mandatoryFailures)) {
             $alerts[] = [
                 'code' => 'STAR_TARGET_NOT_MET',
@@ -426,9 +419,10 @@ class OcopReadinessService
         if ($totalIndicators <= 0 || $assessedIndicators < $totalIndicators) {
             $blockers[] = "Chưa tự đánh giá đủ 100% chỉ tiêu ({$assessedIndicators}/{$totalIndicators}).";
         }
-        $threeStarFloor = (float) ($thresholds['3'] ?? 50.0);
-        if ($totalScore < $threeStarFloor) {
-            $blockers[] = "Tổng điểm tự đánh giá ({$totalScore}đ) phải đạt tối thiểu {$threeStarFloor}đ (ngưỡng 3 sao).";
+        $minFloorStar = $qualifyingFloor['star'];
+        $minFloorThreshold = $qualifyingFloor['threshold'];
+        if ($totalScore < $minFloorThreshold) {
+            $blockers[] = "Tổng điểm tự đánh giá ({$totalScore}đ) phải đạt tối thiểu {$minFloorThreshold}đ (ngưỡng {$minFloorStar} sao).";
         }
         foreach ($mandatoryFailures as $mf) {
             $blockers[] = $mf;
@@ -456,6 +450,7 @@ class OcopReadinessService
                 'group_scores' => $groupScores,
                 'estimated_star' => $estimatedStar,
                 'target_star' => $targetStar,
+                'max_star_level' => $maxStarLevel,
                 'mandatory_failures' => $mandatoryFailures,
             ],
             'evidences' => [
@@ -484,19 +479,10 @@ class OcopReadinessService
     }
 
     /**
-     * Ngưỡng phân sao cấu hình theo phiên bản tiêu chí; fallback mặc định QĐ 148/QĐ 1489.
+     * Ngưỡng phân sao cấu hình động theo phiên bản tiêu chí (1..N sao); fallback mặc định QĐ 148/QĐ 1489.
      */
     private function resolveStarThresholds(mixed $configured): array
     {
-        $thresholds = ['1' => 1.0, '2' => 30.0, '3' => 50.0, '4' => 70.0, '5' => 90.0];
-        if (is_array($configured)) {
-            foreach (['2', '3', '4', '5'] as $level) {
-                if (isset($configured[$level]) && is_numeric($configured[$level])) {
-                    $thresholds[$level] = (float) $configured[$level];
-                }
-            }
-        }
-
-        return $thresholds;
+        return StarThresholds::normalize($configured);
     }
 }

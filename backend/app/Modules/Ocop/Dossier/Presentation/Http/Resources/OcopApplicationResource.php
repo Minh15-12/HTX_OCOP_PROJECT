@@ -5,6 +5,7 @@ namespace Modules\Ocop\Dossier\Presentation\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Modules\Cooperative\Presentation\Http\Resources\CooperativeResource;
+use Modules\Ocop\Constants\StarThresholds;
 use Modules\Ocop\Criteria\Presentation\Http\Resources\CriteriaVersionResource;
 use Modules\Ocop\Dossier\Application\Services\OcopReadinessService;
 use Modules\Product\Presentation\Http\Resources\ProductResource;
@@ -18,24 +19,21 @@ class OcopApplicationResource extends JsonResource
             : null;
 
         $decision = $this->relationLoaded('finalDecision') ? $this->finalDecision : null;
-        $starRating = 0;
-        if ($decision) {
-            $starRating = match ($decision->final_classification) {
-                '5_STAR', 'FIVE_STAR' => 5,
-                '4_STAR', 'FOUR_STAR' => 4,
-                '3_STAR', 'THREE_STAR' => 3,
-                default => 0,
-            };
-        }
+        $starRating = $decision
+            ? StarThresholds::parseClassification($decision->final_classification)
+            : 0;
 
-        $targetStar = (int) ($this->target_star ?? 4);
+        $versionThresholds = StarThresholds::normalize(
+            $this->relationLoaded('criteriaVersion') ? $this->criteriaVersion?->star_thresholds : null
+        );
+        $qualifyingFloor = StarThresholds::qualifyingFloor($versionThresholds);
+        $maxStarLevel = StarThresholds::maxStar($versionThresholds);
+
+        $targetStar = (int) ($this->target_star ?? min(4, $maxStarLevel));
         if (!$this->target_star && $totalScore !== null) {
-            if ($totalScore >= 90.0) {
-                $targetStar = 5;
-            } elseif ($totalScore >= 70.0) {
-                $targetStar = 4;
-            } elseif ($totalScore >= 50.0) {
-                $targetStar = 3;
+            $computedStar = StarThresholds::resolveHighestStar($totalScore, $versionThresholds, $qualifyingFloor['star']);
+            if ($computedStar > 0) {
+                $targetStar = $computedStar;
             }
         }
 

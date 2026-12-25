@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit3, Gauge, Lock, Save, Sliders, Trash2, X } from 'lucide-react';
+import { Edit3, Gauge, Lock, Plus, Save, Sliders, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
@@ -24,21 +24,30 @@ export const CriteriaRulesAndThresholdsSection: React.FC<Props> = ({
   const queryClient = useQueryClient();
   const { showToast } = useToast();
 
-  // Star thresholds state
-  const [thresholds, setThresholds] = useState({
-    '2': String(starThresholds?.['2'] ?? 30),
-    '3': String(starThresholds?.['3'] ?? 50),
-    '4': String(starThresholds?.['4'] ?? 70),
-    '5': String(starThresholds?.['5'] ?? 90),
-  });
+  const buildInitialThresholds = (src?: Record<string, number> | null): Record<string, string> => {
+    if (src && typeof src === 'object' && Object.keys(src).length > 0) {
+      const next: Record<string, string> = {};
+      Object.keys(src)
+        .filter((k) => /^\d+$/.test(k) && Number(k) >= 1 && Number(k) <= 10)
+        .sort((a, b) => Number(a) - Number(b))
+        .forEach((k) => {
+          next[k] = String(src[k]);
+        });
+      if (Object.keys(next).length > 0) {
+        return next;
+      }
+    }
+    return { '2': '30', '3': '50', '4': '70', '5': '90' };
+  };
+
+  // Dynamic Star thresholds state (hỗ trợ 1–3 sao, 1–5 sao, 1–6..10 sao)
+  const [thresholds, setThresholds] = useState<Record<string, string>>(() =>
+    buildInitialThresholds(starThresholds)
+  );
+  const [newStarLevel, setNewStarLevel] = useState('');
 
   useEffect(() => {
-    setThresholds({
-      '2': String(starThresholds?.['2'] ?? 30),
-      '3': String(starThresholds?.['3'] ?? 50),
-      '4': String(starThresholds?.['4'] ?? 70),
-      '5': String(starThresholds?.['5'] ?? 90),
-    });
+    setThresholds(buildInitialThresholds(starThresholds));
   }, [starThresholds, versionId]);
 
   // Scoring rule form
@@ -73,13 +82,17 @@ export const CriteriaRulesAndThresholdsSection: React.FC<Props> = ({
 
   const saveThresholdsMutation = useMutation({
     mutationFn: async () => {
+      const payload: Record<string, number> = {};
+      Object.entries(thresholds)
+        .sort(([a], [b]) => Number(a) - Number(b))
+        .forEach(([k, v]) => {
+          const num = Number(v);
+          if (/^\d+$/.test(k) && Number(k) >= 1 && Number(k) <= 10 && Number.isFinite(num) && num >= 0) {
+            payload[k] = num;
+          }
+        });
       await ocopServiceFull.updateCriteriaVersion(versionId, {
-        star_thresholds: {
-          '2': Number(thresholds['2']),
-          '3': Number(thresholds['3']),
-          '4': Number(thresholds['4']),
-          '5': Number(thresholds['5']),
-        },
+        star_thresholds: payload,
       });
     },
     onSuccess: () => {
@@ -169,28 +182,81 @@ export const CriteriaRulesAndThresholdsSection: React.FC<Props> = ({
 
   return (
     <div className="space-y-4">
-      {/* Star Thresholds */}
-      <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
-        <h4 className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-          <Sliders className="w-3.5 h-3.5 text-emerald-700" /> Ngưỡng điểm phân sao (star_thresholds)
-        </h4>
-        <div className="grid grid-cols-4 gap-2">
-          {(['2', '3', '4', '5'] as const).map((star) => (
-            <Input
-              key={star}
-              label={`${star} sao`}
+      {/* Star Thresholds (Dynamic 1..10 stars) */}
+      <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h4 className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+            <Sliders className="w-3.5 h-3.5 text-emerald-700" /> Ngưỡng điểm phân sao động (1–10 sao)
+          </h4>
+          <div className="flex items-center gap-1.5">
+            <input
               type="number"
-              min={0}
-              max={100}
-              value={thresholds[star]}
-              onChange={(e) => setThresholds((prev) => ({ ...prev, [star]: e.target.value }))}
+              min={1}
+              max={10}
+              placeholder="Bậc sao (vd: 6)"
+              value={newStarLevel}
+              onChange={(e) => setNewStarLevel(e.target.value)}
+              className="w-28 px-2 py-1 text-xs rounded-lg border border-slate-300 bg-white"
             />
-          ))}
+            <Button
+              size="sm"
+              variant="outline"
+              type="button"
+              onClick={() => {
+                const lvl = Math.trunc(Number(newStarLevel));
+                if (!Number.isInteger(lvl) || lvl < 1 || lvl > 10) {
+                  showToast('Vui lòng nhập bậc sao nguyên từ 1 đến 10.', 'error');
+                  return;
+                }
+                const key = String(lvl);
+                if (key in thresholds) {
+                  showToast(`Bậc ${lvl} sao đã tồn tại trong thang hiện tại.`, 'error');
+                  return;
+                }
+                setThresholds((prev) => ({ ...prev, [key]: String(Math.min(100, lvl * 15)) }));
+                setNewStarLevel('');
+              }}
+            >
+              <Plus className="w-3.5 h-3.5 mr-1" /> Thêm bậc
+            </Button>
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {Object.keys(thresholds)
+            .sort((a, b) => Number(a) - Number(b))
+            .map((star) => (
+              <div key={star} className="relative">
+                <Input
+                  label={`${star} sao`}
+                  type="number"
+                  min={0}
+                  max={1000}
+                  value={thresholds[star]}
+                  onChange={(e) => setThresholds((prev) => ({ ...prev, [star]: e.target.value }))}
+                />
+                {Object.keys(thresholds).length > 1 && (
+                  <button
+                    type="button"
+                    title={`Bỏ bậc ${star} sao`}
+                    onClick={() =>
+                      setThresholds((prev) => {
+                        const copy = { ...prev };
+                        delete copy[star];
+                        return copy;
+                      })
+                    }
+                    className="absolute top-0 right-0 p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
         </div>
         <Button
           size="sm"
           variant="outline"
-          disabled={saveThresholdsMutation.isPending}
+          disabled={saveThresholdsMutation.isPending || Object.keys(thresholds).length === 0}
           onClick={() => saveThresholdsMutation.mutate()}
         >
           <Save className="w-3.5 h-3.5 mr-1" /> Lưu ngưỡng sao

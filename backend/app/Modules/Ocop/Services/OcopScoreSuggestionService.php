@@ -12,6 +12,7 @@ use Modules\Agriculture\Infrastructure\Persistence\Models\ProductionUnitModel;
 use Modules\Cooperative\Application\Services\TenantContext;
 use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Cooperative\Infrastructure\Persistence\Models\MemberModel;
+use Modules\Ocop\Constants\StarThresholds;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\IndicatorModel;
 use Modules\Ocop\Criteria\Infrastructure\Persistence\Models\ScoringRuleModel;
 use Modules\Ocop\Dossier\Infrastructure\Persistence\Models\OcopApplicationModel;
@@ -140,26 +141,67 @@ class OcopScoreSuggestionService
             ->where('blocking', true)
             ->every(fn ($d) => ($d['satisfied'] ?? true) === true);
 
-        $isCentralTier = ((int) ($application->target_star ?? 4) >= 5) || ($application->eval_level === 'CENTRAL');
+        $isCentralTier = ((int) ($application->target_star ?? 4) >= 5)
+            || in_array(strtoupper((string) $application->eval_level), ['CENTRAL', 'NATIONAL'], true);
 
-        if ($totalScore >= $thresholds['5'] && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr && $customBlockingPassed) {
-            $predictedStar = $isCentralTier ? '5_STAR' : '4_STAR';
-            $predictedStarLabel = $isCentralTier ? '5 Sao OCOP Quốc gia' : '4 Sao OCOP (Tiềm năng 5 Sao Quốc gia)';
-        } elseif ($totalScore >= $thresholds['4'] && $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr && $customBlockingPassed) {
-            $predictedStar = '4_STAR';
-            $predictedStarLabel = '4 Sao OCOP';
-        } elseif ($totalScore >= $thresholds['3'] && $hasEnvironment && $hasPhiSafety && $hasPackagingQr && $hasLocalRawMaterial && $customBlockingPassed) {
-            $predictedStar = '3_STAR';
-            $predictedStarLabel = '3 Sao OCOP';
-        } elseif ($totalScore >= $thresholds['2']) {
-            $predictedStar = '2_STAR';
-            $predictedStarLabel = '2 Sao OCOP (Chưa đạt 3 Sao cấp tỉnh)';
-        } elseif ($totalScore > 0.0) {
+        $maxStarLevel = StarThresholds::maxStar($thresholds);
+        $qualifyingFloor = StarThresholds::qualifyingFloor($thresholds);
+
+        // Duyệt động từ bậc sao cao nhất xuống thấp nhất trong cấu hình star_thresholds (hỗ trợ 1–3, 1–5, 1–6..10 sao)
+        $sortedThresholds = [];
+        foreach ($thresholds as $starKey => $minVal) {
+            $sortedThresholds[(int) $starKey] = (float) $minVal;
+        }
+        krsort($sortedThresholds, SORT_NUMERIC);
+
+        $predictedStar = 'UNRATED';
+        $predictedStarLabel = 'Chưa đủ dữ liệu / Chưa xếp hạng';
+
+        foreach ($sortedThresholds as $starLevel => $minThreshold) {
+            if ($totalScore < $minThreshold) {
+                continue;
+            }
+
+            // Kiểm tra điều kiện chặn bắt buộc cho bậc sao hiện tại
+            $satisfiesConditions = true;
+            if ($starLevel >= 4) {
+                $satisfiesConditions = $hasVietgap && $hasEnvironment && $hasPhiSafety && $hasPackagingQr && $customBlockingPassed;
+            } elseif ($starLevel >= 3) {
+                $satisfiesConditions = $hasEnvironment && $hasPhiSafety && $hasPackagingQr && $hasLocalRawMaterial && $customBlockingPassed;
+            } elseif ($maxStarLevel <= 3 && $starLevel === $maxStarLevel) {
+                $satisfiesConditions = $customBlockingPassed;
+            }
+
+            if (!$satisfiesConditions) {
+                continue;
+            }
+
+            // Giữ đúng quy tắc phân cấp QĐ 1489 khi bậc cao nhất >= 5 sao: chỉ cấp Trung ương mới công nhận bậc cao nhất
+            if ($starLevel === $maxStarLevel && $maxStarLevel >= 5) {
+                if ($isCentralTier) {
+                    $predictedStar = "{$starLevel}_STAR";
+                    $predictedStarLabel = "{$starLevel} Sao OCOP Quốc gia";
+                } else {
+                    $provincialCap = $starLevel - 1;
+                    $predictedStar = "{$provincialCap}_STAR";
+                    $predictedStarLabel = "{$provincialCap} Sao OCOP (Tiềm năng {$starLevel} Sao Quốc gia)";
+                }
+                break;
+            }
+
+            $predictedStar = "{$starLevel}_STAR";
+            if ($starLevel < $qualifyingFloor['star']) {
+                $predictedStarLabel = "{$starLevel} Sao OCOP (Chưa đạt {$qualifyingFloor['star']} Sao cấp tỉnh)";
+            } else {
+                $predictedStarLabel = "{$starLevel} Sao OCOP";
+            }
+            break;
+        }
+
+        // Trường hợp phiên bản không khai báo tường minh khóa '1' nhưng hồ sơ có điểm > 0
+        if ($predictedStar === 'UNRATED' && $totalScore > 0.0 && !array_key_exists('1', $thresholds)) {
             $predictedStar = '1_STAR';
             $predictedStarLabel = '1 Sao OCOP';
-        } else {
-            $predictedStar = 'UNRATED';
-            $predictedStarLabel = 'Chưa đủ dữ liệu / Chưa xếp hạng';
         }
 
         return [
@@ -170,6 +212,7 @@ class OcopScoreSuggestionService
             'cooperative_name' => $coop?->legal_name ?? 'Chưa cập nhật Hợp tác xã',
             'total_suggested_score' => $totalScore,
             'max_possible_score' => $maxPossibleScore,
+            'max_star_level' => $maxStarLevel,
             'star_thresholds' => $thresholds,
             'predicted_star' => $predictedStar,
             'predicted_star_label' => $predictedStarLabel,
@@ -271,16 +314,7 @@ class OcopScoreSuggestionService
 
     private function resolveStarThresholds(mixed $configured): array
     {
-        $thresholds = self::DEFAULT_STAR_THRESHOLDS;
-        if (is_array($configured)) {
-            foreach (['2', '3', '4', '5'] as $level) {
-                if (isset($configured[$level]) && is_numeric($configured[$level])) {
-                    $thresholds[$level] = (float) $configured[$level];
-                }
-            }
-        }
-
-        return $thresholds;
+        return StarThresholds::normalize($configured);
     }
 
     /**

@@ -15,7 +15,7 @@ class UpdateOcopApplicationRequest extends FormRequest
     {
         return [
             'application_type' => ['nullable', 'string', 'in:NEW,RE_EVALUATION,UPGRADE'],
-            'target_star' => ['nullable', 'integer', 'in:3,4,5'],
+            'target_star' => ['nullable', 'integer', 'min:1', 'max:10'],
             'eval_year' => ['nullable', 'integer', 'min:2020', 'max:2100'],
             'eval_batch' => ['nullable', 'string', 'max:50'],
             'eval_level' => ['nullable', 'string', 'in:PROVINCE,NATIONAL'],

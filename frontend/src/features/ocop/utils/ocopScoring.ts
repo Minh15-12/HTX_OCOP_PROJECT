@@ -25,6 +25,12 @@ export interface StarRequirement {
 
 export interface OcopStarRules {
   thresholds: StarThresholds;
+  /**
+   * Thang ngưỡng sao hoàn toàn động (vd. `{ 1: 20, 2: 50, 3: 80 }` cho 1–3 sao
+   * hoặc `{ 2: 30, 3: 50, 4: 70, 5: 85, 6: 95 }` cho 1–6 sao).
+   * Khi có mặt, engine duyệt giảm dần theo đúng các bậc sao này thay vì cố định 3/4/5.
+   */
+  dynamicThresholds?: Record<number, number>;
   /** Điều kiện khống chế để được giữ hạng 4 sao (hiện là chứng nhận VietGAP, TC-C.2.1). */
   fourStarRequirements: StarRequirement[];
 }
@@ -113,10 +119,65 @@ export function calculateScoresForGroups(
     return valueByCode[req.code] >= Math.min(req.minScore, maxByCode[req.code]);
   });
 
-  let starRating: 3 | 4 | 5 | 0 = 0;
+  let starRating = 0;
   let starLabel = 'Chưa đạt chuẩn sao OCOP';
+  let maxStarLevel = 5;
 
-  if (totalScore >= thresholds.five) {
+  const dynamicEntries = rules.dynamicThresholds
+    ? Object.entries(rules.dynamicThresholds)
+        .map(([k, v]) => [Number(k), Number(v)] as const)
+        .filter(([star, score]) => Number.isInteger(star) && star >= 1 && star <= 10 && Number.isFinite(score) && score >= 0)
+        .sort((a, b) => b[0] - a[0])
+    : [];
+
+  if (dynamicEntries.length > 0) {
+    maxStarLevel = dynamicEntries[0][0];
+    const hasThreeOrHigher = dynamicEntries.some(([star]) => star >= 3);
+    const minQualifyingStar = hasThreeOrHigher && maxStarLevel >= 5 ? 3 : dynamicEntries[dynamicEntries.length - 1][0];
+
+    for (const [star, minScore] of dynamicEntries) {
+      if (star < minQualifyingStar || totalScore < minScore) {
+        continue;
+      }
+
+      if (star === maxStarLevel && maxStarLevel >= 5) {
+        if (isPassingMandatory) {
+          starRating = star;
+          starLabel = `${star} SAO OCOP (Tiềm năng Quốc gia)`;
+        } else {
+          const downgraded = Math.max(minQualifyingStar, star - 1);
+          starRating = downgraded;
+          starLabel = `${downgraded} SAO OCOP (Hạ từ ${star} sao do thiếu điều kiện khống chế)`;
+        }
+        break;
+      }
+
+      if (star >= 4) {
+        if (isPassingMandatory && meetsFourStarRequirements) {
+          starRating = star;
+          starLabel = `${star} SAO OCOP (Cấp Tỉnh)`;
+        } else {
+          const downgraded = Math.max(minQualifyingStar, star - 1);
+          starRating = downgraded;
+          starLabel = `${downgraded} SAO OCOP (Hạ từ ${star} sao do chưa đạt VietGAP/điều kiện khống chế)`;
+        }
+        break;
+      }
+
+      if (star === maxStarLevel && !isPassingMandatory) {
+        const lower = dynamicEntries.find(([s]) => s < star);
+        if (lower) {
+          starRating = lower[0];
+          starLabel = `${lower[0]} SAO OCOP (Hạ từ ${star} sao do thiếu điều kiện khống chế)`;
+        }
+        break;
+      }
+
+      starRating = star;
+      starLabel = `${star} SAO OCOP (Cấp Tỉnh)`;
+      break;
+    }
+  } else if (totalScore >= thresholds.five) {
     if (isPassingMandatory) {
       starRating = 5;
       starLabel = '5 SAO OCOP (Tiềm năng Quốc gia)';
@@ -150,6 +211,7 @@ export function calculateScoresForGroups(
     totalScore,
     totalMaxScore,
     starRating,
+    maxStarLevel,
     starLabel,
     isPassingMandatory,
     mandatoryIssues,

@@ -163,6 +163,18 @@ export function buildCriteriaGroupsFromDossier(criteriaVersionDetail: any): Crit
  */
 export function buildStarRulesFromVersion(criteriaVersionDetail: any): OcopStarRules {
   const rawThresholds = criteriaVersionDetail?.star_thresholds;
+  const dynamicThresholds: Record<number, number> = {};
+
+  if (rawThresholds && typeof rawThresholds === 'object' && !Array.isArray(rawThresholds)) {
+    for (const [k, v] of Object.entries(rawThresholds)) {
+      const star = Number(k);
+      const score = Number(v);
+      if (Number.isInteger(star) && star >= 1 && star <= 10 && Number.isFinite(score) && score >= 0) {
+        dynamicThresholds[star] = score;
+      }
+    }
+  }
+
   const parsedFive = Number(rawThresholds?.['5'] ?? rawThresholds?.[5]);
   const parsedFour = Number(rawThresholds?.['4'] ?? rawThresholds?.[4]);
   const parsedThree = Number(rawThresholds?.['3'] ?? rawThresholds?.[3]);
@@ -173,6 +185,7 @@ export function buildStarRulesFromVersion(criteriaVersionDetail: any): OcopStarR
     three: Number.isFinite(parsedThree) && parsedThree > 0 ? parsedThree : DEFAULT_STAR_RULES.thresholds.three,
   };
 
+  const hasCustomDynamic = Object.keys(dynamicThresholds).length > 0;
   const apiConditions = criteriaVersionDetail?.mandatory_conditions;
   if (Array.isArray(apiConditions) && apiConditions.length > 0) {
     const fourStarRequirements = apiConditions
@@ -190,12 +203,17 @@ export function buildStarRulesFromVersion(criteriaVersionDetail: any): OcopStarR
       .filter(Boolean) as Array<{ code: string; minScore: number }>;
 
     if (fourStarRequirements.length > 0) {
-      return { thresholds, fourStarRequirements };
+      return {
+        thresholds,
+        ...(hasCustomDynamic ? { dynamicThresholds } : {}),
+        fourStarRequirements,
+      };
     }
   }
 
   return {
     thresholds,
+    ...(hasCustomDynamic ? { dynamicThresholds } : {}),
     fourStarRequirements: DEFAULT_STAR_RULES.fourStarRequirements,
   };
 }

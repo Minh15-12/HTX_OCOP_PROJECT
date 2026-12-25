@@ -432,7 +432,10 @@ export interface ScoreCalculationResult {
   totalScore: number;
   /** Tổng điểm tối đa của toàn bộ các nhóm trong phiên bản tiêu chí */
   totalMaxScore: number;
-  starRating: 3 | 4 | 5 | 0;
+  /** Hạng sao đạt được (hỗ trợ động 1..N sao theo cấu hình phiên bản; 0 nếu chưa đạt chuẩn) */
+  starRating: number;
+  /** Bậc sao tối đa của thang cấu hình (mặc định 5 theo QĐ 148/1489) */
+  maxStarLevel?: number;
   starLabel: string;
   isPassingMandatory: boolean;
   mandatoryIssues: string[];
