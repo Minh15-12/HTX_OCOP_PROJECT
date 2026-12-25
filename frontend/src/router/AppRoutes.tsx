@@ -104,8 +104,11 @@ export const AppRoutes: React.FC = () => {
               <Route path="/agriculture/logs" element={<FarmingLogsPage />} />
               <Route path="/agriculture/field-entry" element={<FieldLogEntryPage />} />
               <Route path="/agriculture/harvests" element={<HarvestsPage />} />
-              <Route path="/agriculture/agrochemical-catalog" element={<AgrochemicalCatalogPage />} />
               <Route path="/agriculture/lots/:id/traceability" element={<LotTraceabilityPage />} />
+            </Route>
+            {/* Kho Tri thức Nông dược & Phòng Thí Nghiệm Phối trộn (Phương án A: Quản trị / Kỹ sư / BKS) */}
+            <Route element={<ProtectedRoute allowedRoles={['ADMIN', 'SYSTEM_ADMIN', 'HTX_OWNER', 'HTX_DIRECTOR', 'HTX_SUPERVISOR', 'HTX_STAFF', 'AGRICULTURE_OFFICER']} />}>
+              <Route path="/agriculture/agrochemical-catalog" element={<AgrochemicalCatalogPage />} />
             </Route>
 
             {/* Inventory & Products Module */}

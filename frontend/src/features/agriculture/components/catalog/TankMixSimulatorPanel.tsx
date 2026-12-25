@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   FlaskConical,
@@ -19,6 +18,9 @@ import type {
 import { inventoryApi } from '@/services/inventoryApi';
 import { fetchAllPlots } from '@/services/farmPlotApi';
 import { checkTankMixCompatibility, calculateSafeHarvestDate } from '@/services/farmingLogApi';
+import { useTenantContextStore } from '@/stores/tenantContextStore';
+import { useAuthStore } from '@/stores/authStore';
+import { useToast } from '@/components/ui/ToastNotification';
 import { getVietnamDateString } from '@/utils/formatters';
 import {
   type LabPresetScenario,
@@ -26,14 +28,28 @@ import {
   buildDynamicLabPresets,
   resolveBeakerPhenomenon,
 } from './lab/labPresets';
+import {
+  type LabHistoryEntry,
+  clearLabHistory,
+  loadLabHistory,
+  saveLabHistoryEntry,
+} from './lab/labHistoryStorage';
+import {
+  type MixingGuideExportPayload,
+  exportMixingGuideExcel,
+  exportMixingGuidePdf,
+  printMixingGuide,
+} from './lab/labMixingGuideExport';
 import { LabReagentShelf } from './lab/LabReagentShelf';
 import { LabReactionBeaker } from './lab/LabReactionBeaker';
 import { LabAnalysisReport } from './lab/LabAnalysisReport';
+import { LabRecentHistoryBar } from './lab/LabRecentHistoryBar';
 
 interface TankMixSimulatorPanelProps {
   ingredients: AgrochemicalIngredient[];
   rules?: TankMixRule[];
   activeVersion?: CatalogVersion | null;
+  onExportPayloadChange?: (payload: MixingGuideExportPayload | null) => void;
 }
 
 const TANK_CAPACITY_PRESETS = [16, 20, 200];
@@ -41,8 +57,12 @@ const TANK_CAPACITY_PRESETS = [16, 20, 200];
 export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({
   ingredients,
   activeVersion,
+  onExportPayloadChange,
 }) => {
-  const navigate = useNavigate();
+  const { activeCooperative } = useTenantContextStore();
+  const { user } = useAuthStore();
+  const { showToast } = useToast();
+
   const [rows, setRows] = useState<SimulatorRow[]>([]);
   const [selectedPlotId, setSelectedPlotId] = useState<string>('');
   const [activityDate, setActivityDate] = useState<string>(getVietnamDateString());
@@ -51,9 +71,17 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [result, setResult] = useState<TankMixCheckResult | null>(null);
   const [isChecking, setIsChecking] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [historyEntries, setHistoryEntries] = useState<LabHistoryEntry[]>([]);
 
   const reqSeqRef = useRef(0);
+  const coopId = activeCooperative?.id || user?.cooperative_id || null;
+  const userId = user?.id || null;
+
+  useEffect(() => {
+    setHistoryEntries(loadLabHistory(coopId, userId));
+  }, [coopId, userId]);
 
   const { data: materials = [] } = useQuery({
     queryKey: ['materials', 'for-simulator'],
@@ -119,6 +147,32 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({
         });
         if (reqSeqRef.current === seq) {
           setResult(checkRes);
+          const phi = Math.max(
+            items.reduce((m, r) => Math.max(m, Number(r.phi_days) || 0), 0),
+            checkRes.max_phi_days || 0
+          );
+          const safeDate = calculateSafeHarvestDate(activityDate, phi);
+          const matchedPlot = Array.isArray(plots) ? plots.find((p: any) => p.id === selectedPlotId) : null;
+          const pLabel = matchedPlot
+            ? `${matchedPlot.plot_code}${matchedPlot.unit_name ? ` — ${matchedPlot.unit_name}` : ''}`
+            : '';
+          const updatedHistory = saveLabHistoryEntry(
+            {
+              overallSeverity: checkRes.overall_severity,
+              maxPhiDays: phi,
+              safeHarvestDate: safeDate,
+              plotId: selectedPlotId,
+              plotLabel: pLabel,
+              activityDate,
+              tankCapacityLiters,
+              tankCount,
+              warningsCount: checkRes.warnings?.length ?? 0,
+              rows: items,
+            },
+            coopId,
+            userId
+          );
+          setHistoryEntries(updatedHistory);
         }
       } catch (err: any) {
         if (reqSeqRef.current === seq) {
@@ -132,7 +186,7 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({
         }
       }
     },
-    [selectedPlotId, activityDate, tankCount, tankCapacityLiters]
+    [selectedPlotId, activityDate, tankCount, tankCapacityLiters, plots, coopId, userId]
   );
 
   // Live debounced auto-simulation whenever bottles or bench context change
@@ -217,6 +271,91 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({
   );
   const safeHarvestDate = calculateSafeHarvestDate(activityDate, effectiveMaxPhi);
   const phenomenon = resolveBeakerPhenomenon(result, isChecking, validItems.length);
+
+  const exportPayload: MixingGuideExportPayload | null = useMemo(() => {
+    if (!result || validItems.length === 0) return null;
+    return {
+      cooperativeName: activeCooperative?.legal_name || 'Hợp tác xã Nông nghiệp',
+      preparedBy: user?.full_name || user?.username || 'Kỹ sư nông nghiệp HTX',
+      activityDate,
+      plotLabel: selectedPlotLabel,
+      tankCapacityLiters,
+      tankCount,
+      effectiveMaxPhi,
+      safeHarvestDate,
+      rows: validItems,
+      result,
+    };
+  }, [
+    result,
+    validItems,
+    activeCooperative?.legal_name,
+    user?.full_name,
+    user?.username,
+    activityDate,
+    selectedPlotLabel,
+    tankCapacityLiters,
+    tankCount,
+    effectiveMaxPhi,
+    safeHarvestDate,
+  ]);
+
+  useEffect(() => {
+    onExportPayloadChange?.(exportPayload);
+    return () => {
+      onExportPayloadChange?.(null);
+    };
+  }, [exportPayload, onExportPayloadChange]);
+
+  const handlePrintGuide = () => {
+    if (!exportPayload) return;
+    printMixingGuide(exportPayload);
+  };
+
+  const handleExportPdfGuide = async () => {
+    if (!exportPayload) return;
+    try {
+      setIsExportingPdf(true);
+      await exportMixingGuidePdf(exportPayload);
+      showToast('Đã tải tệp PDF Phiếu Hướng dẫn Pha bình!', 'success');
+    } catch {
+      showToast('Mở chế độ Xem trước & In PDF của trình duyệt.', 'warning');
+      printMixingGuide(exportPayload);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const handleExportExcelGuide = async () => {
+    if (!exportPayload) return;
+    try {
+      await exportMixingGuideExcel(exportPayload);
+      showToast('Đã xuất tệp Excel Phiếu Hướng dẫn Pha bình!', 'success');
+    } catch {
+      showToast('Không thể xuất tệp Excel Phiếu Hướng dẫn Pha bình.', 'error');
+    }
+  };
+
+  const handleRestoreHistory = (entry: LabHistoryEntry) => {
+    setActivePresetId(null);
+    setSelectedPlotId(entry.plotId || '');
+    setActivityDate(entry.activityDate || getVietnamDateString());
+    setTankCapacityLiters(entry.tankCapacityLiters || 20);
+    setTankCount(entry.tankCount || 1);
+    setRows(
+      entry.rows.map((r, i) => ({
+        ...r,
+        id: `hist-${i}-${Date.now()}`,
+      }))
+    );
+    showToast('Đã nạp lại công thức thí nghiệm vào cốc pha!', 'info');
+  };
+
+  const handleClearHistory = () => {
+    clearLabHistory(coopId, userId);
+    setHistoryEntries([]);
+    showToast('Đã xóa lịch sử thí nghiệm tạm trên trình duyệt.', 'info');
+  };
 
   return (
     <div className="space-y-4 text-xs">
@@ -425,8 +564,18 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({
         tankCapacityLiters={tankCapacityLiters}
         tankCount={tankCount}
         selectedPlotLabel={selectedPlotLabel}
+        isExportingPdf={isExportingPdf}
         onRemoveProhibitedItems={handleRemoveProhibitedItems}
-        onProceedToFieldEntry={() => navigate('/agriculture/field-entry')}
+        onPrintGuide={handlePrintGuide}
+        onExportPdfGuide={() => void handleExportPdfGuide()}
+        onExportExcelGuide={() => void handleExportExcelGuide()}
+      />
+
+      {/* Lịch sử 10 lần thử nghiệm gần đây (cục bộ theo tài khoản/HTX) */}
+      <LabRecentHistoryBar
+        entries={historyEntries}
+        onRestore={handleRestoreHistory}
+        onClear={handleClearHistory}
       />
     </div>
   );

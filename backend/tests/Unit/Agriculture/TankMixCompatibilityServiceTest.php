@@ -270,4 +270,58 @@ class TankMixCompatibilityServiceTest extends TestCase
             ]);
         $crossMatRes->assertStatus(403);
     }
+
+    public function test_same_tank_irac_duplicate_underdose_and_dynamic_ics_policy(): void
+    {
+        $ctx = $this->bootstrapContext();
+        /** @var TankMixCompatibilityService $service */
+        $service = app(TankMixCompatibilityService::class);
+
+        // 1. Two distinct ingredients sharing IRAC 6 in the SAME tank (Abamectin + Emamectin)
+        $sameIrac = $service->evaluate([
+            ['material_name' => 'Abamectin 3.6EC', 'active_ingredient' => 'Abamectin', 'quantity_applied' => 120, 'unit' => 'ml'],
+            ['material_name' => 'Proclaim 5WG', 'active_ingredient' => 'Emamectin benzoate', 'quantity_applied' => 50, 'unit' => 'g'],
+        ], $ctx['plot']->id, now()->toDateString(), $ctx['coop']->id);
+
+        $this->assertSame(CompatibilitySeverity::CAUTION->value, $sameIrac['overall_severity']);
+        $this->assertContains('SYS_DUPLICATE_RESISTANCE_GROUP', array_column($sameIrac['warnings'], 'rule_code'));
+
+        // 2. Severe underdose on 0.5 ha: Radiant min 300 ml/ha -> 10 ml on 0.5 ha = 20 ml/ha (< 0.2x of 300)
+        $underdose = $service->evaluate([
+            ['material_name' => 'Radiant 60SC', 'active_ingredient' => 'Spinetoram', 'quantity_applied' => 10, 'unit' => 'ml'],
+        ], $ctx['plot']->id, now()->toDateString(), $ctx['coop']->id);
+
+        $this->assertSame(CompatibilitySeverity::CAUTION->value, $underdose['overall_severity']);
+        $this->assertContains('SYS_DOSE_SANITY_UNDERDOSE', array_column($underdose['warnings'], 'rule_code'));
+
+        // 3. Dynamic ICS policy: cooperative narrows biocontrol_protection_days from 21 to 10 days
+        $ctx['coop']->update([
+            'legal_information' => [
+                'system_settings' => [
+                    'ics_policy' => [
+                        'biocontrol_protection_days' => 10,
+                    ],
+                ],
+            ],
+        ]);
+
+        // Past biocontrol release was 14 days ago -> safe under 10-day policy, would have been blocked under fixed 21-day rule
+        FarmingLogModel::create([
+            'id' => (string) Str::uuid(),
+            'crop_season_id' => $ctx['season']->id,
+            'plot_id' => $ctx['plot']->id,
+            'activity_type' => 'BIOCONTROL',
+            'activity_date' => now()->subDays(14)->toDateString(),
+            'description' => 'Thả thiên địch Orius 14 ngày trước',
+            'biocontrol_agent_name' => 'Orius',
+            'status' => 'VERIFIED',
+        ]);
+
+        $bioPolicyRes = $service->evaluate([
+            ['material_name' => 'Benevia 100OD', 'active_ingredient' => 'Cyantraniliprole', 'quantity_applied' => 450, 'unit' => 'ml'],
+        ], $ctx['plot']->id, now()->toDateString(), $ctx['coop']->id);
+
+        $this->assertNotContains('SYS_TEMPORAL_BIO_BROAD_INSECTICIDE', array_column($bioPolicyRes['warnings'], 'rule_code'));
+        $this->assertNotContains('SYS_TEMPORAL_BIO_CHEM_INSECTICIDE', array_column($bioPolicyRes['warnings'], 'rule_code'));
+    }
 }

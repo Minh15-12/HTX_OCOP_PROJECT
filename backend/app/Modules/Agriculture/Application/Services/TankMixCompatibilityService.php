@@ -5,10 +5,14 @@ namespace Modules\Agriculture\Application\Services;
 use App\Shared\Domain\Exceptions\DomainException;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
+use Modules\Agriculture\Application\Support\AgrochemicalCacheKeys;
 use Modules\Agriculture\Domain\Enums\CompatibilitySeverity;
+use Modules\Agriculture\Domain\ValueObjects\IcsPolicyConfig;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmingLogModel;
 use Modules\Agriculture\Infrastructure\Persistence\Models\FarmPlotModel;
+use Modules\Cooperative\Infrastructure\Persistence\Models\CooperativeModel;
 use Modules\Inventory\Infrastructure\Persistence\Models\MaterialModel;
 
 /**
@@ -43,6 +47,7 @@ class TankMixCompatibilityService
 
         $plot = $this->resolvePlot($plotId, $coopId);
         $plotAreaHa = $this->computePlotAreaHectares($plot);
+        $icsPolicy = $this->resolveIcsPolicy($coopId);
 
         $warnings = [];
         $resolvedItems = [];
@@ -91,7 +96,7 @@ class TankMixCompatibilityService
             }
         }
 
-        // 2. Duplicate material / active ingredient detection within tank
+        // 2. Duplicate material / active ingredient & same-tank IRAC/FRAC resistance group detection
         $warnings = array_merge($warnings, $this->detectDuplicateIngredients($resolvedItems));
 
         // 3. Pairwise static rules (TAG_PAIR, FORMULATION_PAIR, INGREDIENT_PAIR)
@@ -102,12 +107,12 @@ class TankMixCompatibilityService
         if ($plot) {
             $warnings = array_merge(
                 $warnings,
-                $this->evaluateTemporalPlotRules($plot, $resolvedItems, $activeRules, $evalDate, $activityType, $excludeLogId)
+                $this->evaluateTemporalPlotRules($plot, $resolvedItems, $activeRules, $evalDate, $activityType, $excludeLogId, $icsPolicy)
             );
         }
 
-        // 5. Dose sanity guard & structured metrics
-        $doseEval = $this->evaluateDoseSanity($resolvedItems, $plotAreaHa);
+        // 5. Dose sanity guard (overdose + severe underdose) & structured metrics
+        $doseEval = $this->evaluateDoseSanity($resolvedItems, $plotAreaHa, $icsPolicy);
         $warnings = array_merge($warnings, $doseEval['warnings']);
         $doseMetrics = $doseEval['metrics'];
 
@@ -158,6 +163,32 @@ class TankMixCompatibilityService
             'wales_order' => $walesOrder,
             'resolved_items' => $resolvedItems,
         ];
+    }
+
+    private function resolveIcsPolicy(?string $cooperativeId): IcsPolicyConfig
+    {
+        if (!$cooperativeId) {
+            return new IcsPolicyConfig;
+        }
+
+        try {
+            $cached = Cache::get(AgrochemicalCacheKeys::icsPolicyKey($cooperativeId));
+            if (is_array($cached)) {
+                return IcsPolicyConfig::fromArray($cached);
+            }
+        } catch (\Throwable) {
+            // Fallback to DB lookup if cache driver is unavailable
+        }
+
+        if (!Schema::hasTable('cooperatives')) {
+            return new IcsPolicyConfig;
+        }
+
+        $coop = CooperativeModel::find($cooperativeId);
+        $legal = $coop?->legal_information ?? [];
+        $saved = is_array($legal) ? ($legal['system_settings']['ics_policy'] ?? []) : [];
+
+        return IcsPolicyConfig::fromArray(is_array($saved) ? $saved : []);
     }
 
     private function resolvePlot(?string $plotId, ?string $coopId): ?FarmPlotModel
@@ -319,6 +350,7 @@ class TankMixCompatibilityService
         $warnings = [];
         $seenMaterials = [];
         $seenIngredients = [];
+        $seenResistanceGroups = [];
 
         foreach ($items as $item) {
             $matId = $item['material_id'];
@@ -339,8 +371,10 @@ class TankMixCompatibilityService
             }
 
             $normIng = $item['normalized_ingredient'];
+            $isDuplicateIngredient = false;
             if ($normIng !== '' && $normIng !== 'chưa xác định hoạt chất') {
                 if (isset($seenIngredients[$normIng])) {
+                    $isDuplicateIngredient = true;
                     $warnings[] = [
                         'rule_code' => 'SYS_DUPLICATE_ACTIVE_INGREDIENT',
                         'severity' => CompatibilitySeverity::CAUTION->value,
@@ -352,6 +386,29 @@ class TankMixCompatibilityService
                     ];
                 } else {
                     $seenIngredients[$normIng] = $item['material_name'];
+                }
+            }
+
+            // Detect two distinct active ingredients sharing the exact same numbered IRAC / FRAC resistance group
+            $resGroup = strtoupper(trim((string) ($item['resistance_group'] ?? '')));
+            if (
+                !$isDuplicateIngredient
+                && $resGroup !== ''
+                && preg_match('/^(IRAC|FRAC)\s+[A-Z0-9]+/i', $resGroup)
+                && !preg_match('/^(IRAC|FRAC)\s+UN/i', $resGroup)
+            ) {
+                if (isset($seenResistanceGroups[$resGroup])) {
+                    $warnings[] = [
+                        'rule_code' => 'SYS_DUPLICATE_RESISTANCE_GROUP',
+                        'severity' => CompatibilitySeverity::CAUTION->value,
+                        'pair' => [$seenResistanceGroups[$resGroup], $item['material_name']],
+                        'reason' => "Hai thuốc '{$seenResistanceGroups[$resGroup]}' và '{$item['material_name']}' cùng thuộc nhóm cơ chế kháng thuốc {$resGroup}. Pha chung trong một bình làm tăng tốc độ hình thành tính kháng và lãng phí chi phí.",
+                        'recommendation' => 'Chỉ giữ lại 1 thuốc đại diện cho nhóm '.$resGroup.' trong lần phun này, luân phiên sang nhóm IRAC/FRAC khác ở đợt phun kế tiếp.',
+                        'source_reference' => 'Nguyên tắc quản lý tính kháng IRAC / FRAC',
+                        'is_temporal' => false,
+                    ];
+                } else {
+                    $seenResistanceGroups[$resGroup] = $item['material_name'];
                 }
             }
         }
@@ -445,13 +502,14 @@ class TankMixCompatibilityService
         Collection $rules,
         Carbon $evalDate,
         string $activityType,
-        ?string $excludeLogId
+        ?string $excludeLogId,
+        IcsPolicyConfig $icsPolicy
     ): array {
         if (!Schema::hasTable('farming_logs')) {
             return [];
         }
 
-        $maxWindowDays = max(30, (int) ($rules->max('window_days') ?? 30));
+        $maxWindowDays = max(30, $icsPolicy->biocontrolProtectionDays, (int) ($rules->max('window_days') ?? 30));
         $windowStart = $evalDate->copy()->subDays($maxWindowDays)->toDateString();
         $windowEnd = $evalDate->copy()->addDays($maxWindowDays)->toDateString();
         $recentQuery = FarmingLogModel::with(['items.ingredient', 'material.activeIngredient'])
@@ -481,13 +539,14 @@ class TankMixCompatibilityService
             $pastActivity = strtoupper((string) $pastLog->activity_type);
 
             foreach ($temporalRules as $rule) {
-                $win = (int) ($rule->window_days ?? 0);
+                $left = strtoupper(trim((string) $rule->left_key));
+                $right = strtoupper(trim((string) $rule->right_key));
+                $win = $left === 'BIOCONTROL'
+                    ? $icsPolicy->biocontrolProtectionDays
+                    : (int) ($rule->window_days ?? 0);
                 if ($win <= 0 || $daysApart > $win) {
                     continue;
                 }
-
-                $left = strtoupper(trim((string) $rule->left_key));
-                $right = strtoupper(trim((string) $rule->right_key));
 
                 foreach ($items as $item) {
                     $matched = false;
@@ -613,7 +672,7 @@ class TankMixCompatibilityService
      * @param  array<int, array<string, mixed>>  $items
      * @return array{warnings: array<int, array<string, mixed>>, metrics: array<int, array<string, mixed>>}
      */
-    private function evaluateDoseSanity(array $items, float $plotAreaHa): array
+    private function evaluateDoseSanity(array $items, float $plotAreaHa, IcsPolicyConfig $icsPolicy): array
     {
         if ($plotAreaHa <= 0) {
             return ['warnings' => [], 'metrics' => []];
@@ -621,6 +680,9 @@ class TankMixCompatibilityService
 
         $warnings = [];
         $metrics = [];
+        $overdoseThreshold = max(1.05, $icsPolicy->doseWarnRatioAlert);
+        $underdoseThreshold = max(0.05, $icsPolicy->doseLowerRatioAlert);
+
         foreach ($items as $item) {
             $minDose = $item['recommended_dose_min'] ?? null;
             $maxDose = $item['recommended_dose_max'];
@@ -651,23 +713,44 @@ class TankMixCompatibilityService
                 'min_ratio' => $minRatio,
             ];
 
-            if ($impliedRatePerHa > ($maxDose * 1.5)) {
+            if ($impliedRatePerHa > ($maxDose * $overdoseThreshold)) {
                 $warnings[] = [
                     'rule_code' => 'SYS_DOSE_SANITY_OVERDOSE',
                     'severity' => CompatibilitySeverity::CAUTION->value,
                     'pair' => [$item['material_name']],
                     'reason' => sprintf(
-                        "Liều lượng thực tế của '%s' ước tính %.1f %s (vượt %.2fx ngưỡng khuyến cáo tối đa %.1f %s trên %.2f ha). Có thể gây cháy lá hoặc vượt MRL.",
+                        "Liều lượng thực tế của '%s' ước tính %.1f %s (vượt %.2fx ngưỡng khuyến cáo tối đa %.1f %s trên %.2f ha, ngưỡng cảnh báo HTX %.2fx). Có thể gây cháy lá hoặc vượt MRL.",
                         $item['material_name'],
                         $impliedRatePerHa,
                         $item['dose_unit'],
                         $maxRatio,
                         $maxDose,
                         $item['dose_unit'],
-                        $plotAreaHa
+                        $plotAreaHa,
+                        $overdoseThreshold
                     ),
                     'recommendation' => 'Kiểm tra lại đơn vị nhập (ml vs lít, g vs kg) hoặc xác nhận lại số bình phun thực tế.',
-                    'source_reference' => 'Giới hạn liều lượng nhãn đăng ký VietGAP',
+                    'source_reference' => 'Giới hạn liều lượng nhãn đăng ký VietGAP & Quy chế ICS HTX',
+                    'is_temporal' => false,
+                ];
+            } elseif ($minDose && $minDose > 0 && $impliedRatePerHa < ($minDose * $underdoseThreshold)) {
+                $warnings[] = [
+                    'rule_code' => 'SYS_DOSE_SANITY_UNDERDOSE',
+                    'severity' => CompatibilitySeverity::CAUTION->value,
+                    'pair' => [$item['material_name']],
+                    'reason' => sprintf(
+                        "Liều lượng thực tế của '%s' ước tính %.1f %s (chỉ đạt %.2fx mức tối thiểu %.1f %s trên %.2f ha, dưới ngưỡng loãng %.2fx của HTX). Phun quá loãng dễ làm sâu bệnh nhờn/kháng thuốc.",
+                        $item['material_name'],
+                        $impliedRatePerHa,
+                        $item['dose_unit'],
+                        $minRatio,
+                        $minDose,
+                        $item['dose_unit'],
+                        $plotAreaHa,
+                        $underdoseThreshold
+                    ),
+                    'recommendation' => 'Kiểm tra lại số bình phun cho toàn thửa hoặc đơn vị liều lượng (g vs kg, ml vs lít) để bảo đảm đủ nồng độ đặc trị.',
+                    'source_reference' => 'Nguyên tắc 4 đúng VietGAP & Quy chế ICS HTX',
                     'is_temporal' => false,
                 ];
             }

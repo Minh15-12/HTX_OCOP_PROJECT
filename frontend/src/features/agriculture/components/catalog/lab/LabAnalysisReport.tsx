@@ -7,12 +7,15 @@ import {
   FlaskConical,
   Split,
   Trash2,
-  ArrowRight,
   Zap,
   Clock,
   ShieldCheck,
   Microscope,
   Gauge,
+  Printer,
+  Download,
+  FileSpreadsheet,
+  Loader2,
 } from 'lucide-react';
 import type { TankMixCheckResult } from '@/types/agriculture';
 import { formatVietnamDate } from '../../field/fieldActivityConfig';
@@ -31,8 +34,11 @@ interface LabAnalysisReportProps {
   tankCapacityLiters: number;
   tankCount: number;
   selectedPlotLabel?: string;
+  isExportingPdf?: boolean;
   onRemoveProhibitedItems: () => void;
-  onProceedToFieldEntry: () => void;
+  onPrintGuide: () => void;
+  onExportPdfGuide: () => void;
+  onExportExcelGuide: () => void;
 }
 
 export const LabAnalysisReport: React.FC<LabAnalysisReportProps> = ({
@@ -44,8 +50,11 @@ export const LabAnalysisReport: React.FC<LabAnalysisReportProps> = ({
   tankCapacityLiters,
   tankCount,
   selectedPlotLabel,
+  isExportingPdf = false,
   onRemoveProhibitedItems,
-  onProceedToFieldEntry,
+  onPrintGuide,
+  onExportPdfGuide,
+  onExportExcelGuide,
 }) => {
   const severity = result?.overall_severity;
   const formattedSafeDate = formatVietnamDate(safeHarvestDate);
@@ -514,25 +523,44 @@ export const LabAnalysisReport: React.FC<LabAnalysisReportProps> = ({
         </div>
       )}
 
-      {/* Actionable Footer CTA */}
+      {/* Actionable Footer: 3-mode Mixing Guide Export (R-SYS-011 — Phương án A: tách bạch quản trị/kỹ sư & xã viên thực địa) */}
       {severity !== 'PROHIBITED' && (
-        <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3">
-          <div className="text-emerald-950 break-words whitespace-normal flex-1 min-w-[220px]">
+        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <div className="text-emerald-950 break-words whitespace-normal flex-1 min-w-[240px]">
             <strong className="block text-xs">
-              Hoàn tất mô phỏng phòng thí nghiệm — PHI {effectiveMaxPhi} ngày (Hái an toàn từ {formattedSafeDate})
+              Phiếu Hướng dẫn Pha bình cho Xã viên — PHI {effectiveMaxPhi} ngày (Hái an toàn từ {formattedSafeDate})
             </strong>
             <span className="text-[11px] text-emerald-800">
-              Thí nghiệm này không ghi vào sổ Nhật ký canh tác. Khi đã chốt công thức an toàn, chuyển sang màn hình Tác nghiệp Ngoài đồng để ghi nhận phun chính thức.
+              In trực tiếp hoặc tải PDF / Excel để gửi cho xã viên mang ra vườn pha theo đúng thứ tự W-A-L-E-S (thí nghiệm không ghi vào sổ Nhật ký).
             </span>
           </div>
-          <button
-            type="button"
-            onClick={onProceedToFieldEntry}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer shrink-0"
-          >
-            <span>Chuyển sang Ghi Nhật ký Phun</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onPrintGuide}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-emerald-100/70 border border-emerald-300 text-emerald-950 font-bold text-xs cursor-pointer transition"
+            >
+              <Printer className="w-3.5 h-3.5 text-emerald-700" />
+              <span>In Phiếu pha</span>
+            </button>
+            <button
+              type="button"
+              disabled={isExportingPdf}
+              onClick={onExportPdfGuide}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs cursor-pointer disabled:opacity-50 transition"
+            >
+              {isExportingPdf ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+              <span>{isExportingPdf ? 'Đang tạo PDF...' : 'Tải PDF (.pdf)'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onExportExcelGuide}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-emerald-100/70 border border-emerald-300 text-emerald-950 font-bold text-xs cursor-pointer transition"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Tải Excel (.xlsx)</span>
+            </button>
+          </div>
         </div>
       )}
     </div>

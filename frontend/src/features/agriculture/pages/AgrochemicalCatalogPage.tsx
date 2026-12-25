@@ -25,6 +25,12 @@ import { CompatibilityRulesTab } from '../components/catalog/CompatibilityRulesT
 import { IcsPolicyConfigForm } from '../components/catalog/IcsPolicyConfigForm';
 import { IngredientDetailDrawer } from '../components/catalog/IngredientDetailDrawer';
 import { TankMixSimulatorPanel } from '../components/catalog/TankMixSimulatorPanel';
+import {
+  type MixingGuideExportPayload,
+  exportMixingGuideExcel,
+  exportMixingGuidePdf,
+  printMixingGuide,
+} from '../components/catalog/lab/labMixingGuideExport';
 
 export const AgrochemicalCatalogPage: React.FC = () => {
   const { showToast } = useToast();
@@ -39,8 +45,38 @@ export const AgrochemicalCatalogPage: React.FC = () => {
   const [selectedIngredient, setSelectedIngredient] = useState<AgrochemicalIngredient | null>(null);
   const [diffVersion, setDiffVersion] = useState<CatalogVersion | null>(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [simulatorExportPayload, setSimulatorExportPayload] = useState<MixingGuideExportPayload | null>(null);
+
+  const handlePrintActiveTab = () => {
+    if (catalog.activeTab === 'simulator') {
+      if (!simulatorExportPayload) {
+        showToast('Hãy chọn ít nhất 1 lọ thuốc để chạy mô phỏng trước khi in Phiếu hướng dẫn pha bình.', 'warning');
+        return;
+      }
+      printMixingGuide(simulatorExportPayload);
+      return;
+    }
+    window.print();
+  };
 
   const handleExportPdf = async () => {
+    if (catalog.activeTab === 'simulator') {
+      if (!simulatorExportPayload) {
+        showToast('Hãy chọn ít nhất 1 lọ thuốc để chạy mô phỏng trước khi tải PDF Phiếu hướng dẫn pha bình.', 'warning');
+        return;
+      }
+      try {
+        setIsExportingPdf(true);
+        await exportMixingGuidePdf(simulatorExportPayload);
+        showToast('Đã tải tệp PDF Phiếu Hướng dẫn Pha bình!', 'success');
+      } catch {
+        showToast('Chuyển sang chế độ xem trước & In PDF của trình duyệt.', 'warning');
+        printMixingGuide(simulatorExportPayload);
+      } finally {
+        setIsExportingPdf(false);
+      }
+      return;
+    }
     if (!printRef.current) return;
     try {
       setIsExportingPdf(true);
@@ -56,6 +92,19 @@ export const AgrochemicalCatalogPage: React.FC = () => {
     } finally {
       setIsExportingPdf(false);
     }
+  };
+
+  const handleExportExcel = async () => {
+    if (catalog.activeTab === 'simulator') {
+      if (!simulatorExportPayload) {
+        showToast('Hãy chọn ít nhất 1 lọ thuốc để chạy mô phỏng trước khi xuất Excel Phiếu hướng dẫn pha bình.', 'warning');
+        return;
+      }
+      await exportMixingGuideExcel(simulatorExportPayload);
+      showToast('Đã xuất tệp Excel Phiếu Hướng dẫn Pha bình!', 'success');
+      return;
+    }
+    catalog.handleExportExcelByActiveTab();
   };
 
   return (
@@ -87,7 +136,7 @@ export const AgrochemicalCatalogPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={handlePrintActiveTab}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 font-bold text-slate-700 cursor-pointer"
           >
             <Printer className="w-4 h-4 text-slate-600" />
@@ -104,7 +153,7 @@ export const AgrochemicalCatalogPage: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={catalog.handleExportExcelByActiveTab}
+            onClick={() => void handleExportExcel()}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 font-bold text-slate-700 cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
@@ -209,6 +258,7 @@ export const AgrochemicalCatalogPage: React.FC = () => {
             ingredients={catalog.ingredients}
             rules={catalog.rules}
             activeVersion={catalog.activePublishedVersion}
+            onExportPayloadChange={setSimulatorExportPayload}
           />
         )}
 

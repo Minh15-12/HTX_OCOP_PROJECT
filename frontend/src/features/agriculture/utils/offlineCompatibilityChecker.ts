@@ -147,6 +147,24 @@ export function evaluateTankMixOffline(
           reason: `Hai sản phẩm chứa cùng hoạt chất '${a.active_ingredient}', dễ gây quá liều & vượt MRL.`,
           recommendation: 'Chỉ dùng 1 sản phẩm đại diện cho mỗi hoạt chất.',
         });
+      } else {
+        const resA = String(a.resistance_group || '').trim().toUpperCase();
+        const resB = String(b.resistance_group || '').trim().toUpperCase();
+        if (
+          resA !== '' &&
+          resA === resB &&
+          /^(IRAC|FRAC)\s+[A-Z0-9]+/i.test(resA) &&
+          !/^(IRAC|FRAC)\s+UN/i.test(resA)
+        ) {
+          warnings.push({
+            rule_code: 'SYS_DUPLICATE_RESISTANCE_GROUP',
+            severity: 'CAUTION',
+            pair: [a.material_name, b.material_name],
+            reason: `Hai thuốc cùng thuộc nhóm kháng thuốc ${resA}. Pha chung dễ làm tăng tốc độ kháng thuốc.`,
+            recommendation: `Chỉ giữ 1 thuốc đại diện cho nhóm ${resA} và luân phiên nhóm khác ở lần phun sau.`,
+            source_reference: 'Nguyên tắc quản lý tính kháng IRAC / FRAC (Offline)',
+          });
+        }
       }
 
       for (const rule of rules) {
