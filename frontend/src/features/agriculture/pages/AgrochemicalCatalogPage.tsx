@@ -258,6 +258,7 @@ export const AgrochemicalCatalogPage: React.FC = () => {
             ingredients={catalog.ingredients}
             rules={catalog.rules}
             activeVersion={catalog.activePublishedVersion}
+            canManageCoop={catalog.canManageCoop}
             onExportPayloadChange={setSimulatorExportPayload}
           />
         )}

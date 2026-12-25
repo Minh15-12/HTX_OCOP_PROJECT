@@ -3,6 +3,7 @@
 use App\Shared\Presentation\Http\Controllers\HealthController;
 use Illuminate\Support\Facades\Route;
 use Modules\Agriculture\Presentation\Http\Controllers\AgrochemicalCatalogController;
+use Modules\Agriculture\Presentation\Http\Controllers\TankMixRecipeController;
 use Modules\Agriculture\Presentation\Http\Controllers\CropController;
 use Modules\Agriculture\Presentation\Http\Controllers\CropSeasonController;
 use Modules\Agriculture\Presentation\Http\Controllers\FarmingLogController;
@@ -270,6 +271,10 @@ Route::middleware(['auth:sanctum', 'tenant.scope', 'password.changed'])->group(f
     Route::get('/agrochemical-catalog/rules', [AgrochemicalCatalogController::class, 'rules'])->name('api.agrochem.rules.index');
     Route::post('/agrochemical-catalog/rules', [AgrochemicalCatalogController::class, 'createRule'])->name('api.agrochem.rules.store');
     Route::patch('/agrochemical-catalog/rules/{id}', [AgrochemicalCatalogController::class, 'toggleRule'])->name('api.agrochem.rules.toggle');
+    Route::get('/agrochemical-catalog/recipes', [TankMixRecipeController::class, 'index'])->name('api.agrochem.recipes.index');
+    Route::post('/agrochemical-catalog/recipes', [TankMixRecipeController::class, 'store'])->name('api.agrochem.recipes.store');
+    Route::patch('/agrochemical-catalog/recipes/{id}/archive', [TankMixRecipeController::class, 'archive'])->name('api.agrochem.recipes.archive');
+    Route::patch('/agrochemical-catalog/recipes/{id}/restore', [TankMixRecipeController::class, 'restore'])->name('api.agrochem.recipes.restore');
     Route::get('/agriculture/ics-policy', [AgrochemicalCatalogController::class, 'showIcsPolicy'])->name('api.agriculture.ics-policy.show');
     Route::get('/agriculture/ics-policy/history', [AgrochemicalCatalogController::class, 'icsPolicyHistory'])->name('api.agriculture.ics-policy.history');
     Route::put('/agriculture/ics-policy', [AgrochemicalCatalogController::class, 'updateIcsPolicy'])->name('api.agriculture.ics-policy.update');

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   FlaskConical,
   RotateCcw,
@@ -13,11 +13,18 @@ import type {
   AgrochemicalIngredient,
   CatalogVersion,
   TankMixCheckResult,
+  TankMixRecipe,
   TankMixRule,
 } from '@/types/agriculture';
 import { inventoryApi } from '@/services/inventoryApi';
 import { fetchAllPlots } from '@/services/farmPlotApi';
 import { checkTankMixCompatibility, calculateSafeHarvestDate } from '@/services/farmingLogApi';
+import {
+  archiveTankMixRecipe,
+  createTankMixRecipe,
+  fetchTankMixRecipes,
+  restoreTankMixRecipe,
+} from '@/services/agrochemicalApi';
 import { useTenantContextStore } from '@/stores/tenantContextStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useToast } from '@/components/ui/ToastNotification';
@@ -44,11 +51,14 @@ import { LabReagentShelf } from './lab/LabReagentShelf';
 import { LabReactionBeaker } from './lab/LabReactionBeaker';
 import { LabAnalysisReport } from './lab/LabAnalysisReport';
 import { LabRecentHistoryBar } from './lab/LabRecentHistoryBar';
+import { LabCoopRecipesPanel } from './lab/LabCoopRecipesPanel';
+import { SaveLabRecipeModal } from './lab/SaveLabRecipeModal';
 
 interface TankMixSimulatorPanelProps {
   ingredients: AgrochemicalIngredient[];
   rules?: TankMixRule[];
   activeVersion?: CatalogVersion | null;
+  canManageCoop?: boolean;
   onExportPayloadChange?: (payload: MixingGuideExportPayload | null) => void;
 }
 
@@ -57,8 +67,10 @@ const TANK_CAPACITY_PRESETS = [16, 20, 200];
 export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({
   ingredients,
   activeVersion,
+  canManageCoop = false,
   onExportPayloadChange,
 }) => {
+  const queryClient = useQueryClient();
   const { activeCooperative } = useTenantContextStore();
   const { user } = useAuthStore();
   const { showToast } = useToast();
@@ -72,6 +84,10 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({
   const [result, setResult] = useState<TankMixCheckResult | null>(null);
   const [isChecking, setIsChecking] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [isSaveRecipeOpen, setIsSaveRecipeOpen] = useState(false);
+  const [isSavingRecipe, setIsSavingRecipe] = useState(false);
+  const [saveRecipeError, setSaveRecipeError] = useState<string | null>(null);
+  const [busyRecipeId, setBusyRecipeId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [historyEntries, setHistoryEntries] = useState<LabHistoryEntry[]>([]);
 
@@ -82,6 +98,17 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({
   useEffect(() => {
     setHistoryEntries(loadLabHistory(coopId, userId));
   }, [coopId, userId]);
+
+  const {
+    data: coopRecipes = [],
+    isLoading: recipesLoading,
+    error: recipesError,
+    refetch: refetchRecipes,
+  } = useQuery<TankMixRecipe[]>({
+    queryKey: ['tank-mix-recipes', coopId],
+    queryFn: () => fetchTankMixRecipes(),
+    staleTime: 60_000,
+  });
 
   const { data: materials = [] } = useQuery({
     queryKey: ['materials', 'for-simulator'],
@@ -357,6 +384,97 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({
     showToast('Đã xóa lịch sử thí nghiệm tạm trên trình duyệt.', 'info');
   };
 
+  const handleSaveStandardRecipe = async (form: {
+    name: string;
+    target_pest?: string;
+    crop_name?: string;
+    notes?: string;
+  }) => {
+    if (validItems.length === 0) return;
+    try {
+      setIsSavingRecipe(true);
+      setSaveRecipeError(null);
+      const saved = await createTankMixRecipe({
+        ...form,
+        tank_capacity_liters: tankCapacityLiters,
+        items: validItems.map((it) => ({
+          source: it.source,
+          material_id: it.material_id || null,
+          material_name: it.material_name || it.active_ingredient,
+          active_ingredient: it.active_ingredient || it.material_name,
+          quantity_applied: Math.max(0.01, it.quantity_applied || 25),
+          unit: it.unit || 'ml',
+          phi_days: it.phi_days || 0,
+          formulation: it.formulation || null,
+          category: it.category || null,
+          resistance_group: it.resistance_group || null,
+          compatibility_tags: it.compatibility_tags || [],
+        })),
+      });
+      setIsSaveRecipeOpen(false);
+      showToast(`Đã lưu Công thức Chuẩn HTX (${saved.recipe_code}) vào Sổ tay dùng chung!`, 'success');
+      await queryClient.invalidateQueries({ queryKey: ['tank-mix-recipes'] });
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Không thể lưu Công thức Chuẩn HTX.';
+      setSaveRecipeError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setIsSavingRecipe(false);
+    }
+  };
+
+  const handleLoadRecipeIntoBeaker = (recipe: TankMixRecipe) => {
+    setActivePresetId(null);
+    setTankCapacityLiters(Math.max(1, Number(recipe.tank_capacity_liters) || 20));
+    setTankCount(1);
+    setRows(
+      (recipe.items || []).slice(0, 4).map((it, i) => ({
+        id: `rcp-${recipe.id}-${i}-${Date.now()}`,
+        source: it.source || (it.material_id ? 'WAREHOUSE' : 'CATALOG'),
+        material_id: it.material_id || '',
+        material_name: it.material_name || it.active_ingredient,
+        active_ingredient: it.active_ingredient || it.material_name,
+        phi_days: it.phi_days ?? 0,
+        quantity_applied: it.quantity_applied ?? 25,
+        unit: it.unit || 'ml',
+        formulation: it.formulation || null,
+        category: it.category || null,
+        regulatory_status: 'ALLOWED',
+        compatibility_tags: it.compatibility_tags || [],
+        resistance_group: it.resistance_group || null,
+      }))
+    );
+    showToast(`Đã nạp công thức chuẩn ${recipe.recipe_code} vào cốc thí nghiệm!`, 'info');
+  };
+
+  const handleArchiveRecipe = async (recipe: TankMixRecipe) => {
+    if (!canManageCoop) return;
+    try {
+      setBusyRecipeId(recipe.id);
+      await archiveTankMixRecipe(recipe.id);
+      showToast(`Đã thu hồi / lưu trữ công thức ${recipe.recipe_code}.`, 'info');
+      await queryClient.invalidateQueries({ queryKey: ['tank-mix-recipes'] });
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể thu hồi công thức.', 'error');
+    } finally {
+      setBusyRecipeId(null);
+    }
+  };
+
+  const handleRestoreRecipe = async (recipe: TankMixRecipe) => {
+    if (!canManageCoop) return;
+    try {
+      setBusyRecipeId(recipe.id);
+      await restoreTankMixRecipe(recipe.id);
+      showToast(`Đã khôi phục công thức ${recipe.recipe_code} sang trạng thái Đang áp dụng!`, 'success');
+      await queryClient.invalidateQueries({ queryKey: ['tank-mix-recipes'] });
+    } catch (err: any) {
+      showToast(err?.response?.data?.message || err?.message || 'Không thể khôi phục công thức.', 'error');
+    } finally {
+      setBusyRecipeId(null);
+    }
+  };
+
   return (
     <div className="space-y-4 text-xs">
       {/* Laboratory Console Header + 1-Click Live Experiment Presets */}
@@ -565,10 +683,28 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({
         tankCount={tankCount}
         selectedPlotLabel={selectedPlotLabel}
         isExportingPdf={isExportingPdf}
+        canManageCoop={canManageCoop}
         onRemoveProhibitedItems={handleRemoveProhibitedItems}
+        onOpenSaveRecipe={() => {
+          setSaveRecipeError(null);
+          setIsSaveRecipeOpen(true);
+        }}
         onPrintGuide={handlePrintGuide}
         onExportPdfGuide={() => void handleExportPdfGuide()}
         onExportExcelGuide={() => void handleExportExcelGuide()}
+      />
+
+      {/* Gói 2: Sổ tay Công thức Phối trộn Chuẩn của HTX (Lưu PostgreSQL dùng chung) */}
+      <LabCoopRecipesPanel
+        recipes={coopRecipes}
+        isLoading={recipesLoading}
+        error={recipesError}
+        canManageCoop={canManageCoop}
+        busyRecipeId={busyRecipeId}
+        onLoadIntoBeaker={handleLoadRecipeIntoBeaker}
+        onArchiveRecipe={(r) => void handleArchiveRecipe(r)}
+        onRestoreRecipe={(r) => void handleRestoreRecipe(r)}
+        onRetry={() => void refetchRecipes()}
       />
 
       {/* Lịch sử 10 lần thử nghiệm gần đây (cục bộ theo tài khoản/HTX) */}
@@ -576,6 +712,19 @@ export const TankMixSimulatorPanel: React.FC<TankMixSimulatorPanelProps> = ({
         entries={historyEntries}
         onRestore={handleRestoreHistory}
         onClear={handleClearHistory}
+      />
+
+      {/* Modal lưu công thức chuẩn HTX */}
+      <SaveLabRecipeModal
+        isOpen={isSaveRecipeOpen}
+        rows={validItems}
+        result={result}
+        tankCapacityLiters={tankCapacityLiters}
+        effectiveMaxPhi={effectiveMaxPhi}
+        isSubmitting={isSavingRecipe}
+        errorMsg={saveRecipeError}
+        onClose={() => setIsSaveRecipeOpen(false)}
+        onSubmit={handleSaveStandardRecipe}
       />
     </div>
   );

@@ -356,6 +356,46 @@ export interface TankMixRule {
   is_system_locked: boolean;
 }
 
+export interface TankMixRecipeItem {
+  source: 'WAREHOUSE' | 'CATALOG' | 'CUSTOM';
+  material_id?: string | null;
+  material_name: string;
+  active_ingredient: string;
+  quantity_applied: number;
+  unit: string;
+  phi_days: number;
+  formulation?: string | null;
+  category?: string | null;
+  resistance_group?: string | null;
+  compatibility_tags?: string[];
+}
+
+export interface TankMixRecipe {
+  id: string;
+  cooperative_id: string;
+  recipe_code: string;
+  name: string;
+  target_pest?: string | null;
+  crop_name?: string | null;
+  tank_capacity_liters: number;
+  items: TankMixRecipeItem[];
+  overall_severity: CompatibilitySeverity;
+  max_phi_days: number;
+  catalog_version_code?: string | null;
+  notes?: string | null;
+  status: 'ACTIVE' | 'ARCHIVED';
+  live_compliance_status: 'VALID' | 'NEEDS_REVIEW' | 'BLOCKED_BY_CIRCULAR';
+  live_severity: CompatibilitySeverity;
+  live_max_phi_days: number;
+  live_warnings_count: number;
+  live_catalog_version_code?: string | null;
+  live_block_reason?: string | null;
+  created_by_name?: string | null;
+  updated_by_name?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
 export interface CompatibilityWarning {
   rule_code: string;
   severity: CompatibilitySeverity;

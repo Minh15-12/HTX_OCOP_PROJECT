@@ -3,6 +3,8 @@ import type {
   AgrochemicalIngredient,
   CatalogVersion,
   IcsPolicyConfig,
+  TankMixRecipe,
+  TankMixRecipeItem,
   TankMixRule,
 } from '@/types/agriculture';
 
@@ -373,5 +375,36 @@ export async function updateCooperativeIngredient(
 
 export async function deactivateCooperativeIngredient(id: string): Promise<AgrochemicalIngredient> {
   const res: any = await apiClient.delete(`/agrochemical-catalog/ingredients/${id}`);
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+export async function fetchTankMixRecipes(params?: {
+  status?: 'ACTIVE' | 'ARCHIVED';
+  search?: string;
+}): Promise<TankMixRecipe[]> {
+  const res: any = await apiClient.get('/agrochemical-catalog/recipes', { params });
+  return Array.isArray(res?.data) ? res.data : Array.isArray(res?.data?.data) ? res.data.data : [];
+}
+
+export async function createTankMixRecipe(payload: {
+  recipe_code?: string;
+  name: string;
+  target_pest?: string;
+  crop_name?: string;
+  tank_capacity_liters?: number;
+  notes?: string;
+  items: TankMixRecipeItem[];
+}): Promise<TankMixRecipe> {
+  const res: any = await apiClient.post('/agrochemical-catalog/recipes', payload);
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+export async function archiveTankMixRecipe(id: string): Promise<TankMixRecipe> {
+  const res: any = await apiClient.patch(`/agrochemical-catalog/recipes/${id}/archive`, {});
+  return res?.data?.data ?? res?.data ?? res;
+}
+
+export async function restoreTankMixRecipe(id: string): Promise<TankMixRecipe> {
+  const res: any = await apiClient.patch(`/agrochemical-catalog/recipes/${id}/restore`, {});
   return res?.data?.data ?? res?.data ?? res;
 }

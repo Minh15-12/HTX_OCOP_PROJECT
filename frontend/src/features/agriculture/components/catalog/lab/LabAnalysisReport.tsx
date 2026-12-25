@@ -16,6 +16,7 @@ import {
   Download,
   FileSpreadsheet,
   Loader2,
+  BookMarked,
 } from 'lucide-react';
 import type { TankMixCheckResult } from '@/types/agriculture';
 import { formatVietnamDate } from '../../field/fieldActivityConfig';
@@ -35,7 +36,9 @@ interface LabAnalysisReportProps {
   tankCount: number;
   selectedPlotLabel?: string;
   isExportingPdf?: boolean;
+  canManageCoop?: boolean;
   onRemoveProhibitedItems: () => void;
+  onOpenSaveRecipe?: () => void;
   onPrintGuide: () => void;
   onExportPdfGuide: () => void;
   onExportExcelGuide: () => void;
@@ -51,7 +54,9 @@ export const LabAnalysisReport: React.FC<LabAnalysisReportProps> = ({
   tankCount,
   selectedPlotLabel,
   isExportingPdf = false,
+  canManageCoop = false,
   onRemoveProhibitedItems,
+  onOpenSaveRecipe,
   onPrintGuide,
   onExportPdfGuide,
   onExportExcelGuide,
@@ -535,6 +540,16 @@ export const LabAnalysisReport: React.FC<LabAnalysisReportProps> = ({
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canManageCoop && onOpenSaveRecipe && (severity === 'SAFE' || severity === 'CAUTION') && (
+              <button
+                type="button"
+                onClick={onOpenSaveRecipe}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs cursor-pointer transition"
+              >
+                <BookMarked className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Lưu thành Công thức Chuẩn HTX</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onPrintGuide}

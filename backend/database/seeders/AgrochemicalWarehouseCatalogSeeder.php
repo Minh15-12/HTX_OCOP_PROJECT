@@ -495,5 +495,110 @@ class AgrochemicalWarehouseCatalogSeeder extends Seeder
                 }
             }
         }
+
+        // 3. Seed 3 Công thức Phối trộn chuẩn mẫu của HTX (idempotent)
+        if (Schema::hasTable('tank_mix_recipes')) {
+            $officerId = DB::table('users')->where('username', 'canbo_nongnghiep01')->value('id') ?? $giamDocId;
+            $versionCode = $publishedVersion?->version_code ?? 'TT75-2025-BNNMT';
+
+            $matBySku = DB::table('materials')
+                ->where('cooperative_id', $coopId)
+                ->whereIn('sku', ['MAT-BVTV-02', 'MAT-BVTV-05', 'MAT-BVTV-06', 'MAT-BVTV-07', 'MAT-BVTV-08'])
+                ->get()
+                ->keyBy('sku');
+
+            $buildItem = static function (string $sku, float $qty, string $unit, string $fallbackName, string $fallbackActive, int $phi, string $form, string $cat, ?string $resGroup, array $tags) use ($matBySku): array {
+                $m = $matBySku[$sku] ?? null;
+
+                return [
+                    'source' => $m ? 'WAREHOUSE' : 'CATALOG',
+                    'material_id' => $m?->id,
+                    'material_name' => $m?->name ?? $fallbackName,
+                    'active_ingredient' => $fallbackActive,
+                    'quantity_applied' => $qty,
+                    'unit' => $unit,
+                    'phi_days' => $phi,
+                    'formulation' => $form,
+                    'category' => $cat,
+                    'resistance_group' => $resGroup,
+                    'compatibility_tags' => $tags,
+                ];
+            };
+
+            $standardRecipes = [
+                [
+                    'recipe_code' => 'CT-PHA-01',
+                    'name' => 'Bài pha Sinh học phòng trừ Bọ trĩ & Rầy mềm (Giai đoạn sắp thu hoạch)',
+                    'target_pest' => 'Bọ trĩ (Thrips)',
+                    'crop_name' => 'Ớt chuông Sweet Palermo',
+                    'tank_capacity_liters' => 20.0,
+                    'overall_severity' => 'SAFE',
+                    'max_phi_days' => 3,
+                    'notes' => 'Ưu tiên dùng trước thu hoạch 5–7 ngày để đảm bảo dư lượng bằng 0. Phun ướt đều mặt dưới lá vào chiều mát sau 16h.',
+                    'items' => [
+                        $buildItem('MAT-BVTV-06', 25, 'ml', 'Matrine', 'Matrine', 3, 'SL', 'BIO', 'IRAC UNB', ['BIO_BOTANICAL']),
+                        $buildItem('MAT-BVTV-07', 30, 'ml', 'Chitosan (Oligochitosan)', 'Chitosan (Oligochitosan)', 0, 'SL', 'BIO', 'FRAC P06', ['BIO_ELICITOR']),
+                    ],
+                ],
+                [
+                    'recipe_code' => 'CT-PHA-02',
+                    'name' => 'Bài pha Đặc trị Bọ trĩ kháng thuốc + Tăng đề kháng lá nhà màng',
+                    'target_pest' => 'Bọ trĩ (Thrips)',
+                    'crop_name' => 'Ớt chuông Sweet Palermo',
+                    'tank_capacity_liters' => 20.0,
+                    'overall_severity' => 'SAFE',
+                    'max_phi_days' => 3,
+                    'notes' => 'Đổ Radiant 60SC (dạng SC) trước rồi mới đổ Nano Chitosan (dạng SL) theo đúng thứ tự W-A-L-E-S. Không dùng lặp quá 2 lần liên tiếp trong vụ.',
+                    'items' => [
+                        $buildItem('MAT-BVTV-08', 15, 'ml', 'Spinetoram', 'Spinetoram', 3, 'SC', 'BIO', 'IRAC 5', ['BIO_FERMENT', 'CHEM_INSECTICIDE']),
+                        $buildItem('MAT-BVTV-07', 25, 'ml', 'Chitosan (Oligochitosan)', 'Chitosan (Oligochitosan)', 0, 'SL', 'BIO', 'FRAC P06', ['BIO_ELICITOR']),
+                    ],
+                ],
+                [
+                    'recipe_code' => 'CT-PHA-03',
+                    'name' => 'Bài pha Vi sinh ngừa Sâu xanh & Nấm rễ nhà màng (PHI 1 ngày)',
+                    'target_pest' => 'Sâu xanh / Sâu tơ',
+                    'crop_name' => 'Ớt chuông Sweet Palermo',
+                    'tank_capacity_liters' => 20.0,
+                    'overall_severity' => 'SAFE',
+                    'max_phi_days' => 1,
+                    'notes' => 'Tuyệt đối không pha chung thuốc trừ nấm hóa học hay Gốc Đồng. Khuấy tan kỹ từng gói bột vi sinh trong nước sạch trước khi đổ vào bình.',
+                    'items' => [
+                        $buildItem('MAT-BVTV-05', 20, 'g', 'Bacillus thuringiensis', 'Bacillus thuringiensis', 1, 'WP', 'BIO', 'IRAC 11A', ['BIO_BACTERIA']),
+                        $buildItem('MAT-BVTV-02', 40, 'g', 'Trichoderma harzianum', 'Trichoderma harzianum', 0, 'WP', 'BIO', 'BMO2', ['BIO_FUNGUS']),
+                    ],
+                ],
+            ];
+
+            foreach ($standardRecipes as $rcp) {
+                $exists = DB::table('tank_mix_recipes')
+                    ->where('cooperative_id', $coopId)
+                    ->where('recipe_code', $rcp['recipe_code'])
+                    ->exists();
+                if ($exists) {
+                    continue;
+                }
+
+                DB::table('tank_mix_recipes')->insert([
+                    'id' => (string) Str::uuid(),
+                    'cooperative_id' => $coopId,
+                    'recipe_code' => $rcp['recipe_code'],
+                    'name' => $rcp['name'],
+                    'target_pest' => $rcp['target_pest'],
+                    'crop_name' => $rcp['crop_name'],
+                    'tank_capacity_liters' => $rcp['tank_capacity_liters'],
+                    'items' => json_encode($rcp['items'], JSON_UNESCAPED_UNICODE),
+                    'overall_severity' => $rcp['overall_severity'],
+                    'max_phi_days' => $rcp['max_phi_days'],
+                    'catalog_version_code' => $versionCode,
+                    'notes' => $rcp['notes'],
+                    'status' => 'ACTIVE',
+                    'created_by' => $officerId,
+                    'updated_by' => $officerId,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
+        }
     }
 }
