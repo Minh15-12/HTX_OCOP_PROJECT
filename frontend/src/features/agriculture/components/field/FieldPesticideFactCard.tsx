@@ -45,6 +45,7 @@ export const FieldPesticideFactCard: React.FC<FieldPesticideFactCardProps> = ({
 
   const formulation = selectedMat?.formulation || matchedIngredient?.formulation || matchedIssued?.formulation || '';
   const labelDosage = selectedMat?.dosage || matchedIssued?.dosage || '';
+  const farmerUsageHint = selectedMat?.farmerUsageHint || '';
   const doseMin = selectedMat?.recommendedDoseMin ?? matchedIngredient?.recommended_dose_min ?? null;
   const doseMax = selectedMat?.recommendedDoseMax ?? matchedIngredient?.recommended_dose_max ?? null;
   const doseUnit = selectedMat?.doseUnit || matchedIngredient?.dose_unit || '';
@@ -106,9 +107,14 @@ export const FieldPesticideFactCard: React.FC<FieldPesticideFactCardProps> = ({
               </span>
             )}
           </div>
+          {farmerUsageHint && (
+            <div className="mt-1 px-2 py-1 rounded-lg bg-emerald-50/90 border border-emerald-200/80 text-emerald-950 leading-snug">
+              <strong className="text-emerald-800">Công dụng:</strong> {farmerUsageHint}
+            </div>
+          )}
           {labelDosage && (
-            <div className="text-slate-600">
-              <strong className="text-slate-700">Hướng dẫn nhãn:</strong> {labelDosage}
+            <div className="text-slate-600 mt-0.5">
+              <strong className="text-slate-700">Liều pha gợi ý:</strong> {labelDosage}
             </div>
           )}
         </div>

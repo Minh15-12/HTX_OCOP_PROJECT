@@ -26,6 +26,9 @@ export interface Material {
   recommendedDoseMax?: number | null;
   doseUnit?: string;
   compatibilityTags?: string[];
+  usageGroup?: 'BIO_MICROBIAL' | 'INSECTICIDE' | 'FUNGICIDE' | 'FOLIAR_NUTRIENT' | string;
+  farmerUsageHint?: string;
+  pestTargets?: string[];
   isBiocontrolAgent?: boolean;
   batches?: Array<{
     id: string;

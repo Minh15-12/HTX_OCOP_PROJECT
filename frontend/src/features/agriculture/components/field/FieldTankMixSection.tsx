@@ -80,6 +80,91 @@ function isBiocontrolLiveInsect(mat: any): boolean {
   return nameLower.includes('orius') || nameLower.includes('thiên địch') || nameLower.includes('bọ xít bắt mồi');
 }
 
+type SprayUsageGroup = 'BIO_MICROBIAL' | 'INSECTICIDE' | 'FUNGICIDE' | 'FOLIAR_NUTRIENT';
+
+const SPRAY_USAGE_GROUPS: Array<{ key: SprayUsageGroup; shortLabel: string; optgroupLabel: string }> = [
+  {
+    key: 'BIO_MICROBIAL',
+    shortLabel: '🌿 Sinh học',
+    optgroupLabel: '🌿 Thuốc Sinh học & Vi sinh (An toàn cao — Ưu tiên VietGAP)',
+  },
+  {
+    key: 'INSECTICIDE',
+    shortLabel: '🐛 Sâu / Bọ trĩ / Nhện',
+    optgroupLabel: '🐛 Thuốc Đặc trị Sâu, Bọ trĩ, Nhện đỏ (Kho HTX)',
+  },
+  {
+    key: 'FUNGICIDE',
+    shortLabel: '🍄 Nấm / Khuẩn',
+    optgroupLabel: '🍄 Thuốc Đặc trị Bệnh Nấm & Vi khuẩn (Kho HTX)',
+  },
+  {
+    key: 'FOLIAR_NUTRIENT',
+    shortLabel: '💧 Phân bón lá',
+    optgroupLabel: '💧 Phân bón lá hòa tan (Pha chung bình phun nếu cần)',
+  },
+];
+
+function classifySprayUsageGroup(mat: any): SprayUsageGroup {
+  const explicit = String(mat?.usageGroup || '').toUpperCase();
+  if (
+    explicit === 'BIO_MICROBIAL' ||
+    explicit === 'INSECTICIDE' ||
+    explicit === 'FUNGICIDE' ||
+    explicit === 'FOLIAR_NUTRIENT'
+  ) {
+    return explicit as SprayUsageGroup;
+  }
+
+  const rawCat = String(mat?.rawCategory || mat?.category || '').toUpperCase();
+  if (rawCat.includes('FERTILIZER') || rawCat.includes('PHÂN')) {
+    return 'FOLIAR_NUTRIENT';
+  }
+
+  const tags: string[] = Array.isArray(mat?.compatibilityTags) ? mat.compatibilityTags : [];
+  if (
+    tags.some((t) => ['BIO_FUNGUS', 'BIO_BACTERIA', 'BIO_BOTANICAL', 'BIO_ELICITOR'].includes(t))
+  ) {
+    return 'BIO_MICROBIAL';
+  }
+  if (
+    tags.some((t) =>
+      ['CHEM_FUNGICIDE', 'BROAD_FUNGICIDE', 'COPPER_ALKALINE', 'SULFUR', 'DITHIOCARBAMATE', 'ANTIBIOTIC', 'BACTERICIDE'].includes(t)
+    )
+  ) {
+    return 'FUNGICIDE';
+  }
+  if (tags.some((t) => ['CHEM_INSECTICIDE', 'BROAD_INSECTICIDE', 'ACARICIDE', 'OIL_NEEM', 'AVERMECTIN'].includes(t))) {
+    return 'INSECTICIDE';
+  }
+
+  const nameLower = String(mat?.name || '').toLowerCase();
+  if (nameLower.includes('vi sinh') || nameLower.includes('sinh học') || nameLower.includes('trichoderma') || nameLower.includes('metarhizium')) {
+    return 'BIO_MICROBIAL';
+  }
+  if (nameLower.includes('nấm') || nameLower.includes('thán thư') || nameLower.includes('phấn trắng') || nameLower.includes('vi khuẩn') || nameLower.includes('đồng') || nameLower.includes('lưu huỳnh')) {
+    return 'FUNGICIDE';
+  }
+  return 'INSECTICIDE';
+}
+
+function materialMatchesPestTarget(mat: any, pestTarget: string): boolean {
+  const q = pestTarget.trim().toLowerCase();
+  if (!q) return false;
+  const targets: string[] = Array.isArray(mat?.pestTargets) ? mat.pestTargets : [];
+  const primaryWord = q.split(/[\s/(]+/)[0];
+  if (
+    targets.some((t) => {
+      const tl = String(t).toLowerCase();
+      return tl.includes(q) || q.includes(tl) || (primaryWord.length >= 2 && tl.includes(primaryWord));
+    })
+  ) {
+    return true;
+  }
+  const combined = `${mat?.name || ''} ${mat?.farmerUsageHint || ''} ${mat?.description || ''}`.toLowerCase();
+  return combined.includes(q) || (primaryWord.length >= 3 && combined.includes(primaryWord));
+}
+
 /**
  * Tra cứu số ngày cách ly gợi ý của 1 vật tư Kho HTX:
  * Ưu tiên phiDays khai báo trên kho, nếu thiếu thì đối chiếu thêm Kho Tri thức Nông dược.
@@ -143,12 +228,17 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
 }) => {
   const [openCalcIdx, setOpenCalcIdx] = useState<Record<number, boolean>>({});
   const [manualModeIdx, setManualModeIdx] = useState<Record<number, boolean>>({});
+  const [usageGroupFilterIdx, setUsageGroupFilterIdx] = useState<Record<number, 'ALL' | SprayUsageGroup>>({});
 
   const sprayMaterials = useMemo(() => {
     const filtered = warehouseMaterials.filter((m: any) => {
       if (isBiocontrolLiveInsect(m)) return false;
       const cat = String(m.rawCategory || m.category || '').toUpperCase();
-      return cat.includes('PESTICIDE') || cat.includes('BVTV') || cat.includes('THUỐC') || cat.includes('SINH HỌC');
+      if (cat.includes('PESTICIDE') || cat.includes('BVTV') || cat.includes('THUỐC') || cat.includes('SINH HỌC')) {
+        return true;
+      }
+      // Cho phép thêm phân bón lá hòa tan (VD: Cal-Mag, Multi-K, Seasol) để hỗ trợ pha chung bình phun nếu cần
+      return String(m.usageGroup || '').toUpperCase() === 'FOLIAR_NUTRIENT';
     });
     return filtered.length > 0 ? filtered : warehouseMaterials.filter((m: any) => !isBiocontrolLiveInsect(m));
   }, [warehouseMaterials]);
@@ -350,7 +440,47 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                     <>
                       <label className="block text-[11px] font-bold text-slate-700">
                         Chọn thuốc có sẵn trong Kho HTX <span className="text-rose-500">*</span>
+                        {pestTarget && (
+                          <span className="ml-1.5 text-[10.5px] font-semibold text-emerald-700">
+                            (Có dấu ★ là thuốc khớp &ldquo;{pestTarget}&rdquo;)
+                          </span>
+                        )}
                       </label>
+
+                      {/* Nút lọc nhanh theo công dụng để bà con dễ chọn không bị rối */}
+                      {sprayMaterials.length > 4 && (
+                        <div className="flex flex-wrap gap-1">
+                          {[
+                            { key: 'ALL' as const, label: `Tất cả (${sprayMaterials.length})` },
+                            ...SPRAY_USAGE_GROUPS.map((g) => ({
+                              key: g.key,
+                              label: `${g.shortLabel} (${sprayMaterials.filter((m: any) => classifySprayUsageGroup(m) === g.key).length})`,
+                            })).filter((g) => !g.label.endsWith('(0)')),
+                          ].map((btn) => {
+                            const activeFilter = usageGroupFilterIdx[idx] || 'ALL';
+                            const isActive = activeFilter === btn.key;
+                            return (
+                              <button
+                                key={btn.key}
+                                type="button"
+                                onClick={() =>
+                                  setUsageGroupFilterIdx((prev) => ({
+                                    ...prev,
+                                    [idx]: btn.key,
+                                  }))
+                                }
+                                className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold border transition cursor-pointer ${
+                                  isActive
+                                    ? 'bg-emerald-700 text-white border-emerald-700'
+                                    : 'bg-white text-slate-600 border-slate-200 hover:bg-emerald-50 hover:text-emerald-900'
+                                }`}
+                              >
+                                {btn.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                       {materialsError && (
                         <div className="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-800 flex items-center justify-between gap-2">
                           <span>Không tải được danh mục thuốc Kho HTX.</span>
@@ -455,23 +585,41 @@ export const FieldTankMixSection: React.FC<FieldTankMixSectionProps> = ({
                           </optgroup>
                         )}
 
-                        <optgroup label="Danh mục Thuốc BVTV chuẩn trong Kho HTX">
-                          {sprayMaterials.map((m: any) => {
-                            const restricted = m.regulatoryStatus === 'REGULATORY_RESTRICTED';
-                            const resolved = resolveWarehouseMaterialPhi(m, catalogIngredients);
-                            const phiHint =
-                              resolved.phiDays > 0
-                                ? `Cách ly ${resolved.phiDays} ngày`
-                                : 'Cách ly 0 ngày';
-                            return (
-                              <option key={`MAT::${m.id}`} value={`MAT::${m.id}`} disabled={restricted}>
-                                {restricted ? '⛔ [ĐÌNH CHỈ] ' : ''}
-                                {m.name} — {phiHint}
-                                {!isMemberRole ? ` • Kho còn: ${m.stockQty ?? 0} ${formatFarmerUnitLabel(m.unit)}` : ''}
-                              </option>
-                            );
-                          })}
-                        </optgroup>
+                        {SPRAY_USAGE_GROUPS.map((group) => {
+                          const activeFilter = usageGroupFilterIdx[idx] || 'ALL';
+                          if (activeFilter !== 'ALL' && activeFilter !== group.key) {
+                            return null;
+                          }
+                          const groupItems = sprayMaterials
+                            .filter((m: any) => classifySprayUsageGroup(m) === group.key)
+                            .sort((a: any, b: any) => {
+                              const aMatch = materialMatchesPestTarget(a, pestTarget) ? 1 : 0;
+                              const bMatch = materialMatchesPestTarget(b, pestTarget) ? 1 : 0;
+                              return bMatch - aMatch;
+                            });
+                          if (groupItems.length === 0) return null;
+
+                          return (
+                            <optgroup key={group.key} label={group.optgroupLabel}>
+                              {groupItems.map((m: any) => {
+                                const restricted = m.regulatoryStatus === 'REGULATORY_RESTRICTED';
+                                const resolved = resolveWarehouseMaterialPhi(m, catalogIngredients);
+                                const isPestMatch = materialMatchesPestTarget(m, pestTarget);
+                                const phiHint =
+                                  resolved.phiDays > 0
+                                    ? `Cách ly ${resolved.phiDays} ngày`
+                                    : 'Cách ly 0 ngày';
+                                return (
+                                  <option key={`MAT::${m.id}`} value={`MAT::${m.id}`} disabled={restricted}>
+                                    {restricted ? '⛔ [ĐÌNH CHỈ] ' : isPestMatch ? '★ ' : ''}
+                                    {m.name} — {phiHint}
+                                    {!isMemberRole ? ` • Kho còn: ${m.stockQty ?? 0} ${formatFarmerUnitLabel(m.unit)}` : ''}
+                                  </option>
+                                );
+                              })}
+                            </optgroup>
+                          );
+                        })}
                       </select>
 
                       {/* Thẻ Hồ sơ Thuốc Chi Tiết ngay sau khi chọn thuốc từ Kho HTX */}

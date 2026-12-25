@@ -25,6 +25,7 @@ class DatabaseSeeder extends Seeder
             CropSeasonPlotAndBomSeeder::class,
             FarmingLogFieldOperationsSeeder::class,
             DurableToolAndInventorySeeder::class,
+            AgrochemicalWarehouseCatalogSeeder::class,
             OcopRealDossierAnalyticsSeeder::class,
             EnrichWebGisPolygonsSeeder::class,
             HistoricalFullLifecycleSeeder::class,
