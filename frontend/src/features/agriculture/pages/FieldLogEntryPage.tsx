@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -43,6 +43,7 @@ export const FieldLogEntryPage: React.FC = () => {
   const { showToast } = useToast();
 
   const [selectedPlot, setSelectedPlot] = useState<FieldPlotItem | null>(null);
+  const hasUserSelectedPlotRef = useRef(false);
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
   const [plotSearch, setPlotSearch] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -212,11 +213,48 @@ export const FieldLogEntryPage: React.FC = () => {
     );
   }, [plots, plotSearch]);
 
+  // Tập hợp production_unit_id đang có mùa vụ hoạt động (hoặc chưa đóng) để chọn mặc định thửa hợp lệ
+  const unitIdsWithOpenSeasons = useMemo(() => {
+    const ids = new Set<string>();
+    seasons.forEach((s) => {
+      if (
+        s.production_unit_id &&
+        s.status !== 'COMPLETED' &&
+        s.status !== 'CANCELLED' &&
+        s.logbook_status !== 'FROZEN_ARCHIVED'
+      ) {
+        ids.add(s.production_unit_id);
+      }
+    });
+    return ids;
+  }, [seasons]);
+
   useEffect(() => {
-    if (plots.length > 0 && (!selectedPlot || !plots.some((p) => p.id === selectedPlot.id))) {
-      setSelectedPlot(plots[0]);
+    if (plots.length === 0) return;
+
+    const currentStillInList = Boolean(selectedPlot && plots.some((p) => p.id === selectedPlot.id));
+    const preferredPlot =
+      plots.find((p) => {
+        const raw = rawPlots.find((rp) => rp.id === p.id);
+        return Boolean(raw?.production_unit_id && unitIdsWithOpenSeasons.has(raw.production_unit_id));
+      }) || plots[0];
+
+    if (!currentStillInList) {
+      setSelectedPlot(preferredPlot);
+      return;
     }
-  }, [plots, selectedPlot]);
+
+    // Nếu người dùng chưa tự chọn thửa và thửa mặc định ban đầu không có mùa vụ, tự động chuyển sang thửa có mùa vụ mở
+    if (!hasUserSelectedPlotRef.current && selectedPlot && preferredPlot.id !== selectedPlot.id) {
+      const currentRaw = rawPlots.find((rp) => rp.id === selectedPlot.id);
+      const currentHasOpenSeason = Boolean(
+        currentRaw?.production_unit_id && unitIdsWithOpenSeasons.has(currentRaw.production_unit_id)
+      );
+      if (!currentHasOpenSeason) {
+        setSelectedPlot(preferredPlot);
+      }
+    }
+  }, [plots, rawPlots, selectedPlot, unitIdsWithOpenSeasons]);
 
   // Active selected raw plot
   const activeRawPlot = useMemo(() => {
@@ -514,7 +552,10 @@ export const FieldLogEntryPage: React.FC = () => {
                 key={plot.id}
                 plot={plot}
                 isSelected={selectedPlot?.id === plot.id}
-                onSelect={(p) => setSelectedPlot(p)}
+                onSelect={(p) => {
+                  hasUserSelectedPlotRef.current = true;
+                  setSelectedPlot(p);
+                }}
               />
             ))}
           </div>
