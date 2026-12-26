@@ -258,19 +258,42 @@ export function useFieldLogQuickForm({
     ];
 
     if (activityType === 'SPRAYING') {
-      const hasValidSpray = tankMixItems.some(
-        (it) => Boolean(it.material_name && it.material_name.trim()) && Number(it.quantity_applied) > 0
-      );
+      const seenMaterialIds = new Set<string>();
+      let firstInvalidSprayHint: string | null = null;
+      if (tankMixItems.length === 0) {
+        firstInvalidSprayHint = 'Chưa chọn thuốc & lượng';
+      } else {
+        for (let i = 0; i < tankMixItems.length; i++) {
+          const it = tankMixItems[i];
+          if (!it.material_name || !it.material_name.trim()) {
+            firstInvalidSprayHint = `Thuốc #${i + 1} chưa chọn tên`;
+            break;
+          }
+          if (it.material_id) {
+            if (seenMaterialIds.has(it.material_id)) {
+              firstInvalidSprayHint = `Thuốc #${i + 1} bị chọn trùng`;
+              break;
+            }
+            seenMaterialIds.add(it.material_id);
+          }
+          if (Number(it.quantity_applied) <= 0 || isNaN(Number(it.quantity_applied))) {
+            firstInvalidSprayHint = `Thuốc #${i + 1} chưa nhập số lượng`;
+            break;
+          }
+        }
+      }
+      const hasValidSpray = firstInvalidSprayHint === null;
+
       checks.push({
         id: 'pest',
         label: pestTarget.trim() ? `Dịch hại: ${pestTarget.trim().slice(0, 22)}` : 'Chưa chọn sâu/bệnh',
         done: Boolean(pestTarget.trim()),
         required: true,
-        targetId: 'field-step-detail',
+        targetId: 'field-pest-section',
       });
       checks.push({
         id: 'drug',
-        label: hasValidSpray ? `Đã chọn ${tankMixItems.length} thuốc` : 'Chưa chọn thuốc & lượng',
+        label: hasValidSpray ? `Đã chọn ${tankMixItems.length} thuốc` : firstInvalidSprayHint || 'Chưa chọn thuốc & lượng',
         done: hasValidSpray && !bannedViolation,
         required: true,
         targetId: 'field-step-detail',
@@ -312,6 +335,7 @@ export function useFieldLogQuickForm({
     selectedPlotCode,
     selectedSeasonId,
     activityType,
+    pestTarget,
     tankMixItems,
     bannedViolation,
     fertMaterialId,
@@ -321,6 +345,23 @@ export function useFieldLogQuickForm({
     requiresGps,
     photos.length,
     requiresPhoto,
+  ]);
+
+  // Xóa thông báo lỗi cũ ngay khi người dùng chỉnh sửa các trường chính
+  useEffect(() => {
+    setValidationError(null);
+  }, [
+    selectedPlotId,
+    selectedSeasonId,
+    activityType,
+    activityDate,
+    pestTarget,
+    tankMixItems,
+    fertMaterialId,
+    fertQuantityApplied,
+    gpsLatitude,
+    gpsLongitude,
+    photos.length,
   ]);
 
   const handleToggleVoice = () => {
@@ -495,6 +536,7 @@ export function useFieldLogQuickForm({
       showToast('Lỗi khi xử lý ảnh. Vui lòng chụp lại!', 'error');
     } finally {
       setIsCompressingPhoto(false);
+      e.target.value = '';
     }
   };
 
@@ -632,24 +674,37 @@ export function useFieldLogQuickForm({
     setConflictModalOpen(true);
   };
 
+  const reportValidationFailure = (message: string, targetId?: string) => {
+    setValidationError(message);
+    showToast(message, 'error');
+    if (typeof document !== 'undefined') {
+      const targetEl = targetId ? document.getElementById(targetId) : null;
+      const fallbackEl = document.getElementById('field-form-validation-error');
+      const el = targetEl || fallbackEl;
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+  };
+
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     setValidationError(null);
 
     if (!selectedSeasonId) {
-      setValidationError('Vui lòng chọn mùa vụ canh tác trước khi gửi nhật ký!');
+      reportValidationFailure('Vui lòng chọn mùa vụ canh tác trước khi gửi nhật ký!');
       return;
     }
     if (!selectedPlotId) {
-      setValidationError('Vui lòng chọn thửa đất ở Bước 1 trước khi gửi nhật ký!');
+      reportValidationFailure('Vui lòng chọn thửa đất ở Bước 1 trước khi gửi nhật ký!');
       return;
     }
     if (!activityDate) {
-      setValidationError('Vui lòng chọn ngày làm việc ngoài ruộng!');
+      reportValidationFailure('Vui lòng chọn ngày làm việc ngoài ruộng!', 'field-gps-section');
       return;
     }
     if (bannedViolation) {
-      setValidationError(bannedViolation);
+      reportValidationFailure(bannedViolation, 'field-step-detail');
       return;
     }
     const isHarvestBlockedByQuarantine =
@@ -657,7 +712,7 @@ export function useFieldLogQuickForm({
       Boolean(isPlotQuarantined) &&
       (!quarantineSafeDate || activityDate < quarantineSafeDate);
     if (isHarvestBlockedByQuarantine) {
-      setValidationError(
+      reportValidationFailure(
         `Thửa đất đang trong ngày cách ly thuốc${
           quarantineSafeDate ? ` đến hết ${formatVietnamDate(quarantineSafeDate)}` : ''
         }${
@@ -671,65 +726,89 @@ export function useFieldLogQuickForm({
       const ecDrainVal = ecDrain ? parseFloat(ecDrain) : null;
       const phVal = phSolution ? parseFloat(phSolution) : null;
       if (ecVal !== null && (isNaN(ecVal) || ecVal < 0 || ecVal > 10)) {
-        setValidationError('Chỉ số EC nước tưới phải nằm trong khoảng từ 0 đến 10!');
+        reportValidationFailure('Chỉ số EC nước tưới phải nằm trong khoảng từ 0 đến 10!', 'field-step-detail');
         return;
       }
       if (ecDrainVal !== null && (isNaN(ecDrainVal) || ecDrainVal < 0 || ecDrainVal > 10)) {
-        setValidationError('Chỉ số EC nước thoát phải nằm trong khoảng từ 0 đến 10!');
+        reportValidationFailure('Chỉ số EC nước thoát phải nằm trong khoảng từ 0 đến 10!', 'field-step-detail');
         return;
       }
       if (phVal !== null && (isNaN(phVal) || phVal < 0 || phVal > 14)) {
-        setValidationError('Độ pH phải nằm trong khoảng từ 0 đến 14!');
+        reportValidationFailure('Độ pH phải nằm trong khoảng từ 0 đến 14!', 'field-step-detail');
         return;
       }
       if (fertMaterialId && (!fertQuantityApplied || parseFloat(fertQuantityApplied) <= 0)) {
-        setValidationError('Khi đã chọn loại phân bón từ Kho HTX, hãy nhập số lượng đã bón lớn hơn 0!');
+        reportValidationFailure(
+          'Khi đã chọn loại phân bón từ Kho HTX, hãy nhập số lượng đã bón lớn hơn 0!',
+          'field-step-detail'
+        );
         return;
       }
     }
     if (activityType === 'SPRAYING') {
       if (!pestTarget.trim()) {
-        setValidationError('Theo chuẩn VietGAP, vui lòng chạm chọn ít nhất 1 đối tượng sâu/bệnh mục tiêu (lý do phun)!');
+        reportValidationFailure(
+          'Theo chuẩn VietGAP, vui lòng chạm chọn ít nhất 1 đối tượng sâu/bệnh mục tiêu (lý do phun)!',
+          'field-pest-section'
+        );
         return;
       }
       if (tankMixItems.length === 0) {
-        setValidationError('Hãy chọn ít nhất 1 loại thuốc trong bình phun!');
+        reportValidationFailure('Hãy chọn ít nhất 1 loại thuốc trong bình phun!', 'field-step-detail');
         return;
       }
       const seenMaterialIds = new Set<string>();
       for (let i = 0; i < tankMixItems.length; i++) {
         const it = tankMixItems[i];
         if (!it.material_name || !it.material_name.trim()) {
-          setValidationError(`Thuốc #${i + 1} chưa có tên thuốc — hãy chọn từ Kho HTX hoặc nhập tên thuốc!`);
+          reportValidationFailure(
+            `Thuốc #${i + 1} chưa có tên thuốc — hãy chọn từ Kho HTX hoặc nhập tên thuốc!`,
+            'field-step-detail'
+          );
           return;
         }
         if (it.material_id) {
           if (seenMaterialIds.has(it.material_id)) {
-            setValidationError(`Thuốc #${i + 1} (${it.material_name}) đang bị chọn trùng 2 lần trong cùng 1 bình!`);
+            reportValidationFailure(
+              `Thuốc #${i + 1} (${it.material_name}) đang bị chọn trùng 2 lần trong cùng 1 bình!`,
+              'field-step-detail'
+            );
             return;
           }
           seenMaterialIds.add(it.material_id);
         }
         if (Number(it.quantity_applied) <= 0 || isNaN(Number(it.quantity_applied))) {
-          setValidationError(`Số lượng của thuốc #${i + 1} (${it.material_name}) phải lớn hơn 0!`);
+          reportValidationFailure(
+            `Số lượng của thuốc #${i + 1} (${it.material_name}) phải lớn hơn 0!`,
+            'field-step-detail'
+          );
           return;
         }
         if (Number(it.phi_days ?? 0) < 0) {
-          setValidationError(`Số ngày đợi hái của thuốc #${i + 1} không được âm!`);
+          reportValidationFailure(`Số ngày đợi hái của thuốc #${i + 1} không được âm!`, 'field-step-detail');
           return;
         }
       }
       if (!gpsLatitude || !gpsLongitude) {
-        setValidationError('Khi phun thuốc sâu bệnh, bắt buộc bấm "Lấy vị trí tại ruộng" ở Bước 4!');
+        reportValidationFailure(
+          'Khi phun thuốc sâu bệnh, bắt buộc bấm "Lấy tọa độ tại ruộng" (hoặc "Dùng GPS thửa") ở Bước 4!',
+          'field-gps-section'
+        );
         return;
       }
       if (photos.length === 0) {
-        setValidationError('Khi phun thuốc sâu bệnh, bắt buộc chụp ít nhất 1 ảnh vỏ chai thuốc hoặc thửa ruộng ở Bước 4!');
+        reportValidationFailure(
+          'Khi phun thuốc sâu bệnh, bắt buộc chụp ít nhất 1 ảnh vỏ chai thuốc hoặc thửa ruộng ở Bước 4!',
+          'field-photo-section'
+        );
         return;
       }
     }
     if (hasExternalPurchaseActive && photos.length === 0) {
-      setValidationError('Vật tư / thuốc tự mua ngoài tiệm bắt buộc phải chụp ảnh nhãn bao bì ở Bước 4!');
+      reportValidationFailure(
+        'Vật tư / thuốc tự mua ngoài tiệm bắt buộc phải chụp ảnh nhãn bao bì ở Bước 4!',
+        'field-photo-section'
+      );
       return;
     }
 
@@ -803,6 +882,7 @@ export function useFieldLogQuickForm({
       }
 
       setReviewModalOpen(false);
+      setConflictModalOpen(false);
       setValidationError(err?.response?.data?.message || err?.message || 'Có lỗi khi lưu nhật ký. Vui lòng thử lại!');
     }
   };

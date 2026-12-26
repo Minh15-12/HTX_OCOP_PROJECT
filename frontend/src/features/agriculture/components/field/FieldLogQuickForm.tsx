@@ -83,18 +83,6 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
   return (
     <>
       <form onSubmit={form.handleSubmitForm} noValidate className="space-y-5 animate-fade-in text-slate-800">
-        {form.validationError && (
-          <div
-            role="alert"
-            className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-300 text-rose-900 text-xs flex items-start gap-2.5 shadow-xs"
-          >
-            <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-            <div className="font-semibold leading-relaxed break-words whitespace-normal">
-              {form.validationError}
-            </div>
-          </div>
-        )}
-
         {isHarvestQuarantined && (
           <div className="p-4 rounded-2xl bg-rose-50 border-2 border-rose-400 text-rose-900 text-xs flex items-start gap-2.5 shadow-xs">
             <ShieldAlert className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
@@ -343,6 +331,19 @@ export const FieldLogQuickForm: React.FC<FieldLogQuickFormProps> = ({
               </button>
             ))}
           </div>
+
+          {form.validationError && (
+            <div
+              id="field-form-validation-error"
+              role="alert"
+              className="p-3.5 rounded-2xl bg-rose-50 border-2 border-rose-300 text-rose-900 text-xs flex items-start gap-2.5 shadow-xs"
+            >
+              <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+              <div className="font-semibold leading-relaxed break-words whitespace-normal">
+                {form.validationError}
+              </div>
+            </div>
+          )}
 
           <button
             type="submit"

@@ -30,7 +30,7 @@ export const FieldSprayPestTargetBar: React.FC<FieldSprayPestTargetBarProps> = (
   };
 
   return (
-    <div className="p-3 rounded-xl bg-white/95 border border-rose-200/90 space-y-2 text-xs">
+    <div id="field-pest-section" className="p-3 rounded-xl bg-white/95 border border-rose-200/90 space-y-2 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="font-bold text-rose-950 flex items-center gap-1.5 text-[11.5px]">
           <Bug className="w-4 h-4 text-rose-700 shrink-0" />

@@ -241,6 +241,8 @@ export const FieldLogEntryPage: React.FC = () => {
         const activeSeasonInUnit = availableSeasons.find((s) => s.status === 'ACTIVE') || availableSeasons[0];
         setSelectedSeasonId(activeSeasonInUnit.id);
       }
+    } else if (selectedSeasonId) {
+      setSelectedSeasonId('');
     }
   }, [availableSeasons, selectedSeasonId]);
 
@@ -536,7 +538,7 @@ export const FieldLogEntryPage: React.FC = () => {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {availableSeasons.length > 0 && (
+            {availableSeasons.length > 0 ? (
               <select
                 value={selectedSeasonId}
                 onChange={(e) => setSelectedSeasonId(e.target.value)}
@@ -549,7 +551,11 @@ export const FieldLogEntryPage: React.FC = () => {
                   </option>
                 ))}
               </select>
-            )}
+            ) : selectedPlot && seasons.length > 0 ? (
+              <span className="px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
+                Chưa có mùa vụ hoạt động cho vùng của thửa này
+              </span>
+            ) : null}
             <div className="hidden sm:flex items-center gap-1.5 text-xs font-bold text-slate-500 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
               <Clock className="w-3.5 h-3.5" />
               <span>{new Date().toLocaleDateString('vi-VN')}</span>
