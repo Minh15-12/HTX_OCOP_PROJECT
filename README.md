@@ -125,19 +125,32 @@ Dự án hỗ trợ **2 phương thức khởi chạy linh hoạt**:
 
 ### 🐳 Phương thức 1: Triển khai Trọn gói bằng Docker & MinIO (Khuyến nghị)
 
-Toàn bộ ngăn xếp công nghệ (Frontend, Backend Laravel 11, PostgreSQL 16, Redis 7, MinIO S3 Object Storage và Queue Worker) được định nghĩa sẵn trong [`docker-compose.yml`](file:///f:/HTX_OCOP_PROJECT/docker-compose.yml).
+Toàn bộ ngăn xếp công nghệ (Frontend, Backend Laravel 11, Queue Worker, Scheduler, PostgreSQL 16, Redis 7, MinIO S3 Object Storage và ClamAV) được định nghĩa sẵn trong [`docker-compose.yml`](./docker-compose.yml).
+
+> **💡 Lưu ý về chính sách khởi động Container:**
+> - File [`docker-compose.yml`](./docker-compose.yml) (môi trường local/dev) được cấu hình `restart: "no"`, do đó các container **sẽ không tự động khởi chạy** mỗi khi bạn mở Docker Desktop hoặc khởi động lại máy tính.
+> - File [`docker-compose.prod.yml`](./docker-compose.prod.yml) (môi trường production) vẫn giữ `restart: unless-stopped` để đảm bảo tự phục hồi dịch vụ trên máy chủ triển khai.
 
 #### Bước 1: Khởi động toàn bộ các dịch vụ Container
 Tại thư mục gốc dự án:
 
 ```bash
-# Khởi chạy toàn bộ 6 dịch vụ ngầm trong nền
+# Khởi chạy toàn bộ 8 dịch vụ ngầm trong nền
 docker compose up -d
 ```
 
 Kiểm tra trạng thái hoạt động của các container:
 ```bash
 docker compose ps
+```
+
+Khi kết thúc phiên làm việc, có thể dừng các container bằng:
+```bash
+# Dừng tạm thời (giữ nguyên container và dữ liệu)
+docker compose stop
+
+# Hoặc dừng và gỡ container (dữ liệu trong named volumes vẫn được bảo toàn)
+docker compose down
 ```
 
 #### Bước 2: Nạp CSDL Migration & Dữ liệu Mẫu (Seed Data)
